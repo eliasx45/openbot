@@ -1,3 +1,12 @@
+:root {
+  /* Fork 138: Contrast makes the glass tint solid only for the transparent window; a backdrop stays visible. */
+  --fork-glass-tint: var(--window-glass-contrast, 0);
+}
+
+:root[data-openbot-window-backdrop] {
+  --fork-glass-tint: 0;
+}
+
 :root[data-openbot-window-glass] {
   --window-glass-frame: color-mix(in srgb, var(--openbot-bg-frame) 20%, transparent);
   --window-glass-card: color-mix(in srgb, var(--openbot-bg-canvas) 30%, transparent);
@@ -105,77 +114,77 @@
 :root[data-openbot-window-glass] body {
   --window-glass-frame: color-mix(
     in srgb,
-    var(--openbot-bg-frame) calc(20% + 80% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-frame) calc(20% + 80% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-card: color-mix(
     in srgb,
-    var(--openbot-bg-canvas) calc(30% + 70% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-canvas) calc(30% + 70% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-canvas: color-mix(
     in srgb,
-    var(--openbot-bg-canvas) calc(25% + 75% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-canvas) calc(25% + 75% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-sidebar: color-mix(
     in srgb,
-    var(--openbot-bg-sidebar) calc(25% + 75% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-sidebar) calc(25% + 75% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-frame-fill: color-mix(
     in srgb,
-    var(--openbot-bg-frame) calc(30% + 70% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-frame) calc(30% + 70% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-sheet: color-mix(
     in srgb,
-    var(--openbot-bg-sheet) calc(35% + 65% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-sheet) calc(35% + 65% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-sheet-inset: color-mix(
     in srgb,
-    var(--openbot-bg-sheet-inset) calc(25% + 75% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-sheet-inset) calc(25% + 75% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-grouped: color-mix(
     in srgb,
-    var(--openbot-bg-grouped) calc(35% + 65% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-grouped) calc(35% + 65% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-surface: color-mix(
     in srgb,
-    var(--openbot-bg-surface) calc(35% + 65% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-surface) calc(35% + 65% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-surface-raised: color-mix(
     in srgb,
-    var(--openbot-bg-surface-raised) calc(40% + 60% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-surface-raised) calc(40% + 60% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-control: color-mix(
     in srgb,
-    var(--openbot-bg-control) calc(35% + 65% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-control) calc(35% + 65% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-control-hover: color-mix(
     in srgb,
-    var(--openbot-bg-control-hover) calc(45% + 55% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-control-hover) calc(45% + 55% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-control-active: color-mix(
     in srgb,
-    var(--openbot-bg-control-active) calc(55% + 45% * var(--window-glass-contrast, 0)),
+    var(--openbot-bg-control-active) calc(55% + 45% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-tabs-bar: color-mix(
     in srgb,
-    var(--openbot-tabs-bar-bg) calc(35% + 65% * var(--window-glass-contrast, 0)),
+    var(--openbot-tabs-bar-bg) calc(35% + 65% * var(--fork-glass-tint, 0)),
     transparent
   );
   --window-glass-tabs-pill: color-mix(
     in srgb,
-    var(--openbot-tabs-pill-bg) calc(45% + 55% * var(--window-glass-contrast, 0)),
+    var(--openbot-tabs-pill-bg) calc(45% + 55% * var(--fork-glass-tint, 0)),
     transparent
   );
 
