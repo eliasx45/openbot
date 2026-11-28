@@ -1,10 +1,10 @@
 :root {
-  /* Fork 138: Contrast makes the glass tint solid only for the transparent window; a backdrop stays visible. */
+  /* Fork 138: under a backdrop, Contrast dims it up to 60 % of the way to solid, so it never disappears. */
   --fork-glass-tint: var(--window-glass-contrast, 0);
 }
 
 :root[data-openbot-window-backdrop] {
-  --fork-glass-tint: 0;
+  --fork-glass-tint: calc(var(--window-glass-contrast, 0) * 0.6);
 }
 
 :root[data-openbot-window-glass] {

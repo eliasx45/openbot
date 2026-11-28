@@ -4,6 +4,8 @@ import type { messages as source } from "../en/attachment";
 export const messages = {
   "attachment.resizeVideo": "Zmień rozmiar wideo (dwuklik: rozmiar domyślny)",
   "attachment.openFile": "Otwórz plik",
+  "attachment.openInFinder": "Otwórz w Finderze",
+  "attachment.openInFinderNamed": "Otwórz {name} w Finderze",
   "attachment.preview": "Podgląd: {name}",
   "attachment.notFound": "Nie znaleziono pliku",
   "attachment.download": "Pobierz {name}",

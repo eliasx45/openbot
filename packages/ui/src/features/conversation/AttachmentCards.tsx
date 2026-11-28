@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   Film,
+  FolderOpen,
   LabelTooltip,
   LabelTooltipTrigger,
   Play,
@@ -154,6 +155,8 @@ export function AttachmentCards(props: {
             const actions = [
               { label: t("common.download"), onSelect: () => props.onAction(attachment, "download") },
               { label: t("attachment.openFile"), onSelect: () => props.onAction(attachment, "open") },
+              // Fork (docs/fork/FEATURES.md #140): select the file in Finder without opening its app.
+              { label: t("attachment.openInFinder"), onSelect: () => props.onAction(attachment, "reveal") },
             ];
             if (props.onQuote) actions.push({ label: t("chat.selection.quote"), onSelect: () => quote(attachment) });
             if (canPreviewAttachment(attachment) && card) {
@@ -338,6 +341,19 @@ export function AttachmentCards(props: {
                     onClick={() => props.onAction(attachment, "open")}
                   >
                     <ExternalLink />
+                  </LabelTooltipTrigger>
+                </LabelTooltip>
+                <LabelTooltip content={t("attachment.openInFinder")}>
+                  <LabelTooltipTrigger
+                    as={Button}
+                    variant="ghost"
+                    type="button"
+                    class="attachment-open-button"
+                    aria-label={t("attachment.openInFinderNamed", { name: shownName })}
+                    disabled={downloading(attachment) !== undefined}
+                    onClick={() => props.onAction(attachment, "reveal")}
+                  >
+                    <FolderOpen />
                   </LabelTooltipTrigger>
                 </LabelTooltip>
               </Show>

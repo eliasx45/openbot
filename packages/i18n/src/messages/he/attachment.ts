@@ -3,6 +3,8 @@ import type { messages as source } from "../en/attachment";
 
 export const messages = {
   "attachment.openFile": "פתיחת הקובץ",
+  "attachment.openInFinder": "פתיחה ב-Finder",
+  "attachment.openInFinderNamed": "פתיחת {name} ב-Finder",
   "attachment.preview": "תצוגה מקדימה של {name}",
   "attachment.notFound": "הקובץ לא נמצא",
   "attachment.download": "הורדת {name}",
