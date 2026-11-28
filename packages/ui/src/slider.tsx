@@ -118,7 +118,13 @@ export function SeekSlider(props: SeekSliderProps): JSX.Element {
   };
   const startPointerChange = () => {
     startUserChange();
-    document.addEventListener("pointerup", () => endChange(lastValue), { once: true });
+    const release = () => {
+      document.removeEventListener("pointerup", release, true);
+      document.removeEventListener("pointercancel", release, true);
+      endChange(lastValue);
+    };
+    document.addEventListener("pointerup", release, true);
+    document.addEventListener("pointercancel", release, true);
   };
   let reportedThisTask = false;
   function reportChange(value: number): void {

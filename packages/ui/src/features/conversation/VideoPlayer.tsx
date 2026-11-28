@@ -3,8 +3,9 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, createStore, onCleanup, Show } from "solid-js";
 import { useText } from "../../text";
 import { PlaybackSpeedControl } from "./PlaybackSpeedControl";
+import { startVideoScrub, type VideoScrub } from "./video-scrub";
 
-const SEEK_STEP_SECONDS = 0.5;
+const SEEK_STEP_SECONDS = 1 / 30;
 
 export interface VideoPlayerProps {
   src: string | undefined;
@@ -47,6 +48,7 @@ export function VideoPlayer(props: VideoPlayerProps) {
   let video: HTMLVideoElement | undefined;
   const [videoElement, setVideoElement] = createSignal<HTMLVideoElement>();
   let frame: HTMLDivElement | undefined;
+  let scrub: VideoScrub | null = null;
 
   const clock = (seconds: number) => {
     const whole = Math.max(0, Math.round(seconds));
@@ -123,7 +125,9 @@ export function VideoPlayer(props: VideoPlayerProps) {
               setPlaying(true);
               props.onPlay?.();
             }}
-            onPause={() => setPlaying(false)}
+            onPause={() => {
+              if (!scrub) setPlaying(false);
+            }}
             onEnded={() => setPlaying(false)}
             onWaiting={() => setBuffering(true)}
             onPlaying={() => setBuffering(false)}
@@ -197,17 +201,24 @@ export function VideoPlayer(props: VideoPlayerProps) {
           formatValue={(seconds) =>
             t("chat.voice.positionValue", { elapsed: clock(seconds), duration: clock(length()) })
           }
-          onChange={(seconds) =>
+          onChange={(seconds) => {
             setPlayer((state) => {
               state.dragged = seconds;
-            })
-          }
+            });
+            if (!video) return;
+            scrub ??= startVideoScrub(video);
+            scrub.move(seconds);
+          }}
           onChangeEnd={(seconds) => {
             setPlayer((state) => {
               state.dragged = null;
               state.time = seconds;
             });
-            if (video) video.currentTime = seconds;
+            if (scrub) {
+              const ending = scrub;
+              scrub = null;
+              ending.end(seconds);
+            } else if (video) video.currentTime = seconds;
           }}
         >
           <span
