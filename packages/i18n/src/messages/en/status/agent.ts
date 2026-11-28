@@ -209,6 +209,15 @@ export const messages = defineMessages("status.agent", {
     one: "⏳ The settings change applies when its subagent finishes (at the latest in {minutes} min).",
     other: "⏳ The settings change applies when its {count} subagents finish (at the latest in {minutes} min).",
   },
+  // Fork (#142): a Claude session holds the refresh with no time limit, until its subagents end.
+  "status.agent.refreshWaitsMcpUntilDone": {
+    one: "⏳ The MCP change applies when its background subagent finishes.",
+    other: "⏳ The MCP change applies when its {count} background subagents finish.",
+  },
+  "status.agent.refreshWaitsSettingsUntilDone": {
+    one: "⏳ The settings change applies when its background subagent finishes.",
+    other: "⏳ The settings change applies when its {count} background subagents finish.",
+  },
   "status.agent.importedChatTitle": "Imported chat",
   "status.agent.takeoverLateCompleted":
     "I finished the browser takeover in tab {tabId}. Take a fresh snapshot and continue.",

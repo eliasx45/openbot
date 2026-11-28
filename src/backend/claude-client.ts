@@ -636,7 +636,9 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     scope: () => this.#scope,
     releaseAfterMs: CLAUDE_THREAD_IDLE_RELEASE_MS,
     idleLimit: CLAUDE_IDLE_THREAD_LIMIT,
-    canRelease: (runtime) => runtime.config.persistSession && runtime.backgroundTasks === 0,
+    // Fork (#142): a thread whose background subagent runs is not released either: the close ends it.
+    canRelease: (runtime) =>
+      runtime.config.persistSession && runtime.backgroundTasks === 0 && !runsBackgroundSubagent(runtime),
     snapshot: (runtime) => runtime.config,
     dispose: (runtime) => this.#closeRuntime(runtime),
     reopen: (threadId, config) => this.#startThread(threadId, config, true),
@@ -768,11 +770,25 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     return [...this.#threads.ids()].some((id) => Boolean(this.#threads.get(id)?.backgroundTasks));
   }
 
+  /**
+   * Fork (#142): OpenBot's own record of the session's running background subagents counts too. The
+   * CLI's `background_tasks_changed` did not list a background `Agent` call (28 Nov 2026 18:55): a
+   * refresh for the user's next message closed the process, and the subagent ended with it.
+   */
   holdsBackgroundWork(threadId: string): Effect.Effect<boolean, ProviderClientOperationError> {
     return Effect.sync(() => {
       const thread = this.#threads.get(threadId);
-      return thread !== undefined && (thread.backgroundTasks > 0 || thread.awaitsResultTurn);
+      return (
+        thread !== undefined &&
+        (thread.backgroundTasks > 0 || thread.awaitsResultTurn || runsBackgroundSubagent(thread))
+      );
     });
+  }
+
+  /** Fork (#142): how many background subagents of the session run, for the note of a refresh that waits. */
+  runningBackgroundSubagents(threadId: string): number {
+    const thread = this.#threads.get(threadId);
+    return thread ? runningBackgroundSubagents(thread.subagents).length : 0;
   }
 
   readonly #reportFailedMcpServers = Effect.fnUntraced(function* (
@@ -811,7 +827,11 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
   }
 
   wakesAfterBackgroundWork(threadId: string): Effect.Effect<boolean, ProviderClientOperationError> {
-    return this.holdsBackgroundWork(threadId);
+    // The CLI's own background tasks only, as before #142.
+    return Effect.sync(() => {
+      const thread = this.#threads.get(threadId);
+      return thread !== undefined && (thread.backgroundTasks > 0 || thread.awaitsResultTurn);
+    });
   }
 
   readonly releaseThread = Effect.fn("ClaudeAgentClient.releaseThread")(function* (
@@ -1308,6 +1328,21 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       if (current) {
         if (current.activeTurn) return yield* providerFailure(new Error(sourceText("error.provider.claudeTurnActive")));
         if (threadConfigKey(current.config, false) === threadConfigKey(config, false)) return;
+        // Fork (#142): a restart ends the background work of the process. While some runs, a change of
+        // the instructions alone waits for the next resume after it. Any other change (folder, access,
+        // tools) still restarts at once: the turn must not run with the old access or tools.
+        if (
+          (current.backgroundTasks > 0 || runsBackgroundSubagent(current)) &&
+          threadConfigKey({ ...current.config, developerInstructions: "" }, false) ===
+            threadConfigKey({ ...config, developerInstructions: "" }, false)
+        ) {
+          queryLogger.info("Kept a Claude query with background work; its new instructions apply later.", {
+            threadId,
+            backgroundTasks: current.backgroundTasks,
+            subagents: runningBackgroundSubagents(current.subagents).length,
+          });
+          return;
+        }
         queryLogger.info("Restarting a Claude query.", {
           reason: "configuration-change",
           count: ++this.#queryRestarts,
@@ -3366,6 +3401,11 @@ function readThreadConfig(params: unknown): ThreadConfig {
         : [],
     agentId: mcpAgentParam(params),
   };
+}
+
+/** Fork (#142): OpenBot's record shows a background subagent of the thread still running. */
+function runsBackgroundSubagent(runtime: ThreadRuntime): boolean {
+  return runningBackgroundSubagents(runtime.subagents).length > 0;
 }
 
 function threadConfigKey(config: ThreadConfig, withModel: boolean): string {

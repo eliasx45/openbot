@@ -5062,7 +5062,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #noteRefreshWait(agentId: string, wait: { subagents: number; until: number | null; mcp: boolean }): void {
-    if (wait.until === null || wait.subagents === 0) return;
+    if (wait.subagents === 0) return;
+    // Fork (#142): a Claude session waits for its background subagents with no time limit.
+    if (wait.until === null) {
+      this.#forkLine(
+        agentId,
+        wait.mcp
+          ? sourceText("status.agent.refreshWaitsMcpUntilDone", { count: wait.subagents })
+          : sourceText("status.agent.refreshWaitsSettingsUntilDone", { count: wait.subagents }),
+      );
+      return;
+    }
     const params = { count: wait.subagents, minutes: Math.max(1, Math.round((wait.until - Date.now()) / 60_000)) };
     this.#forkLine(
       agentId,

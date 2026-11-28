@@ -69,7 +69,7 @@ const { ProviderAccountStore } = await import("../src/backend/agent/provider-acc
 /**
  * The stand-in for the Claude CLI. "bg-start <n>" starts a background subagent "agent-bg-<n>" that
  * never ends by itself ("bg-quiet bg-start <n>": a CLI that does not report it in its background
- * level, so a tool refresh closes the process); "fg-start" starts a foreground one and leaves the turn running. Every other
+ * level; fork #142: a refresh still waits for it); "fg-start" starts a foreground one and leaves the turn running. Every other
  * message ends its turn with "Done.". It logs each start and each user message.
  */
 const STAND_IN_CLAUDE = `#!${process.execPath}
@@ -194,6 +194,8 @@ class ClaudeStandIn extends EventEmitter<ClientEvents> implements AgentClient {
   canReleaseProcess = () => this.#real.canReleaseProcess();
 
   holdsBackgroundWork = (externalThreadId: string) => this.#real.holdsBackgroundWork(externalThreadId);
+
+  runningBackgroundSubagents = (externalThreadId: string) => this.#real.runningBackgroundSubagents(externalThreadId);
 
   endBackgroundWork = () => this.#real.endBackgroundWork();
 
@@ -462,6 +464,25 @@ async function startBackground(profile: Profile, agentId: string, n: number, qui
 
 const crash = (sessionId: string) => process.kill(processOf(sessionId), "SIGKILL");
 
+/** OpenBot stops the session's turn itself (#83); the CLI ends its background subagents with it. */
+async function appStop(sessionId: string): Promise<void> {
+  let client: ClaudeStandIn | undefined;
+  for (const candidate of clients)
+    if (
+      candidate.running &&
+      (await Effect.runPromise(Effect.orElseSucceed(candidate.holdsBackgroundWork(sessionId), () => false)))
+    )
+      client = candidate;
+  assert.ok(client, "A client runs the session with its background subagent.");
+  await Effect.runPromise(
+    client.request(
+      "turn/interrupt",
+      { threadId: sessionId, turnId: "turn-app-stop", forkAppStop: true },
+      (value) => value,
+    ),
+  );
+}
+
 /** The subagent writes its final answer, as Claude does when it ends its work. */
 function finishSubagent(sessionId: string, n: number, answer: string): void {
   const path = readdirSync(claudeProjects)
@@ -522,20 +543,54 @@ try {
     assert.equal(details.wakes, 0, "No wake after Cancel.");
   });
 
+  // Fork (#142): the user's message that comes before the wake carries the stop note itself.
   await runCase("user-writes-first", async (profile, details) => {
     const agent = await createAgent(profile.agents, "Writer lead");
     const { threadId, sessionId } = await startBackground(profile, agent.id, 3);
     crash(sessionId);
     await waitFor("the wait", () => profile.agents.listWaits(agent.id).waits[0]);
     await sendTurn(profile.agents, agent.id, "user-after-stop");
-    const line = await waitFor("the not-continued line", () =>
-      lines(profile, threadId).find((text) => text.includes("a new message came first")),
+    const prompt = await waitFor("the message with the stop note", () =>
+      entries<{ sessionId: string; text: string }>(claudeMessages).find(
+        (one) => one.sessionId === sessionId && one.text.includes("user-after-stop"),
+      ),
     );
-    details.line = line;
+    details.wake = prompt.text.slice(prompt.text.indexOf("[OpenBot"), prompt.text.indexOf("[OpenBot") + 600);
+    assert.match(prompt.text, /\[OpenBot: 🔄 stop note\]/u, "The message tells the agent about the stop.");
+    assert.match(prompt.text, /their Claude process crashed/u);
+    assert.match(prompt.text, /SendMessage/u, "It says to continue the subagent with SendMessage.");
     details.reason = liveNotes()[0]?.reason ?? null;
+    assert.equal(details.reason, "handed over to the next message");
     details.wakes = wakes(sessionId, "agent-bg-3").length;
     assert.equal(details.wakes, 0, "The message runs instead of the wake.");
     assert.equal(profile.agents.listWaits(agent.id).waits.length, 0, "The wait is closed.");
+    assert.ok(!lines(profile, threadId).some((text) => text.includes("a new message came first")), "No such line.");
+  });
+
+  // Fork (#142): 28 Nov 2026 18:55, a refresh for the user's next message closed the process of a
+  // background subagent that the CLI did not report as background work. It waits for it now.
+  await runCase("quiet-refresh-waits", async (profile, details) => {
+    const agent = await createAgent(profile.agents, "Quiet lead");
+    const { threadId, sessionId } = await startBackground(profile, agent.id, 10, true);
+    const pid = processOf(sessionId);
+    await runCauseEffect(profile.agents.refreshAllAgentRuntimes());
+    await sendTurn(profile.agents, agent.id, "after-refresh");
+    details.line = await waitFor("the refresh-waits line", () =>
+      lines(profile, threadId).find((text) => text.includes("applies when its background subagent finishes")),
+    );
+    await new Promise((done) => setTimeout(done, GRACE_MS * 2));
+    process.kill(pid, 0);
+    assert.equal(processOf(sessionId), pid, "The same process runs the session.");
+    details.liveNotes = liveNotes().length;
+    assert.equal(details.liveNotes, 0, "Nothing stopped.");
+    details.subagentStatus =
+      profile
+        .sqlite()
+        .prepare("SELECT message_json FROM projection_thread_messages WHERE thread_id = ? AND item_type = 'subagents'")
+        .all(threadId)
+        .flatMap((one) => JSON.parse(String(one.message_json)).subagents ?? [])
+        .find((subagent: { title: string }) => subagent.title === "Background work 10")?.status ?? null;
+    assert.equal(details.subagentStatus, "running");
   });
 
   await runCase("context-reset", async (profile, details) => {
@@ -574,11 +629,11 @@ try {
     const woken: number[] = [];
     let threadId = "";
     for (let n = 11; n <= 14; n += 1) {
-      // A tool refresh closes the process (its CLI reports no background level): a crash loop would
-      // also make the provider wait before it starts again.
+      // OpenBot stops the turn itself (#83), which ends the subagents: a crash loop would make the
+      // provider wait before it starts again, and a refresh waits for them (#142).
       const started = await startBackground(profile, agent.id, n, true);
       threadId = started.threadId;
-      await runCauseEffect(profile.agents.refreshAllAgentRuntimes());
+      await appStop(started.sessionId);
       if (n < 14) {
         await waitFor(`the wake ${n}`, () => wakes(started.sessionId, `agent-bg-${n}`)[0], 30_000).catch((error) => {
           details.notes = liveNotes().map((note) => ({ key: note.key, state: note.state, reason: note.reason }));
@@ -718,7 +773,7 @@ try {
         .find((subagent: { title: string }) => subagent.title === "Background work 9")?.status ?? null;
   });
 
-  report.passed = report.cases.length === 11 && report.cases.every((entry) => entry.passed);
+  report.passed = report.cases.length === 12 && report.cases.every((entry) => entry.passed);
 } finally {
   mkdirSync(OUT, { recursive: true });
   writeFileSync(join(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);

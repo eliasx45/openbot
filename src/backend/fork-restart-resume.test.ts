@@ -273,6 +273,58 @@ describe("ForkRestartResume.handOverNote", () => {
     second.dispose();
   });
 
+  // Fork (#142): 28 Nov 2026 18:56, the refresh for the user's message closed the Claude process; the
+  // wake then skipped with "a new message came first", though that message was the stop's own cause.
+  const stopped = (resume: ForkRestartResume) =>
+    resume.captureStopped({
+      agentId,
+      threadId,
+      externalSessionId: "session-1",
+      turnId: "turn-1",
+      cause: "closed",
+      subagents: [{ id: "toolu_1", title: "Fork #142 hold", providerAgentId: "a8d31d88f5a7d0d48" }],
+    });
+
+  it("a process stop goes to the user's message that caused it, with no 'came first' line (fork #142)", () => {
+    const resume = new ForkRestartResume({ databasePath: "relative.db", hooks: hooks({ isRunning: () => true }) });
+    resume.start();
+    starting = ["delivery-user"];
+    const linesBefore = lines.length;
+    stopped(resume);
+    expect(resume.entries()[0]?.state).toBe("pending");
+    // The batch's turn starts after the stop, and its prompt is built then.
+    resume.turnStarted(agentId, threadId);
+    const input = { agentId, deliveryId: "delivery-user", typed: "next message" };
+    const text = resume.handOverNote(input);
+    expect(text?.startsWith("[OpenBot: 🔄 stop note] At ")).toBe(true);
+    expect(text).toContain(
+      "your background subagents were stopped: OpenBot closed their Claude process (a settings, account or tool change) while OpenBot kept running",
+    );
+    expect(text).toContain("a8d31d88f5a7d0d48 — Fork #142 hold");
+    expect(text).toContain('SendMessage to its agent ID ("You were interrupted by a process stop;');
+    expect(text).not.toContain("restart");
+    expect(resume.entries()[0]?.state).toBe("skipped");
+    expect(resume.entries()[0]?.reason).toBe("handed over to the next message");
+    expect(closed).toContain("wait-1");
+    expect(lines.slice(linesBefore).filter((line) => line.includes("came first"))).toEqual([]);
+    expect(resume.handOverNote(input)).toBe(text);
+    expect(resume.handOverNote({ ...input, deliveryId: "delivery-next" })).toBeNull();
+    resume.dispose();
+  });
+
+  it("a Claude process stop is not handed over to a message in another session", () => {
+    const resume = new ForkRestartResume({
+      databasePath: "relative.db",
+      hooks: hooks({ isRunning: () => true, session: () => ({ externalSessionId: "session-2" }) }),
+    });
+    resume.start();
+    starting = ["delivery-user"];
+    stopped(resume);
+    expect(resume.handOverNote({ agentId, deliveryId: "delivery-user", typed: "next" })).toBeNull();
+    expect(resume.entries()[0]?.state).toBe("pending");
+    resume.dispose();
+  });
+
   it("a note of a routine run is not handed over", () => {
     const resume = new ForkRestartResume({
       databasePath: "relative.db",

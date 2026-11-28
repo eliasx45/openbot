@@ -25,8 +25,9 @@
  * runs, when a Claude process ends with background subagents still working (a crash, or a close for a
  * settings, account or tool change). `captureStopped` notes it at once (`trigger` "process"). Then the
  * same wait, skips and wake follow, with these extra rules: the wake runs only in the provider session
- * the subagents ran in (`SendMessage` finds them only there); a new message in the chat since the stop,
- * a session that changed, or more than `LIVE_WAKES_PER_HOUR` wakes of the agent in an hour gives a
+ * the subagents ran in (`SendMessage` finds them only there); a new message of the user before the
+ * wake gets the note instead (`handOverNote`, #142); a new message that could not take the note, a
+ * session that changed, or more than `LIVE_WAKES_PER_HOUR` wakes of the agent in an hour gives a
  * line that says the subagent was not continued, so the user knows.
  */
 
@@ -674,27 +675,42 @@ export class ForkRestartResume {
    * stayed stopped. Gives the note to put before the user's message, once per note: the wait closes,
    * and the note is not woken any more. The same delivery asking again (its prompt rebuilt) gets the
    * same note. Null for a slash command (the provider runs it only at the start of the prompt), a task
-   * or channel thread, a note of a process stop (it has its own line), or nothing to tell.
+   * or channel thread, or nothing to tell.
+   *
+   * Fork (#142): a process stop whose wake waits is handed over too. The user's message that started
+   * the turn was often the stop's own cause (a refresh closes the process just before its turn), so the
+   * wake skipped with "a new message came first" and the agent never learned. A Claude note goes only to
+   * the session the subagents ran in, as the wake does (`SendMessage` finds them only there).
    */
   handOverNote(input: { agentId: string; deliveryId: string; typed: string }): string | null {
     if (!this.enabled() || /^\/[\w:-]+(?=$|\s)/u.test(input.typed.trim())) return null;
     const agent = this.#hooks.agent(input.agentId);
     if (!agent?.threadId) return null;
+    const threadId = agent.threadId;
+    const sameSession = (entry: RestartResumeEntry) =>
+      entry.trigger !== "process" ||
+      agent.provider !== "claude" ||
+      this.#hooks.session(input.agentId, threadId)?.externalSessionId === entry.externalSessionId;
     const notes = this.#state.entries.filter(
       (entry) =>
         entry.agentId === input.agentId &&
-        entry.threadId === agent.threadId &&
-        entry.trigger !== "process" &&
+        entry.threadId === threadId &&
         (entry.handedTo === input.deliveryId ||
           (entry.handedTo === undefined &&
-            (entry.state === "pending" || (entry.state === "skipped" && this.#handOver.has(entry.key))))),
+            (entry.state === "pending" ||
+              (entry.state === "skipped" && entry.trigger !== "process" && this.#handOver.has(entry.key))) &&
+            sameSession(entry))),
     );
     if (notes.length === 0) return null;
     // Only a message of the agent's own chat: not a task thread, a channel or a messaging chat.
     if (!this.#hooks.unresolvedOwnDeliveries(input.agentId).some((delivery) => delivery.id === input.deliveryId))
       return null;
     for (const entry of notes) {
-      if (entry.state === "pending") this.#skip(entry, "another turn started since the restart");
+      if (entry.state === "pending")
+        this.#skip(
+          entry,
+          entry.trigger === "process" ? "handed over to the next message" : "another turn started since the restart",
+        );
       this.#handOver.delete(entry.key);
       entry.handedTo = input.deliveryId;
     }
@@ -702,6 +718,7 @@ export class ForkRestartResume {
     return restartHandOverText({
       notes: notes.map((entry) => ({
         kind: entry.kind,
+        ...(entry.trigger === "process" ? { trigger: entry.trigger, cause: entry.cause ?? "closed" } : {}),
         interruptedAt: entry.interruptedAt,
         subagents: entry.subagents,
         requestText: entry.requestText,
@@ -946,7 +963,9 @@ const HAND_OVER_REQUEST_LIMIT = 1_000;
  * leaves the order to the agent: the user's message first, then the stopped work if it is still wanted.
  */
 export function restartHandOverText(input: {
-  notes: ReadonlyArray<Pick<RestartResumeEntry, "kind" | "interruptedAt" | "subagents" | "requestText" | "steered">>;
+  notes: ReadonlyArray<
+    Pick<RestartResumeEntry, "kind" | "interruptedAt" | "subagents" | "requestText" | "steered" | "trigger" | "cause">
+  >;
   timezone: string | undefined;
   provider: string;
 }): string {
@@ -970,13 +989,25 @@ export function restartHandOverText(input: {
   const name = (subagent: RestartResumeSubagent) =>
     `${subagent.providerAgentId ?? (claude ? "(agent ID unknown: see your Agent call)" : "(conversation ID unknown)")} — ${subagent.title || "(no description)"}`;
   const request = input.notes.map((note) => note.requestText).find((text) => text.trim() !== "") ?? "";
+  // Fork (#142): only stops of the provider process while OpenBot ran, not a restart.
+  const process = input.notes.length > 0 && input.notes.every((note) => note.trigger === "process");
+  const cause = input.notes.find((note) => note.trigger === "process")?.cause ?? "closed";
+  const processName = providerName(input.provider);
+  const stopped =
+    cause === "interrupted"
+      ? "OpenBot ended your turn by itself (not the user), and the CLI ends background subagents with the turn"
+      : cause === "crashed"
+        ? `their ${processName} process crashed while OpenBot kept running`
+        : `OpenBot closed their ${processName} process (a settings, account or tool change) while OpenBot kept running`;
   return [
-    `[OpenBot: 🔄 restart note] At ${at} an OpenBot restart stopped your work: ${what.join("; ") || "your last turn was interrupted"}. This note is from OpenBot, not from the user. The user wrote the message below before you were resumed, so it runs now instead of the automatic resume.`,
+    process
+      ? `[OpenBot: 🔄 stop note] At ${at} your background subagents were stopped: ${stopped}. This note is from OpenBot, not from the user. The user's message below runs now instead of the automatic continue.`
+      : `[OpenBot: 🔄 restart note] At ${at} an OpenBot restart stopped your work: ${what.join("; ") || "your last turn was interrupted"}. This note is from OpenBot, not from the user. The user wrote the message below before you were resumed, so it runs now instead of the automatic resume.`,
     subagents.length > 0 ? `These subagents were stopped mid-task: ${subagents.map(name).join("; ")}.` : null,
     "Answer the user's message first. Then, unless that message replaces or cancels the stopped work, continue it: check what already happened (files, git, messages already sent), never repeat sends, posts, payments or other outward actions.",
     subagents.length > 0
       ? claude
-        ? 'Continue each stopped subagent with SendMessage to its agent ID ("You were interrupted by a restart; check what\'s done and continue") — do NOT launch it again from scratch. Its result comes back to you as before.'
+        ? `Continue each stopped subagent with SendMessage to its agent ID ("You were interrupted by ${process ? "a process stop" : "a restart"}; check what's done and continue") — do NOT launch it again from scratch. Its result comes back to you as before.`
         : "A stopped subagent does not report back and cannot be continued: check what it already did, then start a new subagent with invoke_subagent only for the work that is left."
       : null,
     request ? "The request that was stopped:" : null,
