@@ -1050,6 +1050,13 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
           "True, the default, for a request, question or delegated task: OpenBot sends the recipient's result back. False for information that the recipient must not answer, such as a status or your own reply to a task; it ends the exchange.",
         )
         .optional(),
+      // Fork (docs/fork/FEATURES.md #141): steer into the recipient's running turn, or wait in its queue.
+      deliver: z
+        .enum(["steer", "queue"])
+        .describe(
+          "If the recipient is busy: steer reaches it at its next tool step (default for a request or a reply to one); queue waits for its next turn (default with expectsReply false, such as a status).",
+        )
+        .optional(),
       // Fork (docs/fork/FEATURES.md #134): the structured status of a teammate's report.
       status: z
         .enum(TEAM_REPORT_STATUSES)

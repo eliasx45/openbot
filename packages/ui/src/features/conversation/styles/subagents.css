@@ -452,24 +452,73 @@
 
 /*
  * Fork: the live-work bar. It lists every piece of work of the chat (all subagents of all members,
- * the plans that run), opens downward as one card, and names who works.
+ * the plans that run) and names who works. Fork (FEATURES.md 141): it sits right above the composer as a row of
+ * pills (a summary pill, then one per running subagent); the summary pill opens the tree upward.
  */
-.live-work-panel {
-  position: absolute;
-  top: var(--openbot-space-1);
-  inset-inline-start: 0;
-  width: var(--message-wide-bubble-width);
-  border: 1px solid var(--openbot-border);
-  border-radius: var(--openbot-radius-card);
-  background: var(--openbot-bg-canvas);
-  box-shadow: var(--openbot-shadow-md);
+.subagents-dock.live-work-dock {
+  height: auto;
 }
 
-.live-work-dock .live-work-panel .live-work-bar {
+.live-work-panel {
+  position: relative;
+  width: var(--message-wide-bubble-width);
+  max-width: 100%;
+}
+
+.live-work-pills {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--openbot-space-1-5);
+  padding-block: var(--openbot-space-1);
+}
+
+.live-work-dock .live-work-panel .live-work-pill {
   position: static;
-  width: 100%;
-  border: 0;
-  background: transparent;
+  display: inline-flex;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  align-items: center;
+  gap: var(--openbot-space-1-5);
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-canvas);
+  padding: 2px var(--openbot-space-2);
+  color: inherit;
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-regular);
+  line-height: var(--openbot-leading-sm);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.live-work-dock .live-work-panel .live-work-pill:hover {
+  border-color: var(--openbot-border-strong);
+  background: var(--openbot-hover);
+}
+
+.live-work-pill .subagents-status {
+  height: auto;
+}
+
+.live-work-pill-title {
+  min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-work-pill-dot {
+  color: var(--openbot-text-muted);
+}
+
+.live-work-pill .subagents-elapsed {
+  font-size: inherit;
 }
 
 .live-work-names {
@@ -496,16 +545,22 @@
   }
 }
 
-.live-work-panel[data-open] .live-work-chevron {
+.live-work-chevron.subagents-dock-chevron {
   rotate: -90deg;
 }
 
+.live-work-panel[data-open] .live-work-chevron {
+  rotate: 90deg;
+}
+
 .live-work-list {
+  position: absolute;
+  bottom: calc(100% + var(--openbot-space-1));
+  inset-inline-start: 0;
   width: 100%;
   max-height: min(50vh, 420px);
   overflow-y: auto;
-  border-top: 1px solid var(--openbot-border);
-  border-radius: 0;
+  box-shadow: var(--openbot-shadow-md);
 }
 
 .live-work-agent {

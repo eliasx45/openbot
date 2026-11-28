@@ -1,6 +1,11 @@
 import { type AgentSummary, DEFAULT_AGENT_DEFAULTS } from "@openbot/contracts/ipc";
 import { describe, expect, it } from "vitest";
-import { type DeveloperInstructionOptions, developerInstructions } from "./developer-instructions";
+import {
+  type DeveloperInstructionOptions,
+  developerInstructions,
+  FORK_DELEGATION_RULE,
+  steerNote,
+} from "./developer-instructions";
 
 // Fork #88: what an agent with Computer Use is told about the user's own Chrome profile.
 
@@ -68,5 +73,35 @@ describe("instructions for the user's own Chrome profile", () => {
       { computerUseChromeProfile: true },
     );
     expect(text).not.toContain("existing_profile");
+  });
+});
+
+// Fork #141: fleet-wide delegation rules and the steer wrapper.
+describe("fleet-wide delegation rules", () => {
+  it("gives every agent the fast-reply carve-out, background delegation and worktree rules", () => {
+    for (const provider of ["claude", "codex", "grok"] as const) {
+      const text = developerInstructions(
+        { ...agent, provider },
+        "/tmp/shared",
+        [],
+        "/tmp/automation",
+        DEFAULT_AGENT_DEFAULTS,
+        {},
+      );
+      expect(text).toContain(FORK_DELEGATION_RULE);
+    }
+    expect(FORK_DELEGATION_RULE).toContain("under 15 seconds");
+    expect(FORK_DELEGATION_RULE).toContain("background subagent");
+    expect(FORK_DELEGATION_RULE).toContain("own worktree");
+    expect(FORK_DELEGATION_RULE).toContain("restart the app once");
+  });
+
+  it("sends an independent new task from a steer to one subagent and keeps the current work", () => {
+    const note = steerNote("user");
+    expect(note.startsWith("<openbot_steer>\nThe user sent the next message")).toBe(true);
+    expect(note).toContain("forward it to that subagent");
+    expect(note).toContain("start one background subagent");
+    expect(note).toContain("continue the current work");
+    expect(note.endsWith("</openbot_steer>")).toBe(true);
   });
 });

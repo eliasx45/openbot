@@ -95,6 +95,7 @@ import type { ProviderSession } from "../database/provider-sessions";
 import { forkHub } from "../fork-hub";
 import { FORK_SEND_DEDUPE_MS, forkDuplicateSendResult, forkSendKey } from "../fork-never-lose";
 // Fork (docs/fork/FEATURES.md #134): the team board and the status of a report.
+import { forkSendDeliver, isSendDeliver } from "../fork-send-deliver";
 import { reportFields, TEAM_BOARD_TOOL, teamBoardHours, teamBoardToolResult } from "../fork-team-board";
 import { SEND_VOICE_NOTE_TOOL } from "../fork-voice-notes";
 import type { MailboxStore } from "../mailbox-store";
@@ -3736,6 +3737,11 @@ export class OpenBotToolRouter {
       if (expectsReply !== undefined && typeof expectsReply !== "boolean") {
         throw new Error("expectsReply must be a boolean.");
       }
+      // Fork (docs/fork/FEATURES.md #141): steer into the recipient's running turn, or wait in its queue.
+      const deliverArgument = params.arguments.deliver ?? undefined;
+      if (deliverArgument !== undefined && !isSendDeliver(deliverArgument)) {
+        throw new Error('deliver must be "steer" or "queue".');
+      }
       // Fork (docs/fork/FEATURES.md #134): the status (and next step) of a teammate's report.
       const report = reportFields({ status: params.arguments.status, next: params.arguments.next });
       // Fork (docs/fork/FEATURES.md #136, GAPS R2-5): a repeated hand-off is not sent again.
@@ -3864,10 +3870,19 @@ export class OpenBotToolRouter {
         })
         .pipe(toToolOperationFailed);
       if (teamPlan && "meta" in teamPlan) teamGuards?.recordSend(receipt.messageId, teamPlan); // Fork (docs/fork/FEATURES.md #135).
+      const deliver = forkSendDeliver({
+        deliver: deliverArgument,
+        expectsReply,
+        replyTo: replyTo || null,
+        status: report?.status ?? null,
+      });
       const deliveries = yield* Effect.forEach(
         receipt.deliveries,
         (delivery) =>
-          this.#hooks.steerAgentMessage(delivery.recipientAgentId, delivery.id).pipe(
+          (deliver === "queue"
+            ? Effect.succeed<SendSteer>("sender-queues")
+            : this.#hooks.steerAgentMessage(delivery.recipientAgentId, delivery.id)
+          ).pipe(
             Effect.map((steer) => {
               this.#mailboxSync.emitQueue(delivery.recipientAgentId);
               this.#drain.scheduleDrain(delivery.recipientAgentId);
@@ -3900,18 +3915,26 @@ function attachedIds(response: OpenBotToolResponse): string[] | null {
   }
 }
 
+/** Fork (#141): "sender-queues" is a send with deliver "queue": it waits for the recipient's next turn. */
+type SendSteer = AgentMessageSteer | "sender-queues";
+
 type SentDelivery = QueuedMessageReceipt["deliveries"][number] & {
   outcome?: "steered" | "queued";
-  queuedBecause?: Exclude<AgentMessageSteer, "steered" | null>;
+  queuedBecause?: Exclude<SendSteer, "steered" | null>;
   note?: string;
 };
 
 const RECIPIENT_QUEUES_NOTE =
   "The recipient's While working setting is Queue, so the message waits for its next turn. The user can set it to Steer.";
 
-function sentDelivery(delivery: QueuedMessageReceipt["deliveries"][number], steer: AgentMessageSteer): SentDelivery {
+const SENDER_QUEUES_NOTE =
+  'Sent with deliver "queue": the message waits for the recipient\'s next turn. Send with deliver "steer" to reach its running turn.';
+
+function sentDelivery(delivery: QueuedMessageReceipt["deliveries"][number], steer: SendSteer): SentDelivery {
   if (steer === "steered") return { ...delivery, status: "running", position: null, outcome: "steered" };
   if (delivery.status !== "queued") return delivery;
+  if (steer === "sender-queues")
+    return { ...delivery, outcome: "queued", queuedBecause: steer, note: SENDER_QUEUES_NOTE };
   if (steer === "recipient-queues")
     return { ...delivery, outcome: "queued", queuedBecause: steer, note: RECIPIENT_QUEUES_NOTE };
   return { ...delivery, outcome: "queued", ...(steer ? { queuedBecause: steer } : {}) };

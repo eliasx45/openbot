@@ -4,6 +4,8 @@
  * with its own plan and, under it, every subagent it started, each with its own task list. A click
  * opens the tree; a subagent row opens its steps on the side, a plan row scrolls to the plan. A click
  * on an agent's name in the chat's working line opens the tree at that agent (`focusLiveWork`).
+ * Fork #141: the bar sits above the composer as a row of pills: one summary pill that opens the tree
+ * upward, then one pill per running subagent ("Video slider · 2m") that opens its thread on the side.
  */
 
 import type { ConversationSubagent } from "@openbot/contracts/ipc";
@@ -44,6 +46,9 @@ interface AgentWork {
   plan: PlanWork | undefined;
   subagents: SubagentWork[];
 }
+
+/** Fork #141: the most subagent pills above the composer; the summary pill's tree lists them all. */
+const MAX_SUBAGENT_PILLS = 4;
 
 /** A click on a name in the working line: the bar opens at that agent. */
 const [focus, setFocus] = createSignal<{ agentId: string; at: number }>();
@@ -94,13 +99,6 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
   const now = createClock(() => subagents().length > 0);
   const workCount = () => subagents().length + groups().filter((entry) => entry.plan).length;
   const names = createMemo(() => groups().map((entry) => props.agentName(entry.agentId)));
-  const newest = () => subagents().at(-1);
-  const elapsed = () => {
-    const starts = subagents()
-      .map((item) => Date.parse(item.subagent.startedAt))
-      .filter(Number.isFinite);
-    return starts.length ? duration(now() - Math.min(...starts)) : "";
-  };
 
   createEffect(focus, (request) => {
     if (!request || !groups().some((entry) => entry.agentId === request.agentId)) return;
@@ -119,41 +117,6 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
     <div class="subagents-dock live-work-dock">
       <Show when={props.items.length > 0}>
         <div class="live-work-panel" data-open={open() ? "true" : undefined}>
-          <Button
-            type="button"
-            variant="ghost"
-            class="subagents-dock-bar live-work-bar no-drag"
-            aria-expanded={open() ? "true" : "false"}
-            aria-controls={open() ? listId : undefined}
-            onClick={() => setOpen(!open())}
-          >
-            <span class="live-work-pulse" aria-hidden="true" />
-            <Show when={workCount() > 0}>
-              <span class="subagents-group-title">{t("chat.liveWork.title", { count: workCount() })}</span>
-            </Show>
-            <Show when={waiting().length > 0}>
-              <Badge class="live-work-waiting-badge">{t("chat.liveWork.waiting", { count: waiting().length })}</Badge>
-            </Show>
-            <span class="live-work-names">{format.list(names())}</span>
-            <span class="subagents-dock-live">
-              <Show when={newest()}>
-                {(found) => (
-                  <Show
-                    when={subagentPlanProgress(found().subagent)?.current}
-                    fallback={<LiveLine subagent={found().subagent} />}
-                  >
-                    {(current) => (
-                      <span class="subagents-live">
-                        <span class="subagents-live-text agent-activity-label">{current()}</span>
-                      </span>
-                    )}
-                  </Show>
-                )}
-              </Show>
-            </span>
-            <span class="subagents-elapsed">{elapsed()}</span>
-            <ChevronRight class="subagents-dock-chevron live-work-chevron" aria-hidden="true" />
-          </Button>
           <Show when={open()}>
             <ul id={listId} ref={(element) => (list = element)} class="subagents-list live-work-list">
               <For each={waiting()} keyed={(item) => item.key}>
@@ -256,6 +219,46 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
               </For>
             </ul>
           </Show>
+          <div class="live-work-pills">
+            <Button
+              type="button"
+              variant="ghost"
+              class="subagents-dock-bar live-work-bar live-work-pill no-drag"
+              aria-expanded={open() ? "true" : "false"}
+              aria-controls={open() ? listId : undefined}
+              onClick={() => setOpen(!open())}
+            >
+              <span class="live-work-pulse" aria-hidden="true" />
+              <Show when={workCount() > 0}>
+                <span class="subagents-group-title">{t("chat.liveWork.title", { count: workCount() })}</span>
+              </Show>
+              <Show when={waiting().length > 0}>
+                <Badge class="live-work-waiting-badge">{t("chat.liveWork.waiting", { count: waiting().length })}</Badge>
+              </Show>
+              <Show when={groups().length > 1}>
+                <span class="live-work-names">{format.list(names())}</span>
+              </Show>
+              <ChevronRight class="subagents-dock-chevron live-work-chevron" aria-hidden="true" />
+            </Button>
+            <For each={subagents().slice(0, MAX_SUBAGENT_PILLS)} keyed={(item) => item.key}>
+              {(item) => (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="live-work-pill live-work-subagent-pill no-drag"
+                  title={item().subagent.title}
+                  onClick={() => props.onOpenSubagent(item().subagent.id)}
+                >
+                  <SubagentStatus status={item().subagent.status} />
+                  <span class="live-work-pill-title">{item().subagent.title}</span>
+                  <span class="live-work-pill-dot" aria-hidden="true">
+                    ·
+                  </span>
+                  <span class="subagents-elapsed">{duration(elapsedMs(item().subagent, now()))}</span>
+                </Button>
+              )}
+            </For>
+          </div>
         </div>
       </Show>
     </div>

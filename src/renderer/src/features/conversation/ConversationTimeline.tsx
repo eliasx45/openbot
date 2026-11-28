@@ -819,17 +819,6 @@ export function ConversationTimeline() {
         />
       </Show>
 
-      <LiveWorkDock
-        items={subagentDock.items()}
-        agentName={(id) =>
-          (id ? props.agents.find((agent) => agent.id === id)?.name : props.agent?.name) ??
-          t("chat.message.agentFallback")
-        }
-        onOpenSubagent={toggleSubagentPanel}
-        onReveal={(cardId) => void revealCard(cardId)}
-        modelNames={subagentModels()}
-      />
-
       <div
         class={["conversation-scroll", scrollFades.classes(), { "conversation-covered": sideThreadOpen() }]}
         inert={sideThreadOpen()}
@@ -1849,6 +1838,17 @@ export function ConversationTimeline() {
           </div>
         </Show>
       </div>
+      {/* Fork (docs/fork/FEATURES.md #141): the live work sits right above the composer, as pills. */}
+      <LiveWorkDock
+        items={subagentDock.items()}
+        agentName={(id) =>
+          (id ? props.agents.find((agent) => agent.id === id)?.name : props.agent?.name) ??
+          t("chat.message.agentFallback")
+        }
+        onOpenSubagent={toggleSubagentPanel}
+        onReveal={(cardId) => void revealCard(cardId)}
+        modelNames={subagentModels()}
+      />
       <DeleteMessageDialog
         messageId={deleteTargetId()}
         onDelete={deleteMessage}

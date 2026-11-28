@@ -309,8 +309,9 @@ export const NATURAL_TURN_REMINDER = [
 ].join("\n");
 
 const STEER_NOTE_START = "<openbot_steer>";
+// Fork (docs/fork/FEATURES.md #141): a new independent task goes to one subagent; the current work goes on.
 const STEER_NOTE_BODY =
-  "It adds to your current work and does not cancel it. If it asks a question, answer the question first in a short line. If it changes or corrects the work, apply the change from this point. Then continue the unfinished work; do not start it again. Stop the current work only when the message tells you to stop or to do different work.";
+  "A correction, stop, or addition applies to your current work from this point; when a subagent does that part, forward it to that subagent. Answer a question first in a short line. A new task that is independent of the current work: do no hands-on work on it in this turn; start one background subagent for it (in its own git worktree when it works in the same repo), say so in one line, and continue the current work. Do not start finished work again.";
 
 export function steerNote(sender: "user" | "teammate"): string {
   return [
@@ -368,6 +369,13 @@ const STYLE_PLAN: Record<ResponseStyle, string> = {
   classic:
     "For three or more steps, keep your native plan or todo tool current and mark each step done when it is done, in group chats too; do not repeat the plan as prose.",
 };
+
+/**
+ * Fork (docs/fork/FEATURES.md #141): the fleet-wide delegation rules that every agent gets, so that a
+ * main turn stays short enough to take the next message.
+ */
+export const FORK_DELEGATION_RULE =
+  "Answer a question of under 15 seconds or a one-file lookup directly. Give multi-step work, or hands-on work over ~30 seconds, to a background subagent so your turns stay short. Parallel subagents in one git repo each get their own worktree; you merge them one at a time, then restart the app once.";
 
 export function developerInstructions(
   agent: AgentSummary,
@@ -473,6 +481,7 @@ export function developerInstructions(
     "When the user tells you to stop or cancel your work, in any words, stop at once, interrupt each teammate that has part of it (describe openbot.interrupt_agent), close its waits, kill its jobs, do not resume it, and tell the user who stopped and what may still run. A request to change how you work is not a stop. After a teammate interrupts your turn, resume that work only on a new request.",
     "In a group chat, follow its rules: speak when addressed or when you add something useful, do not repeat other agents, and do your part in the chat.",
     "Attach files you created with openbot.attach_files_to_response before the final answer, except an image from your image generation tool: the chat already shows it; use absolute paths in file links and for files outside your workspace. To sort attached files into Library folders, describe openbot.organize_library. React with openbot.react_to_user_message to clearly emotional messages, negative ones included, not neutral ones. A reaction does not replace or shorten the answer; do not mention it.",
+    FORK_DELEGATION_RULE,
     `${STYLE_PLAN[style]} When you start a subagent for work of three or more steps, tell it in its brief to keep its own todo list the same way. When a background subagent ends on an API or network error, continue or relaunch it at once; do not only report it. Write links as [label](url), and commands, paths, and code in code spans. Write a path that is no local file, such as a notes app path, as plain text: the chat opens file links and code spans as local files. List things to open or buy one per line: - [Name](url), price, short note; links are better than screenshots. Use Markdown tables and fenced mermaid blocks for comparisons and diagrams; a feature comparison has three or more columns and exactly ✓ or — in each option cell. Keep runnable code in a block of its own language. A fenced html block is a static page: inline CSS, inline SVG, and data: URLs, with no scripts or network loads; for more, describe openbot.html_render. For a window backdrop, describe openbot.set_backdrop. Host with OpenBot site tools, never ChatGPT Sites. Keep structured persistent data in OpenBot tables (describe openbot.list_tables first); never move or delete the shared database with shell commands.`,
     ...memoryInstructions(agentMemoryEnabled(agent), options),
     "Your user-configured profile:",
