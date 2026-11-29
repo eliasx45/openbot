@@ -55,11 +55,14 @@ export function createPresence<T>(source: Accessor<T>, options: PresenceOptions 
   let isOpen = initiallyOpen;
   let run = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let frame: number | undefined;
 
   const stopWaiting = () => {
     run += 1;
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
   };
 
   const unmount = (id: number) => {
@@ -79,8 +82,27 @@ export function createPresence<T>(source: Accessor<T>, options: PresenceOptions 
       return;
     }
     target.setAttribute(PRESENCE_ATTRIBUTE, "closed");
-    if (typeof target.getAnimations !== "function") {
+    if (typeof target.getAnimations !== "function" || typeof requestAnimationFrame !== "function") {
       timer = setTimeout(() => unmount(id), options.exitTimeoutMs ?? FALLBACK_EXIT_MS);
+      return;
+    }
+    // Fork (perf F9): read the exit in the next frame, not in this task. `getAnimations()` forces a style
+    // recalc, so many exits in one task forced one each (1.4 s in a search-dialog trace); in the frame, the
+    // first read does the one recalc that the frame needs anyway. The timer unmounts it when no frame comes
+    // (a hidden window).
+    timer = setTimeout(() => unmount(id), FALLBACK_EXIT_MS);
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      if (id !== run) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      waitForExit(id, target);
+    });
+  };
+
+  const waitForExit = (id: number, target: HTMLElement) => {
+    if (!target.isConnected) {
+      unmount(id);
       return;
     }
     const animations = finiteAnimations(target);

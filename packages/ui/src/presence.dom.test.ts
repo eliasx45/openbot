@@ -19,6 +19,8 @@ function fakeAnimation(endTime = 150): FakeAnimation {
     finish = () => resolve(animation);
     cancel = () => reject(new DOMException("cancelled", "AbortError"));
   });
+  // A real Animation's `finished` can reject with no one waiting (Presence reads it a frame later).
+  finished.catch(() => undefined);
   const double = { currentTime: 0, finished, effect: { getComputedTiming: () => ({ endTime }) } };
   // biome-ignore lint/nursery/noUnsafeTypeAssertion: a test double with the Animation members Presence reads.
   const animation = double as unknown as Animation;
@@ -69,6 +71,12 @@ async function settle(): Promise<void> {
   flush();
 }
 
+/** Presence reads the exit animations in the next frame. */
+async function nextFrame(): Promise<void> {
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  await settle();
+}
+
 function stubReducedMotion(reduced: boolean): void {
   vi.stubGlobal(
     "matchMedia",
@@ -92,7 +100,7 @@ describe("Presence", () => {
 
     view.set(false);
     expect(view.panel()?.getAttribute(PRESENCE_ATTRIBUTE)).toBe("closed");
-    await settle();
+    await nextFrame();
     expect(view.panel()).not.toBeNull();
 
     exitAnimation.finish();
@@ -119,18 +127,60 @@ describe("Presence", () => {
     view.dispose();
   });
 
-  it("unmounts at once when nothing animates on exit, or only infinite loops do", async () => {
+  it("unmounts in the next frame when nothing animates on exit, or only infinite loops do", async () => {
     stubReducedMotion(false);
     const none = mount(true, () => []);
     none.set(false);
+    await nextFrame();
     expect(none.panel()).toBeNull();
     none.dispose();
 
     const loop = fakeAnimation(Number.POSITIVE_INFINITY);
     const looping = mount(true, () => [loop.animation]);
     looping.set(false);
+    await nextFrame();
     expect(looping.panel()).toBeNull();
     looping.dispose();
+  });
+
+  it("reads the exit animations once, in the next frame, not in the task that closes", async () => {
+    stubReducedMotion(false);
+    const reads: number[] = [];
+    const view = mount(true, () => {
+      reads.push(performance.now());
+      return [];
+    });
+    view.set(false);
+    expect(reads).toHaveLength(0);
+    expect(view.panel()).not.toBeNull();
+    await nextFrame();
+    expect(reads).toHaveLength(1);
+    expect(view.panel()).toBeNull();
+    view.dispose();
+  });
+
+  it("ten fast toggles leave one open panel, and closing then leaves nothing", async () => {
+    stubReducedMotion(false);
+    const exits: FakeAnimation[] = [];
+    const view = mount(true, () => {
+      const exit = fakeAnimation();
+      exits.push(exit);
+      return [exit.animation];
+    });
+    const first = view.panel();
+    for (let index = 0; index < 10; index += 1) view.set(index % 2 === 1);
+    expect(view.container.children).toHaveLength(1);
+    expect(view.panel()).toBe(first);
+    expect(first?.getAttribute(PRESENCE_ATTRIBUTE)).toBe("open");
+    await nextFrame();
+    expect(exits).toHaveLength(0);
+
+    view.set(false);
+    await nextFrame();
+    for (const exit of exits) exit.finish();
+    await settle();
+    expect(view.container.children).toHaveLength(0);
+    view.dispose();
   });
 
   it("unmounts at once under prefers-reduced-motion", () => {
@@ -148,6 +198,7 @@ describe("Presence", () => {
     const stuck = fakeAnimation(150);
     const view = mount(true, () => [stuck.animation]);
     view.set(false);
+    vi.advanceTimersToNextFrame();
     vi.advanceTimersByTime(200);
     flush();
     expect(view.panel()).not.toBeNull();
@@ -171,7 +222,7 @@ describe("Presence", () => {
     view.dispose();
   });
 
-  it("leaves no timer behind when disposed mid-exit", () => {
+  it("leaves no timer or frame behind when disposed mid-exit", () => {
     vi.useFakeTimers();
     stubReducedMotion(false);
     const view = mount(true, "unsupported", 180);
@@ -180,6 +231,29 @@ describe("Presence", () => {
     view.dispose();
     flush();
     expect(vi.getTimerCount()).toBe(0);
+
+    const waiting = mount(true, () => [fakeAnimation().animation]);
+    waiting.set(false);
+    expect(vi.getTimerCount()).toBe(2);
+    waiting.dispose();
+    flush();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("unmounts after the fallback time when no frame comes (hidden window)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    stubReducedMotion(false);
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const view = mount(true, () => [fakeAnimation().animation]);
+    view.set(false);
+    vi.advanceTimersByTime(MOTION.outSlowMs + 99);
+    flush();
+    expect(view.panel()).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    flush();
+    expect(view.panel()).toBeNull();
+    view.dispose();
   });
 
   it("keeps the last value for the content while it exits", async () => {
@@ -188,6 +262,7 @@ describe("Presence", () => {
     const view = mount<{ name: string } | undefined>({ name: "Ada" }, () => [exitAnimation.animation]);
     view.set(undefined);
     expect(view.control()?.value()).toEqual({ name: "Ada" });
+    await nextFrame();
     exitAnimation.finish();
     await settle();
     expect(view.panel()).toBeNull();

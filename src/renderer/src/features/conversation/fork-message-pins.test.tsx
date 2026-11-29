@@ -61,6 +61,8 @@ describe("pinned messages", () => {
     if (!second) throw new Error("No second pinned entry.");
     fireEvent.click(second);
     expect(onJump).toHaveBeenCalledWith("b");
+    // The list plays its exit before it unmounts (Presence reads the exit in the next frame).
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: "Unpin" })).toHaveLength(0));
     fireEvent.click(screen.getByRole("button", { name: "Pinned messages: 2" }));
     const unpin = await screen.findAllByRole("button", { name: "Unpin" });
     const first = unpin[0];
@@ -70,7 +72,7 @@ describe("pinned messages", () => {
     expect(screen.getByRole("button", { name: "Pinned messages: 2" })).toBeTruthy();
   });
 
-  it("marks a pinned message and drops the mark when it is unpinned", () => {
+  it("marks a pinned message and drops the mark when it is unpinned", async () => {
     const [pinned, setPinned] = createSignal(false);
     render(() => row(pinned));
     expect(screen.queryByRole("img", { name: "Pinned" })).toBeNull();
@@ -79,7 +81,7 @@ describe("pinned messages", () => {
     expect(screen.getByRole("img", { name: "Pinned" })).toBeTruthy();
     setPinned(false);
     flush();
-    expect(screen.queryByRole("img", { name: "Pinned" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("img", { name: "Pinned" })).toBeNull());
   });
 
   it("offers Pin and Unpin in the menu of an agent's reply inside a turn", async () => {

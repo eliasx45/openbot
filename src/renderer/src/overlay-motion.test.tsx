@@ -88,6 +88,9 @@ describe("Dialog exit", () => {
     expect(dialog).toHaveAttribute("data-presence", "open");
     expect(dialogOpen()).toBe(true);
 
+    // Frames run on demand, so the exit (read by Presence in the next frame) ends before the focus
+    // restore (two frames after the close), in every run.
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     fireEvent.keyDown(dialog, { key: "Escape" });
 
     await waitFor(() => expect(dialog).toHaveAttribute("data-presence", "closed"));
@@ -95,8 +98,12 @@ describe("Dialog exit", () => {
     expect(dialog).toHaveAttribute("inert");
     expect(dialogOpen()).toBe(false);
 
+    vi.advanceTimersToNextFrame();
+    expect(exits.length).toBeGreaterThan(0);
     finishExits();
     await waitFor(() => expect(contents()).toHaveLength(0));
+    vi.advanceTimersToNextFrame();
+    vi.useRealTimers();
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 

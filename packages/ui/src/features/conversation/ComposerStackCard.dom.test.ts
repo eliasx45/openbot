@@ -51,7 +51,8 @@ function mount(initial: string | undefined) {
   };
 }
 
-const settle = () => new Promise((done) => setTimeout(done, 0));
+/** Presence reads the exit in the next frame; then its promise settles. */
+const settle = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
 
 describe("ComposerStackCard", () => {
   let cleanup: (() => void) | undefined;
@@ -73,6 +74,8 @@ describe("ComposerStackCard", () => {
     expect(card?.getAttribute("aria-hidden")).toBe("true");
     expect(card?.textContent).toBe("Codex is offline");
 
+    await settle();
+    expect(view.card()).toBe(card);
     exit.finish();
     await settle();
     flush();
