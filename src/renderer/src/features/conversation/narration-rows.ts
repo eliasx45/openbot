@@ -28,6 +28,27 @@ export function narrationRows(thinking: AgentMessage, provider: AgentProviderRef
   return rows;
 }
 
+/**
+ * Fork (docs/fork/FEATURES.md, thread-bugs B2): a thread's rows in the "natural" style, as the main
+ * chat shows them: each progress note of a turn as its own row (so a reply that became a progress
+ * note at the agent's next step stays where it was), the updates after a steer below the steer, and
+ * no reply while it is still being written (`held`).
+ */
+export function naturalThreadRows(
+  messages: readonly AgentMessage[],
+  provider: AgentProviderRef | undefined,
+  held: (message: AgentMessage) => boolean,
+): AgentMessage[] {
+  const turns: AgentMessage[][] = [];
+  const listed = messages.flatMap((message) => {
+    if (message.kind !== "thinking") return [message];
+    const rows = [...narrationRows(message, provider), message];
+    turns.push(rows);
+    return rows;
+  });
+  return placeUpdatesAfterSteers(listed, turns).filter((message) => !held(message));
+}
+
 export function placeTurnRowsByTime(rows: readonly AgentMessage[], turns: readonly AgentMessage[][]): AgentMessage[] {
   const timed = turns.flatMap((turn) => {
     let at = "";

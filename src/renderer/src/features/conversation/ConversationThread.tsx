@@ -31,10 +31,12 @@ import { iphonePhotoAvailable, takeIphonePhoto } from "./iphone-photo";
 import { useThreadMarketplaceSuggestionCard } from "./MarketplaceSuggestionChatCard";
 import { useThreadMcpSignInCard } from "./McpSignInChatCard";
 import { useMessageBackdropAction } from "./message-backdrop";
+import { naturalThreadRows } from "./narration-rows";
 import { useThreadSettingLinkCard } from "./SettingLinkChatCard";
 import { withQuestionContext } from "./stores/scroll-store";
 import { createSubagentDock } from "./subagent-dock";
 import { createTurnSteps } from "./turn-steps";
+import { createTurnStreamHold } from "./turn-stream-hold";
 import { useTurnTrace } from "./turn-trace";
 
 export function ConversationThread() {
@@ -112,7 +114,16 @@ export function ConversationThread() {
     [],
     { key: "id" },
   );
-  const shownMessages = createMemo(() => withQuestionContext(messages, messages, props.prompt?.turnId));
+  // Fork (docs/fork/FEATURES.md, thread-bugs B2): the thread shows the same rows as the main chat in the
+  // natural style, so a reply that becomes a progress note at the agent's next step does not vanish.
+  const streamHeld = createTurnStreamHold(() => props.threads?.open?.activeTurnId);
+  const shownMessages = createMemo(() =>
+    withQuestionContext(
+      props.responseStyle === "natural" ? naturalThreadRows(messages, props.agent?.provider, streamHeld) : messages,
+      messages,
+      props.prompt?.turnId,
+    ),
+  );
   // Fork (docs/fork/FEATURES.md, thread-bugs B1): a thread shows its own running subagents above its
   // composer, as the main chat does; the main chat's dock lists only the main chat's work.
   const subagentDock = createSubagentDock({
@@ -383,6 +394,7 @@ export function ConversationThread() {
             copiedMessageId={copiedMessageId()}
             compactMessageActions={compactMessageActions()}
             bubbleStyle={bubbleStyle()}
+            responseStyle={props.responseStyle}
             onBranch={branch(current().threads)}
             onDeleteMessage={deleteMessage(current().threads)}
             messagePins={threadPins(current().threads.open?.id)}
