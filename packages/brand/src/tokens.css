@@ -336,6 +336,23 @@
   --openbot-loading-indicator-delay: 400ms;
   --openbot-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --openbot-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --openbot-ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Motion foundation: enter with ease-out, exit with ease-in, transform/opacity only.
+     JS mirror: packages/ui/src/motion-tokens.ts. Exit before unmount: packages/ui/src/presence.ts. */
+  --motion-in-fast: 150ms;
+  --motion-in: 200ms;
+  --motion-in-slow: 250ms;
+  --motion-out-fast: 120ms;
+  --motion-out: 150ms;
+  --motion-out-slow: 200ms;
+  --motion-ease-enter: var(--openbot-ease-out);
+  --motion-ease-exit: var(--openbot-ease-in);
+  --motion-ease-move: cubic-bezier(0.32, 0.72, 0, 1);
+  --motion-shift-sm: 4px;
+  --motion-shift: 8px;
+  --motion-scale-from: 0.97;
+
   --openbot-shadow-raised: 0 12px 32px var(--openbot-shadow-popover-ambient);
   --openbot-shadow-card: 0 0 0 transparent;
   --openbot-shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.48);
