@@ -50,7 +50,7 @@ const SHORT_TITLES = ["Audit the render path", "Profile scroll", "Check the imag
 const LONG_TITLES = ["Audit every render path of the chat timeline and write down each layout read", "Profile the scroll handler under a streaming answer with eight code blocks", "Check the image cache for posters that load after the first paint of a chat"];
 const subagentTitles = (input) => {
   const text = (Array.isArray(input) ? input : []).map((part) => (part && part.text) || "").join(" ");
-  const count = Number((/subagents:(d+)/u.exec(text) || [])[1] || "3");
+  const count = Number((/subagents:([0-9]+)/u.exec(text) || [])[1] || "3");
   const titles = /titles:long/u.test(text) ? LONG_TITLES : SHORT_TITLES;
   return Array.from({ length: count }, (_, index) => titles[index % titles.length] + (index >= titles.length ? " " + (index + 1) : ""));
 };
@@ -107,7 +107,7 @@ const stream = (threadId, turnId, input) => {
   const titles = subagentTitles(input);
   const list = steps(threadId, turnId, titles);
   const text = (Array.isArray(input) ? input : []).map((part) => (part && part.text) || "").join(" ");
-  const finishEvery = Number((/finish:(d+)/u.exec(text) || [])[1] || "0");
+  const finishEvery = Number((/finish:([0-9]+)/u.exec(text) || [])[1] || "0");
   if (finishEvery > 0) {
     let next = 0;
     const done = setInterval(() => {

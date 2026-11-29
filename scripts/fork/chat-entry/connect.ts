@@ -80,8 +80,14 @@ export async function agentName(page: Page, agentId: string): Promise<string> {
 }
 
 export async function openAgent(page: Page, agentId: string): Promise<void> {
-  await agentRow(page, await agentName(page, agentId)).click({ force: true, timeout: 60_000 });
+  const name = await agentName(page, agentId);
+  await agentRow(page, name).click({ force: true, timeout: 60_000 });
   await page.locator('main[aria-label="Conversation"] .conversation-scroll').waitFor();
+  await page
+    .locator('main[aria-label="Conversation"] header')
+    .getByText(name, { exact: true })
+    .first()
+    .waitFor({ timeout: 60_000 });
 }
 
 export async function sendTo(page: Page, agentId: string, text: string): Promise<void> {

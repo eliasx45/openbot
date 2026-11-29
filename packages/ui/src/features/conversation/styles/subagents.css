@@ -455,7 +455,10 @@
  * the plans that run) and names who works. Fork (FEATURES.md 141): it sits right above the composer as a row of
  * pills (a summary pill, then one per running subagent); the summary pill opens the tree upward.
  */
+/* Fork (FEATURES.md 143): as wide as the composer under it (`.composer-wrap` padding in layout.css). */
 .subagents-dock.live-work-dock {
+  width: calc(100% - 2 * var(--openbot-space-1-5));
+  max-width: calc(var(--conversation-column-width, 100%) + 2 * var(--openbot-space-1-5));
   height: auto;
 }
 

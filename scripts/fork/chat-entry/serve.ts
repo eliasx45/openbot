@@ -70,7 +70,8 @@ await mkdir(home, { recursive: true });
 const appDataRoot = resolveDevelopmentAppDataRoot(process.platform, process.env, homedir());
 // The fake account's session outlives a new seed, as in the bench, so the app does not sign in again.
 const sessionPath = join(appDataRoot, developmentUserDataName("app", INSTANCE_ID), CENTRAL_AUTH_FILE);
-const session = await readFile(sessionPath).catch(() => null);
+const SAVED_SESSION = join(WORK, CENTRAL_AUTH_FILE);
+const session = (await readFile(SAVED_SESSION).catch(() => null)) ?? (await readFile(sessionPath).catch(() => null));
 const profile = await seedChatEntryProfile({ appDataRoot, homeDirectory: home, instanceId: INSTANCE_ID });
 if (session) await writeFile(sessionPath, session, { mode: 0o600 });
 logger.info(`seeded ${profile}`);
@@ -105,8 +106,16 @@ for (let tries = 0; tries < 120; tries += 1) {
 }
 try {
   const page = await appPage(app.remoteDebuggingPort);
+  // A saved session opens the workspace with no Auth API: the app keeps it when the server cannot be reached.
+  const workspace = page.locator(".sidebar-agent-item").first();
+  const signedIn =
+    session !== null &&
+    (await workspace
+      .waitFor({ state: "attached", timeout: 120_000 })
+      .then(() => true)
+      .catch(() => false));
   // The local Auth API can be slow on a busy machine: try the fake account's sign-in a few times.
-  for (let attempt = 1; ; attempt += 1) {
+  for (let attempt = 1; !signedIn; attempt += 1) {
     try {
       await signInBenchAccount(page, logger);
       break;
@@ -116,7 +125,8 @@ try {
       await wait(5_000);
     }
   }
-  await page.locator(".sidebar-agent-item").first().waitFor({ state: "attached", timeout: 90_000 });
+  await workspace.waitFor({ state: "attached", timeout: 90_000 });
+  await writeFile(SAVED_SESSION, await readFile(sessionPath), { mode: 0o600 }).catch(() => undefined);
   await writeFile(
     statePath,
     `${JSON.stringify({ pid: app.pid, cdp: app.remoteDebuggingPort, inspector: app.inspectorPort, codexLog: codex.OPENBOT_BENCH_CODEX_LOG })}\n`,
