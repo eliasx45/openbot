@@ -515,12 +515,229 @@ const resize: Scenario = {
   },
 };
 
+/** Counts what the main process sends each window, per IPC channel (perf F5: chat events). */
+const IPC_COUNTER = `(() => {
+  const { BrowserWindow } = require("electron");
+  const { serialize } = require("node:v8");
+  const stats = (globalThis.__perfIpc ??= {});
+  for (const window of BrowserWindow.getAllWindows()) {
+    const contents = window.webContents;
+    if (contents.__perfIpcCounted) continue;
+    contents.__perfIpcCounted = true;
+    const send = contents.send.bind(contents);
+    contents.send = (channel, ...args) => {
+      const entry = (stats[channel] ??= { messages: 0, bytes: 0 });
+      entry.messages += 1;
+      entry.bytes += serialize(args).byteLength;
+      return send(channel, ...args);
+    };
+  }
+  return true;
+})()`;
+
+const IpcStats = z.record(z.string(), z.object({ messages: z.number(), bytes: z.number() }));
+
+const WORK_AGENTS = 8;
+
+const agentsWork: Scenario = {
+  id: "agents-work",
+  title: `${WORK_AGENTS} agents work at once (reasoning, 5 commands, a chart answer each), one of them open`,
+  prepare: async (context) => {
+    await openChatQuietly(context, context.plan.streamAgentId);
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const ready = await context.page
+        .evaluate(async () => {
+          const models = await window.openbot.agent.listModels();
+          return models.some((model: { provider: string }) => model.provider === "codex");
+        })
+        .catch(() => false);
+      if (ready) break;
+      if (Date.now() > deadline) throw new Error("The fake Codex provider did not become ready.");
+      await wait(500);
+    }
+    if (context.inspector) await context.inspector.evaluate(IPC_COUNTER);
+    await wait(1_000);
+  },
+  act: async (context) => {
+    const { page, plan, codex, record, inspector } = context;
+    const agents = [plan.streamAgentId, ...plan.heavyAgentIds.filter((id) => id !== plan.streamAgentId)].slice(
+      0,
+      WORK_AGENTS,
+    );
+    if (inspector)
+      await inspector.evaluate(
+        "(() => { for (const key of Object.keys(globalThis.__perfIpc ?? {})) delete globalThis.__perfIpc[key]; return true; })()",
+      );
+    const sentAt = Date.now();
+    await page.evaluate(
+      (ids) =>
+        Promise.all(
+          ids.map((agentId) =>
+            window.openbot.agent.sendMessage(
+              { agentId, text: "Run the release checks and draw the flow as charts please", attachmentDraftIds: [] },
+              "local",
+            ),
+          ),
+        ),
+      agents,
+    );
+    const deadline = Date.now() + 300_000;
+    let ended = 0;
+    for (;;) {
+      ended = readFileSync(codex.logPath, "utf8")
+        .split("\n")
+        .filter((line) => line.includes('"turnEnded"') && line.includes('"completed"')).length;
+      if (ended >= agents.length) break;
+      if (Date.now() > deadline) throw new Error(`Only ${ended} of ${agents.length} turns ended in 5 minutes.`);
+      await wait(250);
+    }
+    record({ "work.agents": agents.length, "work.turnsEnded": ended, "work.totalMs": Date.now() - sentAt });
+    if (inspector) {
+      const stats = IpcStats.parse(await inspector.evaluate("JSON.parse(JSON.stringify(globalThis.__perfIpc ?? {}))"));
+      const events = stats["agent:event"];
+      record({
+        "ipc.agentEventMessages": events?.messages ?? null,
+        "ipc.agentEventMB": events ? Math.round((events.bytes / 1024 / 1024) * 100) / 100 : null,
+        "ipc.allMB":
+          Math.round((Object.values(stats).reduce((sum, entry) => sum + entry.bytes, 0) / 1024 / 1024) * 100) / 100,
+      });
+    }
+    await context.phase("after-work");
+    await wait(3_000);
+  },
+};
+
+const SOAK_ROUNDS = 6;
+const SOAK_AGENTS = 4;
+
+interface SoakMemory {
+  heapMb: number;
+  nodes: number;
+  listeners: number;
+  documents: number;
+}
+
+async function settledMemory(page: Page): Promise<SoakMemory> {
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send("Performance.enable");
+    for (let index = 0; index < 3; index += 1) {
+      await session.send("HeapProfiler.collectGarbage");
+      await wait(300);
+    }
+    const { metrics } = await session.send("Performance.getMetrics");
+    const metric = (name: string) => metrics.find((entry) => entry.name === name)?.value ?? 0;
+    return {
+      heapMb: Math.round((metric("JSHeapUsedSize") / 1024 / 1024) * 10) / 10,
+      nodes: metric("Nodes"),
+      listeners: metric("JSEventListeners"),
+      documents: metric("Documents"),
+    };
+  } finally {
+    await session.detach().catch(() => undefined);
+  }
+}
+
+async function sendAndWait(context: ScenarioContext, agents: string[], ended: number): Promise<number> {
+  await context.page.evaluate(
+    (ids) =>
+      Promise.all(
+        ids.map((agentId) =>
+          window.openbot.agent.sendMessage(
+            { agentId, text: "Run the release checks and draw the flow as charts please", attachmentDraftIds: [] },
+            "local",
+          ),
+        ),
+      ),
+    agents,
+  );
+  const deadline = Date.now() + 300_000;
+  for (;;) {
+    const count = readFileSync(context.codex.logPath, "utf8")
+      .split("\n")
+      .filter((line) => line.includes('"turnEnded"') && line.includes('"completed"')).length;
+    if (count >= ended + agents.length) return count;
+    if (Date.now() > deadline) throw new Error(`Only ${count - ended} of ${agents.length} turns ended in 5 minutes.`);
+    await wait(250);
+  }
+}
+
+/**
+ * Perf F5: the crash-hardening soak (x7) without its Auth API. Each round 4 agents work, then 8 chat
+ * switches, then the heap after GC. At the end a quiet chat opens: what the rounds added and is still
+ * held without the open chat on screen is retained, the rest was the open chat's rows.
+ */
+const agentsSoak: Scenario = {
+  id: "agents-soak",
+  title: `${SOAK_ROUNDS} rounds: ${SOAK_AGENTS} agents work, 8 chat switches, heap after GC; then a quiet chat`,
+  prepare: async (context) => {
+    await openChatQuietly(context, context.plan.streamAgentId);
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const ready = await context.page
+        .evaluate(async () => {
+          const models = await window.openbot.agent.listModels();
+          return models.some((model: { provider: string }) => model.provider === "codex");
+        })
+        .catch(() => false);
+      if (ready) break;
+      if (Date.now() > deadline) throw new Error("The fake Codex provider did not become ready.");
+      await wait(500);
+    }
+  },
+  act: async (context) => {
+    const { page, plan, record, log } = context;
+    const quiet = plan.agents.filter((agent) => !agent.heavy);
+    const agents = quiet.slice(0, SOAK_AGENTS).map((agent) => agent.id);
+    const rest = quiet.at(-1)?.id;
+    if (agents.length < SOAK_AGENTS || !rest || agents.includes(rest)) throw new Error("Not enough light agents.");
+    await openChatQuietly(context, agents[0] ?? "");
+    const rounds: SoakMemory[] = [await settledMemory(page)];
+    let ended = 0;
+    for (let round = 0; round < SOAK_ROUNDS; round += 1) {
+      ended = await sendAndWait(context, agents, ended);
+      for (let index = 0; index < 8; index += 1) {
+        await openChat(page, agents[index % agents.length] ?? "", false);
+        await wait(250);
+      }
+      await wait(1_000);
+      rounds.push(await settledMemory(page));
+      log(`soak round ${round + 1}: ${JSON.stringify(rounds.at(-1))}`);
+    }
+    await openChatQuietly(context, rest);
+    await wait(1_500);
+    const away = await settledMemory(page);
+    const first = rounds[1] ?? rounds[0];
+    const last = rounds.at(-1);
+    if (!first || !last) throw new Error("The soak did not measure memory.");
+    const per = (value: number) => Math.round((value / Math.max(1, rounds.length - 2)) * 100) / 100;
+    record({
+      "soak.rounds": SOAK_ROUNDS,
+      "soak.heapMbStart": rounds[0]?.heapMb ?? null,
+      "soak.heapMbRound1": first.heapMb,
+      "soak.heapMbLast": last.heapMb,
+      "soak.heapGrowthMbPerRound": per(last.heapMb - first.heapMb),
+      "soak.nodeGrowthPerRound": per(last.nodes - first.nodes),
+      "soak.listenerGrowthPerRound": per(last.listeners - first.listeners),
+      "soak.away.heapMb": away.heapMb,
+      "soak.away.nodes": away.nodes,
+      "soak.away.listeners": away.listeners,
+      "soak.away.nodesAboveRound1": away.nodes - first.nodes,
+      "soak.away.heapMbAboveRound1": Math.round((away.heapMb - first.heapMb) * 10) / 10,
+      "soak.series": JSON.stringify(rounds),
+    });
+  },
+};
+
 export const SCENARIOS: Scenario[] = [
   coldStart,
   heavyScroll,
   switchChats,
   typing,
   liveStream,
+  agentsWork,
+  agentsSoak,
   uiOpenClose,
   mermaidPreview,
   resize,
