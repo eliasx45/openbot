@@ -1,0 +1,44 @@
+.planner-stub-page {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  color: var(--openbot-text-primary);
+}
+
+.app-window > .app-frame-edge[data-window-page-kind="titled"] > .window-page > .planner-stub-page {
+  display: grid;
+  grid-template-rows: var(--left-header-height) minmax(0, 1fr);
+}
+
+.planner-stub-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+.planner-stub-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--openbot-text-secondary);
+}
+
+.planner-stub-title {
+  margin: 0;
+  font-size: var(--openbot-text-md);
+  font-weight: 600;
+}
+
+.planner-stub-text {
+  max-width: 420px;
+  margin: 0;
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}

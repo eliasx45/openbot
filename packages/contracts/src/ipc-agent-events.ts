@@ -30,6 +30,7 @@ import { isQueueSnapshot, type QueueSnapshot } from "./ipc-queue";
 import { isSidebarLayoutSnapshot, type SidebarLayoutSnapshot } from "./ipc-sidebar-layout";
 import { isSidebarPinsSnapshot, type SidebarPin } from "./ipc-sidebar-pins";
 import type { ServerNotificationLevel } from "./ipc-team-host";
+import { isPlannerChangedEvent, type PlannerChangedEvent } from "./planner";
 import { isBoolean, isDynamicRecord, isNumber, isString } from "./runtime-values";
 import { isWorkflowSpotEvent, type WorkflowSpotEvent } from "./team-protocol/workflow-presence-v1";
 
@@ -78,6 +79,7 @@ export type AgentEvent =
   | { type: "workflows-changed"; workflowId: string; agentId?: string }
   | WorkflowSpotEvent
   | { type: "crm-changed" }
+  | PlannerChangedEvent
   | { type: "vault-changed" }
   | { type: "browser-profiles-changed" }
   | { type: "host-turn-limits-changed" }
@@ -255,6 +257,8 @@ export function isAgentEvent(value: unknown): value is AgentEvent {
       return isIdentifier(value.workflowId) && (value.agentId === undefined || isIdentifier(value.agentId));
     case "workflow-spot-changed":
       return isWorkflowSpotEvent(value);
+    case "planner-changed":
+      return isPlannerChangedEvent(value);
     case "crm-changed":
     case "vault-changed":
     case "browser-profiles-changed":

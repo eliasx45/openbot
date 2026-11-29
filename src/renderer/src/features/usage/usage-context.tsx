@@ -1,3 +1,4 @@
+import type { PlannerPage } from "@openbot/contracts/planner";
 import { CRM_CAPABILITY } from "@openbot/contracts/team-protocol/crm-v1";
 import { createEffect, createMemo, createSignal, createStore, untrack } from "solid-js";
 import { createSimpleContext } from "../../simple-context";
@@ -7,7 +8,7 @@ import { serverCanAdminister } from "../servers/server-capabilities";
 import { useServers } from "../servers/servers-context";
 
 // Fork (docs/fork/FEATURES.md #123): "apps", the saved apps of this computer.
-type HostPaneView = "usage" | "schedule" | "tasks" | "workflows" | "library" | "crm" | "apps";
+type HostPaneView = "usage" | "schedule" | "tasks" | "workflows" | "library" | "crm" | "apps" | PlannerPage;
 
 const context = createSimpleContext({
   name: "UsageProvider",
@@ -70,6 +71,10 @@ const context = createSimpleContext({
       open("apps", serverId, source); // Fork (docs/fork/FEATURES.md #123)
     }
 
+    function openPlannerPage(serverId: string, page: PlannerPage, source: HTMLElement | null) {
+      open(page, serverId, source); // Fork (docs/fork/FEATURES.md #146)
+    }
+
     function openCrm(serverId: string, source: HTMLElement | null, connectors = false) {
       setCrmConnectorsRequest(connectors ? serverId : undefined);
       open("crm", serverId, source);
@@ -105,6 +110,7 @@ const context = createSimpleContext({
       takeWorkflowRequest: () => setWorkflowRequest(undefined),
       openLibrary,
       openApps,
+      openPlannerPage,
       openCrm,
       crmEnabled: crm.enabled,
       crmConnectorsRequest,

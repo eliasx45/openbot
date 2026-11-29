@@ -32,6 +32,10 @@ export const messages = defineMessages("settings", {
   "settings.movingFaces.description": "Agent faces blink and move. They start still on a computer with no GPU.",
   "settings.startupAnimation.title": "Startup animation",
   "settings.startupAnimation.description": "Show the agent animation while OpenBot opens.",
+  "settings.plannerPreview.section": "Planner",
+  "settings.plannerPreview.title": "Planner (preview)",
+  "settings.plannerPreview.description":
+    "Show the planner pages (Today, Tasks, Calendar, Habits, Analytics, Notes, Collections and Views) in the More menu of the page rail. They are placeholders for now.",
   "settings.logoColor.title": "Logo color",
   "settings.logoColor.description": "Shown in the Dock, the taskbar and the Dynamic Island.",
   "settings.logoColor.buildNote": "This build keeps its own logo color. The choice applies to the release app.",

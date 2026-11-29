@@ -129,6 +129,7 @@ import {
   webSearchToolSchema,
 } from "../openbot-tools";
 import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
+import { handlePlannerTool, PLANNER_TOOL_NAMES } from "../planner/planner-tools";
 import {
   type AppServerRequest,
   type DynamicToolCallParams,
@@ -2583,6 +2584,21 @@ export class OpenBotToolRouter {
       new Set(this.#hooks.listAgents().map((agent) => agent.id)),
     );
     if (flowResult) return flowResult;
+
+    // Fork (docs/fork/FEATURES.md #146): the planner tools. A team member's message cannot reach the user's planner.
+    if (PLANNER_TOOL_NAMES.has(params.tool)) {
+      if (this.#fromRemoteMember(senderAgentId, params.turnId))
+        return openBotToolFailure("A team member's message cannot use the user's planner.");
+      const plannerResult = yield* handlePlannerTool(params.tool, params.arguments, {
+        planner: forkHub.planner,
+        agentId: senderAgentId,
+        threadId: this.#conversation.publicThreadId(senderAgentId, params.threadId),
+        turnId: params.turnId,
+        timezone: this.#chosenTimezone?.() ?? this.#routines.turnSenderTimezone(senderAgentId, params.turnId),
+        redact: (text) => this.#hooks.redactMcp(text),
+      });
+      if (plannerResult) return plannerResult;
+    }
 
     if (CRM_TOOL_NAMES.has(params.tool)) {
       if (this.#fromRemoteMember(senderAgentId, params.turnId))

@@ -74,6 +74,7 @@
 @import "./features/files/library.css";
 @import "./features/crm/crm-page.css";
 @import "./features/saved-apps/fork-saved-apps.css"; /* Fork (docs/fork/FEATURES.md, fork 123) */
+@import "./features/planner/planner-stub.css"; /* Fork (docs/fork/FEATURES.md, fork 146) */
 @import "@openbot/ui/features/settings/opencode-key-dialog.css";
 @import "@openbot/ui/features/sidebar/section-defaults.css";
 @import "./features/settings/settings-mobile-connect.css";

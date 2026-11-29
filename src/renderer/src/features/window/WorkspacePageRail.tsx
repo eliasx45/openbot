@@ -14,6 +14,7 @@ import { usePlatform } from "../../platform";
 import { useCreditModels } from "../credits/credits-context";
 import { useCustomAgents } from "../custom-agents/custom-agents-context";
 import { serverHasStorage } from "../files/storage-usage";
+import { usePlannerPreview } from "../planner/planner-preview-preference";
 import { savedAppsPort } from "../saved-apps/fork-saved-apps-store";
 import { createCreditAgentsRail } from "../servers/credit-agents-rail";
 import { openCreditPrices } from "../servers/credit-prices";
@@ -53,6 +54,7 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
     return info && info.platform !== "darwin" ? { variant: info.variant } : undefined;
   };
   const usageRows = usePlanLimitRows();
+  const plannerPreview = usePlannerPreview(); // Fork (docs/fork/FEATURES.md #146)
   const mediaCredits = createWorkflowMediaCredits(
     () => (windowPage.page() === "workflows" ? usage.state.serverId : null),
     desktopMediaCredits,
@@ -138,6 +140,7 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
       onCrm={crmRailAction()}
       onCrmConnectors={crmConnectorsAction()}
       onApps={savedAppsPort() ? windowPage.openApps : undefined}
+      onPlannerPage={plannerPreview() ? windowPage.openPlannerPage : undefined}
       onCredits={creditsRailAction()}
       creditBalance={creditWallet()?.balance}
       creditWelcome={creditWallet()?.welcome}

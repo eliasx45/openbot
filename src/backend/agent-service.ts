@@ -421,6 +421,7 @@ import { isAnswer, MessagingThreads, toMessagingThreadFailed } from "./messaging
 import type { NearWallet } from "./near-wallet";
 import type { CustomProviderConfig } from "./opencode-config";
 import type { PasswordVault } from "./password-vault";
+import { PlannerStore } from "./planner/planner-store";
 import { canConfineProcesses } from "./process-confinement";
 import {
   type AppServerNotification,
@@ -1188,6 +1189,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     forkHub.teamGuards = teamGuards;
     forkHub.teamWatchdog = new ForkTeamWatchdog({
       hooks: this.#teamWatchdogHooks(restartResumeHooks, waitStore, teamGuards),
+    });
+    // Fork (docs/fork/FEATURES.md #146): the planner. Its store is the only planner write path.
+    forkHub.planner = new PlannerStore({
+      db: () => store.database.connection,
+      changed: (event) => this.#emit(event),
     });
     // Fork (docs/fork/FEATURES.md, "Voice notes").
     forkHub.voiceNotes = new ForkVoiceNotes({
@@ -7156,6 +7162,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     forkHub.teamWatchdog = null;
     forkHub.teamGuards = null;
     forkHub.voiceNotes = null;
+    forkHub.planner = null; // Fork (docs/fork/FEATURES.md #146).
     forkHub.networkResume = null;
     forkHub.goals = null;
     forkHub.composio = null;

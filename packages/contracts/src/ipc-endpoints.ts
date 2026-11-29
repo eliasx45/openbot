@@ -766,6 +766,25 @@ import type {
 import type { MarketplaceListingLink } from "./marketplace-links";
 import type { AccountSession, MobileConnectedDevice, MobileConnectLink, MobileConnectTicket } from "./mobile-connect";
 import type { AcceptedOwnerTransfer, OwnerTransfer } from "./owner-transfer";
+import type {
+  PlannerAgenda,
+  PlannerAgendaQuery,
+  PlannerApplyInput,
+  PlannerApplyResult,
+  PlannerChange,
+  PlannerDecideInput,
+  PlannerEvent,
+  PlannerHistoryQuery,
+  PlannerProposal,
+  PlannerRangeQuery,
+  PlannerSearchHit,
+  PlannerSearchQuery,
+  PlannerSettings,
+  PlannerSnapshot,
+  PlannerTaskPage,
+  PlannerTaskQuery,
+  PlannerUndoInput,
+} from "./planner";
 import type { PluginCatalog } from "./plugin-catalog";
 import type { ReferralPageRequest, ReferralState } from "./referral";
 import type { AgentActiveQueues } from "./team-protocol/agent-active-queues-v1";
@@ -1906,6 +1925,21 @@ export const IPC_ENDPOINTS = {
     settings: scopedQuery<CrmSettings>()("crm:settings"),
     setSettings: scopedRequest<CrmSettings, CrmSettings>()("crm:set-settings"),
   },
+  // Fork (docs/fork/FEATURES.md #146): the planner. This computer only.
+  planner: {
+    snapshot: request<undefined, PlannerSnapshot>()("planner:snapshot"),
+    listTasks: request<PlannerTaskQuery, PlannerTaskPage>()("planner:list-tasks"),
+    listEvents: request<PlannerRangeQuery, PlannerEvent[]>()("planner:list-events"),
+    agenda: request<PlannerAgendaQuery, PlannerAgenda>()("planner:agenda"),
+    search: request<PlannerSearchQuery, PlannerSearchHit[]>()("planner:search"),
+    apply: request<PlannerApplyInput, PlannerApplyResult>()("planner:apply"),
+    undo: request<PlannerUndoInput, PlannerApplyResult>()("planner:undo"),
+    history: request<PlannerHistoryQuery, PlannerChange[]>()("planner:history"),
+    proposals: request<undefined, PlannerProposal[]>()("planner:proposals"),
+    decide: request<PlannerDecideInput, PlannerApplyResult | null>()("planner:decide"),
+    settings: request<undefined, PlannerSettings>()("planner:settings"),
+    setSettings: request<PlannerSettings, PlannerSettings>()("planner:set-settings"),
+  },
   routineResults: {
     options: scopedQuery<RoutineResultConnectionOption[], "required">()("routine-results:options"),
     destination: scopedRequest<RoutineResultRoutineInput, RoutineResultDestination | null, "required">()(
@@ -2311,6 +2345,7 @@ export const IPC_GROUP_PATHS = {
   routineFeed: "routineFeed",
   workflows: "workflows",
   crm: "crm",
+  planner: "planner",
   routineResults: "routineResults",
   billing: "billing",
   referral: "referral",

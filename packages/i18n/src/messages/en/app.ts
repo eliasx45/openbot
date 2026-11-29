@@ -77,6 +77,17 @@ export const messages = defineMessages("app", {
   "app.rail.more": "More",
   // Fork (docs/fork/FEATURES.md #123): saved apps.
   "app.rail.apps": "Apps",
+  "app.rail.today": "Today",
+  "app.rail.plannerTasks": "Tasks",
+  "app.rail.calendar": "Calendar",
+  "app.rail.habits": "Habits",
+  "app.rail.analytics": "Analytics",
+  "app.rail.notes": "Notes",
+  "app.rail.collections": "Collections",
+  "app.rail.views": "Views",
+  "app.planner.stubTitle": "Coming soon",
+  "app.planner.stubBody":
+    "This planner page is a preview placeholder. Agents can already add and change planner items with their plan tools.",
   "app.savedApps.title": "Apps",
   "app.savedApps.emptyTitle": "No apps yet",
   "app.savedApps.emptyBody": "Save a page from a chat to keep it here.",

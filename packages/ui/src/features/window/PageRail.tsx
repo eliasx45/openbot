@@ -1,5 +1,6 @@
 import { AppLogo, type AppLogoVariant, ProviderLogo } from "@openbot/brand";
 import type { CreditMediaModel } from "@openbot/contracts/credit-media";
+import { PLANNER_PAGES, type PlannerPage } from "@openbot/contracts/planner";
 import { usageTone } from "@openbot/team-client/plan-limits";
 import {
   AppWindow,
@@ -34,6 +35,7 @@ import { Dynamic, type JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { CreditIcon } from "../credits/CreditIcon";
 import { CreditsRailChip } from "../credits/CreditsRailChip";
+import { PLANNER_RAIL_PAGES } from "./planner-rail-pages";
 
 interface RailMenuItem {
   label: string;
@@ -397,6 +399,7 @@ export type PageRailPage =
   | "providers"
   | "crm"
   | "apps" // Fork (docs/fork/FEATURES.md #123)
+  | PlannerPage // Fork (docs/fork/FEATURES.md #146)
   | "marketplace"
   | "credits"
   | "settings";
@@ -410,6 +413,7 @@ export const PAGE_RAIL_PINNABLE_PAGES = [
   "providers",
   "crm",
   "apps", // Fork (docs/fork/FEATURES.md #123)
+  ...PLANNER_PAGES, // Fork (docs/fork/FEATURES.md #146)
 ] as const satisfies readonly PageRailPage[];
 export type PageRailPinnablePage = (typeof PAGE_RAIL_PINNABLE_PAGES)[number];
 
@@ -437,6 +441,8 @@ export interface PageRailProps {
   onCrmConnectors?: ((button: HTMLElement) => void) | undefined;
   /** Fork (docs/fork/FEATURES.md #123): the saved apps page. */
   onApps?: ((button: HTMLElement) => void) | undefined;
+  /** Fork (docs/fork/FEATURES.md #146): the planner pages, only while "Planner (preview)" is on. */
+  onPlannerPage?: ((page: PlannerPage, button: HTMLElement) => void) | undefined;
   onMarketplace?: (() => void) | undefined;
   onCredits?: (() => void) | undefined;
   creditBalance?: number | undefined;
@@ -648,6 +654,15 @@ export function PageRail(props: PageRailProps) {
     }
     const onApps = props.onApps; // Fork (docs/fork/FEATURES.md #123)
     if (onApps) list.push({ id: "apps", label: t("app.rail.apps"), icon: AppWindow, open: onApps });
+    const onPlannerPage = props.onPlannerPage; // Fork (docs/fork/FEATURES.md #146)
+    if (onPlannerPage)
+      for (const page of PLANNER_RAIL_PAGES)
+        list.push({
+          id: page.id,
+          label: t(page.label),
+          icon: page.icon,
+          open: (button) => onPlannerPage(page.id, button),
+        });
     return list;
   });
   const shown = (item: PageRailHideableItem) => !props.hiddenItems?.includes(item);

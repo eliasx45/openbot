@@ -379,6 +379,18 @@ import {
   decodePasswordManagerResponse,
   decodePasswordManagerResponses,
 } from "./password-manager-decoding";
+import {
+  decodePlannerAgenda,
+  decodePlannerApplyResult,
+  decodePlannerChanges,
+  decodePlannerDecision,
+  decodePlannerEvents,
+  decodePlannerProposals,
+  decodePlannerSearchHits,
+  decodePlannerSettings,
+  decodePlannerSnapshot,
+  decodePlannerTaskPage,
+} from "./planner-decoding";
 import { decodeProviderRuntimeSnapshot } from "./provider-runtime";
 import {
   decodeRoutineResultDeliveries,
@@ -1042,6 +1054,20 @@ const openbotApi: OpenBotDesktopApi = {
     sourceSync: decodeCrmApplyResult,
     settings: decodeCrmSettings,
     setSettings: decodeCrmSettings,
+  }),
+  planner: bridgeGroup(IPC_ENDPOINTS.planner, {
+    snapshot: decodePlannerSnapshot,
+    listTasks: decodePlannerTaskPage,
+    listEvents: decodePlannerEvents,
+    agenda: decodePlannerAgenda,
+    search: decodePlannerSearchHits,
+    apply: decodePlannerApplyResult,
+    undo: decodePlannerApplyResult,
+    history: decodePlannerChanges,
+    proposals: decodePlannerProposals,
+    decide: decodePlannerDecision,
+    settings: decodePlannerSettings,
+    setSettings: decodePlannerSettings,
   }),
   routineResults: bridgeGroup(IPC_ENDPOINTS.routineResults, {
     options: decodeRoutineResultOptions,

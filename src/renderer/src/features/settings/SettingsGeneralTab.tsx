@@ -45,6 +45,7 @@ import { useI18n } from "../../i18n-context";
 import { useInterfaceSizeChoice } from "../../interface-size";
 import { useLayout } from "../../layout";
 import { useLogoColorChoice } from "../../logo-color";
+import { PlannerPreviewSwitch } from "../planner/PlannerPreviewSwitch";
 import { ChatBackdropSetting } from "./ChatBackdropSetting";
 import { ExternalLinkSelect } from "./ExternalLinkSelect";
 import { MotionSwitches } from "./MotionSwitches";
@@ -140,6 +141,12 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
                 />
               </ItemActions>
             </Item>
+          </ItemGroup>
+        </SettingsSection>
+
+        <SettingsSection title={i18n.t("settings.plannerPreview.section")}>
+          <ItemGroup class="settings-modal-card">
+            <PlannerPreviewSwitch />
           </ItemGroup>
         </SettingsSection>
 

@@ -20,6 +20,7 @@ import type { ForkSectionInheritance } from "./fork-section-inheritance";
 import type { ForkTeamGuards } from "./fork-team-guards";
 import type { ForkTeamWatchdog } from "./fork-team-watchdog";
 import type { ForkVoiceNotes } from "./fork-voice-notes";
+import type { PlannerStore } from "./planner/planner-store";
 
 /** Fork (docs/fork/FEATURES.md, "Agents ride out a network drop"): what a turn end of an agent's own chat tells it. */
 export interface ForkNetworkResume {
@@ -92,6 +93,8 @@ export const forkHub: {
   savedApps: ForkSavedAppsHook | null;
   /** Fork (docs/fork/FEATURES.md #134): a lead's team board, read from the mailbox. */
   teamBoard: ((leadId: string | null, hours: number) => TeamBoard) | null;
+  /** Fork (docs/fork/FEATURES.md #146): the planner's store, its one write path. */
+  planner: PlannerStore | null;
 } = {
   goals: null,
   memory: null,
@@ -107,4 +110,5 @@ export const forkHub: {
   channelWebhooks: null,
   savedApps: null,
   teamBoard: null,
+  planner: null,
 };

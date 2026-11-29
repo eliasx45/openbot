@@ -1,3 +1,4 @@
+import type { PlannerPage } from "@openbot/contracts/planner";
 import { type CreditsMenu, createCreditsSummary } from "@openbot/ui/features/credits/credits-store";
 import type { SettingsPageBack, SettingsPagePlacement } from "@openbot/ui/features/settings/SettingsDialogShell";
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
@@ -20,6 +21,7 @@ export type WindowPage =
   | "library"
   | "crm"
   | "apps" // Fork (docs/fork/FEATURES.md #123)
+  | PlannerPage // Fork (docs/fork/FEATURES.md #146): today, planner-tasks, calendar, habits, analytics, notes, collections, views
   | "marketplace"
   | "settings"
   | "server-settings"
@@ -239,6 +241,11 @@ const context = createSimpleContext({
       openApps(source: HTMLElement | null) {
         leavePricing();
         usage.openApps(activeServerId(), source); // Fork (docs/fork/FEATURES.md #123)
+      },
+      openPlannerPage(page: PlannerPage, source: HTMLElement | null) {
+        leavePricing();
+        const serverId = activeServerId();
+        if (serverId) usage.openPlannerPage(serverId, page, source); // Fork (docs/fork/FEATURES.md #146)
       },
       openCrm(source: HTMLElement | null, connectors = false) {
         leavePricing();
