@@ -18,6 +18,7 @@ import { currentText, useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createStore, onSettled, Show, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { ServerMediaApprovalSetting } from "./ServerMediaApprovalSetting";
 import { ServerTimezoneSetting } from "./ServerTimezoneSetting";
 import { ServerTurnLimitsSetting } from "./ServerTurnLimitsSetting";
@@ -138,7 +139,7 @@ export function createServerAgentsSection(
     const options = props.agentDefaults;
     if (!options) return;
     if (options.onAgentsChanged) return options.onAgentsChanged(listener);
-    return window.openbot.agent.onScopedEvent(({ serverId, event }) => {
+    return onScopedAgentEvent(window.openbot.agent, ({ serverId, event }) => {
       if (event.type === "agents-changed") listener(serverId);
     });
   });

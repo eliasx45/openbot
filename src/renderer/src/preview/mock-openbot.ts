@@ -3709,6 +3709,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         agentListeners.add(listener);
         return () => agentListeners.delete(listener);
       },
+      resyncConversation: async () => undefined,
       onScopedEvent: (listener) => {
         const scopedListener = (event: AgentEvent) => listener({ serverId: mockTeam.activeServerId(), event });
         agentListeners.add(scopedListener);

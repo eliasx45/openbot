@@ -28,6 +28,8 @@ export interface AgentsPort {
     | "listModels"
     | "onEvent"
     | "onSyncChanged"
+    | "onScopedEvent"
+    | "resyncConversation"
     | "getRuntimeSnapshot"
     | "listPendingPrompts"
     | "setAgentHidden"

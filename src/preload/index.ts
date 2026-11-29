@@ -768,6 +768,7 @@ const agentGroup = bridgeGroup(IPC_ENDPOINTS.agent, {
   listPendingPrompts: decodePendingPrompts,
   respondToBrowserSecret: decodeVoid,
   respondToBrowserTakeover: decodeVoid,
+  resyncConversation: decodeVoid,
   scopedEvent: decodeScopedAgentEvent,
   syncChanged: decodeAgentSyncChangedEvent,
 });
@@ -1700,9 +1701,13 @@ const openbotApi: OpenBotDesktopApi = {
     discardAttachmentImport: (requestId) => {
       attachmentImportFiles.delete(requestId);
     },
+    // Fork (perf F5): chat snapshots and patches reach the page through its event hub
+    // (renderer agent-event-hub.ts), which listens to `onScopedEvent`; this one leaves them out.
     onEvent: (listener) =>
       agentGroup.onScopedEvent((scoped) => {
-        if (scoped.serverId === selectedServerId) listener(scoped.event);
+        if ("patch" in scoped || scoped.serverId !== selectedServerId) return;
+        if (scoped.event.type === "conversation" || scoped.event.type === "agent-task-conversation") return;
+        listener(scoped.event);
       }),
   },
   browser: {

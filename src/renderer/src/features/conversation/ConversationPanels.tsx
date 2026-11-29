@@ -29,6 +29,7 @@ import { VoicePill } from "@openbot/ui/features/conversation/VoicePill";
 import { McpSignInRelayDialog } from "@openbot/ui/features/settings/McpSignInPage";
 import { useText } from "@openbot/ui/text";
 import { actionToast } from "../../action-toast";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { useChatBubbleStyle } from "../../chat-bubble-style-preference";
 import {
   readSidePanelWidth,
@@ -453,7 +454,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     return {
       list: () => conversationPort().agent.listAgentNotificationLevels(serverId),
       subscribe: (listener) =>
-        conversationPort().agent.onScopedEvent((scoped) => {
+        onScopedAgentEvent(conversationPort().agent, (scoped) => {
           if (scoped.serverId === serverId && scoped.event.type === "agent-notification-levels-changed")
             listener({ server: scoped.event.server, agents: scoped.event.agents });
         }),

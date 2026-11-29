@@ -1,6 +1,7 @@
 import { type CreditsMenu, createCreditsSummary } from "@openbot/ui/features/credits/credits-store";
 import type { SettingsPageBack, SettingsPagePlacement } from "@openbot/ui/features/settings/SettingsDialogShell";
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { appPort } from "../../app-port";
 import { createSimpleContext } from "../../simple-context";
 import { useAuth } from "../account/account-context";
@@ -53,7 +54,7 @@ const context = createSimpleContext({
       () => signedInAccount()?.id ?? null,
     );
     onCleanup(
-      appPort().agent.onScopedEvent(({ event }) => {
+      onScopedAgentEvent(appPort().agent, ({ event }) => {
         if (event.type === "openbot-credits-changed") credits.refresh();
       }),
     );

@@ -41,6 +41,7 @@ import type {
   WorkflowTelegramChat,
 } from "@openbot/ui/features/workflows/workflow-model";
 import { currentText } from "@openbot/ui/text";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import {
   type GitHubConnectorPort,
   githubConnectorPort,
@@ -140,7 +141,7 @@ export function desktopWorkflowList(serverId: string) {
 export function onDesktopWorkflowsChanged(
   changed: (serverId: string, workflowId: string, agentId: string | undefined) => void,
 ): () => void {
-  return window.openbot.agent.onScopedEvent((scoped) => {
+  return onScopedAgentEvent(window.openbot.agent, (scoped) => {
     if (scoped.event.type === "workflows-changed")
       changed(scoped.serverId, scoped.event.workflowId, scoped.event.agentId);
   });
@@ -218,7 +219,7 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
       setSpot: (input) => api().setSpot(input, serverId),
     },
     onChanged(changed) {
-      const unsubscribe = window.openbot.agent.onScopedEvent((scoped) => {
+      const unsubscribe = onScopedAgentEvent(window.openbot.agent, (scoped) => {
         if (scoped.serverId !== serverId) return;
         if (scoped.event.type === "workflows-changed") changed(scoped.event.workflowId, scoped.event.agentId);
         else if (scoped.event.type === "agent-access-changed") changed(null);
@@ -242,7 +243,7 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
     folders: () => api().folders(serverId),
     folderAction: (action) => api().folderAction(action, serverId),
     onFoldersChanged: (changed) =>
-      window.openbot.agent.onScopedEvent((scoped) => {
+      onScopedAgentEvent(window.openbot.agent, (scoped) => {
         if (scoped.serverId === serverId && scoped.event.type === "workflow-folders-changed") changed();
       }),
     presenceSupported,
@@ -253,7 +254,7 @@ export function desktopWorkflowHost(serverId: string, server: () => ServerSummar
           .catch(() => undefined);
     },
     onSpot: (changed) =>
-      window.openbot.agent.onScopedEvent((scoped) => {
+      onScopedAgentEvent(window.openbot.agent, (scoped) => {
         if (scoped.serverId === serverId && scoped.event.type === WORKFLOW_SPOT_EVENT) changed(scoped.event);
       }),
     async places() {

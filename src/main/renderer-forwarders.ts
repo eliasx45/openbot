@@ -8,6 +8,7 @@ import {
   type ChannelSummary,
   type ChatWindowTarget,
   type ClientAgentSummary,
+  type ConversationResyncInput,
   decodeChannelSummaries,
   type HiddenAgentsSnapshot,
   IPC_ENDPOINTS,
@@ -54,6 +55,7 @@ import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import type { WorkflowNotice } from "../backend/workflows/workflows";
 import type { HostAnalytics } from "./analytics";
+import { ConversationPatchForwarder } from "./conversation-patch-forwarder";
 import {
   closeRetainedNotification,
   desktopAgentEventLevel,
@@ -134,16 +136,57 @@ export function createRendererForwarders({
     return chat === null || (chat.serverId === serverId && chat.agentId === agentId);
   }
 
+  const conversationPatches = new ConversationPatchForwarder();
+  const trackedWindows = new WeakSet<BrowserWindow>();
+
+  // Fork (perf F5): a window that reloads, crashes or closes holds no chat any more, so its next chat
+  // event goes out whole.
+  function trackWindow(target: BrowserWindow): number {
+    const contents = target.webContents;
+    const windowId = contents.id;
+    if (trackedWindows.has(target)) return windowId;
+    trackedWindows.add(target);
+    const forget = () => conversationPatches.forgetWindow(windowId);
+    contents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) forget();
+    });
+    contents.on("render-process-gone", forget);
+    contents.once("destroyed", forget);
+    return windowId;
+  }
+
+  function resyncConversation(sender: Electron.WebContents, input: ConversationResyncInput): void {
+    const target = appWindows().find((candidate) => !candidate.isDestroyed() && candidate.webContents === sender);
+    if (!target) return;
+    const { serverId, agentId, threadId, taskId } = input;
+    const windowId = trackWindow(target);
+    const whole = conversationPatches.resync(windowId, serverId, agentId, threadId, taskId);
+    if (whole && sendToRenderer(target, IPC_ENDPOINTS.agent.scopedEvent, whole)) {
+      const version = whole.conversationVersion;
+      if (version !== undefined) conversationPatches.markSent(windowId, serverId, agentId, threadId, version, taskId);
+    }
+  }
+
   function forwardAgentEvent(serverId: string, event: AgentEvent, bufferedLive = false): void {
     if (serverId === LOCAL_SERVER_ID) getHostAnalytics()?.handleAgentEvent(event);
     const window = getMainWindow();
     if (!window || window.isDestroyed()) return;
     const scoped = bufferedLive ? { serverId, event, bufferedLive } : { serverId, event };
     const agentId = conversationAgentId(event);
+    const stream =
+      event.type === "conversation"
+        ? conversationPatches.publish(serverId, event.snapshot, bufferedLive)
+        : event.type === "agent-task-conversation"
+          ? conversationPatches.publish(serverId, event.snapshot, bufferedLive, { taskId: event.taskId })
+          : null;
     for (const target of appWindows()) {
-      if (windowShowsConversation(target, serverId, agentId)) {
+      if (!windowShowsConversation(target, serverId, agentId)) continue;
+      if (!stream) {
         sendToRenderer(target, IPC_ENDPOINTS.agent.scopedEvent, scoped);
+        continue;
       }
+      const windowId = trackWindow(target);
+      if (sendToRenderer(target, IPC_ENDPOINTS.agent.scopedEvent, stream.payloadFor(windowId))) stream.sent(windowId);
     }
     if (event.type === "browser-changed" && serverId !== LOCAL_SERVER_ID) {
       forwardBrowserDisplayState(serverId, { tabs: event.tabs, activeTabId: event.activeTabId });
@@ -693,6 +736,7 @@ export function createRendererForwarders({
   return {
     closeChatNotifications,
     forwardAgentEvent,
+    resyncConversation,
     withdrawSettledNotifications,
     forwardWorkflowNotice,
     forwardMachineAlert,

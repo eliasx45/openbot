@@ -6,6 +6,7 @@ import type {
   ConversationSnapshot,
   StartAgentTaskInput,
 } from "@openbot/contracts/ipc";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { noteAgentRequest } from "../../agent-requests";
 
 export type TaskEvent = Extract<
@@ -51,7 +52,7 @@ export function desktopTasksSource(): TasksSource {
     close: (input, serverId) => window.openbot.agent.closeTask(input, serverId),
     reopen: (input, serverId) => window.openbot.agent.reopenTask(input, serverId),
     onEvent(serverId, apply, reload) {
-      const unsubscribe = window.openbot.agent.onScopedEvent((scoped) => {
+      const unsubscribe = onScopedAgentEvent(window.openbot.agent, (scoped) => {
         if (scoped.serverId === serverId && isTaskEvent(scoped.event)) apply(scoped.event);
       });
       let online = true;

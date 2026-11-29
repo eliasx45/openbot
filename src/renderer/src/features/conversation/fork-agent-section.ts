@@ -3,6 +3,7 @@ import type { AgentSectionInheritance } from "@openbot/contracts/fork-section-de
 import { sectionLayerHasDefaults } from "@openbot/contracts/fork-section-defaults";
 import type { AgentSectionDefaultsCalls } from "@openbot/ui/features/conversation/AgentSectionDefaultsView";
 import { createEffect, createSignal } from "solid-js";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { sectionDefaultsRevision } from "../sidebar/fork-section-defaults";
 import { conversationPort } from "./conversation-port";
 
@@ -19,7 +20,7 @@ export function createForkSectionLink(agentId: () => string, enabled: () => bool
     () => enabled(),
     (on) => {
       if (!on) return;
-      return conversationPort().agent.onScopedEvent((scoped) => {
+      return onScopedAgentEvent(conversationPort().agent, (scoped) => {
         if (scoped.event.type === "sidebar-layout-changed") setLayoutRevision((revision) => revision + 1);
       });
     },

@@ -26,6 +26,7 @@ import { currentText } from "@openbot/ui/text";
 import { classifyUserError } from "@openbot/user-errors";
 import { flush, onSettled } from "solid-js";
 import { showNewAgentBackdrop } from "../../agent-backdrops";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { withoutAgent } from "../../app-message-projection";
 import { playCompletionSoundForAgentEvent, prepareCompletionSound } from "../../completion-sound";
 import { rendererPerfCount } from "../../perf-count";
@@ -680,7 +681,7 @@ export function AgentEventBridge() {
 
   onSettled(() => {
     if (soundLevel(null) === "all" && !platform.chatWindow) prepareCompletionSound();
-    const unsubscribe = agentsPort().agent.onEvent((event) => {
+    const receive = (event: AgentEvent) => {
       rendererPerfCount(`agent.event ${event.type}`);
       if (event.type === "channels-changed") {
         void channels.changed(event.channelId);
@@ -691,7 +692,20 @@ export function AgentEventBridge() {
       readDictatedReplies(event, activeServerId(), isMainThread);
       if (platform.chatWindow) return;
       playAgentEventSound(event);
+    };
+    // Fork (perf F5): chat snapshots (an agent's and a task thread's) come from the event hub, which makes
+    // them from the main process's patches; `onEvent` leaves them out.
+    const chat = (event: AgentEvent) => event.type === "conversation" || event.type === "agent-task-conversation";
+    const unsubscribeEvents = agentsPort().agent.onEvent((event) => {
+      if (!chat(event)) receive(event);
     });
+    const unsubscribeConversations = onScopedAgentEvent(agentsPort().agent, (scoped) => {
+      if (chat(scoped.event) && scoped.serverId === activeServerId()) receive(scoped.event);
+    });
+    const unsubscribe = () => {
+      unsubscribeEvents();
+      unsubscribeConversations();
+    };
     const stopSync = agentsPort().agent.onSyncChanged((change) => {
       if (change.serverId === activeServerId()) reloadSyncedCollection(change.serverId, change.name);
     });

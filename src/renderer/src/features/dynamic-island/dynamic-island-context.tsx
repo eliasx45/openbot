@@ -3,6 +3,7 @@ import { DynamicIslandCoordinator } from "@openbot/team-client/dynamic-island-co
 import type { DynamicIslandText } from "@openbot/team-client/dynamic-island-presentation";
 import { currentText } from "@openbot/ui/text";
 import { createEffect, flush, onCleanup, onSettled, untrack } from "solid-js";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { usePlatform } from "../../platform";
 import { createSimpleContext } from "../../simple-context";
 import { useServers } from "../servers/servers-context";
@@ -100,7 +101,7 @@ const DynamicIsland = createSimpleContext({
     );
 
     onSettled(() =>
-      dynamicIslandPort().agent.onScopedEvent((event) => {
+      onScopedAgentEvent(dynamicIslandPort().agent, (event) => {
         flush(() => {
           const server = servers().find((candidate) => candidate.id === event.serverId);
           if (server?.kind === "remote" && server.state !== "online") return;

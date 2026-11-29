@@ -220,13 +220,49 @@ function shownOnCard(message: ConversationMessage, onCards: ReadonlySet<string>)
   return attachments.length > 0 && attachments.every((attachment) => onCards.has(attachment.id));
 }
 
+interface ProjectedMessage {
+  readonly owner: string | undefined;
+  readonly key: string;
+  readonly message: AgentMessage;
+}
+
+const projectedMessages = new WeakMap<ConversationMessage, ProjectedMessage>();
+const PROJECTION_KEY_DATE = new Date(Date.UTC(2026, 0, 2, 15, 4));
+
+/** What a projected row depends on besides its message: the language, the time format and the day. */
+export function projectionKey(): string {
+  const { locale, format } = currentText();
+  return `${locale()}\n${format.date(PROJECTION_KEY_DATE, { dateStyle: "medium", timeStyle: "short" })}\n${new Date().toDateString()}`;
+}
+
+/**
+ * Fork (perf F5): the row of a message, kept while the message object is the same. The event hub keeps
+ * the objects of unchanged messages from one chat event to the next, so each event projects only the
+ * messages that changed; before, it projected the whole chat each time. A row is shared, so callers
+ * copy it before they store or change it.
+ */
+export function projectedAgentMessage(
+  message: ConversationMessage,
+  ownerAgentId: string | undefined,
+  key = projectionKey(),
+): AgentMessage {
+  const held = projectedMessages.get(message);
+  if (held && held.owner === ownerAgentId && held.key === key) return held.message;
+  const projected = toAgentMessage(message, ownerAgentId);
+  projectedMessages.set(message, { owner: ownerAgentId, key, message: projected });
+  return projected;
+}
+
 export function toAgentMessages(
   messages: readonly ConversationMessage[],
   ownerAgentId?: string,
-  convert: (message: ConversationMessage, index: number) => AgentMessage = (message) =>
-    toAgentMessage(message, ownerAgentId),
+  convert?: (message: ConversationMessage, index: number) => AgentMessage,
   options: { holdStarting?: boolean } = {},
 ): AgentMessage[] {
+  if (!convert) {
+    const key = projectionKey();
+    convert = (message) => ({ ...projectedAgentMessage(message, ownerAgentId, key) });
+  }
   const result: AgentMessage[] = [];
   const thinkingByTurn = new Map<string, AgentMessage>();
   const onCards = cardShownAttachmentIds(messages);

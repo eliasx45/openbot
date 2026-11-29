@@ -20,6 +20,7 @@ import {
 } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 
 export type HostTurnLimitsCalls = Pick<OpenBotDesktopApi["hostAdmin"], "getTurnLimits" | "setTurnLimits">;
 
@@ -115,7 +116,7 @@ export function ServerTurnLimitsSetting(
       if (serverId === untrack(() => props.serverId)) load(serverId);
     };
     if (props.onChanged) return props.onChanged(listener);
-    return window.openbot.agent.onScopedEvent(({ serverId, event }) => {
+    return onScopedAgentEvent(window.openbot.agent, ({ serverId, event }) => {
       if (event.type === "host-turn-limits-changed") listener(serverId);
     });
   });

@@ -19,6 +19,9 @@ import type { OpenBotDatabase } from "../openbot-database";
 import { perfCount, perfTimed } from "../perf-probe-hooks";
 import { conversationContentSignature } from "./delivery-content";
 
+/** Chats whose last sent copy the runtime keeps, so the next event copies only what changed. */
+const PUBLISHED_COPIES_LIMIT = 128;
+
 interface TransactionScope {
   readonly rollback: (() => void)[];
   readonly commit: (() => void)[];
@@ -93,6 +96,11 @@ interface EvictedSnapshot {
   snapshot: WeakRef<ConversationSnapshot>;
 }
 
+interface PublishedMessage {
+  readonly hash: string;
+  readonly copy: ConversationMessage;
+}
+
 interface CachedSnapshot {
   snapshot: ConversationSnapshot;
   bytes: number;
@@ -125,6 +133,12 @@ export class ConversationRuntime {
   readonly #evictedSnapshots = new Map<string, EvictedSnapshot>();
   #evictionTimer: NodeJS.Timeout | null = null;
   readonly #conversationSignatures = new Map<string, string>();
+  /**
+   * Fork (perf F5): the copy of each message the last chat event of a thread held. A message whose
+   * JSON did not change keeps its copy, so an event copies only the changed messages (it copied the
+   * whole chat before), and the main process tells unchanged messages by identity when it patches.
+   */
+  readonly #publishedMessages = new Map<string, Map<string, PublishedMessage>>();
   #publishes = 0;
   readonly #deletedMessageIds = new Map<string, Set<string>>();
   readonly #unstoredSends = new Map<string, { since: number; sends: number }>();
@@ -303,6 +317,7 @@ export class ConversationRuntime {
           this.#dropCachedSnapshot(oldest.id);
           this.#snapshots.delete(oldest.id);
           this.#snapshotUsedAt.delete(oldest.id);
+          if (cached?.snapshot.threadId) this.#publishedMessages.delete(cached.snapshot.threadId);
         }
       } else {
         const cached = this.#cachedExecutionSnapshots.get(oldest.id);
@@ -347,7 +362,7 @@ export class ConversationRuntime {
     messages.length = kept;
     const previousBytes = cached.bytes;
     cached.bytes = completedCacheBytes(cached.snapshot, digests);
-    cached.signature = conversationContentSignature(cached.snapshot, digests.json);
+    cached.signature = conversationContentSignature(cached.snapshot, digests.hash);
     cached.textSize = textSize(cached.snapshot);
     cached.activeTurnId = cached.snapshot.activeTurnId;
     this.#cachedSnapshotBytes += cached.bytes - previousBytes;
@@ -366,6 +381,7 @@ export class ConversationRuntime {
       this.#dropCachedSnapshot(agentId);
       this.#snapshots.delete(agentId);
       this.#snapshotUsedAt.delete(agentId);
+      this.#publishedMessages.delete(snapshot.threadId);
       this.#evictedSnapshots.set(agentId, {
         threadId: snapshot.threadId,
         snapshot: new WeakRef(snapshot),
@@ -554,7 +570,7 @@ export class ConversationRuntime {
     sortConversationMessages(snapshot.messages);
     const digests = messageDigests();
     perfCount("conversation.emit");
-    const signature = perfTimed("conversation.signature", () => conversationContentSignature(snapshot, digests.json));
+    const signature = perfTimed("conversation.signature", () => conversationContentSignature(snapshot, digests.hash));
     const unchanged = this.#conversationSignatures.get(snapshot.threadId ?? snapshot.agentId) === signature;
     const turnEnd = isTurnEndEvent(eventType);
     if (unchanged && !turnEnd) {
@@ -599,7 +615,7 @@ export class ConversationRuntime {
       } else this.#countUnstoredSend(snapshot, snapshot.threadId);
     }
     const publishes = this.#publishes;
-    const published = this.#publish(snapshot, signature);
+    const published = this.#publish(snapshot, signature, digests);
     if (this.#publishes === publishes + 1) this.#retainPublishedSnapshot(snapshot, digests, published);
     else this.#retainPublishedSnapshot(snapshot);
   }
@@ -661,18 +677,53 @@ export class ConversationRuntime {
     );
   }
 
-  publishConversation(snapshot: ConversationSnapshot, signature?: string): void {
-    this.#publish(snapshot, signature);
+  publishConversation(snapshot: ConversationSnapshot, signature?: string, digests?: MessageDigests): void {
+    this.#publish(snapshot, signature, digests);
   }
 
-  #publish(snapshot: ConversationSnapshot, signature?: string): string | undefined {
+  #publish(snapshot: ConversationSnapshot, signature?: string, digests = messageDigests()): string | undefined {
     if (snapshot.threadId && this.#forgottenExecutionThreads.has(snapshot.threadId)) return undefined;
     if (this.#dropDeletedMessages(snapshot) || signature === undefined)
-      signature = conversationContentSignature(snapshot);
-    this.#conversationSignatures.set(snapshot.threadId ?? snapshot.agentId, signature);
+      signature = conversationContentSignature(snapshot, digests.hash);
+    const key = snapshot.threadId ?? snapshot.agentId;
+    this.#conversationSignatures.set(key, signature);
     this.#publishes += 1;
-    this.#emit({ type: "conversation", snapshot: structuredClone(snapshot) });
+    const copy = perfTimed("conversation.copy", () => this.#publishedCopy(key, snapshot, digests));
+    this.#emit({ type: "conversation", snapshot: copy });
     return signature;
+  }
+
+  #publishedCopy(key: string, snapshot: ConversationSnapshot, digests: MessageDigests): ConversationSnapshot {
+    const previous = this.#publishedMessages.get(key);
+    const next = new Map<string, PublishedMessage>();
+    let copied = 0;
+    const messages = snapshot.messages.map((message) => {
+      const hash = digests.hash(message);
+      const held = previous?.get(message.id);
+      if (held?.hash === hash) {
+        next.set(message.id, held);
+        return held.copy;
+      }
+      const copy = publishedMessageCopy(message);
+      copied += 1;
+      next.set(message.id, { hash, copy });
+      return copy;
+    });
+    perfCount("conversation.copiedMessages", copied);
+    this.#publishedMessages.delete(key);
+    this.#publishedMessages.set(key, next);
+    while (this.#publishedMessages.size > PUBLISHED_COPIES_LIMIT) {
+      const oldest = this.#publishedMessages.keys().next();
+      if (oldest.done) break;
+      this.#publishedMessages.delete(oldest.value);
+    }
+    return {
+      agentId: snapshot.agentId,
+      threadId: snapshot.threadId,
+      activeTurnId: snapshot.activeTurnId,
+      revision: snapshot.revision,
+      messages,
+    };
   }
 
   rememberConversationSignature(snapshot: ConversationSnapshot): void {
@@ -781,6 +832,7 @@ export class ConversationRuntime {
     this.#executionSnapshots.delete(threadId);
     this.#dropCachedExecutionSnapshot(threadId);
     this.#conversationSignatures.delete(threadId);
+    this.#publishedMessages.delete(threadId);
     this.#unstoredSends.delete(threadId);
     this.#deletedMessageIds.delete(threadId);
   }
@@ -848,12 +900,14 @@ export class ConversationRuntime {
       this.#executionSnapshots.delete(id);
       this.#dropCachedExecutionSnapshot(id);
       this.#conversationSignatures.delete(id);
+      this.#publishedMessages.delete(id);
       this.#unstoredSends.delete(id);
       this.#deletedMessageIds.delete(id);
     }
     const threadId = (this.#snapshots.get(agentId) ?? this.#evictedSnapshots.get(agentId))?.threadId;
     if (threadId) {
       this.#conversationSignatures.delete(threadId);
+      this.#publishedMessages.delete(threadId);
       this.#unstoredSends.delete(threadId);
       this.#deletedMessageIds.delete(threadId);
     }
@@ -864,6 +918,7 @@ export class ConversationRuntime {
     this.#snapshotUsedAt.delete(agentId);
     this.#evictedSnapshots.delete(agentId);
     this.#conversationSignatures.delete(agentId);
+    this.#publishedMessages.delete(agentId);
   }
 
   withConversationTransaction<T>(
@@ -910,7 +965,7 @@ export class ConversationRuntime {
             : published;
         const digests = messageDigests();
         this.#keepSnapshot(agentId, kept, digests);
-        this.publishConversation(kept, conversationContentSignature(kept, digests.json));
+        this.publishConversation(kept, conversationContentSignature(kept, digests.hash), digests);
       },
     );
   }
@@ -934,7 +989,7 @@ export class ConversationRuntime {
         if (!published) return;
         const digests = messageDigests();
         this.#setSnapshot(agentId, published, digests);
-        this.publishConversation(published, conversationContentSignature(published, digests.json));
+        this.publishConversation(published, conversationContentSignature(published, digests.hash), digests);
       },
     );
   }
@@ -989,7 +1044,7 @@ function boundedConversationSnapshot(
     bytes: completedBytes,
     usedAt: Date.now(),
     signature:
-      signature !== undefined && bounded === snapshot ? signature : conversationContentSignature(bounded, digests.json),
+      signature !== undefined && bounded === snapshot ? signature : conversationContentSignature(bounded, digests.hash),
     textSize: textSize(bounded),
     activeTurnId: bounded.activeTurnId,
     messageSignatures: new Map(messages.map((message) => [message.id, digests.signature(message)])),
@@ -1101,13 +1156,31 @@ function oldestMessagesToRemove(
 
 interface MessageDigests {
   readonly json: (message: ConversationMessage) => string;
+  /** The sha256 of the message's JSON, once per message per change. */
+  readonly hash: (message: ConversationMessage) => string;
   readonly signature: (message: ConversationMessage) => string;
   readonly bytes: (message: ConversationMessage) => number;
   readonly snapshotBytes: (snapshot: ConversationSnapshot, messages: readonly ConversationMessage[]) => number;
 }
 
+/**
+ * A copy of a message for a chat event. Under tests it is frozen, so a listener that changes an event's
+ * message (which later events share) fails there.
+ */
+function publishedMessageCopy(message: ConversationMessage): ConversationMessage {
+  const copy = structuredClone(message);
+  return process.env.VITEST ? deepFreeze(copy) : copy;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value !== "object" || value === null || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+
 function messageDigests(): MessageDigests {
   const jsons = new Map<ConversationMessage, string>();
+  const hashes = new Map<ConversationMessage, string>();
   const signatures = new Map<ConversationMessage, string>();
   const sizes = new Map<ConversationMessage, number>();
   const json = (message: ConversationMessage): string => {
@@ -1126,15 +1199,25 @@ function messageDigests(): MessageDigests {
     }
     return size;
   };
+  const hash = (message: ConversationMessage): string => {
+    let value = hashes.get(message);
+    if (value === undefined) {
+      value = createHash("sha256").update(json(message)).digest("base64");
+      hashes.set(message, value);
+    }
+    return value;
+  };
   return {
     json,
+    hash,
     signature: (message) => {
       let signature = signatures.get(message);
       if (signature === undefined) {
+        // Fork (perf F5): a message without queue positions stores as it is, so its stored form has
+        // the same hash as the message, which this pass already made.
         const stored = withoutQueuePositions(message);
-        signature = createHash("sha256")
-          .update(stored === message ? json(message) : JSON.stringify(stored))
-          .digest("hex");
+        signature =
+          stored === message ? hash(message) : createHash("sha256").update(JSON.stringify(stored)).digest("base64");
         signatures.set(message, signature);
       }
       return signature;

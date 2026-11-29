@@ -168,24 +168,31 @@ export class DynamicIslandCoordinator {
             runtime.rawMessageBodies.set(key, message.text);
           } else runtime.rawMessageBodies.delete(key);
         }
-        const messages = event.snapshot.messages.flatMap(toDynamicIslandMessage);
+        // Fork (perf F5): only the messages the island shows get their text cleaned, not every reply
+        // of the chat on each chat event.
+        const sources = event.snapshot.messages.filter(isDynamicIslandSource);
+        const latestSource = sources.at(-1);
+        const latest = latestSource ? toDynamicIslandMessage(latestSource) : undefined;
+        const islandMessages = (from: number) =>
+          sources
+            .slice(from)
+            .map((message) => (message === latestSource && latest ? latest : toDynamicIslandMessage(message)));
         const anchorId = runtime.incomingMessageAnchors.get(event.snapshot.agentId);
         const receivedConversation = runtime.receivedConversations.has(event.snapshot.agentId);
-        const latest = messages.at(-1);
         if (latest) runtime.liveMessages[event.snapshot.agentId] = [latest];
         else if (event.snapshot.messages.length === 0) runtime.liveMessages[event.snapshot.agentId] = [];
         if (serverId !== activeServerId) {
           if (anchorId) {
-            const anchorIndex = messages.findIndex((message) => message.id === anchorId);
+            const anchorIndex = sources.findIndex((message) => message.id === anchorId);
             if (anchorIndex >= 0) {
-              const incoming = messages.slice(anchorIndex + 1);
+              const incoming = islandMessages(anchorIndex + 1);
               this.#recordIncoming(
                 runtime,
                 event.snapshot.agentId,
                 incoming.length > 0 ? incoming : bufferedLive && latest ? [latest] : [],
               );
             }
-          } else if (receivedConversation) this.#recordIncoming(runtime, event.snapshot.agentId, messages);
+          } else if (receivedConversation) this.#recordIncoming(runtime, event.snapshot.agentId, islandMessages(0));
           else if (bufferedLive && latest) this.#recordIncoming(runtime, event.snapshot.agentId, [latest]);
         }
         if (latest) runtime.incomingMessageAnchors.set(event.snapshot.agentId, latest.id);
@@ -599,10 +606,10 @@ export function reconcileQueuesWithRuntimeWork(
   return queues;
 }
 
-function toDynamicIslandMessage(
-  message: Extract<AgentEvent, { type: "conversation" }>["snapshot"]["messages"][number],
-) {
-  if (
+type DynamicIslandSourceMessage = Extract<AgentEvent, { type: "conversation" }>["snapshot"]["messages"][number];
+
+function isDynamicIslandSource(message: DynamicIslandSourceMessage): boolean {
+  return !(
     (message.author !== "assistant" && message.author !== "agent") ||
     message.senderAgentId ||
     message.itemType === "commentary" ||
@@ -611,16 +618,15 @@ function toDynamicIslandMessage(
     message.itemType?.startsWith(CHAT_VISUAL_ITEM_TYPE_PREFIX) ||
     message.itemType === "plan" ||
     message.itemType === "subagents"
-  ) {
-    return [];
-  }
-  return [
-    {
-      id: message.id,
-      author: "agent",
-      body: cleanAgentMessageText(message.text),
-      time: message.createdAt,
-      createdAt: message.createdAt,
-    },
-  ];
+  );
+}
+
+function toDynamicIslandMessage(message: DynamicIslandSourceMessage) {
+  return {
+    id: message.id,
+    author: "agent",
+    body: cleanAgentMessageText(message.text),
+    time: message.createdAt,
+    createdAt: message.createdAt,
+  };
 }

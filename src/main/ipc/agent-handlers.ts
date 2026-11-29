@@ -7,6 +7,7 @@ import {
   BROWSER_SECRET_RESPONSE_PATH,
   CHANNEL_DELETE_CAPABILITY,
   type ClientAgentSummary,
+  type ConversationResyncInput,
   DEFAULT_PROVIDER_ACCOUNT_ID,
   decodeAgentFastModels,
   decodeAgentModelListings,
@@ -20,6 +21,7 @@ import {
   decodeSaveSkillSuggestionResult,
   hostAnalyticsQuery,
   isAgentModelOption,
+  isConversationResyncInput,
   LOCAL_SERVER_ID,
   parseAgentAnalyticsInput,
   parseAskSideQuestion,
@@ -210,6 +212,7 @@ import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { retryOperationIds } from "@openbot/team-client/retry-operation-id";
 import { Effect } from "effect";
+import type { WebContents } from "electron";
 import { duplicateAgentIntoLayout } from "../../backend/agent/duplication-gate";
 import type { AgentService } from "../../backend/agent-service";
 import { runCauseEffect } from "../../backend/effect-boundary";
@@ -303,7 +306,7 @@ import {
   parseUpdateQueuedMessage,
   parseWithdrawFeedback,
 } from "./agent-inputs";
-import type { IpcGroupHandlers } from "./define-ipc-group";
+import { eventPayloadHandler, type IpcGroupHandlers } from "./define-ipc-group";
 import { readRemoteAgentStatus } from "./remote-agent-status";
 import { scopedHandler, scopedQueryHandler } from "./scoped-handler";
 
@@ -352,6 +355,16 @@ function logRejectedModels<T>(models: T, source: "local" | "remote"): T {
   return models;
 }
 
+function parseConversationResync(value: unknown): ConversationResyncInput {
+  if (!isConversationResyncInput(value)) throw new Error("Invalid chat resync.");
+  return {
+    serverId: value.serverId,
+    agentId: value.agentId,
+    threadId: value.threadId,
+    ...(value.taskId === undefined ? {} : { taskId: value.taskId }),
+  };
+}
+
 export interface AgentIpcDependencies {
   service: AgentService;
   sidebarLayout: SidebarLayoutStore;
@@ -365,6 +378,8 @@ export interface AgentIpcDependencies {
   modelVisibility: Pick<ModelVisibility, "picker">;
   closeChatNotifications: (serverId: string, chat: NotificationChat) => void;
   creditAsks: Pick<CreditAsksControl, "setMuted" | "mutedFor">;
+  /** Fork (perf F5): sends a window that missed a chat patch the whole chat again. */
+  resyncConversation: (sender: WebContents, input: ConversationResyncInput) => void;
 }
 
 export function agentIpcHandlers({
@@ -380,6 +395,7 @@ export function agentIpcHandlers({
   modelVisibility,
   closeChatNotifications,
   creditAsks,
+  resyncConversation,
 }: AgentIpcDependencies): Pick<IpcGroupHandlers, "agent"> {
   const remoteTaskRequest = <T>(serverId: string, path: string, decoder: ResponseDecoder<T>, body: RemoteTaskBody) => {
     if (!remoteServers.supportsCapability(serverId, AGENT_TASKS_CAPABILITY)) taskRemoteUnsupported();
@@ -1095,6 +1111,9 @@ export function agentIpcHandlers({
           );
         },
       }),
+      resyncConversation: eventPayloadHandler(parseConversationResync, (event, input) =>
+        resyncConversation(event.sender, input),
+      ),
       readConversation: scopedHandler(parseAgentId, {
         local: (agentId) => runCauseEffect(host.readAgentConversation(agentId)),
         remote: (agentId, serverId) => runCauseEffect(remoteServers.readAgentConversation(agentId, serverId)),

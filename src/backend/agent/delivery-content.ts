@@ -59,16 +59,26 @@ export function visualReplyFileName(title: string): string {
   );
 }
 
+/** The hash of one message's JSON, which `conversationContentSignature` builds on. */
+export function conversationMessageHash(message: ConversationMessage): string {
+  return createHash("sha256").update(JSON.stringify(message)).digest("base64");
+}
+
+/**
+ * The content of a chat as one value. Fork (perf F5): it hashes the hash of each message, so a caller
+ * that already hashed the messages (the conversation runtime, once per change) does not hash the whole
+ * chat a second time. The value only lives in memory, so its form can change.
+ */
 export function conversationContentSignature(
   snapshot: ConversationSnapshot,
-  messageJson: (message: ConversationMessage) => string = (message) => JSON.stringify(message),
+  messageHash: (message: ConversationMessage) => string = conversationMessageHash,
 ): string {
   const hash = createHash("sha256").update(
     `{"agentId":${JSON.stringify(snapshot.agentId)},"threadId":${JSON.stringify(snapshot.threadId)},"activeTurnId":${JSON.stringify(snapshot.activeTurnId)},"messages":[`,
   );
   snapshot.messages.forEach((message, index) => {
     if (index > 0) hash.update(",");
-    hash.update(messageJson(message));
+    hash.update(messageHash(message));
   });
   return hash.update("]}").digest("base64");
 }

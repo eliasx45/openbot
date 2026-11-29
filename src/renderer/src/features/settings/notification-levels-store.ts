@@ -15,6 +15,7 @@ import type {
   NotificationMatrixServer,
 } from "@openbot/ui/features/settings/NotificationMatrix";
 import { createEffect, createMemo, createStore, onSettled } from "solid-js";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { serverSupportsCapability } from "../servers/server-capabilities";
 import { settingsPort } from "./settings-port";
 
@@ -40,7 +41,7 @@ export function createNotificationLevelsStore(options: {
   const generations = new Map<string, number>();
 
   onSettled(() =>
-    settingsPort().agent.onScopedEvent((scoped) => {
+    onScopedAgentEvent(settingsPort().agent, (scoped) => {
       if (scoped.event.type !== "agent-notification-levels-changed") return;
       const levels = { server: scoped.event.server, agents: scoped.event.agents };
       setEntries((draft) => {

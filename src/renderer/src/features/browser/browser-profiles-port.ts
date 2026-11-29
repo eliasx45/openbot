@@ -20,6 +20,7 @@ import {
   type UpdateAgentBrowserProfileInput,
   type UpdateBrowserProfileInput,
 } from "@openbot/contracts/ipc";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 
 interface BrowserProxyCalls {
   list(): Promise<BrowserProxyList | null>;
@@ -74,7 +75,7 @@ export function desktopBrowserProfileCalls(serverId?: string): BrowserProfileCal
           }),
     },
     onChanged: (listener) =>
-      agent().onScopedEvent((scoped) => {
+      onScopedAgentEvent(agent(), (scoped) => {
         if (scoped.serverId === eventServerId && scoped.event.type === "browser-profiles-changed") listener();
       }),
   };

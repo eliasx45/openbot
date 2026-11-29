@@ -16,6 +16,7 @@ import { currentText } from "@openbot/ui/text";
 import { createEffect, createSignal, flush, onSettled } from "solid-js";
 import { isActionSoundEnabled, readActionSoundTheme, setActionSoundChoice } from "../../action-sounds";
 import { actionToast } from "../../action-toast";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { readShowAgentSteps, setShowAgentSteps, useShowAgentSteps } from "../../agent-steps-preference";
 import { desktopAnalytics } from "../../analytics";
 import {
@@ -536,7 +537,7 @@ const Settings = createSimpleContext({
             readAgentDefaults();
           });
       };
-      const unsubscribeAgentDefaults = settingsPort().agent.onScopedEvent(({ serverId, event }) => {
+      const unsubscribeAgentDefaults = onScopedAgentEvent(settingsPort().agent, ({ serverId, event }) => {
         if (serverId === LOCAL_SERVER_ID && event.type === "agents-changed") readAgentDefaults();
       });
       const unsubscribeLinkFallback = settingsPort().onExternalLinkFallback(({ name }) => {

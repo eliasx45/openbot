@@ -49,6 +49,7 @@ export * from "./ipc-claude-user-setup";
 export * from "./ipc-conversation-events";
 export * from "./ipc-conversation-memory-changes";
 export * from "./ipc-conversation-messages";
+export * from "./ipc-conversation-patch";
 export * from "./ipc-conversation-plan";
 export * from "./ipc-conversation-subagents";
 export * from "./ipc-conversation-trace";

@@ -3,6 +3,7 @@ import { AGENT_ACCESS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-
 import { MESSAGE_DELETE_CAPABILITY } from "@openbot/contracts/team-protocol/message-delete-v1";
 import type { AgentMessage } from "@openbot/ui/data";
 import { createEffect, createSignal } from "solid-js";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { serverRoleCanAdminister, serverSupportsCapability } from "../servers/server-capabilities";
 import { conversationPort } from "./conversation-port";
 import { PENDING_SEND_ID_PREFIX } from "./stores/pending-send-store";
@@ -66,7 +67,7 @@ export function createAgentMessageDeleteAccess(source: AgentMessageDeleteAccessS
 export const desktopAgentLevels: Pick<AgentLevelsSource, "readLevels" | "onLevelsChanged"> = {
   readLevels: (serverId) => conversationPort().hostAdmin.getAgentAccess(serverId),
   onLevelsChanged: (serverId, listener) =>
-    conversationPort().agent.onScopedEvent((scoped) => {
+    onScopedAgentEvent(conversationPort().agent, (scoped) => {
       if (scoped.serverId === serverId && scoped.event.type === "agent-access-changed") listener();
     }),
 };

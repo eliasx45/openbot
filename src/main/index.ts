@@ -540,6 +540,7 @@ const windowHolder = createMainWindowHolder();
 const {
   closeChatNotifications,
   forwardAgentEvent,
+  resyncConversation,
   withdrawSettledNotifications,
   forwardWorkflowNotice,
   forwardBrowserDisplayState,
@@ -1167,6 +1168,7 @@ function registerIpcHandlers({
       modelVisibility,
       closeChatNotifications,
       creditAsks,
+      resyncConversation,
     }),
     ...browserIpcHandlers({
       browserPictureInPicture,

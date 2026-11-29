@@ -46,6 +46,7 @@ import { agentFilesLinkValue } from "@openbot/ui/features/files/AgentFilesView";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createMemo, createSignal, createStore, Show, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { createSidePanelWidth, readSidePanelWidth, saveSidePanelWidth } from "../../components/side-panel-width";
 import type { SkillCatalogCalls } from "../../skills-port";
 import { agentSkillCalls, skillsPort } from "../../skills-port";
@@ -156,7 +157,7 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
       set: (input) => api.setAgentSessionSetting(input, serverId),
       reset: (input) => api.resetAgentSessionSetting(input, serverId),
       subscribe: (agentId, listener) =>
-        api.onScopedEvent((scoped) => {
+        onScopedAgentEvent(api, (scoped) => {
           if (
             scoped.serverId === serverId &&
             scoped.event.type === "agent-session-settings-changed" &&

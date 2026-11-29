@@ -5,6 +5,7 @@ import type {
   VaultState,
   VaultTwoStepCodes,
 } from "@openbot/contracts/ipc";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 
 export interface VaultCalls {
   list(): Promise<VaultState>;
@@ -77,7 +78,7 @@ export function hostVaultCalls(serverId: string, importable: boolean): VaultCall
       ...(importable ? { importCsv: () => vault().hostImportCsv(serverId) } : {}),
     },
     (read) => {
-      const unsubscribe = window.openbot.agent.onScopedEvent((scoped) => {
+      const unsubscribe = onScopedAgentEvent(window.openbot.agent, (scoped) => {
         if (scoped.serverId === serverId && scoped.event.type === "vault-changed") read();
       });
       let online = true;

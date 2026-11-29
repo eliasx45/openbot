@@ -33,6 +33,7 @@ import { useText } from "@openbot/ui/text";
 import { errorReference } from "@openbot/user-errors";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createStore, onSettled, Show } from "solid-js";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { desktopAnalytics } from "../../analytics";
 import { createPageHeaderFrame } from "../window/page-header-frame";
 import { createBackgroundRefresh } from "./background-refresh";
@@ -136,7 +137,7 @@ export function AgentUsagePanel(props: AgentUsagePanelProps) {
   );
   onSettled(() => {
     const refresh = createBackgroundRefresh(() => load(state.range, true));
-    const unsubscribe = port().agent.onScopedEvent(({ serverId, event }) => {
+    const unsubscribe = onScopedAgentEvent(port().agent, ({ serverId, event }) => {
       if (
         serverId === props.serverId &&
         event.type === "turn-completed" &&

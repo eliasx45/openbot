@@ -14,6 +14,7 @@ import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
 import type { AgentMessage, ComposerThreadMessageMatch } from "@openbot/ui/data";
 import { currentText } from "@openbot/ui/text";
 import { createEffect, createMemo, createStore, onCleanup, untrack } from "solid-js";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { noteAgentRequest } from "../../agent-requests";
 import { desktopAnalytics } from "../../analytics";
 import {
@@ -21,10 +22,12 @@ import {
   collectThreadMessageMatches,
   formatMessageTime,
   placeTurnStepRows,
+  projectedAgentMessage,
+  projectionKey,
   toAgentMessage,
   toAgentMessages,
 } from "../../app-message-projection";
-import { createStoredMessage, updateStored } from "../../app-stored-values";
+import { createStoredMessage, markStoredFrom, storedFrom, updateStored } from "../../app-stored-values";
 import { rendererPerfCount } from "../../perf-count";
 import { usePlatform } from "../../platform";
 import { createScopeGuard } from "../../scope-lifetime";
@@ -773,7 +776,15 @@ const Conversation = createSimpleContext({
           conversation.liveCards = liveCards;
         const previous = conversation.messages;
         const previousById = new Map(previous.map((message) => [message.id, message]));
-        const allMappedMessages = toAgentMessages(sourceMessages, snapshot.agentId, undefined, HOLD_STARTING);
+        // Fork (perf F5): an unchanged message keeps its object between chat events (agent-event-hub.ts),
+        // so it keeps its projected row too, and the row is not compared again below.
+        const key = projectionKey();
+        const allMappedMessages = toAgentMessages(
+          sourceMessages,
+          snapshot.agentId,
+          (message) => projectedAgentMessage(message, snapshot.agentId, key),
+          HOLD_STARTING,
+        );
         const capped =
           snapshot.messages.length >= CONVERSATION_SNAPSHOT_MESSAGE_LIMIT || conversation.page?.hasOlder === true;
         const mappedMessages = snapshotRows(previous, allMappedMessages, sourceMessages, {
@@ -784,9 +795,15 @@ const Conversation = createSimpleContext({
         });
         const next = mappedMessages.map((mapped) => {
           const existing = previousById.get(mapped.id);
-          if (!existing) return createStoredMessage({ ...mapped, animate: !initialLoad });
+          if (!existing) return createStoredMessage({ ...mapped, animate: !initialLoad }, mapped);
+          if (storedFrom(existing, mapped)) return existing;
           if (!agentMessagesEqual(existing, mapped))
-            updateStored(existing, existing.animate === undefined ? mapped : { ...mapped, animate: existing.animate });
+            updateStored(
+              existing,
+              existing.animate === undefined ? { ...mapped } : { ...mapped, animate: existing.animate },
+              mapped,
+            );
+          else markStoredFrom(existing, mapped);
           return existing;
         });
         if (previous.length === next.length && previous.every((message, index) => message === next[index])) {
@@ -1326,7 +1343,7 @@ const Conversation = createSimpleContext({
       set: (input) => conversationPort().agent.setMessagePinned(input, activeServerId()),
       subscribe: (agentId, changed) => {
         const serverId = activeServerId();
-        return conversationPort().agent.onScopedEvent((scoped) => {
+        return onScopedAgentEvent(conversationPort().agent, (scoped) => {
           if (
             scoped.serverId === serverId &&
             scoped.event.type === "message-pins-changed" &&

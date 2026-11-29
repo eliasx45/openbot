@@ -86,7 +86,7 @@ import type {
   SetAgentDockInteractiveInput,
   SetAgentDockXWaylandInput,
 } from "./ipc-agent-dock";
-import type { AgentIpcRequest, AgentSyncChangedEvent, ScopedAgentEvent } from "./ipc-agent-events";
+import type { AgentIpcRequest, AgentSyncChangedEvent } from "./ipc-agent-events";
 import type {
   AddAgentFolderInput,
   AgentExclusionChange,
@@ -344,6 +344,7 @@ import type {
 } from "./ipc-chrome-import";
 import type { ClaudeCompactWindowSetting } from "./ipc-claude-compact-window";
 import type { ClaudeUserSetupSetting } from "./ipc-claude-user-setup";
+import type { ConversationResyncInput, ScopedAgentWireEvent } from "./ipc-conversation-patch";
 import type {
   CancelMessageLinkInput,
   ConversationFileSearchPage,
@@ -1795,7 +1796,9 @@ export const IPC_ENDPOINTS = {
     respondToBrowserTakeover: scopedRequest<RespondToBrowserTakeoverInput, void>()("agent:respond-to-browser-takeover"),
     // Fork (docs/fork/FEATURES.md #134): a lead's team board. This computer only.
     forkTeamBoard: scopedRequest<TeamBoardRequest, TeamBoard>()("agent:fork-team-board"),
-    scopedEvent: event<ScopedAgentEvent>()("agent:event"),
+    // Fork (perf F5): a window that missed a chat patch asks for the whole chat again.
+    resyncConversation: request<ConversationResyncInput, void>()("agent:resync-conversation"),
+    scopedEvent: event<ScopedAgentWireEvent>()("agent:event"),
     syncChanged: event<AgentSyncChangedEvent>()("agent:sync-changed"),
   },
   agentMemories: {

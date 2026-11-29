@@ -4,21 +4,32 @@ import {
   type AgentEvent,
   type AgentSyncChangedEvent,
   isAgentEvent,
+  isConversationPatch,
   type ScopedAgentEvent,
+  type ScopedAgentWireEvent,
 } from "@openbot/contracts/ipc";
 import { decodeRecord, nullableString, requiredString } from "@openbot/contracts/ipc-decoding";
 import { isBoolean, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
 
 const APPROVAL_KINDS = ["command", "file-change", "permissions"] as const;
 
-export function decodeScopedAgentEvent(value: unknown): ScopedAgentEvent {
+export function decodeScopedAgentEvent(value: unknown): ScopedAgentWireEvent {
   const scoped = decodeRecord(value, "agent event");
   const serverId = requiredString(scoped, "serverId");
-  const { bufferedLive } = scoped;
+  const { bufferedLive, conversationVersion } = scoped;
+  if (bufferedLive !== undefined && !isBoolean(bufferedLive)) throw new Error("Invalid agent event.");
+  const live = bufferedLive === undefined ? {} : { bufferedLive };
+  // Fork (perf F5): a chat patch from the main process (ipc-conversation-patch.ts).
+  if (scoped.patch !== undefined) {
+    if (!isConversationPatch(scoped.patch)) throw new Error("Invalid chat patch.");
+    return { serverId, patch: scoped.patch, ...live };
+  }
   const event = agentEvent(scoped.event);
-  if (bufferedLive === undefined) return { serverId, event };
-  if (!isBoolean(bufferedLive)) throw new Error("Invalid agent event.");
-  return { serverId, event, bufferedLive };
+  if (conversationVersion === undefined) return { serverId, event, ...live };
+  if (!isNumber(conversationVersion) || !Number.isSafeInteger(conversationVersion) || conversationVersion < 0)
+    throw new Error("Invalid agent event.");
+  const decoded: ScopedAgentEvent = { serverId, event, ...live, conversationVersion };
+  return decoded;
 }
 
 export function decodeAgentSyncChangedEvent(value: unknown): AgentSyncChangedEvent {

@@ -1,4 +1,5 @@
 import type { OpenBotDesktopApi } from "@openbot/contracts/ipc";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 
 export interface FilesPort {
   agent: Pick<OpenBotDesktopApi["agent"], "listAgents">;
@@ -27,7 +28,7 @@ export function filesPort(): FilesPort {
     hostAdmin: api.hostAdmin,
     backgroundProcesses: api.backgroundProcesses,
     onLibraryFoldersChanged: (serverId, listener) =>
-      api.agent.onScopedEvent((scoped) => {
+      onScopedAgentEvent(api.agent, (scoped) => {
         if (scoped.serverId === serverId && scoped.event.type === "library-folders-changed") listener();
       }),
   };

@@ -476,6 +476,11 @@ export interface ScopedAgentEvent {
   serverId: string;
   event: AgentEvent;
   bufferedLive?: boolean;
+  /**
+   * Fork (perf F5): on a whole `conversation` event from the main process, the version of its chat
+   * stream, which later patches build on (`ipc-conversation-patch.ts`). Absent elsewhere.
+   */
+  conversationVersion?: number;
 }
 
 export interface AgentSyncChangedEvent {

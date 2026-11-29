@@ -1,4 +1,5 @@
 import type { AgentEvent, RoutineCalendar, RoutineCalendarInput, TeamRealtimeEvent } from "@openbot/contracts/ipc";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 
 export interface ScheduleSource {
   calendar(input: RoutineCalendarInput, serverId: string): Promise<RoutineCalendar>;
@@ -18,7 +19,7 @@ export function desktopScheduleSource(): ScheduleSource {
   return {
     calendar: (input, serverId) => window.openbot.agent.routineCalendar(input, serverId),
     onStale(serverId, stale) {
-      const unsubscribe = window.openbot.agent.onScopedEvent((scoped) => {
+      const unsubscribe = onScopedAgentEvent(window.openbot.agent, (scoped) => {
         if (scoped.serverId === serverId && changesSchedule(scoped.event)) stale();
       });
       const reconnect = window.openbot.servers.onEvent((servers) => {

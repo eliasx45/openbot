@@ -12,6 +12,7 @@ import type {
   CrmSourceInput,
 } from "@openbot/contracts/ipc";
 import { CRM_CUSTOMERS_SYNC_COLLECTION } from "@openbot/contracts/team-protocol/sync-collections";
+import { onScopedAgentEvent } from "../../agent-event-hub";
 import { appPort } from "../../app-port";
 
 export type CrmChangeCause = "change" | "resync";
@@ -46,7 +47,7 @@ export function desktopCrmHost(serverId: string): CrmHost {
     setSettings: (input) => api().setSettings(input, serverId),
     openUrl: (url) => void appPort().openUrl(url),
     onChanged(listener) {
-      const events = window.openbot.agent.onScopedEvent((scoped) => {
+      const events = onScopedAgentEvent(window.openbot.agent, (scoped) => {
         if (scoped.serverId === serverId && scoped.event.type === "crm-changed") listener("change");
       });
       const synced = window.openbot.agent.onSyncChanged((change) => {
