@@ -679,7 +679,13 @@ async function runScenario(): Promise<void> {
 const ISLAND_PROBE = `(() => {
   if (window.__labIsland) return true;
   const lab = (window.__labIsland = { frames: [] });
+  // The screencast sends a frame only when the page paints: a 1 px pixel that changes every frame keeps
+  // it painting, so the video does not hold a half-faded frame after an animation ends.
+  const pulse = document.createElement("div");
+  pulse.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:1px;pointer-events:none;opacity:0.02";
+  document.body.append(pulse);
   const tick = (now) => {
+    pulse.style.background = Math.round(now / 16) % 2 ? "#000" : "#010101";
     const names = [...document.querySelectorAll(".dynamic-island-surface-compact-name")].map((name) => {
       let opacity = 1;
       for (let node = name; node && node instanceof Element; node = node.parentElement) {
