@@ -6,9 +6,11 @@ import {
   isPlannerProposal,
   isPlannerSettings,
   isPlannerTask,
+  PLANNER_IMPORTANT_PRIORITY,
   PLANNER_LIMITS,
   type PlannerActor,
   type PlannerAgenda,
+  type PlannerAgendaCounts,
   type PlannerAgendaQuery,
   type PlannerApplyResult,
   type PlannerChange,
@@ -452,6 +454,14 @@ export class PlannerStore {
       values.push(query.dueTo);
     }
     if (query.noDue) where.push("due_date IS NULL");
+    if (query.period !== undefined) {
+      where.push("json_extract(item_json, '$.due.period') = ?");
+      values.push(query.period);
+    }
+    if (query.draftState !== undefined) {
+      where.push("EXISTS (SELECT 1 FROM json_each(item_json, '$.drafts') WHERE json_extract(value, '$.state') = ?)");
+      values.push(query.draftState);
+    }
     if (query.owner === "user") where.push("owner_agent_id IS NULL");
     else if (query.owner !== undefined) {
       where.push("owner_agent_id = ?");
@@ -518,6 +528,51 @@ export class PlannerStore {
       undated: count("due_date IS NULL"),
       inbox: count("status = 'inbox'"),
       events: this.listEvents({ from, to }),
+      counts: this.agendaCounts(from, to),
+    };
+  }
+
+  /** Fork #151 (WP-TODAY): exact counts for `from..to`, by index range, not from the capped agenda lists. */
+  agendaCounts(from: string, to: string): PlannerAgendaCounts {
+    const number = (value: unknown) => (typeof value === "number" ? value : 0);
+    const open = `trashed_at IS NULL AND status NOT IN ${DONE}`;
+    const habit = "json_extract(item_json, '$.repeat') IS NOT NULL";
+    const important = `json_extract(item_json, '$.priority') >= ${PLANNER_IMPORTANT_PRIORITY}`;
+    const due = this.#db
+      .prepare(
+        `SELECT count(*) AS due, sum(CASE WHEN ${habit} THEN 1 ELSE 0 END) AS habits,
+           sum(CASE WHEN NOT (${habit}) AND ${important} THEN 1 ELSE 0 END) AS important
+         FROM planner_tasks WHERE ${open} AND due_date >= ? AND due_date <= ?`,
+      )
+      .get(from, to);
+    const overdue = this.#db
+      .prepare(
+        `SELECT count(*) AS overdue, sum(CASE WHEN ${important} THEN 1 ELSE 0 END) AS important
+         FROM planner_tasks WHERE ${open} AND due_date IS NOT NULL AND due_date < ?`,
+      )
+      .get(from);
+    const done = this.#db
+      .prepare(
+        "SELECT count(*) AS done FROM planner_tasks WHERE trashed_at IS NULL AND status = 'done' AND due_date >= ? AND due_date <= ?",
+      )
+      .get(from, to);
+    const events = this.#db
+      .prepare(
+        "SELECT count(*) AS events FROM planner_events WHERE trashed_at IS NULL AND start_at <= ? AND end_at >= ?",
+      )
+      .get(`${to}T23:59`, `${from}T00:00`);
+    const dueCount = number(due?.due);
+    const habits = number(due?.habits);
+    const importantCount = number(due?.important);
+    return {
+      due: dueCount,
+      tasks: dueCount - habits - importantCount,
+      habits,
+      important: importantCount,
+      overdue: number(overdue?.overdue),
+      overdueImportant: number(overdue?.important),
+      events: number(events?.events),
+      done: number(done?.done),
     };
   }
 

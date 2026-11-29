@@ -376,6 +376,33 @@ export interface PlannerSettings {
     alwaysAllow: Record<string, PlannerApprovalKind[]>;
   };
   naming: "tasks-and-runs" | "plan-group";
+  /** Fork #151 (WP-TODAY): when the user's day starts and ends, local `HH:MM`. Unset: `DEFAULT_PLANNER_DAY`. */
+  day?: PlannerDayHours | undefined;
+}
+
+/** Fork #151 (WP-TODAY): the user's day. The "Still on your plate" card shows from 2 h before `end`. */
+export interface PlannerDayHours {
+  start: string;
+  end: string;
+}
+
+export const DEFAULT_PLANNER_DAY: PlannerDayHours = { start: "08:00", end: "22:00" };
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/u;
+
+export function isPlannerDayHours(value: unknown): value is PlannerDayHours {
+  return (
+    isDynamicRecord(value) &&
+    isString(value.start) &&
+    CLOCK.test(value.start) &&
+    isString(value.end) &&
+    CLOCK.test(value.end) &&
+    value.start < value.end
+  );
+}
+
+export function plannerDayHours(settings: Pick<PlannerSettings, "day">): PlannerDayHours {
+  return settings.day && isPlannerDayHours(settings.day) ? settings.day : DEFAULT_PLANNER_DAY;
 }
 
 /** Elias's answers of 29 Nov 2026; Q4 (owner) and Q5 (naming) are defaults until he answers. */
@@ -407,6 +434,10 @@ export interface PlannerTaskQuery {
   dueTo?: string | undefined;
   overdueOn?: string | undefined;
   noDue?: boolean | undefined;
+  /** Fork #151: only tasks whose due period is this (for example "week" without a date). */
+  period?: PlannerDuePeriod | undefined;
+  /** Fork #151: only tasks with a draft or analysis in this state (for example "ready": waiting for a click). */
+  draftState?: PlannerDraftState | undefined;
   owner?: string | undefined;
   assignee?: string | undefined;
   tag?: string | undefined;
@@ -432,6 +463,28 @@ export interface PlannerAgendaQuery {
   days?: number | undefined;
 }
 
+/** A task of this priority is "important" in the Today summary (fork #151). */
+export const PLANNER_IMPORTANT_PRIORITY = 3;
+
+/**
+ * Fork #151 (WP-TODAY): exact counts for the agenda's days, from the store (not from the capped lists), so the
+ * Today summary and `plan_agenda` say the same. Open tasks only, except `done`.
+ * - `due`: open tasks due in the range; split into `habits` (they repeat), `important` (priority 3, not a
+ *   habit) and `tasks` (the rest), so `habits + important + tasks = due`.
+ * - `overdue`: open tasks due before the range; `overdueImportant` of them are priority 3.
+ * - `events`: events that overlap the range. `done`: tasks due in the range that are done.
+ */
+export interface PlannerAgendaCounts {
+  due: number;
+  tasks: number;
+  habits: number;
+  important: number;
+  overdue: number;
+  overdueImportant: number;
+  events: number;
+  done: number;
+}
+
 export interface PlannerAgenda {
   from: string;
   to: string;
@@ -440,6 +493,28 @@ export interface PlannerAgenda {
   undated: number;
   inbox: number;
   events: PlannerEvent[];
+  counts: PlannerAgendaCounts;
+}
+
+const AGENDA_COUNT_KEYS = [
+  "due",
+  "tasks",
+  "habits",
+  "important",
+  "overdue",
+  "overdueImportant",
+  "events",
+  "done",
+] as const satisfies readonly (keyof PlannerAgendaCounts)[];
+
+export function isPlannerAgendaCounts(value: unknown): value is PlannerAgendaCounts {
+  return (
+    isDynamicRecord(value) &&
+    AGENDA_COUNT_KEYS.every((key) => {
+      const count = value[key];
+      return isNumber(count) && Number.isInteger(count) && count >= 0;
+    })
+  );
 }
 
 export interface PlannerSearchQuery {
@@ -642,7 +717,8 @@ export function isPlannerAgenda(value: unknown): value is PlannerAgenda {
     value.due.every(isPlannerTask) &&
     isNumber(value.undated) &&
     isNumber(value.inbox) &&
-    isPlannerEventList(value.events)
+    isPlannerEventList(value.events) &&
+    isPlannerAgendaCounts(value.counts)
   );
 }
 
@@ -706,7 +782,8 @@ export function isPlannerSettings(value: unknown): value is PlannerSettings {
       (kinds): kinds is PlannerApprovalKind[] =>
         isStringList(kinds) && kinds.every((kind) => isOneOf(PLANNER_APPROVAL_KINDS, kind)),
     ) &&
-    isOneOf(["tasks-and-runs", "plan-group"], value.naming)
+    isOneOf(["tasks-and-runs", "plan-group"], value.naming) &&
+    (value.day === undefined || isPlannerDayHours(value.day))
   );
 }
 

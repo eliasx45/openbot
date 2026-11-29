@@ -131,6 +131,7 @@ import {
 import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
 import { PLANNER_ANALYSIS_REFUSAL, plannerAnalysisAllowsTool } from "../planner/planner-slash";
 import { handlePlannerSlashTool, PLANNER_SLASH_TOOL_NAMES } from "../planner/planner-slash-tools";
+import { handlePlannerTodayTool, PLANNER_TODAY_TOOL_NAMES } from "../planner/planner-today-tools";
 import { handlePlannerTool, PLANNER_TOOL_NAMES } from "../planner/planner-tools";
 import {
   type AppServerRequest,
@@ -2614,18 +2615,21 @@ export class OpenBotToolRouter {
       if (draftResult) return draftResult;
     }
 
-    // Fork (docs/fork/FEATURES.md #146): the planner tools. A team member's message cannot reach the user's planner.
-    if (PLANNER_TOOL_NAMES.has(params.tool)) {
+    // Fork (docs/fork/FEATURES.md #146, #151): the planner tools. A team member's message cannot reach the user's planner.
+    if (PLANNER_TOOL_NAMES.has(params.tool) || PLANNER_TODAY_TOOL_NAMES.has(params.tool)) {
       if (this.#fromRemoteMember(senderAgentId, params.turnId))
         return openBotToolFailure("A team member's message cannot use the user's planner.");
-      const plannerResult = yield* handlePlannerTool(params.tool, params.arguments, {
+      const plannerContext = {
         planner: forkHub.planner,
         agentId: senderAgentId,
         threadId: this.#conversation.publicThreadId(senderAgentId, params.threadId),
         turnId: params.turnId,
         timezone: this.#chosenTimezone?.() ?? this.#routines.turnSenderTimezone(senderAgentId, params.turnId),
-        redact: (text) => this.#hooks.redactMcp(text),
-      });
+        redact: (text: string) => this.#hooks.redactMcp(text),
+      };
+      const plannerResult =
+        (yield* handlePlannerTool(params.tool, params.arguments, plannerContext)) ??
+        (yield* handlePlannerTodayTool(params.tool, params.arguments, plannerContext));
       if (plannerResult) return plannerResult;
     }
 

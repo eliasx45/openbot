@@ -1,5 +1,7 @@
 import {
   isPlannerSettings,
+  PLANNER_DRAFT_STATES,
+  PLANNER_DUE_PERIODS,
   PLANNER_ENTITIES,
   PLANNER_LIMITS,
   PLANNER_TASK_STATUSES,
@@ -7,9 +9,16 @@ import {
   type PlannerApplyInput,
   type PlannerSettings,
 } from "@openbot/contracts/planner";
+import { PLANNER_BRIEFING_KINDS, PLANNER_ITEMS_FENCE_LIMIT } from "@openbot/contracts/planner-today";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { z } from "zod";
 import type { PlannerStore } from "../../backend/planner/planner-store";
+import {
+  PLANNER_CARRY_OVER_MAX,
+  plannerBriefing,
+  plannerCarryOver,
+  plannerWeek,
+} from "../../backend/planner/planner-today";
 import type { IpcGroupHandlers } from "./define-ipc-group";
 import { handler, payloadHandler } from "./define-ipc-group";
 
@@ -25,6 +34,8 @@ const taskQuery = z.strictObject({
   dueTo: date.optional(),
   overdueOn: date.optional(),
   noDue: z.boolean().optional(),
+  period: z.enum(PLANNER_DUE_PERIODS).optional(),
+  draftState: z.enum(PLANNER_DRAFT_STATES).optional(),
   owner: id.optional(),
   assignee: id.optional(),
   tag: z.string().min(1).max(PLANNER_LIMITS.tag).optional(),
@@ -48,6 +59,15 @@ const history = z.strictObject({
   beforeSeq: z.number().int().min(0).optional(),
 });
 const undo = z.strictObject({ changeId: id.optional(), groupId: z.string().min(1).max(300).optional() });
+const carryOver = z.strictObject({
+  from: date,
+  to: z.union([date, z.literal("someday")]),
+  ids: z.array(id).min(1).max(PLANNER_CARRY_OVER_MAX).optional(),
+  includeEarlier: z.boolean().optional(),
+});
+const week = z.strictObject({ date });
+const items = z.array(z.strictObject({ entity: z.enum(PLANNER_ENTITIES), id })).max(PLANNER_ITEMS_FENCE_LIMIT);
+const briefing = z.strictObject({ kind: z.enum(PLANNER_BRIEFING_KINDS), date: date.optional() });
 const decide = z.strictObject({ proposalId: id, approve: z.boolean(), alwaysAllow: z.boolean().optional() });
 
 function decoder<T>(schema: z.ZodType<T>, label: string) {
@@ -105,6 +125,21 @@ export function plannerIpcHandlers(dependencies: {
       decide: payloadHandler(decoder(decide, "decision"), (input) => planner().decide(input, PERSON)),
       settings: handler(() => planner().settings()),
       setSettings: payloadHandler(decodeSettings, (settings) => planner().setSettings(settings)),
+      // Fork (docs/fork/FEATURES.md #151): the Today page. "Move all" is one change: one undo step.
+      carryOver: payloadHandler(decoder(carryOver, "carry-over"), (input) =>
+        plannerCarryOver(planner(), PERSON, input),
+      ),
+      week: payloadHandler(decoder(week, "week"), (input) => plannerWeek(planner(), input.date)),
+      briefing: payloadHandler(decoder(briefing, "briefing"), (input) =>
+        plannerBriefing(planner(), input.kind, input.date ?? planner().today()),
+      ),
+      items: payloadHandler(decoder(items, "items"), (refs) => {
+        const store = planner();
+        return refs.map((ref) => {
+          const item = store.get(ref.entity, ref.id);
+          return item && item.trashedAt === undefined ? item : null;
+        });
+      }),
     },
   };
 }

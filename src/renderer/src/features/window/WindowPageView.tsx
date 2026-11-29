@@ -12,6 +12,7 @@ import {
 } from "../../lazy-views";
 import { SkillsMarketplace } from "../../WorkspaceOverlays";
 import { PlannerStubPage } from "../planner/PlannerStubPage";
+import { TodayPage } from "../planner/today-page";
 import { SchedulePanel } from "../schedule/SchedulePanel";
 import { useServers } from "../servers/servers-context";
 import { UsageMachine } from "../usage/UsageMachine";
@@ -84,6 +85,10 @@ export function WindowPageView() {
                 <Loading>
                   <PlannerTasksPage />
                 </Loading>
+              </Match>
+              <Match when={usage.state.view === "today"}>
+                {/* Fork (docs/fork/FEATURES.md #151): not lazy, so the page shows in the click's frame. */}
+                <TodayPage serverId={serverId()} />
               </Match>
               <Match when={isOneOf(PLANNER_PAGES, usage.state.view) && usage.state.view}>
                 {(page) => <PlannerStubPage page={page()} />}

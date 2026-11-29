@@ -1,0 +1,594 @@
+/* Fork (docs/fork/FEATURES.md #151, WP-TODAY): the Today page and the chat's planner item cards.
+   Motion per REPORT §3: hover and press change in one frame; the selected day's red cross-fades in 100 ms;
+   ticking a task fills its ring in 67 ms; the first-load summary reveals word by word. No list or page tweens. */
+
+.today-page {
+  --today-red: var(--openbot-file-red);
+  --today-red-soft: var(--openbot-file-red-soft);
+  --today-orange: var(--openbot-warning);
+  --today-orange-soft: var(--openbot-warning-soft);
+  display: flex;
+  min-height: 0;
+  max-width: 860px;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
+  color: var(--openbot-text-primary);
+}
+
+.today-page-scroll {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.today-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.today-title {
+  margin: 0;
+  font-size: var(--openbot-text-3xl);
+  font-weight: var(--openbot-weight-bold);
+  letter-spacing: var(--openbot-tracking-tight);
+  line-height: 1.1;
+}
+
+.today-date {
+  margin: 4px 0 0;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.today-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Day strip (REPORT §3 #12) */
+.today-strip {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.today-day {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 7px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--openbot-text-primary);
+  font: inherit;
+  cursor: pointer;
+  transition: color 100ms var(--motion-ease-enter);
+}
+
+/* The selected red is its own layer, so the old day's red fades out while the new day's fades in. */
+.today-day::before {
+  position: absolute;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--today-red);
+  content: "";
+  inset: -1px;
+  opacity: 0;
+  transition: opacity 100ms var(--motion-ease-enter);
+}
+
+.today-day > span {
+  position: relative;
+  z-index: 1;
+}
+
+.today-day:hover:not([aria-pressed="true"]) {
+  border-color: var(--openbot-border);
+  background: var(--openbot-bg-surface-raised);
+}
+
+.today-day:active:not([aria-pressed="true"]) {
+  border-color: transparent;
+  background: var(--today-red-soft);
+}
+
+.today-day[aria-pressed="true"] {
+  color: var(--openbot-text-on-accent, #fff);
+}
+
+.today-day[aria-pressed="true"]::before {
+  opacity: 1;
+}
+
+.today-day:focus-visible {
+  outline: 2px solid var(--openbot-focus-ring);
+  outline-offset: 1px;
+}
+
+.today-day-number {
+  font-size: var(--openbot-text-lg);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--openbot-weight-semibold);
+  line-height: 1.2;
+}
+
+.today-day-weekday {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+.today-day[data-today]:not([aria-pressed="true"]) .today-day-number {
+  color: var(--today-red);
+}
+
+.today-day[data-weekend]:not([aria-pressed="true"]) .today-day-weekday {
+  opacity: 0.5;
+}
+
+.today-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Cards */
+.today-card {
+  padding: 12px 16px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-card, 14px);
+  background: var(--openbot-bg-surface);
+}
+
+.today-summary-card {
+  padding: 10px 16px;
+}
+
+.today-summary,
+.today-card-sentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  gap: 6px;
+  font-size: var(--openbot-text-md);
+  line-height: 1.6;
+}
+
+.today-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-control);
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-medium);
+  gap: 4px;
+}
+
+.today-chip-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.today-chip[data-kind="events"] {
+  background: var(--today-red-soft);
+  color: var(--today-red);
+}
+
+.today-chip[data-kind="important"] {
+  background: var(--today-orange-soft);
+  color: var(--openbot-warning-text);
+}
+
+/* First load only: words and chips sharpen one by one (REPORT §3 #16). */
+@keyframes today-reveal {
+  from {
+    color: var(--openbot-text-muted);
+    filter: blur(4px);
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+.today-summary[data-reveal] .today-reveal {
+  animation: today-reveal 100ms var(--motion-ease-enter) both;
+  animation-delay: calc(var(--today-reveal-index, 0) * 130ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-summary[data-reveal] .today-reveal {
+    animation: none;
+  }
+
+  .today-day,
+  .today-day::before {
+    transition: none;
+  }
+}
+
+.today-card-more {
+  margin: 4px 0 0 30px;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.today-card-actions {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+  gap: 8px;
+}
+
+.today-split {
+  display: inline-flex;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-text-primary);
+}
+
+.today-split .ui-button {
+  background: transparent;
+  color: var(--openbot-bg-surface);
+}
+
+.today-split-main {
+  border-radius: var(--openbot-radius-pill) 0 0 var(--openbot-radius-pill);
+  gap: 6px;
+}
+
+.today-split-main svg,
+.today-split-more svg {
+  width: 14px;
+  height: 14px;
+}
+
+.today-split-more {
+  min-width: 30px;
+  padding: 0 8px;
+  border-left: 1px solid color-mix(in srgb, var(--openbot-bg-surface) 35%, transparent);
+  border-radius: 0 var(--openbot-radius-pill) var(--openbot-radius-pill) 0;
+  background: transparent;
+  color: var(--openbot-bg-surface);
+}
+
+.today-split .ui-button:hover:not(:disabled),
+.today-split-more:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--openbot-bg-surface) 14%, transparent);
+}
+
+.today-hide {
+  color: var(--openbot-text-muted);
+}
+
+.today-card-heading {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--openbot-weight-semibold);
+  gap: 8px;
+  cursor: pointer;
+}
+
+.today-card-chevron {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+}
+
+.today-week[data-open] .today-card-chevron {
+  transform: rotate(90deg);
+}
+
+.today-count {
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-regular);
+}
+
+/* Lists */
+.today-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-carry-list,
+.today-week[data-open] .today-list {
+  margin-top: 6px;
+}
+
+.today-row {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  padding: 4px 4px 4px 2px;
+  border-radius: 8px;
+  contain-intrinsic-size: auto 44px;
+  content-visibility: auto;
+  gap: 10px;
+}
+
+.today-row:hover {
+  background: var(--openbot-hover);
+}
+
+.today-row-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.today-row-title {
+  overflow: hidden;
+  font-size: var(--openbot-text-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-row-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.today-row-badges:empty {
+  display: none;
+}
+
+.today-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: var(--openbot-radius-xs, 4px);
+  background: var(--openbot-bg-control);
+  color: var(--openbot-text-secondary);
+  font-size: 11px;
+  gap: 3px;
+  line-height: 18px;
+}
+
+.today-badge svg {
+  width: 11px;
+  height: 11px;
+}
+
+.today-badge[data-kind="bot"] {
+  background: var(--openbot-accent-soft);
+  color: var(--openbot-accent-text);
+}
+
+.today-row-action {
+  opacity: 0;
+}
+
+.today-row:hover .today-row-action,
+.today-row:focus-within .today-row-action {
+  opacity: 1;
+}
+
+/* The ring is WP-MOTION's CheckboxComplete (67 ms fill, REPORT §3 #9); its colour is the priority. */
+.today-task {
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+}
+
+.today-task .ui-check-complete-text {
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.today-task .ui-check-complete-input {
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.today-row[data-tone="important"] .ui-check-complete-box {
+  border-color: var(--today-orange, var(--openbot-warning));
+}
+
+.today-row[data-tone="medium"] .ui-check-complete-box {
+  border-color: var(--openbot-accent);
+}
+
+.today-row[data-tone="progress"] .ui-check-complete-box {
+  border-color: var(--today-red, var(--openbot-file-red));
+  background: linear-gradient(90deg, transparent 50%, var(--today-red, var(--openbot-file-red)) 50%);
+}
+
+.today-event-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  margin: 0 5px;
+  border-radius: 50%;
+  background: var(--today-red, var(--openbot-file-red));
+}
+
+.today-empty {
+  margin: 4px 0;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.today-capture {
+  margin-bottom: 6px;
+}
+
+.today-more {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+/* Bots today and briefings */
+.today-section-title {
+  display: flex;
+  align-items: center;
+  margin: 8px 0 8px;
+  font-size: var(--openbot-text-md);
+  font-weight: var(--openbot-weight-semibold);
+  gap: 6px;
+}
+
+.today-section-title svg {
+  width: 16px;
+  height: 16px;
+}
+
+.today-bots-strip {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  list-style: none;
+  overflow-x: auto;
+}
+
+.today-bot-button {
+  display: flex;
+  align-items: center;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-surface);
+  color: inherit;
+  font: inherit;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.today-bot-button:hover {
+  background: var(--openbot-bg-control-hover);
+}
+
+.today-bot-avatar {
+  width: 26px;
+  height: 26px;
+}
+
+.today-bot-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.today-bot-name {
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-medium);
+}
+
+.today-bot-state {
+  color: var(--openbot-text-muted);
+  font-size: 11px;
+}
+
+.today-bot[data-activity="working"] .today-bot-state {
+  color: var(--openbot-success-text);
+}
+
+.today-bot-waiting {
+  padding: 1px 7px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-accent-soft);
+  color: var(--openbot-accent-text);
+  font-size: 11px;
+}
+
+.today-briefings-text {
+  margin: 0 0 8px;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.today-briefings-bot {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: var(--openbot-text-sm);
+  gap: 8px;
+}
+
+.today-select {
+  padding: 4px 8px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-sm);
+  background: var(--openbot-bg-control);
+  color: inherit;
+  font: inherit;
+}
+
+.today-briefings-list {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 14px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-card, 14px);
+  background: var(--openbot-bg-surface);
+}
+
+.today-briefing {
+  padding: 8px 0;
+}
+
+.today-briefing + .today-briefing {
+  border-top: 1px solid var(--openbot-border);
+}
+
+/* Planner item cards in chat */
+.planner-item-cards {
+  max-width: 560px;
+  margin: 6px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-card, 14px);
+  background: var(--openbot-bg-surface);
+}
+
+.planner-item-cards-title {
+  margin: 2px 0 4px;
+  font-weight: var(--openbot-weight-semibold);
+}
+
+.planner-item-cards-note {
+  margin: 4px 0;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.planner-item-cards-event {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0 1px;
+  color: var(--openbot-file-red);
+}
+
+.planner-item-cards .today-row {
+  content-visibility: visible;
+}
+
+/* A titled page lets clicks through to the window's top row; the page below it takes them. */
+.app-window > .app-frame-edge[data-window-page-kind="titled"] > .window-page > .today-page-scroll {
+  height: calc(100% - var(--left-header-height));
+  margin-top: var(--left-header-height);
+  pointer-events: auto;
+}

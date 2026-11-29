@@ -27,6 +27,7 @@ import { type FileChipPeek, FilePagePeek } from "./FilePagePeek";
 import { maskEmphasisInMath } from "./inline-math-mask";
 import { MathFormula } from "./MathFormula";
 import { MessageBlockBoundary } from "./MessageBlockBoundary";
+import { messageFence } from "./message-fences";
 import { linkTitle, MessageLink, RichMessageText, type RichMessageTextProps, safeBrowserUrl } from "./RichMessageText";
 import {
   sameStreamingTailOffsets,
@@ -548,6 +549,9 @@ function MarkdownBlock(props: {
           ...(info().filename ? { filename: info().filename } : {}),
         }),
       );
+      // Fork #151: a registered fence (the planner's item cards) shows as its component.
+      const fence = messageFence(initialInfo.language);
+      if (fence) return <Dynamic component={fence} code={code().text} streaming={props.streaming === true} />;
       const preview = chatPreviewKind(initialInfo.language);
       if (preview)
         return (

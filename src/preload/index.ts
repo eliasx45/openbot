@@ -382,10 +382,13 @@ import {
 import {
   decodePlannerAgenda,
   decodePlannerApplyResult,
+  decodePlannerBriefing,
+  decodePlannerCarryOver,
   decodePlannerChanges,
   decodePlannerDecision,
   decodePlannerDraftRuns,
   decodePlannerEvents,
+  decodePlannerItems,
   decodePlannerProposals,
   decodePlannerQuickTask,
   decodePlannerSearchHits,
@@ -393,6 +396,7 @@ import {
   decodePlannerSnapshot,
   decodePlannerTaskList,
   decodePlannerTaskPage,
+  decodePlannerWeek,
 } from "./planner-decoding";
 import { decodeProviderRuntimeSnapshot } from "./provider-runtime";
 import {
@@ -1071,6 +1075,10 @@ const openbotApi: OpenBotDesktopApi = {
     decide: decodePlannerDecision,
     settings: decodePlannerSettings,
     setSettings: decodePlannerSettings,
+    carryOver: decodePlannerCarryOver,
+    week: decodePlannerWeek,
+    briefing: decodePlannerBriefing,
+    items: decodePlannerItems,
   }),
   plannerSlash: bridgeGroup(IPC_ENDPOINTS.plannerSlash, {
     quickTask: decodePlannerQuickTask,

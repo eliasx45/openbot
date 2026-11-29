@@ -775,6 +775,8 @@ import type {
   PlannerDecideInput,
   PlannerEvent,
   PlannerHistoryQuery,
+  PlannerItem,
+  PlannerItemRef,
   PlannerProposal,
   PlannerRangeQuery,
   PlannerSearchHit,
@@ -794,6 +796,14 @@ import type {
   PlannerQuickTaskResult,
   PlannerRequestDraftsInput,
 } from "./planner-slash";
+import type {
+  PlannerBriefing,
+  PlannerBriefingQuery,
+  PlannerCarryOverInput,
+  PlannerCarryOverResult,
+  PlannerWeek,
+  PlannerWeekQuery,
+} from "./planner-today";
 import type { PluginCatalog } from "./plugin-catalog";
 import type { ReferralPageRequest, ReferralState } from "./referral";
 import type { AgentActiveQueues } from "./team-protocol/agent-active-queues-v1";
@@ -1948,6 +1958,11 @@ export const IPC_ENDPOINTS = {
     decide: request<PlannerDecideInput, PlannerApplyResult | null>()("planner:decide"),
     settings: request<undefined, PlannerSettings>()("planner:settings"),
     setSettings: request<PlannerSettings, PlannerSettings>()("planner:set-settings"),
+    // Fork (docs/fork/FEATURES.md #151): the Today page.
+    carryOver: request<PlannerCarryOverInput, PlannerCarryOverResult>()("planner:carry-over"),
+    week: request<PlannerWeekQuery, PlannerWeek>()("planner:week"),
+    briefing: request<PlannerBriefingQuery, PlannerBriefing>()("planner:briefing"),
+    items: request<PlannerItemRef[], (PlannerItem | null)[]>()("planner:items"),
   },
   // Fork (docs/fork/FEATURES.md #150): `/task`, its card and the drafts of a task. This computer only.
   plannerSlash: {

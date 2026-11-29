@@ -8,6 +8,7 @@ import { App } from "./App";
 import { startActionSounds } from "./action-sounds";
 import { syncAppearance } from "./appearance-choice";
 import "./dev-worktree";
+import { registerPlannerItemCards } from "./features/planner/planner-item-cards";
 import { readSavedAppWindowId, SavedAppWindow } from "./features/saved-apps/fork-saved-app-window";
 import { createRemoteChatContent, RemoteChatContentProvider } from "./features/servers/remote-chat-content";
 import { WindowBackdropBubbles } from "./features/window/backdrop-bubbles";
@@ -34,6 +35,7 @@ installHiddenVideoPause();
 if (typeof window.openbot?.forkRenderMermaid === "function") {
   setMermaidRenderHost((request) => window.openbot.forkRenderMermaid(request));
 }
+registerPlannerItemCards(); // Fork (docs/fork/FEATURES.md #151): ```openbot-planner blocks as item cards.
 syncAppearance({ windowGlass: true });
 syncGlassContrast();
 syncLogoColor();

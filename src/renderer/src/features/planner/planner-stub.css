@@ -42,3 +42,13 @@
   color: var(--openbot-text-secondary);
   font-size: var(--openbot-text-sm);
 }
+
+/* Fork (docs/fork/FEATURES.md #151): Settings > General > Planner day hours. */
+.planner-day-hours-fields {
+  display: flex;
+  gap: 6px;
+}
+
+.planner-day-hours-fields input {
+  width: 136px;
+}

@@ -12,6 +12,12 @@ import {
   type PlannerApplyResult,
 } from "@openbot/contracts/planner";
 import { isPlannerDraftRunList, isPlannerQuickTaskResult, isPlannerTaskList } from "@openbot/contracts/planner-slash";
+import {
+  isPlannerBriefing,
+  isPlannerCarryOverResult,
+  isPlannerItemsReply,
+  isPlannerWeek,
+} from "@openbot/contracts/planner-today";
 
 export const decodePlannerSnapshot = guardedDecoder(isPlannerSnapshot, "planner snapshot response");
 export const decodePlannerTaskPage = guardedDecoder(isPlannerTaskPage, "planner tasks response");
@@ -31,3 +37,8 @@ export const decodePlannerDecision = guardedDecoder(
 export const decodePlannerQuickTask = guardedDecoder(isPlannerQuickTaskResult, "planner quick task response");
 export const decodePlannerTaskList = guardedDecoder(isPlannerTaskList, "planner tasks response");
 export const decodePlannerDraftRuns = guardedDecoder(isPlannerDraftRunList, "planner draft runs response");
+// Fork (docs/fork/FEATURES.md #151): the Today page.
+export const decodePlannerCarryOver = guardedDecoder(isPlannerCarryOverResult, "planner carry-over response");
+export const decodePlannerWeek = guardedDecoder(isPlannerWeek, "planner week response");
+export const decodePlannerBriefing = guardedDecoder(isPlannerBriefing, "planner briefing response");
+export const decodePlannerItems = guardedDecoder(isPlannerItemsReply, "planner items response");

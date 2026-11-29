@@ -6,6 +6,7 @@ import {
   type PlannerActor,
   type PlannerAgenda,
   type PlannerApplyResult,
+  type PlannerDayHours,
   type PlannerEvent,
   type PlannerEventPatch,
   type PlannerItem,
@@ -17,6 +18,7 @@ import {
   type PlannerTaskInput,
   type PlannerTaskPage,
   type PlannerTaskPatch,
+  plannerDayHours,
 } from "@openbot/contracts/planner";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -157,7 +159,8 @@ const APPROVAL_NOTE =
 export const PLANNER_TOOL_DEFINITIONS = [
   {
     name: "plan_agenda",
-    description: "The user's planner for a day or a few days: overdue and due tasks, events, inbox and undated counts.",
+    description:
+      "The user's planner for a day or a few days: overdue and due tasks, events, counts as Today shows them, day hours.",
     shape: agendaSchema.shape,
   },
   {
@@ -266,7 +269,7 @@ interface PlannerToolHistoryEntry {
 }
 
 type PlannerToolReply =
-  | PlannerAgenda
+  | (PlannerAgenda & { day: PlannerDayHours })
   | PlannerTaskPage
   | PlannerEvent[]
   | PlannerToolChangeReply
@@ -314,7 +317,11 @@ function runTool(
   const apply = (op: PlannerOp, why?: string) => planner.apply(op, actor, why ? { reason: why } : {});
   switch (tool) {
     case "plan_agenda":
-      return planner.agenda(parse(agendaSchema, args), context.timezone);
+      // Fork #151: the user's day hours with the agenda (its `counts` are what the Today page shows).
+      return {
+        ...planner.agenda(parse(agendaSchema, args), context.timezone),
+        day: plannerDayHours(planner.settings()),
+      };
     case "plan_list_tasks": {
       const { overdue, owner, assignee, ...rest } = parse(listTasksSchema, args);
       return planner.listTasks({

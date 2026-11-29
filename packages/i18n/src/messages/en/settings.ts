@@ -35,7 +35,11 @@ export const messages = defineMessages("settings", {
   "settings.plannerPreview.section": "Planner",
   "settings.plannerPreview.title": "Planner (preview)",
   "settings.plannerPreview.description":
-    "Show the planner pages (Today, Tasks, Calendar, Habits, Analytics, Notes, Collections and Views) in the More menu of the page rail. They are placeholders for now.",
+    "Show the planner pages (Today, Tasks, Calendar, Habits, Analytics, Notes, Collections and Views) in the More menu of the page rail. Pages that are not built yet show a placeholder.",
+  "settings.plannerDay.start": "Day starts at",
+  "settings.plannerDay.end": "Day ends at",
+  "settings.plannerDay.description": "Today shows Still on your plate from 2 hours before your day ends.",
+  "settings.plannerDay.invalid": "Your day must end after it starts.",
   "settings.logoColor.title": "Logo color",
   "settings.logoColor.description": "Shown in the Dock, the taskbar and the Dynamic Island.",
   "settings.logoColor.buildNote": "This build keeps its own logo color. The choice applies to the release app.",

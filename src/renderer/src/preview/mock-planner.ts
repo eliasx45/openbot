@@ -12,7 +12,8 @@ export function mockPlanner(): OpenBotDesktopApi["planner"] {
     listEvents: async () => [],
     agenda: async (query) => {
       const from = query.date ?? new Date().toISOString().slice(0, 10);
-      return { from, to: from, overdue: [], due: [], undated: 0, inbox: 0, events: [] };
+      const counts = { due: 0, tasks: 0, habits: 0, important: 0, overdue: 0, overdueImportant: 0, events: 0, done: 0 };
+      return { from, to: from, overdue: [], due: [], undated: 0, inbox: 0, events: [], counts };
     },
     search: async () => [],
     apply: refuse,
@@ -24,6 +25,14 @@ export function mockPlanner(): OpenBotDesktopApi["planner"] {
     setSettings: async (next) => {
       settings = next;
       return settings;
+    },
+    carryOver: refuse,
+    items: async (refs) => refs.map(() => null),
+    week: async ({ date }) => ({ from: date, to: date, tasks: [], more: 0 }),
+    briefing: async ({ kind, date }) => {
+      const day = date ?? new Date().toISOString().slice(0, 10);
+      const counts = { due: 0, tasks: 0, habits: 0, important: 0, overdue: 0, overdueImportant: 0, events: 0, done: 0 };
+      return { kind, date: day, counts, sections: [], message: "Nothing is planned." };
     },
   };
 }

@@ -27,7 +27,7 @@ import {
   Wallpaper,
 } from "@openbot/ui";
 import { prefersReducedMotion } from "@openbot/ui/utils";
-import type { JSX } from "@solidjs/web";
+import { Dynamic, type JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
@@ -75,6 +75,7 @@ import {
   messageImageFiles,
 } from "./MarkdownMessageText";
 import { MessageBlockBoundary } from "./MessageBlockBoundary";
+import { messageFence } from "./message-fences";
 import { ReplyQuote } from "./ReplyQuote";
 import {
   nextStreamingReveal,
@@ -888,17 +889,27 @@ export function MessageBody(props: {
                               }
                             >
                               <Show
-                                when={chatPreviewKind(code().language)}
-                                fallback={<CodeBlock block={code()} streaming={blockStreaming()} />}
+                                when={messageFence(code().language)}
+                                fallback={
+                                  <Show
+                                    when={chatPreviewKind(code().language)}
+                                    fallback={<CodeBlock block={code()} streaming={blockStreaming()} />}
+                                  >
+                                    {(preview) => (
+                                      <CodePreview
+                                        block={code()}
+                                        kind={preview()}
+                                        streaming={blockStreaming()}
+                                        onOpenLink={props.onOpenLink}
+                                        remoteContent={props.remoteContent}
+                                      />
+                                    )}
+                                  </Show>
+                                }
                               >
-                                {(preview) => (
-                                  <CodePreview
-                                    block={code()}
-                                    kind={preview()}
-                                    streaming={blockStreaming()}
-                                    onOpenLink={props.onOpenLink}
-                                    remoteContent={props.remoteContent}
-                                  />
+                                {/* Fork #151: a registered fence (the planner's item cards) shows as its component. */}
+                                {(fence) => (
+                                  <Dynamic component={fence()} code={code().code} streaming={blockStreaming()} />
                                 )}
                               </Show>
                             </div>
