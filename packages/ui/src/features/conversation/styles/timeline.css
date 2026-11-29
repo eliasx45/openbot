@@ -124,7 +124,35 @@
     inset 0 0 0 1px var(--openbot-shadow-ring);
   color: var(--openbot-text-primary);
   transform: translateX(-50%);
-  transition: background-color var(--openbot-duration-hover) ease;
+  transition:
+    background-color var(--openbot-duration-hover) ease,
+    opacity var(--motion-in-fast) var(--motion-ease-enter),
+    translate var(--motion-in-fast) var(--motion-ease-enter),
+    scale var(--motion-in-fast) var(--motion-ease-enter);
+}
+
+/* Fork (perf F3, motion audit): in from 8 px lower, out the same way (Presence keeps it for the exit). */
+@starting-style {
+  .scroll-to-latest {
+    opacity: 0;
+    scale: var(--motion-scale-from);
+    translate: 0 var(--motion-shift);
+  }
+}
+
+.scroll-to-latest[data-presence="closed"] {
+  opacity: 0;
+  pointer-events: none;
+  scale: var(--motion-scale-from);
+  transition-duration: var(--motion-out-fast);
+  transition-timing-function: var(--motion-ease-exit);
+  translate: 0 var(--motion-shift);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-to-latest {
+    transition: background-color var(--openbot-duration-hover) ease;
+  }
 }
 
 .scroll-to-latest:is([data-new-messages], [data-reply-return]) {

@@ -53,6 +53,7 @@ import { UnreadMessagesBanner, UnreadMessagesDivider } from "@openbot/ui/feature
 import { VoicePlayer } from "@openbot/ui/features/conversation/VoicePlayer";
 import { teamMemberName } from "@openbot/ui/features/team/TeamPersonAvatar";
 import { NearPaymentRecordCard } from "@openbot/ui/features/vault/NearPaymentRecordCard";
+import { Presence } from "@openbot/ui/presence";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createMemo, createSignal, For, Loading, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { useShowAgentSteps } from "../../agent-steps-preference";
@@ -700,7 +701,8 @@ export function ConversationTimeline() {
   };
   const virtualMessageRows = createMemo(() => messageVirtualizer.getVirtualItems());
   let timelineScrollElement: HTMLDivElement | undefined;
-  // Fork (perf F3): one frame for the scroll handler's layout reads, however many scroll events came.
+  // Fork (perf F3): one frame for the scroll handler's layout reads, however many scroll events came. (The
+  // scroll-to-latest button below is a Presence: it fades and rises in, and plays its exit.)
   let scrollFollowUpFrame: number | undefined;
   onCleanup(() => {
     if (scrollFollowUpFrame !== undefined) cancelAnimationFrame(scrollFollowUpFrame);
@@ -921,13 +923,13 @@ export function ConversationTimeline() {
         <Show
           when={replyJump.returnReplyId()}
           fallback={
-            <Show when={showScrollToLatest() || props.discontinuous}>
+            <Presence when={showScrollToLatest() || props.discontinuous}>
               <ScrollToLatestButton
                 onClick={() => void jumpToLatestMessage()}
                 newMessageCount={newMessageCount()}
                 onDismiss={clearNewMessages}
               />
-            </Show>
+            </Presence>
           }
         >
           <ReplyReturnButton onBack={() => void replyJump.returnToReply()} onStay={replyJump.stayHere} />
