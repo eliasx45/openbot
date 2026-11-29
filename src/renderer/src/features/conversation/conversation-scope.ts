@@ -51,6 +51,7 @@ import { insideOverlay } from "../window/workspace-shortcuts";
 import { createAttachmentImportSounds } from "./attachment-import-sounds";
 import { createChangeMarkerActions } from "./change-marker-actions";
 import { onlyLastMessageChanged } from "./chat-follow-inputs";
+import { chatOpeningLook } from "./chat-opening-look";
 import { captureScrollAnchor, followAnchorScroll, type ScrollAnchor, scrollAnchorShift } from "./chat-scroll-anchor";
 import { type ChatScrollNote, chatScrollState, noteChatScroll } from "./chat-scroll-log";
 import type { ChatSearchMatch } from "./chat-search";
@@ -2262,7 +2263,7 @@ export function createConversationViewScope(props: ConversationProps) {
       if (props.loaded) loadedAt ??= now;
       if (element && loadedAt !== undefined) {
         if (stickToLatest) followConversationBottom(element);
-        const look = openingLook(element);
+        const look = chatOpeningLook(element, virtualRoot?.children);
         still = look !== undefined && look === lastLook ? still + 1 : 0;
         lastLook = look ?? "";
       }
@@ -2280,19 +2281,6 @@ export function createConversationViewScope(props: ConversationProps) {
     setChatOpening(false);
     noteScrollAnchor();
     noteScroll("opened", { how, ms });
-  }
-  /** Where the rows in view are and how tall, or `undefined` while something in view still loads. */
-  function openingLook(element: HTMLDivElement): string | undefined {
-    const view = element.getBoundingClientRect();
-    const parts = [String(Math.round(element.scrollHeight - element.scrollTop))];
-    for (const row of virtualRoot?.children ?? []) {
-      const rect = row.getBoundingClientRect();
-      if (rect.bottom <= view.top || rect.top >= view.bottom) continue;
-      parts.push(`${Math.round(rect.top - view.top)}:${Math.round(rect.height)}`);
-      for (const image of row.querySelectorAll("img")) if (!image.complete) return undefined;
-      if (row.querySelector(".message-preview-status")) return undefined;
-    }
-    return parts.join(",");
   }
   onCleanup(() => {
     if (answerStartFrame !== undefined) cancelAnimationFrame(answerStartFrame);
