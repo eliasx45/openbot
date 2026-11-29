@@ -52,3 +52,13 @@
 .planner-day-hours-fields input {
   width: 136px;
 }
+
+/* Fork (docs/fork/FEATURES.md, fork 155): the Notes page fills the window page. */
+.planner-notes-page > .notes-page {
+  min-height: 0;
+}
+
+/* A titled window page lets clicks through to the sidebar's top row; the notes take them back. */
+.app-frame-edge[data-window-page-kind="titled"] > .window-page > .planner-notes-page > .notes-page {
+  pointer-events: auto;
+}

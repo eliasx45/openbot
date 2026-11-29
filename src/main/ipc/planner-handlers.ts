@@ -71,6 +71,17 @@ const carryOver = z.strictObject({
 const week = z.strictObject({ date });
 const items = z.array(z.strictObject({ entity: z.enum(PLANNER_ENTITIES), id })).max(PLANNER_ITEMS_FENCE_LIMIT);
 const briefing = z.strictObject({ kind: z.enum(PLANNER_BRIEFING_KINDS), date: date.optional() });
+const notesQuery = z.strictObject({
+  text: z.string().max(200).optional(),
+  tag: z.string().min(1).max(PLANNER_LIMITS.tag).optional(),
+  date: date.optional(),
+  dated: z.boolean().optional(),
+  parentId: id.optional(),
+  sort: z.enum(["edited", "created", "title"]).optional(),
+  limit: z.number().int().min(1).max(PLANNER_LIMITS.page).optional(),
+  cursor: z.string().max(32).optional(),
+});
+const noteLookup = z.strictObject({ id: id.optional(), date: date.optional() });
 const decide = z.strictObject({ proposalId: id, approve: z.boolean(), alwaysAllow: z.boolean().optional() });
 
 function decoder<T>(schema: z.ZodType<T>, label: string) {
@@ -86,7 +97,8 @@ function isApplyInput(value: unknown): value is PlannerApplyInput {
     isDynamicRecord(value) &&
     isDynamicRecord(value.op) &&
     typeof value.op.kind === "string" &&
-    (value.groupId === undefined || (typeof value.groupId === "string" && value.groupId.length <= 300))
+    (value.groupId === undefined || (typeof value.groupId === "string" && value.groupId.length <= 300)) &&
+    (value.coalesce === undefined || typeof value.coalesce === "boolean")
   );
 }
 
@@ -120,7 +132,10 @@ export function plannerIpcHandlers(dependencies: {
       agenda: payloadHandler(decoder(agenda, "agenda"), (query) => planner().agenda(query)),
       search: payloadHandler(decoder(search, "search"), (query) => planner().search(query)),
       apply: payloadHandler(decodeApply, (input) =>
-        planner().apply(input.op, PERSON, input.groupId === undefined ? {} : { groupId: input.groupId }),
+        planner().apply(input.op, PERSON, {
+          ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
+          ...(input.coalesce ? { coalesce: true } : {}),
+        }),
       ),
       undo: payloadHandler(decoder(undo, "undo"), (input) => planner().undo(input, PERSON)),
       history: payloadHandler(decoder(history, "history"), (query) => planner().history(query)),
@@ -144,6 +159,9 @@ export function plannerIpcHandlers(dependencies: {
         });
       }),
       calendar: payloadHandler(decoder(calendarRange, "calendar"), (query) => planner().calendarRange(query)),
+      // Fork (docs/fork/FEATURES.md #155): the notes list, and one note or a day's note.
+      notes: payloadHandler(decoder(notesQuery, "notes"), (query) => planner().notes(query)),
+      note: payloadHandler(decoder(noteLookup, "note"), (lookup) => planner().note(lookup)),
     },
   };
 }

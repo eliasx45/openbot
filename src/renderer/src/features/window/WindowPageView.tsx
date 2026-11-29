@@ -6,6 +6,7 @@ import {
   AgentUsagePanel,
   CrmPage,
   LibraryPanel,
+  PlannerNotesPage,
   PlannerTasksPage,
   SavedAppsPage,
   WorkflowsPage,
@@ -99,6 +100,12 @@ export function WindowPageView() {
               <Match when={usage.state.view === "collections"}>
                 {/* Fork (docs/fork/FEATURES.md #154): not lazy, so the page shows in the click's frame. */}
                 <CollectionsPage />
+              </Match>
+              <Match when={usage.state.view === "notes"}>
+                {/* Fork (docs/fork/FEATURES.md #155) */}
+                <Loading>
+                  <PlannerNotesPage />
+                </Loading>
               </Match>
               <Match when={isOneOf(PLANNER_PAGES, usage.state.view) && usage.state.view}>
                 {(page) => <PlannerStubPage page={page()} />}

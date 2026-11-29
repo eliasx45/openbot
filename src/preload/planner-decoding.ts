@@ -5,6 +5,8 @@ import {
   isPlannerCalendarRange,
   isPlannerChangeList,
   isPlannerEventList,
+  isPlannerNoteOrNull,
+  isPlannerNotePage,
   isPlannerProposalList,
   isPlannerSearchHits,
   isPlannerSettings,
@@ -56,3 +58,6 @@ export const decodePlannerSyncRuns = guardedDecoder(isPlannerSyncRunResults, "ca
 export const decodePlannerSyncPermission = guardedDecoder(isPlannerSyncPermission, "calendar access response");
 export const decodePlannerSyncGoogleConnect = guardedDecoder(isPlannerSyncGoogleConnect, "Google connect response");
 export const decodePlannerCalendar = guardedDecoder(isPlannerCalendarRange, "planner calendar response");
+// Fork (docs/fork/FEATURES.md #155): notes.
+export const decodePlannerNotePage = guardedDecoder(isPlannerNotePage, "planner notes response");
+export const decodePlannerNote = guardedDecoder(isPlannerNoteOrNull, "planner note response");

@@ -68,6 +68,8 @@ export type PlannerViewScope = (typeof PLANNER_VIEW_SCOPES)[number];
 export const PLANNER_LIMITS = {
   title: 500,
   text: 100_000,
+  /** Fork (WP-NOTES): a note body; a 2,000-block note is about 120 KB. */
+  noteBody: 2_000_000,
   tag: 60,
   tags: 50,
   links: 50,
@@ -575,6 +577,8 @@ export interface PlannerUndoInput {
 export interface PlannerApplyInput {
   op: PlannerOp;
   groupId?: string | undefined;
+  /** Fork (WP-NOTES): fold a note save into its typing session's journal entry. */
+  coalesce?: boolean | undefined;
 }
 
 export interface PlannerDecideInput {
@@ -865,4 +869,76 @@ export function isPlannerChangedEvent(value: unknown): value is PlannerChangedEv
 
 export function isPlannerDate(value: unknown): value is string {
   return isString(value) && DATE.test(value);
+}
+
+// Fork (docs/fork/FEATURES.md #155, WP-NOTES): the notes list, one note, and items by reference.
+
+export interface PlannerNoteQuery {
+  text?: string | undefined;
+  tag?: string | undefined;
+  /** Notes pinned to this day. */
+  date?: string | undefined;
+  /** Only notes pinned to a day (true) or only undated ones (false). */
+  dated?: boolean | undefined;
+  /** A task's notes (`parentId` = the task) are left out unless asked for. */
+  parentId?: string | undefined;
+  sort?: "edited" | "created" | "title" | undefined;
+  limit?: number | undefined;
+  cursor?: string | undefined;
+}
+
+export interface PlannerNoteSummary {
+  id: string;
+  title: string;
+  icon?: string;
+  cover?: string;
+  date?: string;
+  parentId?: string;
+  tags: string[];
+  snippet: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlannerNotePage {
+  notes: PlannerNoteSummary[];
+  next: string | null;
+  /** Every tag on a note (not on a task note), with how many notes carry it. */
+  tags: { tag: string; count: number }[];
+}
+
+export interface PlannerNoteLookup {
+  id?: string | undefined;
+  /** The day note of this date: the first undeleted, task-less note pinned to it. */
+  date?: string | undefined;
+}
+
+export function isPlannerNoteSummary(value: unknown): value is PlannerNoteSummary {
+  return (
+    isDynamicRecord(value) &&
+    isIdentifier(value.id) &&
+    isString(value.title) &&
+    isStringList(value.tags) &&
+    isString(value.snippet) &&
+    isString(value.createdAt) &&
+    isString(value.updatedAt) &&
+    isOptional(value.date, isString) &&
+    isOptional(value.icon, isString) &&
+    isOptional(value.cover, isString)
+  );
+}
+
+export function isPlannerNotePage(value: unknown): value is PlannerNotePage {
+  return (
+    isDynamicRecord(value) &&
+    Array.isArray(value.notes) &&
+    value.notes.every(isPlannerNoteSummary) &&
+    (value.next === null || isString(value.next)) &&
+    Array.isArray(value.tags) &&
+    value.tags.every((entry) => isDynamicRecord(entry) && isString(entry.tag) && isNumber(entry.count))
+  );
+}
+
+export function isPlannerNoteOrNull(value: unknown): value is PlannerNote | null {
+  return value === null || isPlannerNote(value);
 }

@@ -22,6 +22,11 @@ import {
   type PlannerEvent,
   type PlannerHistoryQuery,
   type PlannerItem,
+  type PlannerItemRef,
+  type PlannerNote,
+  type PlannerNoteLookup,
+  type PlannerNotePage,
+  type PlannerNoteQuery,
   type PlannerOp,
   type PlannerProposal,
   type PlannerRangeQuery,
@@ -38,6 +43,7 @@ import {
 import { isString } from "@openbot/contracts/runtime-values";
 import { withTransaction } from "../database/sqlite-transaction";
 import { plannerApproval } from "./planner-approval";
+import { findPlannerNote, listPlannerNotes, readPlannerItems } from "./planner-notes";
 import {
   newPlannerId,
   PlannerWrite,
@@ -60,6 +66,15 @@ export interface PlannerStoreOptions {
 export interface PlannerApplyOptions {
   groupId?: string;
   reason?: string;
+  /** Fork (WP-NOTES): an agent's change waits for the user even where the policy would let it through (a note rewrite). */
+  requireApproval?: boolean;
+  /**
+   * Fork (WP-NOTES): fold this change into the newest journal entry when that entry is the same person's
+   * update of the same single note in the same group (a typing session), keeping the entry's first inverse.
+   * One undo step then restores the note as it was before the session, and the journal does not grow by a
+   * whole note body per save.
+   */
+  coalesce?: boolean;
 }
 
 interface InternalApply extends PlannerApplyOptions {
@@ -186,8 +201,17 @@ export class PlannerStore {
           return item ? [item] : [];
         });
         const decision = plannerApproval({ actor, op, shape, existing, settings });
-        if (decision.needed && actor.kind === "agent")
-          return { status: "pending", proposal: this.#propose(op, actor, groupId, options.reason ?? decision.reason) };
+        if ((decision.needed || options.requireApproval) && actor.kind === "agent")
+          return {
+            status: "pending",
+            proposal: this.#propose(
+              op,
+              actor,
+              groupId,
+              options.reason ??
+                (decision.needed ? decision.reason : "This rewrites a note, so the user approves it first."),
+            ),
+          };
       }
       const at = this.#now();
       const outcome = new PlannerWrite({
@@ -197,6 +221,8 @@ export class PlannerStore {
         settings,
         undo: options.undoes !== undefined,
       }).run(op);
+      const folded = options.coalesce ? this.#foldInto(op, actor, groupId, at, outcome.refs) : null;
+      if (folded) return { status: "applied", change: folded, refs: outcome.refs };
       const firstUndone = options.undoes?.[0];
       const change: PlannerChange = {
         id: changeId,
@@ -226,6 +252,39 @@ export class PlannerStore {
       this.#emit({ changeId: result.change.id, proposalId: null, groupId, refs: result.refs });
     else this.#emit({ changeId: null, proposalId: result.proposal.id, groupId, refs: plannerOpShape(op).existing });
     return result;
+  }
+
+  #foldInto(
+    op: PlannerOp,
+    actor: PlannerActor,
+    groupId: string,
+    at: string,
+    refs: readonly PlannerItemRef[],
+  ): PlannerChange | null {
+    if (op.kind !== "update" || op.entity !== "note" || actor.kind !== "user") return null;
+    const row = this.#db.prepare("SELECT change_json FROM planner_changes ORDER BY seq DESC LIMIT 1").get();
+    if (!row) return null;
+    const last = changeRow(row.change_json);
+    if (
+      last.groupId !== groupId ||
+      last.undoneBy !== undefined ||
+      last.undoes !== undefined ||
+      last.actor.kind !== "user" ||
+      last.op.kind !== "update" ||
+      last.op.entity !== "note" ||
+      last.op.id !== op.id ||
+      refs.length !== 1
+    )
+      return null;
+    const merged: PlannerChange = {
+      ...last,
+      at,
+      op: { kind: "update", entity: "note", id: op.id, patch: { ...last.op.patch, ...op.patch } },
+    };
+    this.#db
+      .prepare("UPDATE planner_changes SET at = ?, change_json = ? WHERE seq = ?")
+      .run(at, JSON.stringify(merged), last.seq);
+    return merged;
   }
 
   #journal(change: PlannerChange): number {
@@ -431,6 +490,19 @@ export class PlannerStore {
   event(id: string): PlannerEvent | null {
     const item = readPlannerItem(this.#db, "event", id);
     return item && isPlannerEvent(item) ? item : null;
+  }
+
+  /** Fork (WP-NOTES): the notes list (summaries), one note or a day's note, and items by reference. */
+  notes(query: PlannerNoteQuery = {}): PlannerNotePage {
+    return listPlannerNotes(this.#db, query);
+  }
+
+  note(lookup: PlannerNoteLookup): PlannerNote | null {
+    return findPlannerNote(this.#db, lookup);
+  }
+
+  items(refs: readonly PlannerItemRef[]): PlannerItem[] {
+    return readPlannerItems(this.#db, refs);
   }
 
   listTasks(query: PlannerTaskQuery = {}): PlannerTaskPage {

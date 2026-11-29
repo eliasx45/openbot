@@ -85,6 +85,7 @@ import { SEND_VOICE_NOTE_TOOL, sendVoiceNoteToolSchema } from "./fork-voice-note
 import { MESSAGING_TOOL_DEFINITIONS } from "./messaging/messaging-tools";
 import { PLANNER_CALENDAR_TOOL_DEFINITIONS } from "./planner/planner-calendar-tools";
 import { COLLECTION_TOOL_DEFINITIONS } from "./planner/planner-collections-tools";
+import { PLANNER_NOTES_TOOL_DEFINITIONS } from "./planner/planner-notes-tools";
 import { PLANNER_SLASH_TOOL_DEFINITIONS } from "./planner/planner-slash-tools";
 import { PLANNER_SYNC_TOOL_DEFINITIONS } from "./planner/planner-sync-tools";
 import { PLANNER_TODAY_TOOL_DEFINITIONS } from "./planner/planner-today-tools";
@@ -581,6 +582,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   ...PLANNER_SYNC_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, "Planner calendar sync")
   ...PLANNER_CALENDAR_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, WP-CALENDAR)
   ...COLLECTION_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, "Collections")
+  ...PLANNER_NOTES_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md #155)
   {
     name: "list_channels",
     description:

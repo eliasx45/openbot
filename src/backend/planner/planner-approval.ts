@@ -58,6 +58,7 @@ function isTask(item: PlannerItem): item is PlannerTask {
 export function plannerApproval(input: PlannerApprovalInput): PlannerApprovalDecision {
   const { actor, shape, existing, settings } = input;
   if (actor.kind !== "agent") return { needed: false };
+  if (isNoteAppend(input.op, existing)) return { needed: false };
   const agentId = actor.agentId;
   if (shape.existing.length > 1)
     return {
@@ -93,4 +94,25 @@ export function plannerApproval(input: PlannerApprovalInput): PlannerApprovalDec
       ? `You own this item, but its autonomy does not let you ${unique.join(" or ")} it alone.`
       : `This ${unique.join(" and ")} changes an item that you do not own, so the user approves it first.`,
   };
+}
+
+/**
+ * Fork (WP-NOTES): adding to the end of one note never overwrites anything, so it is as free as creating
+ * (Woday's update_note "never overwrites existing content"). The op may also create the to-do tasks, events
+ * and notes the new lines make. Tags may only grow.
+ */
+function isNoteAppend(op: PlannerOp, existing: readonly PlannerItem[]): boolean {
+  const ops = op.kind === "batch" ? op.ops : [op];
+  const updates = ops.filter((inner) => inner.kind !== "create");
+  const [update] = updates;
+  if (updates.length !== 1 || update?.kind !== "update" || update.entity !== "note") return false;
+  const note = existing.find((item) => item.id === update.id);
+  if (!note || !("bodyMd" in note)) return false;
+  const keys = Object.entries(update.patch).flatMap(([key, value]) => (value === undefined ? [] : [key]));
+  if (!keys.every((key) => key === "bodyMd" || key === "tags")) return false;
+  const body = update.patch.bodyMd;
+  if (typeof body === "string" && !body.startsWith(note.bodyMd)) return false;
+  const tags = update.patch.tags;
+  if (tags === null) return false;
+  return tags === undefined || note.tags.every((tag) => tags.includes(tag));
 }

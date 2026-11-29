@@ -798,6 +798,10 @@ import type {
   PlannerHistoryQuery,
   PlannerItem,
   PlannerItemRef,
+  PlannerNote,
+  PlannerNoteLookup,
+  PlannerNotePage,
+  PlannerNoteQuery,
   PlannerProposal,
   PlannerRangeQuery,
   PlannerSearchHit,
@@ -1995,6 +1999,9 @@ export const IPC_ENDPOINTS = {
     items: request<PlannerItemRef[], (PlannerItem | null)[]>()("planner:items"),
     // Fork (WP-CALENDAR): everything the calendar grid shows from the planner for a range of days.
     calendar: request<PlannerRangeQuery, PlannerCalendarRange>()("planner:calendar"),
+    // Fork (docs/fork/FEATURES.md #155): the notes list, and one note or a day's note.
+    notes: request<PlannerNoteQuery, PlannerNotePage>()("planner:notes"),
+    note: request<PlannerNoteLookup, PlannerNote | null>()("planner:note"),
   },
   // Fork (docs/fork/FEATURES.md #150): `/task`, its card and the drafts of a task. This computer only.
   plannerSlash: {

@@ -199,7 +199,7 @@ const eventFields = {
 };
 const noteFields = {
   title: z.string().max(PLANNER_LIMITS.title),
-  bodyMd: text,
+  bodyMd: z.string().max(PLANNER_LIMITS.noteBody),
   date: date.optional(),
   parentId: plannerId.optional(),
   icon: z.string().max(64).optional(),

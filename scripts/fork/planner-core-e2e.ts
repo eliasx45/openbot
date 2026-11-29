@@ -362,6 +362,47 @@ try {
     !foreign.success && foreign.text.includes("only your own"),
     foreign.text,
   );
+
+  // Fork (docs/fork/FEATURES.md #155): the note tools on the same real tool path.
+  const noteSearch = JSON.stringify(
+    discoverTools(
+      {
+        threadId: "t",
+        turnId: "t",
+        callId: "c",
+        namespace: "openbot",
+        tool: "tool_search",
+        arguments: { queries: ["planner note"] },
+      },
+      "codex",
+    ),
+  );
+  pass(
+    "tool_search finds the note tools",
+    noteSearch.includes("openbot.plan_note_create") && noteSearch.includes("openbot.plan_note_replace"),
+    noteSearch.slice(0, 400),
+  );
+  const note = await call("note create", chief.id, "plan_note_create", {
+    title: "Shopping",
+    content: "- [ ] Buy milk #shop",
+  });
+  const noteId = note.json.note?.id;
+  pass(
+    "plan_note_create makes a note whose to-do is a real task",
+    note.success && note.json.status === "done" && planner.listTasks({ text: "Buy milk" }).tasks.length === 1,
+    note.text,
+  );
+  const appended = await call("note append", chief.id, "plan_note_append", { id: noteId, content: "- [ ] Bread" });
+  pass("plan_note_append adds lines without approval", appended.json.status === "done", appended.text);
+  const read = await call("note read", chief.id, "plan_note_read", { id: noteId });
+  pass(
+    "plan_note_read returns the Markdown with bound to-dos",
+    /- \[ \] Bread @task:/u.test(read.json.markdown),
+    read.text,
+  );
+  const replaced = await call("note replace", chief.id, "plan_note_replace", { id: noteId, content: "Only text" });
+  pass("plan_note_replace waits for the user's approval", replaced.json.status === "pending", replaced.text);
+  pass("The pending rewrite changed nothing", planner.note({ id: noteId })?.bodyMd.includes("Bread") === true);
   report.events = plannerEvents.length;
   report.passed = true;
 } catch (error) {

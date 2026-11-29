@@ -399,6 +399,8 @@ import {
   decodePlannerDraftRuns,
   decodePlannerEvents,
   decodePlannerItems,
+  decodePlannerNote,
+  decodePlannerNotePage,
   decodePlannerProposals,
   decodePlannerQuickTask,
   decodePlannerSearchHits,
@@ -1094,6 +1096,8 @@ const openbotApi: OpenBotDesktopApi = {
     briefing: decodePlannerBriefing,
     items: decodePlannerItems,
     calendar: decodePlannerCalendar,
+    notes: decodePlannerNotePage,
+    note: decodePlannerNote,
   }),
   plannerSlash: bridgeGroup(IPC_ENDPOINTS.plannerSlash, {
     quickTask: decodePlannerQuickTask,

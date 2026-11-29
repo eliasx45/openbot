@@ -28,6 +28,8 @@ export function mockPlanner(): OpenBotDesktopApi["planner"] {
       return settings;
     },
     carryOver: refuse,
+    notes: async () => ({ notes: [], next: null, tags: [] }),
+    note: async () => null,
     items: async (refs) => refs.map(() => null),
     week: async ({ date }) => ({ from: date, to: date, tasks: [], more: 0 }),
     briefing: async ({ kind, date }) => {
