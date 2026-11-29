@@ -6,7 +6,7 @@
  * on an agent's name in the chat's working line opens the tree at that agent (`focusLiveWork`).
  * Fork #141: the bar sits above the composer as a row of pills: one summary pill that opens the tree
  * upward, then one pill per running subagent ("Video slider · 2m") that opens its thread on the side.
- * Fork #143: the pills use the full width of the composer and stay on one line: as many as fit show, the
+ * Fork #144: the pills use the full width of the composer and stay on one line: as many as fit show, the
  * rest go behind a "+N" pill that opens the tree. Pills fade in and out and the others slide to their places.
  */
 
@@ -52,11 +52,11 @@ interface AgentWork {
 }
 
 /**
- * Fork #143: the most subagent pills that are drawn (and measured). How many of them show depends on the
+ * Fork #144: the most subagent pills that are drawn (and measured). How many of them show depends on the
  * width of the line; the summary pill's tree lists them all.
  */
 const MAX_SUBAGENT_PILLS = 24;
-/** Fork #143: the time a pill takes to fade out, or the others to slide to their places. */
+/** Fork #144: the time a pill takes to fade out, or the others to slide to their places. */
 const PILL_EXIT_MS = 160;
 const PILL_SLIDE_MS = 200;
 
@@ -326,7 +326,7 @@ interface LeavingPill {
 }
 
 /**
- * Fork #143: the pill line. It measures the line and each pill in one animation frame after a change of
+ * Fork #144: the pill line. It measures the line and each pill in one animation frame after a change of
  * size (window, zoom, screen scale, side panels, pill text) and shows as many pills as fit; it reads in
  * the frame and only then writes, so there is no measure loop. A pill that goes fades out where it was,
  * and the pills after it slide to their new places.

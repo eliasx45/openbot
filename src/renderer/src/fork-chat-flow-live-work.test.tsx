@@ -51,7 +51,7 @@ describe("the live work bar", () => {
         onReveal={vi.fn()}
       />
     ));
-    // Fork #143: the pill shows once the line is measured, one frame after it mounts.
+    // Fork #144: the pill shows once the line is measured, one frame after it mounts.
     const pill = await screen.findByRole("button", { name: /Check the build/u });
     expect(pill.classList.contains("live-work-pill")).toBe(true);
     expect(pill.textContent).toContain("·");
@@ -59,7 +59,7 @@ describe("the live work bar", () => {
     expect(onOpenSubagent).toHaveBeenCalledWith("sub-1");
   });
 
-  // Fork #143: the pills fill one line; the ones that do not fit go behind a "+N" pill that opens the tree.
+  // Fork #144: the pills fill one line; the ones that do not fit go behind a "+N" pill that opens the tree.
   it("shows as many pills as fit on the line and a +N pill for the rest", async () => {
     const widths: Record<string, number> = {
       "live-work-bar": 100,

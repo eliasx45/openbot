@@ -1,5 +1,5 @@
 /**
- * Fork (docs/fork/FEATURES.md #143): starts a separate OpenBot dev instance for the chat-entry bench and
+ * Fork (docs/fork/FEATURES.md #144): starts a separate OpenBot dev instance for the chat-entry bench and
  * keeps it open. Fake data only: a seeded profile with five busy chats, a fake Codex and the local Auth
  * API. The app's home folder is a temporary folder, so agent workspaces do not go into ~/OpenBot. It runs
  * with `OPENBOT_TEST_INVISIBLE=1` (no Dock icon, no window on the screen; CDP still renders it).

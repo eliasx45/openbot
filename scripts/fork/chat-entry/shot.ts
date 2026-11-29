@@ -1,5 +1,5 @@
 /**
- * Fork (docs/fork/FEATURES.md #143): a screenshot of the chat-entry dev instance, optionally after a
+ * Fork (docs/fork/FEATURES.md #144): a screenshot of the chat-entry dev instance, optionally after a
  * script runs in the page.
  *
  *   bunx tsx scripts/fork/chat-entry/shot.ts <file.png> [--eval <expression>] [--open <agentId>]

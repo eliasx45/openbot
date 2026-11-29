@@ -343,7 +343,7 @@ function PreviewDialog(props: {
 }
 
 function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; onOpenLink: (url: string) => void }) {
-  // Fork (docs/fork/FEATURES.md #143): the page takes the height it had the last time, before it loads.
+  // Fork (docs/fork/FEATURES.md #144): the page takes the height it had the last time, before it loads.
   const sizeKey = () => blockSizeKey("html", props.html);
   const [height, setHeight] = createSignal<number | undefined>(untrack(() => rememberedHeight(sizeKey())));
   let frame: HTMLIFrameElement | undefined;

@@ -1,7 +1,7 @@
 import { fitPillCount, PILL_FIT_SLACK } from "@openbot/ui/features/conversation/live-work-pill-fit";
 import { describe, expect, it } from "vitest";
 
-// Fork (docs/fork/FEATURES.md #143): the subagent pills fill one line above the composer.
+// Fork (docs/fork/FEATURES.md #144): the subagent pills fill one line above the composer.
 const base = { gap: 6, moreWidth: 40, slack: PILL_FIT_SLACK, previous: undefined };
 
 describe("the pill line", () => {

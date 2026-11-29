@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { captureScrollAnchor, followAnchorScroll, scrollAnchorShift } from "./chat-scroll-anchor";
 
-// Fork (docs/fork/FEATURES.md #143): the chat keeps the row in view in place when a row above it changes size.
+// Fork (docs/fork/FEATURES.md #144): the chat keeps the row in view in place when a row above it changes size.
 function chat(heights: number[], viewTop = 100) {
   const scroller = document.createElement("div");
   const list = document.createElement("div");

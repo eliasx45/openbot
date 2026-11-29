@@ -21,7 +21,7 @@ interface ChatVirtualizerOptions<TScrollElement extends Element, TItemElement ex
   drawLatestFirst?: () => boolean;
   onRowsDrawn?: (element: TScrollElement) => void;
   /**
-   * Fork (docs/fork/FEATURES.md #143): the caller keeps the rows in view in place when rows above them change
+   * Fork (docs/fork/FEATURES.md #144): the caller keeps the rows in view in place when rows above them change
    * size, while the rows are not virtualized (in the flow). The virtualizer then does not scroll for them
    * too, which moved the view by twice the change.
    */

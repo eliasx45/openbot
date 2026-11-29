@@ -20,7 +20,7 @@
 }
 
 /*
- * Fork (docs/fork/FEATURES.md, entry 143): a chat that opens stays hidden until its rows in view settle, then
+ * Fork (docs/fork/FEATURES.md, entry 144): a chat that opens stays hidden until its rows in view settle, then
  * fades in once (conversation-scope.ts `beginOpening`).
  */
 .conversation-scroll > :is(.virtual-chat-list, .conversation-live) {
@@ -267,7 +267,7 @@
 }
 
 /*
- * Fork (docs/fork/FEATURES.md, entry 143): the banner lies over the top of the chat and takes no room. In the
+ * Fork (docs/fork/FEATURES.md, entry 144): the banner lies over the top of the chat and takes no room. In the
  * flow it pushed the whole chat down by its height when it came and pulled it up when it went, which
  * happens in the first second of opening a chat (the open marks the messages read).
  */

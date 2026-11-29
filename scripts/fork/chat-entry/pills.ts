@@ -1,5 +1,5 @@
 /**
- * Fork (docs/fork/FEATURES.md #143): the subagent pill line at many widths, zooms and screen scales, with
+ * Fork (docs/fork/FEATURES.md #144): the subagent pill line at many widths, zooms and screen scales, with
  * 1 to 15 running subagents and short or long titles. Screenshots of the dock and one line of numbers per
  * case: how many pills show, how many lines the row takes, and whether it is as wide as the composer.
  *

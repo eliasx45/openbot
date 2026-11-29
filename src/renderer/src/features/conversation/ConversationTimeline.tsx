@@ -897,7 +897,7 @@ export function ConversationTimeline() {
                 };
                 const initialMessage = untrack(message);
                 if (!initialMessage) return null;
-                // Fork (docs/fork/FEATURES.md #143): rows drawn while the chat opens are there, they do not arrive.
+                // Fork (docs/fork/FEATURES.md #144): rows drawn while the chat opens are there, they do not arrive.
                 const arrives = untrack(
                   () => initialMessage.animate === true && markMessageSeen(initialMessage.id) && !chatOpening(),
                 );

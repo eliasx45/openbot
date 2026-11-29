@@ -1,5 +1,5 @@
 /**
- * Fork (docs/fork/FEATURES.md #143): the one scroll anchor of the chat. Before a layout change it notes the
+ * Fork (docs/fork/FEATURES.md #144): the one scroll anchor of the chat. Before a layout change it notes the
  * row that holds the top edge of the view and where that row is; after the change, a row above it that got
  * taller or shorter (a diagram that drew, an image that loaded, a page of rows drawn above) has moved it,
  * and the chat scrolls by the same amount in the same frame, so the reader sees nothing move. A change

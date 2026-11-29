@@ -1,5 +1,5 @@
 /**
- * Fork (docs/fork/FEATURES.md #143): the measured height of a chat block whose size is only known after it
+ * Fork (docs/fork/FEATURES.md #144): the measured height of a chat block whose size is only known after it
  * loads (an HTML preview, a diagram), by its content. The next time the block is drawn, for example when
  * the chat opens again, it takes that height at once, so the rows around it do not move when it loads.
  * The store keeps the newest few hundred sizes, also over a restart (localStorage, when there is one).

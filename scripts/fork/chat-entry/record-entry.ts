@@ -1,5 +1,5 @@
 /**
- * Fork (docs/fork/FEATURES.md #143): opens five busy chats while a fake agent streams in each, and records
+ * Fork (docs/fork/FEATURES.md #144): opens five busy chats while a fake agent streams in each, and records
  * every frame of the first seconds: a screencast, the layout shifts, and where each visible row is.
  *
  *   bunx tsx scripts/fork/chat-entry/record-entry.ts --out <folder> [--state <file>] [--no-send]

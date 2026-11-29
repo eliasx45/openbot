@@ -1,5 +1,5 @@
 /**
- * Fork (docs/fork/FEATURES.md #143): how many subagent pills fit on the one line above the composer.
+ * Fork (docs/fork/FEATURES.md #144): how many subagent pills fit on the one line above the composer.
  * The rest go into the summary pill's tree, behind a "+N" pill.
  */
 export interface PillFitInput {

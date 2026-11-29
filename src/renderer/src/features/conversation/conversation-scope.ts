@@ -110,7 +110,7 @@ const CHAT_GLIDE_OPEN_DELAY_MS = 600;
 const MEDIA_SETTLE_MS = 150;
 const MEDIA_LAYOUT_EVENTS = ["load", "error", "loadedmetadata"] as const;
 const SENT_MESSAGE_PIN_MS = 400;
-/** Fork (docs/fork/FEATURES.md #143): how long an opening chat may stay hidden while its rows settle. */
+/** Fork (docs/fork/FEATURES.md #144): how long an opening chat may stay hidden while its rows settle. */
 const OPENING_STILL_FRAMES = 2;
 const OPENING_HOLD_MS = 500;
 const OPENING_LOAD_HOLD_MS = 1_200;
@@ -1311,7 +1311,7 @@ export function createConversationViewScope(props: ConversationProps) {
   let agentActivitySlot: HTMLDivElement | undefined;
   let requiredInteractionElement: HTMLElement | undefined;
   let scrollResizeObserver: ResizeObserver | undefined;
-  // Fork (docs/fork/FEATURES.md #143): the one scroll anchor of the chat (chat-scroll-anchor.ts).
+  // Fork (docs/fork/FEATURES.md #144): the one scroll anchor of the chat (chat-scroll-anchor.ts).
   let scrollAnchor: ScrollAnchor | undefined;
   const rowContentTop = (row: HTMLElement): number => {
     const list = virtualRoot;
@@ -1382,7 +1382,7 @@ export function createConversationViewScope(props: ConversationProps) {
   let browserBoundsFrame: number | undefined;
   let browserVisibilityGeneration = 0;
   let stickToLatest = true;
-  // Fork (docs/fork/FEATURES.md #143): the chat is hidden while it opens (`beginOpening`).
+  // Fork (docs/fork/FEATURES.md #144): the chat is hidden while it opens (`beginOpening`).
   const [chatOpening, setChatOpening] = createSignal(false);
   let openingFrame: number | undefined;
   let lastConversationIdentity: string | undefined;
@@ -1414,7 +1414,7 @@ export function createConversationViewScope(props: ConversationProps) {
     if (element === scrollElement) followAnchorScroll(scrollAnchor, element);
   }
   function glideConversationBottom(element: HTMLDivElement): void {
-    // Fork (docs/fork/FEATURES.md #143): growth above the view is not new output: no glide or push for it.
+    // Fork (docs/fork/FEATURES.md #144): growth above the view is not new output: no glide or push for it.
     holdScrollAnchor(element);
     if (performance.now() < sentMessagePinUntil) {
       stopChatGlides();
@@ -1738,7 +1738,7 @@ export function createConversationViewScope(props: ConversationProps) {
         scrollElement.scrollTop -= viewportGrowth;
         followAnchorScroll(scrollAnchor, scrollElement);
       }
-      // Fork (docs/fork/FEATURES.md #143): a row above the view that changed size moves nothing in view.
+      // Fork (docs/fork/FEATURES.md #144): a row above the view that changed size moves nothing in view.
       if (scrollElement) holdScrollAnchor(scrollElement);
       const contentGrew =
         scrollElement !== undefined && scrollElement.scrollHeight - scrollElement.clientHeight > lastMaxScrollTop;
@@ -1964,7 +1964,7 @@ export function createConversationViewScope(props: ConversationProps) {
       if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
       if (latestScrollSettleFrame !== undefined) cancelAnimationFrame(latestScrollSettleFrame);
       const followLatest = stickToLatest;
-      // Fork (docs/fork/FEATURES.md #143): unread messages open at the NEW line, unless the agent works.
+      // Fork (docs/fork/FEATURES.md #144): unread messages open at the NEW line, unless the agent works.
       const opensAtLatest = unreadCount === 0 || Boolean(untrack(() => props.activeTurnId));
       if (followLatest && opensAtLatest && scrollElement && followJumps(scrollElement)) {
         updateVirtualScrollMargin();
@@ -1989,7 +1989,7 @@ export function createConversationViewScope(props: ConversationProps) {
   );
 
   /**
-   * Fork (docs/fork/FEATURES.md #143): a chat that opens stays hidden until the rows in view keep their
+   * Fork (docs/fork/FEATURES.md #144): a chat that opens stays hidden until the rows in view keep their
    * place for a few frames (diagrams drawn, images loaded) or a short time passed, at its latest or its
    * NEW line, then fades in once. Before, the first frames showed every step: the latest rows, the NEW
    * line, rows that grew, and the latest again.
@@ -2078,7 +2078,7 @@ export function createConversationViewScope(props: ConversationProps) {
       }
       if (boundaryIndex === undefined) return;
       unreadOpening.pending = false;
-      // Fork (docs/fork/FEATURES.md #143): a chat whose agent works opens at its latest output. It used to
+      // Fork (docs/fork/FEATURES.md #144): a chat whose agent works opens at its latest output. It used to
       // open at the NEW line and then jump to the latest as soon as the reply grew (#5881): two positions in
       // the first second. The NEW line stays in the chat, above the latest.
       if (untrack(() => props.activeTurnId)) {

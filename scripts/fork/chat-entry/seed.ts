@@ -13,10 +13,10 @@ import { developmentUserDataName } from "../../../src/main/development-profile";
 import { largePng, NO_SCALE } from "../../seed-dev-scale";
 import { seedDevelopmentState } from "../../seed-dev-state";
 
-/** Fork (docs/fork/FEATURES.md #143): five busy chats with every kind of late-sizing content. */
+/** Fork (docs/fork/FEATURES.md #144): five busy chats with every kind of late-sizing content. */
 export const BUSY_AGENTS = ["busy-1", "busy-2", "busy-3", "busy-4", "busy-5"] as const;
 const BUSY_NAMES = ["Atlas", "Brook", "Cobalt", "Delta", "Ember"];
-/** Fork #143: agents for the pill line tests, each with a short history. */
+/** Fork #144: agents for the pill line tests, each with a short history. */
 export const PILL_AGENTS = [
   "pills-1",
   "pills-2",

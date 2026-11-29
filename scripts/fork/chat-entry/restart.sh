@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Fork (docs/fork/FEATURES.md #143): restarts the chat-entry dev instance with a fresh seed, so the next
+# Fork (docs/fork/FEATURES.md #144): restarts the chat-entry dev instance with a fresh seed, so the next
 # chat opens are first opens again. Start the Auth API once first (`bun scripts/dev-services.ts api`), or
 # pass `--api http://127.0.0.1:<port>` of a local one that runs, or `--api http://127.0.0.1:9` (refuses at once) once the
 # fake account signed in: the app keeps its saved session when the account server cannot be reached.

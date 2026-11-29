@@ -2,7 +2,7 @@ import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /**
- * Fork (docs/fork/FEATURES.md #143): a fake Codex app server for the chat-entry bench. Each turn thinks,
+ * Fork (docs/fork/FEATURES.md #144): a fake Codex app server for the chat-entry bench. Each turn thinks,
  * runs commands, starts three subagents that keep running, then streams a long Markdown answer.
  */
 const ANSWER = [

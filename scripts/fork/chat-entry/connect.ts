@@ -3,7 +3,7 @@ import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-
 import { type Browser, type CDPSession, chromium, type Page } from "playwright-core";
 import { InspectorClient } from "../../dev-automation/inspector-client";
 
-/** Fork (docs/fork/FEATURES.md #143): the parts of the chat-entry bench that talk to the running dev instance. */
+/** Fork (docs/fork/FEATURES.md #144): the parts of the chat-entry bench that talk to the running dev instance. */
 export interface ChatEntryApp {
   browser: Browser;
   page: Page;
