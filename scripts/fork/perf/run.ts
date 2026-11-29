@@ -23,7 +23,14 @@ import { dataPlan } from "./data-shape";
 import { writePerfFakeCodex } from "./fake-codex";
 import { launchPerfApp, type PerfApp } from "./launch";
 import { type PageMetrics, startPageMetrics, stopPageMetrics } from "./page-metrics";
-import { DEFAULT_RESULTS_ROOT, PERF_ROOT, PROJECT_ROOT, type SeedScaleName, templateRoot } from "./paths";
+import {
+  acquireHarnessLock,
+  DEFAULT_RESULTS_ROOT,
+  PERF_ROOT,
+  PROJECT_ROOT,
+  type SeedScaleName,
+  templateRoot,
+} from "./paths";
 import { type Recording, startRecording } from "./recording";
 import { SCENARIOS, type Scenario, type ScenarioContext, type Values } from "./scenarios";
 import { MANIFEST_FILE, parseScale, restoreTemplate, type SeedManifest, seed } from "./seed";
@@ -662,6 +669,11 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-  await main();
+  const release = acquireHarnessLock("run.ts");
+  try {
+    await main();
+  } finally {
+    release();
+  }
   process.exit(0);
 }

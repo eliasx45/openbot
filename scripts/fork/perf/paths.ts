@@ -1,6 +1,6 @@
 // Fork perf harness (docs/fork/FEATURES.md, "UI perf harness"): every path the harness writes.
 // The test instance never uses Elias's data: its own user data, HOME, dev registry and ports.
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,4 +78,30 @@ export function isolatedEnvironment(): Record<string, string> {
     HOME: ACTIVE_HOME,
     OPENBOT_DEV_REGISTRY_DIR: REGISTRY_ROOT,
   };
+}
+
+/**
+ * One harness at a time: every worktree shares the active profile. The lock holds the owner's pid; a
+ * lock of a dead process is taken over.
+ */
+export function acquireHarnessLock(what: string): () => void {
+  mkdirSync(PERF_ROOT, { recursive: true, mode: 0o700 });
+  const lock = join(PERF_ROOT, "harness.lock");
+  for (;;) {
+    try {
+      writeFileSync(lock, `${process.pid}\n${what}\n${PROJECT_ROOT}\n`, { flag: "wx" });
+      break;
+    } catch {
+      const [pid, owner, root] = readFileSync(lock, "utf8").split("\n");
+      let alive = false;
+      try {
+        process.kill(Number(pid), 0);
+        alive = true;
+      } catch {}
+      if (alive)
+        throw new Error(`Another harness run holds ${lock}: pid ${pid} (${owner}, ${root}). Wait for it to end.`);
+      rmSync(lock, { force: true });
+    }
+  }
+  return () => rmSync(lock, { force: true });
 }

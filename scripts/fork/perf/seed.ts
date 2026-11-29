@@ -23,6 +23,7 @@ import {
   ACTIVE_HOME,
   ACTIVE_ROOT,
   ACTIVE_USER_DATA,
+  acquireHarnessLock,
   assertHarnessPath,
   ensureDirectory,
   SEED_VERSION,
@@ -516,6 +517,11 @@ export async function seed(scale: SeedScaleName, force: boolean): Promise<void> 
 }
 
 if (import.meta.main) {
-  await seed(parseScale(argument("scale")), process.argv.includes("--force"));
+  const release = acquireHarnessLock("seed.ts");
+  try {
+    await seed(parseScale(argument("scale")), process.argv.includes("--force"));
+  } finally {
+    release();
+  }
   process.exit(0);
 }
