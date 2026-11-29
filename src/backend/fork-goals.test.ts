@@ -363,6 +363,8 @@ describe("saved goals", () => {
       messageId === "side-goal-message" ? SIDE : null,
     );
     const instance = goals({ legacyTask });
+    expect(legacyTask).not.toHaveBeenCalled();
+    instance.load();
     expect(legacyTask).toHaveBeenCalledTimes(2);
     expect(instance.get(AGENT, null)).toBeNull();
     expect(instance.footer(AGENT, null, true)).toBeNull();
@@ -374,11 +376,47 @@ describe("saved goals", () => {
     expect(saved.goals.map((goal: { taskId: string | null }) => goal.taskId)).toEqual([SIDE, null]);
     // Read again: no second lookup, the same scope.
     const again = goals({ legacyTask });
-    expect(legacyTask).toHaveBeenCalledTimes(2);
     expect(again.get(AGENT, SIDE)?.text).toBe("Side thread goal");
+    expect(legacyTask).toHaveBeenCalledTimes(2);
   });
 
-  it("a lookup that fails keeps the row in the own chat", async () => {
+  it("a lookup that cannot run yet (database not open) reads nothing, and the next call tries again", async () => {
+    await writeFile(
+      join(folder, "fork-goals.json"),
+      JSON.stringify({
+        goals: [
+          {
+            agentId: AGENT,
+            text: "Old side goal",
+            state: "working",
+            turn: 1,
+            maxTurns: 25,
+            startedBy: "side-goal-message",
+            startedAt: "2026-11-29T11:46:02.621Z",
+            misses: 0,
+            next: null,
+            detail: null,
+          },
+        ],
+      }),
+    );
+    let open = false;
+    const instance = goals({
+      legacyTask: () => {
+        if (!open) throw new Error("OpenBot database is not initialized.");
+        return SIDE;
+      },
+    });
+    // Before the database opens: no goal anywhere, so certainly none in the own chat.
+    expect(instance.footer(AGENT, null, true)).toBeNull();
+    expect(instance.get(AGENT, SIDE)).toBeNull();
+    open = true;
+    instance.load();
+    expect(instance.get(AGENT, null)).toBeNull();
+    expect(instance.get(AGENT, SIDE)).toMatchObject({ text: "Old side goal", taskId: SIDE });
+  });
+
+  it("a row whose thread is not found stays in the own chat", async () => {
     await writeFile(
       join(folder, "fork-goals.json"),
       JSON.stringify({
@@ -398,11 +436,7 @@ describe("saved goals", () => {
         ],
       }),
     );
-    const instance = goals({
-      legacyTask: () => {
-        throw new Error("database closed");
-      },
-    });
+    const instance = goals({ legacyTask: () => null });
     expect(instance.get(AGENT, null)).toMatchObject({ state: "completed", taskId: null });
   });
 

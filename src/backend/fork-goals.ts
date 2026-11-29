@@ -108,8 +108,8 @@ export interface ForkGoalsHooks {
   agentName(agentId: string): string;
   /** The side thread (task id) of a delivery, or null for the own chat. */
   deliveryTask(deliveryId: string): string | null;
-  /** For a goal saved before the thread scope: the side thread of the message that started it. */
-  legacyTask?(agentId: string, messageId: string): string | null;
+  /** For a goal saved before the thread scope: the side thread of the `/goal` delivery that started it. */
+  legacyTask?(agentId: string, deliveryId: string): string | null;
 }
 
 /** The key of a thread: the own chat is the agent id, a side thread adds its task id. */
@@ -142,42 +142,60 @@ export class ForkGoals {
   /** Threads whose next turn runs a provider command (`/compact`): it neither reports nor misses. */
   readonly #skipped = new Set<string>();
 
+  /** Whether the saved goals are read (`load`). */
+  #loaded = false;
+
   constructor(options: { databasePath: string; hooks: ForkGoalsHooks }) {
     this.#hooks = options.hooks;
     this.#file = options.databasePath.startsWith("/") ? join(dirname(options.databasePath), FILE) : null;
-    if (!this.#file) return;
-    let migrated = false;
-    try {
-      const file = JSON.parse(readFileSync(this.#file, "utf8"));
-      const goals = isDynamicRecord(file) && Array.isArray(file.goals) ? file.goals : [];
-      for (const saved of goals) {
-        if (!isSavedGoal(saved)) continue;
-        const savedTask = saved.taskId;
-        // Saved before the thread scope: one row per agent. It belongs to the thread of the `/goal`
-        // message that started it (2026-11-29: a side thread's goal ran in the own chat too).
-        const goal: Goal = {
-          ...saved,
-          taskId: savedTask === undefined ? this.#legacyTask(saved.agentId, saved.startedBy) : savedTask,
-        };
-        if (savedTask === undefined) migrated = true;
-        const key = scopeKey(goal.agentId, goal.taskId);
-        const kept = this.#goals.get(key);
-        if (!kept || kept.startedAt <= goal.startedAt) this.#goals.set(key, goal);
-      }
-    } catch {}
-    if (migrated) this.#save();
   }
 
-  #legacyTask(agentId: string, messageId: string): string | null {
-    try {
-      return this.#hooks.legacyTask?.(agentId, messageId) ?? null;
-    } catch {
-      return null;
+  /**
+   * Reads the saved goals, once. The service calls it when the database and the mailbox are ready (a
+   * row saved before goals were per thread needs them to find its thread); every method calls it too.
+   * When that lookup fails (the database is not open yet), nothing is read and the next call tries again.
+   */
+  load(): void {
+    if (this.#loaded) return;
+    if (!this.#file) {
+      this.#loaded = true;
+      return;
     }
+    let goals: unknown[] = [];
+    try {
+      const file = JSON.parse(readFileSync(this.#file, "utf8"));
+      goals = isDynamicRecord(file) && Array.isArray(file.goals) ? file.goals : [];
+    } catch {}
+    const loaded = new Map<string, Goal>();
+    let migrated = false;
+    for (const saved of goals) {
+      if (!isSavedGoal(saved)) continue;
+      const savedTask = saved.taskId;
+      let taskId: string | null;
+      if (savedTask !== undefined) taskId = savedTask;
+      else {
+        // Saved before the thread scope: one row per agent. It belongs to the thread of the `/goal`
+        // delivery that started it (2026-11-29: a side thread's goal ran in the own chat too).
+        try {
+          taskId = this.#hooks.legacyTask?.(saved.agentId, saved.startedBy) ?? null;
+        } catch {
+          return;
+        }
+        migrated = true;
+      }
+      const goal: Goal = { ...saved, taskId };
+      const key = scopeKey(goal.agentId, goal.taskId);
+      const kept = loaded.get(key);
+      if (!kept || kept.startedAt <= goal.startedAt) loaded.set(key, goal);
+    }
+    this.#loaded = true;
+    for (const [key, goal] of loaded) if (!this.#goals.has(key)) this.#goals.set(key, goal);
+    if (migrated) this.#save();
   }
 
   /** The thread's goal, whatever its state. */
   get(agentId: string, taskId: string | null): Goal | null {
+    this.load();
     return this.#goals.get(scopeKey(agentId, taskId)) ?? null;
   }
 
@@ -208,6 +226,7 @@ export class ForkGoals {
    * starts the goal again once it ended.
    */
   command(agentId: string, taskId: string | null, messageId: string, rest: string): string {
+    this.load();
     const words = rest.trim();
     const current = this.get(agentId, taskId);
     if (/^(?:stop|cancel|off|end)$/iu.test(words)) {
@@ -281,6 +300,7 @@ export class ForkGoals {
 
   /** The user wrote in the thread: a question the goal ended with is answered. */
   userWrote(agentId: string, taskId: string | null): void {
+    this.load();
     const goal = this.get(agentId, taskId);
     if (goal?.state !== "needs-input" || goal.answered) return;
     goal.answered = true;
@@ -317,6 +337,7 @@ export class ForkGoals {
     caller: { agentId: string; taskId: string | null; inExecutionThread: boolean },
   ): OpenBotToolResponse | null {
     if (params.tool !== GOAL_STATUS_TOOL) return null;
+    this.load();
     const parsed = goalStatusToolSchema.safeParse(params.arguments);
     if (!parsed.success) return openBotToolFailure(z.prettifyError(parsed.error));
     const report = parsed.data;
@@ -372,6 +393,7 @@ export class ForkGoals {
     taskId: string | null,
     input: { outcome: string; stopped: boolean; mayContinue: boolean },
   ): GoalContinuation | null {
+    this.load();
     const key = scopeKey(agentId, taskId);
     this.#ending = { key, line: null };
     try {

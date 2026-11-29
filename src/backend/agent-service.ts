@@ -1023,12 +1023,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         agentName: (agentId) => this.#store.list().find((agent) => agent.id === agentId)?.name ?? agentId,
         deliveryTask: (deliveryId) => this.#mailbox.taskIdForDelivery(deliveryId),
         // A goal saved before goals were per thread: the side thread whose message started it, if any.
-        legacyTask: (agentId, messageId) => {
+        // `startedBy` is the `/goal` delivery's id: its mailbox message names the side thread (read from
+        // the database: the mailbox loads later, in `initialize`). Else the side thread whose chat shows
+        // a message with that id.
+        legacyTask: (agentId, deliveryId) => {
+          const row = store.database.connection
+            .prepare(
+              `SELECT json_extract(message.message_json, '$.taskId') AS task_id
+                 FROM projection_deliveries AS delivery
+                 JOIN projection_mailbox_messages AS message ON message.message_id = delivery.message_id
+                WHERE delivery.delivery_id = ?`,
+            )
+            .get(deliveryId);
+          const fromMailbox = isDynamicRecord(row) && typeof row.task_id === "string" ? row.task_id : null;
+          if (fromMailbox !== null) return fromMailbox;
           const find = store.database.connection.prepare(
             "SELECT 1 FROM projection_thread_messages WHERE thread_id = ? AND message_id = ? LIMIT 1",
           );
           for (const threadId of this.#tasks.threadIdsForAgent(agentId))
-            if (find.get(threadId, messageId)) return this.#tasks.taskForThread(threadId);
+            if (find.get(threadId, deliveryId)) return this.#tasks.taskForThread(threadId);
           return null;
         },
       },
@@ -5777,6 +5790,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       });
       this.#mcp.migrateCatalogRows();
       this.#mcp.watchClaudeCode();
+      // Fork: saved goals, once the database and the mailbox are open (an old row finds its thread there).
+      forkHub.goals?.load();
       forkHub.memory?.start();
       forkHub.composio = new ForkComposio({ databasePath: this.#store.database.path, logger });
       forkHub.composio.start(() => this.#mcp.refreshClaudeCode());
