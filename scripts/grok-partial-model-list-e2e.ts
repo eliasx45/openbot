@@ -153,10 +153,16 @@ try {
   assert.equal(report.restartDuringWait.model, MODEL, "A replaced process's activation does not move the agent.");
 
   const once = await restartGrok(Number.MAX_SAFE_INTEGER, true);
-  const startMark = await waitFor("the first list of the start", async () => listMark());
+  const restartedAt = Date.now();
+  let seenMark = await waitFor("the first list of the start", async () => listMark());
+  // A start can list twice within a few milliseconds, so a new mark soon after the restart is still the start.
+  // OpenBot reads the list again PARTIAL_LIST_RECHECK_MS (5 s) after the start; only that read counts the start.
   await waitFor("OpenBot to read the list again", async () => {
     const mark = listMark();
-    return mark !== undefined && mark !== startMark;
+    if (mark === undefined || mark === seenMark) return false;
+    if (Date.now() - restartedAt >= 3_000) return true;
+    seenMark = mark;
+    return false;
   });
   const onceLists = (await setups()).filter((line) => !once.has(line.pid)).map((line) => line.models);
   const gone = await restartGrok(Number.MAX_SAFE_INTEGER);
