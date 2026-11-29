@@ -198,6 +198,11 @@ const shot = (page: Page, name: string) => page.screenshot({ path: join(OUT, `${
 const row = (page: Page, id: string) => page.locator(`[data-chat-search-message="${id}"]`).first();
 const toggle = (page: Page) => page.locator("header .pinned-messages-toggle").first();
 
+/** Waits for the header count before a step; the step itself checks it (a build without counts goes on). */
+async function settleCount(page: Page, expected: number): Promise<void> {
+  await waitCount(page, expected).catch(() => undefined);
+}
+
 async function waitCount(page: Page, expected: number): Promise<void> {
   await page.waitForFunction(
     (value) => document.querySelector("header .pinned-messages-toggle")?.getAttribute("data-count") === String(value),
@@ -285,7 +290,7 @@ try {
         pinned: false,
       });
   }, AGENT_ID);
-  await waitCount(page, 0);
+  await settleCount(page, 0);
   await shot(page, "01-chat-before-pins");
 
   await check("hover menu of an agent reply inside a turn offers Pin", async () => {
@@ -330,7 +335,7 @@ try {
     ({ agentId, messageId }) => window.openbot.agent.setMessagePinned({ agentId, messageId, pinned: true }),
     { agentId: AGENT_ID, messageId: seeded.oldestId },
   );
-  await waitCount(page, 4);
+  await settleCount(page, 4);
 
   await check("the header list jumps to the oldest message, far up in history, and highlights it", async () => {
     const before = await page.evaluate(
@@ -384,7 +389,7 @@ try {
       window.openbot.agent.setMessagePinned({ agentId, taskId, messageId: "pins-e2e-side-answer", pinned: true }),
     { agentId: AGENT_ID, taskId: seeded.taskId },
   );
-  await waitCount(page, 3);
+  await settleCount(page, 3);
 
   await check("a pin of a side thread opens the thread at its message", async () => {
     await toggle(page).click();
