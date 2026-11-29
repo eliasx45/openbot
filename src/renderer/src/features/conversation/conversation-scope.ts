@@ -43,6 +43,7 @@ import { codexLiveAccess } from "../speech/codex-live-access";
 import { insideOverlay } from "../window/workspace-shortcuts";
 import { createAttachmentImportSounds } from "./attachment-import-sounds";
 import { createChangeMarkerActions } from "./change-marker-actions";
+import { captureScrollAnchor, followAnchorScroll, type ScrollAnchor, scrollAnchorShift } from "./chat-scroll-anchor";
 import { type ChatScrollNote, chatScrollState, noteChatScroll } from "./chat-scroll-log";
 import type { ChatSearchMatch } from "./chat-search";
 import { appendDraftText, EMPTY_DRAFT } from "./composer-draft";
@@ -109,6 +110,10 @@ const CHAT_GLIDE_OPEN_DELAY_MS = 600;
 const MEDIA_SETTLE_MS = 150;
 const MEDIA_LAYOUT_EVENTS = ["load", "error", "loadedmetadata"] as const;
 const SENT_MESSAGE_PIN_MS = 400;
+/** Fork (docs/fork/FEATURES.md #143): how long an opening chat may stay hidden while its rows settle. */
+const OPENING_STILL_FRAMES = 2;
+const OPENING_HOLD_MS = 500;
+const OPENING_LOAD_HOLD_MS = 1_200;
 /** Within this distance of the end the chat counts as at the latest message. */
 const LATEST_MARGIN_PX = 80;
 const WAITING_QUESTION_CARD = '.question-prompt-bubble:not([data-state="done"])';
@@ -1306,6 +1311,32 @@ export function createConversationViewScope(props: ConversationProps) {
   let agentActivitySlot: HTMLDivElement | undefined;
   let requiredInteractionElement: HTMLElement | undefined;
   let scrollResizeObserver: ResizeObserver | undefined;
+  // Fork (docs/fork/FEATURES.md #143): the one scroll anchor of the chat (chat-scroll-anchor.ts).
+  let scrollAnchor: ScrollAnchor | undefined;
+  const rowContentTop = (row: HTMLElement): number => {
+    const list = virtualRoot;
+    if (!list) return row.offsetTop;
+    if (!messageVirtualizer.isVirtualized()) return list.offsetTop + row.offsetTop;
+    const start = messageVirtualizer.itemStart(Number(row.dataset.index));
+    return start === undefined
+      ? list.offsetTop + row.offsetTop
+      : list.offsetTop + start - messageVirtualizer.scrollMargin();
+  };
+  function noteScrollAnchor(): void {
+    scrollAnchor = scrollElement ? captureScrollAnchor(scrollElement, virtualRoot?.children, rowContentTop) : undefined;
+  }
+  /** Rows above the view that changed size since the anchor was noted: scroll by as much, at once. */
+  function holdScrollAnchor(element: HTMLDivElement): void {
+    if (element !== scrollElement || unreadOpening.holding || readerDragging) return;
+    // Virtualized rows: the virtualizer keeps them in place, except while the chat follows the latest.
+    if (messageVirtualizer.isVirtualized() && !stickToLatest) {
+      noteScrollAnchor();
+      return;
+    }
+    const shift = scrollAnchorShift(element, scrollAnchor, rowContentTop, stickToLatest ? "view" : "content");
+    if (shift !== 0) element.scrollTop += shift;
+    noteScrollAnchor();
+  }
   let unreadMessagesDivider: HTMLDivElement | undefined;
   let latestScrollFrame: number | undefined;
   let latestScrollSettleFrame: number | undefined;
@@ -1351,6 +1382,9 @@ export function createConversationViewScope(props: ConversationProps) {
   let browserBoundsFrame: number | undefined;
   let browserVisibilityGeneration = 0;
   let stickToLatest = true;
+  // Fork (docs/fork/FEATURES.md #143): the chat is hidden while it opens (`beginOpening`).
+  const [chatOpening, setChatOpening] = createSignal(false);
+  let openingFrame: number | undefined;
   let lastConversationIdentity: string | undefined;
   let lastLoaded: boolean | undefined;
   let chatGlideFrame: number | undefined;
@@ -1377,8 +1411,11 @@ export function createConversationViewScope(props: ConversationProps) {
   }
   function followConversationBottom(element: HTMLDivElement): void {
     element.scrollTop = latestScrollTop(element);
+    if (element === scrollElement) followAnchorScroll(scrollAnchor, element);
   }
   function glideConversationBottom(element: HTMLDivElement): void {
+    // Fork (docs/fork/FEATURES.md #143): growth above the view is not new output: no glide or push for it.
+    holdScrollAnchor(element);
     if (performance.now() < sentMessagePinUntil) {
       stopChatGlides();
       followConversationBottom(element);
@@ -1404,6 +1441,7 @@ export function createConversationViewScope(props: ConversationProps) {
         return;
       }
       element.scrollTop = current + left * (1 - Math.exp(-elapsed / CHAT_GLIDE_TIME_CONSTANT_MS));
+      if (element === scrollElement) followAnchorScroll(scrollAnchor, element);
       chatGlideFrame = requestAnimationFrame(step);
     };
     chatGlideFrame = requestAnimationFrame(step);
@@ -1696,7 +1734,12 @@ export function createConversationViewScope(props: ConversationProps) {
       if (viewportWidthChanged) mediaLoaded();
       const viewportGrowth = scrollElement ? scrollElement.clientHeight - viewportHeight : 0;
       viewportHeight = scrollElement?.clientHeight ?? 0;
-      if (scrollElement && stickToLatest && viewportGrowth < 0) scrollElement.scrollTop -= viewportGrowth;
+      if (scrollElement && stickToLatest && viewportGrowth < 0) {
+        scrollElement.scrollTop -= viewportGrowth;
+        followAnchorScroll(scrollAnchor, scrollElement);
+      }
+      // Fork (docs/fork/FEATURES.md #143): a row above the view that changed size moves nothing in view.
+      if (scrollElement) holdScrollAnchor(scrollElement);
       const contentGrew =
         scrollElement !== undefined && scrollElement.scrollHeight - scrollElement.clientHeight > lastMaxScrollTop;
       const readerAbove = scrollElement !== undefined && readerAboveShrinkingContent(scrollElement);
@@ -1710,6 +1753,7 @@ export function createConversationViewScope(props: ConversationProps) {
       }
       updateScrollFade();
       updateUnreadDividerVisibility();
+      noteScrollAnchor();
     });
     if (scrollElement) scrollResizeObserver.observe(scrollElement);
     if (virtualRoot) scrollResizeObserver.observe(virtualRoot);
@@ -1911,6 +1955,7 @@ export function createConversationViewScope(props: ConversationProps) {
         lastConversationIdentity = conversationIdentity;
         setStickToLatest(true);
         holdChatGlides();
+        beginOpening(conversationIdentity);
       }
       if (loaded !== lastLoaded) {
         lastLoaded = loaded;
@@ -1919,7 +1964,9 @@ export function createConversationViewScope(props: ConversationProps) {
       if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
       if (latestScrollSettleFrame !== undefined) cancelAnimationFrame(latestScrollSettleFrame);
       const followLatest = stickToLatest;
-      if (followLatest && unreadCount === 0 && scrollElement && followJumps(scrollElement)) {
+      // Fork (docs/fork/FEATURES.md #143): unread messages open at the NEW line, unless the agent works.
+      const opensAtLatest = unreadCount === 0 || Boolean(untrack(() => props.activeTurnId));
+      if (followLatest && opensAtLatest && scrollElement && followJumps(scrollElement)) {
         updateVirtualScrollMargin();
         followConversationBottom(scrollElement);
       }
@@ -1940,6 +1987,63 @@ export function createConversationViewScope(props: ConversationProps) {
       });
     },
   );
+
+  /**
+   * Fork (docs/fork/FEATURES.md #143): a chat that opens stays hidden until the rows in view keep their
+   * place for a few frames (diagrams drawn, images loaded) or a short time passed, at its latest or its
+   * NEW line, then fades in once. Before, the first frames showed every step: the latest rows, the NEW
+   * line, rows that grew, and the latest again.
+   */
+  function beginOpening(identity: string): void {
+    if (openingFrame !== undefined) cancelAnimationFrame(openingFrame);
+    setChatOpening(true);
+    const started = performance.now();
+    let loadedAt: number | undefined;
+    let lastLook = "";
+    let still = 0;
+    const step = () => {
+      openingFrame = undefined;
+      if (lastConversationIdentity !== identity) return;
+      const now = performance.now();
+      const element = scrollElement;
+      if (props.loaded) loadedAt ??= now;
+      if (element && loadedAt !== undefined) {
+        if (stickToLatest) followConversationBottom(element);
+        const look = openingLook(element);
+        still = look !== undefined && look === lastLook ? still + 1 : 0;
+        lastLook = look ?? "";
+      }
+      const settled = loadedAt !== undefined && still >= OPENING_STILL_FRAMES;
+      const waited = loadedAt === undefined ? now - started > OPENING_LOAD_HOLD_MS : now - loadedAt > OPENING_HOLD_MS;
+      if (settled || waited) {
+        endOpening(settled ? "settled" : "waited", Math.round(now - started));
+        return;
+      }
+      openingFrame = requestAnimationFrame(step);
+    };
+    openingFrame = requestAnimationFrame(step);
+  }
+  function endOpening(how: string, ms: number): void {
+    setChatOpening(false);
+    noteScrollAnchor();
+    noteScroll("opened", { how, ms });
+  }
+  /** Where the rows in view are and how tall, or `undefined` while something in view still loads. */
+  function openingLook(element: HTMLDivElement): string | undefined {
+    const view = element.getBoundingClientRect();
+    const parts = [String(Math.round(element.scrollHeight - element.scrollTop))];
+    for (const row of virtualRoot?.children ?? []) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom <= view.top || rect.top >= view.bottom) continue;
+      parts.push(`${Math.round(rect.top - view.top)}:${Math.round(rect.height)}`);
+      for (const image of row.querySelectorAll("img")) if (!image.complete) return undefined;
+      if (row.querySelector(".message-preview-status")) return undefined;
+    }
+    return parts.join(",");
+  }
+  onCleanup(() => {
+    if (openingFrame !== undefined) cancelAnimationFrame(openingFrame);
+  });
 
   function scrollToUnreadDivider(element: HTMLDivElement): void {
     const divider = unreadMessagesDivider;
@@ -1974,6 +2078,13 @@ export function createConversationViewScope(props: ConversationProps) {
       }
       if (boundaryIndex === undefined) return;
       unreadOpening.pending = false;
+      // Fork (docs/fork/FEATURES.md #143): a chat whose agent works opens at its latest output. It used to
+      // open at the NEW line and then jump to the latest as soon as the reply grew (#5881): two positions in
+      // the first second. The NEW line stays in the chat, above the latest.
+      if (untrack(() => props.activeTurnId)) {
+        noteScroll("unread-opening-follows-work", { boundaryId, boundaryIndex });
+        return;
+      }
       unreadOpening.holding = true;
       noteScroll("unread-opening", { boundaryId, boundaryIndex });
       stickToLatest = false;
@@ -2414,6 +2525,7 @@ export function createConversationViewScope(props: ConversationProps) {
     if (!readerLeftLatest && element.scrollHeight - element.scrollTop - element.clientHeight <= LATEST_MARGIN_PX) {
       stickToLatest = true;
     }
+    if (element === scrollElement) noteScrollAnchor();
   };
   function noteReaderIntent(up: boolean) {
     readerIntent.note(up);
@@ -2552,6 +2664,7 @@ export function createConversationViewScope(props: ConversationProps) {
     setScrollElement,
     setStickToLatest,
     followReaderScroll,
+    chatOpening,
     setUnreadMessagesDividerElement,
     unreadDividerArrives,
     setVirtualRootElement,

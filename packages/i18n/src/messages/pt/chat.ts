@@ -50,6 +50,8 @@ export const messages = {
   "chat.liveWork.waitsForYou": "espera por você",
   "chat.liveWork.approval": "Aprovação",
   "chat.liveWork.showWork": "Ver o que {name} está fazendo",
+  "chat.liveWork.more": "+{count}",
+  "chat.liveWork.moreLabel": "Mais subagentes: {count}",
   "chat.liveWork.title": { one: "{count} em andamento", other: "{count} em andamento" },
   "chat.subagents.running": { one: "Executando {count} subagente", other: "Executando {count} subagentes" },
   "chat.subagents.ran": { one: "{count} subagente executado", other: "{count} subagentes executados" },

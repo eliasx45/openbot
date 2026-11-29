@@ -50,6 +50,8 @@ export const messages = {
   "chat.liveWork.waitsForYou": "等你处理",
   "chat.liveWork.approval": "批准",
   "chat.liveWork.showWork": "查看 {name} 在做什么",
+  "chat.liveWork.more": "+{count}",
+  "chat.liveWork.moreLabel": "更多子代理：{count}",
   "chat.liveWork.title": { one: "{count} 项进行中", other: "{count} 项进行中" },
   "chat.subagents.running": { other: "正在运行 {count} 个子助手" },
   "chat.subagents.ran": { other: "已运行 {count} 个子助手" },

@@ -80,6 +80,8 @@ export const messages = {
   "chat.liveWork.waitsForYou": "ждёт вас",
   "chat.liveWork.approval": "Подтверждение",
   "chat.liveWork.showWork": "Показать, что делает {name}",
+  "chat.liveWork.more": "+{count}",
+  "chat.liveWork.moreLabel": "Ещё субагентов: {count}",
   "chat.liveWork.title": {
     one: "В работе: {count}",
     few: "В работе: {count}",

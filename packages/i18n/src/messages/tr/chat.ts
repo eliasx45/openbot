@@ -50,6 +50,8 @@ export const messages = {
   "chat.liveWork.waitsForYou": "seni bekliyor",
   "chat.liveWork.approval": "Onay",
   "chat.liveWork.showWork": "{name} ne yapıyor göster",
+  "chat.liveWork.more": "+{count}",
+  "chat.liveWork.moreLabel": "Diğer alt ajanlar: {count}",
   "chat.liveWork.title": { one: "{count} çalışıyor", other: "{count} çalışıyor" },
   "chat.subagents.running": { one: "{count} alt ajan çalışıyor", other: "{count} alt ajan çalışıyor" },
   "chat.subagents.ran": { one: "{count} alt ajan çalıştı", other: "{count} alt ajan çalıştı" },

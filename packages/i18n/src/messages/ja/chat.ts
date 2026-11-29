@@ -50,6 +50,8 @@ export const messages = {
   "chat.liveWork.waitsForYou": "あなたを待っています",
   "chat.liveWork.approval": "承認",
   "chat.liveWork.showWork": "{name} の作業を表示",
+  "chat.liveWork.more": "+{count}",
+  "chat.liveWork.moreLabel": "その他のサブエージェント: {count}",
   "chat.liveWork.title": { one: "{count} 件実行中", other: "{count} 件実行中" },
   "chat.subagents.running": { other: "サブエージェント {count} 件を実行中" },
   "chat.subagents.ran": { other: "サブエージェント {count} 件を実行済み" },

@@ -223,6 +223,7 @@ export function ConversationTimeline() {
     setScrollElement,
     setStickToLatest,
     followReaderScroll,
+    chatOpening,
     setUnreadMessagesDividerElement,
     unreadDividerArrives,
     setVirtualRootElement,
@@ -810,7 +811,7 @@ export function ConversationTimeline() {
         />
       </Show>
 
-      <Show when={props.unreadCount > 0 && !unreadDividerVisible() && !sideThreadOpen()}>
+      <Show when={props.unreadCount > 0 && !unreadDividerVisible() && !sideThreadOpen() && !chatOpening()}>
         <UnreadMessagesBanner
           count={props.unreadCount}
           busy={markingRead()}
@@ -821,6 +822,7 @@ export function ConversationTimeline() {
 
       <div
         class={["conversation-scroll", scrollFades.classes(), { "conversation-covered": sideThreadOpen() }]}
+        data-opening={chatOpening() ? "" : undefined}
         inert={sideThreadOpen()}
         ref={(element) => {
           timelineScrollElement = element;
@@ -895,7 +897,10 @@ export function ConversationTimeline() {
                 };
                 const initialMessage = untrack(message);
                 if (!initialMessage) return null;
-                const arrives = untrack(() => initialMessage.animate === true && markMessageSeen(initialMessage.id));
+                // Fork (docs/fork/FEATURES.md #143): rows drawn while the chat opens are there, they do not arrive.
+                const arrives = untrack(
+                  () => initialMessage.animate === true && markMessageSeen(initialMessage.id) && !chatOpening(),
+                );
                 const initialActionMarker = untrack(() => initialMessage.actionMarker);
                 const animateEntrance =
                   initialActionMarker?.kind === "routine-run"

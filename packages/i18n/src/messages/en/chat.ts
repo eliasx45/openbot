@@ -51,6 +51,8 @@ export const messages = defineMessages("chat", {
   "chat.liveWork.waitsForYou": "waits for you",
   "chat.liveWork.approval": "Approval",
   "chat.liveWork.showWork": "Show what {name} is doing",
+  "chat.liveWork.more": "+{count}",
+  "chat.liveWork.moreLabel": "More subagents: {count}",
   "chat.liveWork.title": { one: "{count} working", other: "{count} working" },
   "chat.subagents.running": { one: "Running {count} subagent", other: "Running {count} subagents" },
   "chat.subagents.ran": { one: "Ran {count} subagent", other: "Ran {count} subagents" },

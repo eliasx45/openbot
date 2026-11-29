@@ -164,6 +164,8 @@
     "./features/conversation/ChatVisual": "./src/features/conversation/ChatVisual.tsx",
     "./features/conversation/TaskList": "./src/features/conversation/TaskList.tsx",
     "./features/conversation/LiveWork": "./src/features/conversation/LiveWork.tsx",
+    "./features/conversation/live-work-pill-fit": "./src/features/conversation/live-work-pill-fit.ts",
+    "./features/conversation/remembered-sizes": "./src/features/conversation/remembered-sizes.ts",
     "./features/conversation/Subagents": "./src/features/conversation/Subagents.tsx",
     "./features/conversation/TraceWaterfall": "./src/features/conversation/TraceWaterfall.tsx",
     "./features/conversation/AwaitingReplies": "./src/features/conversation/AwaitingReplies.tsx",

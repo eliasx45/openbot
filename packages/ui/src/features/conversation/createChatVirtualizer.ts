@@ -20,6 +20,12 @@ interface ChatVirtualizerOptions<TScrollElement extends Element, TItemElement ex
   onChange?: (virtualizer: Virtualizer<TScrollElement, TItemElement>) => void;
   drawLatestFirst?: () => boolean;
   onRowsDrawn?: (element: TScrollElement) => void;
+  /**
+   * Fork (docs/fork/FEATURES.md #143): the caller keeps the rows in view in place when rows above them change
+   * size, while the rows are not virtualized (in the flow). The virtualizer then does not scroll for them
+   * too, which moved the view by twice the change.
+   */
+  ownsStaticScrollAnchor?: boolean;
 }
 
 export interface ChatVirtualizer<TItemElement extends Element> {
@@ -97,11 +103,24 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       elementScroll(offset, scroll, instance);
     },
     overscan: 5,
+    ...(options.ownsStaticScrollAnchor
+      ? {
+          shouldAdjustScrollPositionOnItemSizeChange: (
+            item: VirtualItem,
+            _delta: number,
+            instance: Virtualizer<TScrollElement, TItemElement>,
+          ) =>
+            untrack(virtualizedNow) &&
+            item.start + item.size <= (instance.scrollOffset ?? 0) &&
+            instance.scrollDirection !== "backward",
+        }
+      : {}),
     anchorTo: "end",
     followOnAppend: "auto",
     scrollEndThreshold: SCROLL_END_THRESHOLD,
     initialRect: { width: 1, height: 600 },
   });
+  const virtualizedNow = (): boolean => virtualized();
   const virtualized = createMemo((previous?: boolean) => {
     const count = options.count();
     return previous ? count > STATIC_CHAT_LIMIT - STATIC_CHAT_RETURN : count > STATIC_CHAT_LIMIT;

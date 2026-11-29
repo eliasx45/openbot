@@ -50,6 +50,8 @@ export const messages = {
   "chat.liveWork.waitsForYou": "기다리는 중",
   "chat.liveWork.approval": "승인",
   "chat.liveWork.showWork": "{name}의 작업 보기",
+  "chat.liveWork.more": "+{count}",
+  "chat.liveWork.moreLabel": "추가 하위 에이전트: {count}",
   "chat.liveWork.title": { one: "{count}개 진행 중", other: "{count}개 진행 중" },
   "chat.subagents.running": { other: "하위 에이전트 {count}개 실행 중" },
   "chat.subagents.ran": { other: "하위 에이전트 {count}개 실행함" },

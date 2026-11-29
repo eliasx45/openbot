@@ -19,6 +19,25 @@
   width: 100%;
 }
 
+/*
+ * Fork (docs/fork/FEATURES.md, entry 143): a chat that opens stays hidden until its rows in view settle, then
+ * fades in once (conversation-scope.ts `beginOpening`).
+ */
+.conversation-scroll > :is(.virtual-chat-list, .conversation-live) {
+  transition: opacity var(--openbot-duration-normal) var(--openbot-ease-out);
+}
+
+.conversation-scroll[data-opening] > :is(.virtual-chat-list, .conversation-live) {
+  opacity: 0;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation-scroll > :is(.virtual-chat-list, .conversation-live) {
+    transition: none;
+  }
+}
+
 .virtual-chat-list[data-pushing] {
   overflow-y: clip;
 }
@@ -247,11 +266,18 @@
   }
 }
 
+/*
+ * Fork (docs/fork/FEATURES.md, entry 143): the banner lies over the top of the chat and takes no room. In the
+ * flow it pushed the whole chat down by its height when it came and pulled it up when it went, which
+ * happens in the first second of opening a chat (the open marks the messages read).
+ */
 .unread-messages-banner {
   position: relative;
+  z-index: 4;
   display: flex;
-  min-height: 32px;
+  height: 32px;
   flex: 0 0 auto;
+  margin-bottom: -32px;
   align-items: center;
   justify-content: space-between;
   border-radius: 0 0 var(--openbot-radius-md) var(--openbot-radius-md);
@@ -261,7 +287,23 @@
   font-size: var(--openbot-text-sm);
   font-weight: 620;
   line-height: 16px;
-  transition: background-color var(--openbot-duration-hover) var(--openbot-ease-out);
+  transition:
+    background-color var(--openbot-duration-hover) var(--openbot-ease-out),
+    opacity var(--openbot-duration-slow) var(--openbot-ease-out),
+    translate var(--openbot-duration-slow) var(--openbot-ease-out);
+}
+
+@starting-style {
+  .unread-messages-banner {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unread-messages-banner {
+    transition: background-color var(--openbot-duration-hover) var(--openbot-ease-out);
+  }
 }
 
 .unread-messages-banner button {

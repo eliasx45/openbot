@@ -99,6 +99,8 @@ export const messages = {
   "chat.liveWork.waitsForYou": "بانتظارك",
   "chat.liveWork.approval": "موافقة",
   "chat.liveWork.showWork": "عرض ما يفعله {name}",
+  "chat.liveWork.more": "+{count}",
+  "chat.liveWork.moreLabel": "وكلاء فرعيون آخرون: {count}",
   "chat.liveWork.title": {
     zero: "لا شيء قيد العمل",
     one: "عمل واحد قيد التنفيذ",
