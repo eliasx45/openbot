@@ -177,7 +177,8 @@ try {
   assert.equal(notedFinished.status, "completed");
   const sentToPi = (await readJsonl<LogEntry>(log)).filter((entry) => entry.event === "steer").at(-1)?.text ?? "";
   assert.equal(sentToPi, `${note}\nkeep the tests`);
-  assert.match(sentToPi, /does not cancel it/u);
+  // Fork (docs/fork/FEATURES.md #141): the steer note keeps the current work going in its own words.
+  assert.match(sentToPi, /applies to your current work from this point/u);
   const savedUserMessages = (saved.get(noted.id) ?? [])
     .filter((item) => item.type === "userMessage")
     .map((item) => (item.content ?? []).map((part) => part.text ?? "").join("\n"));
