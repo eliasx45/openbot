@@ -1,16 +1,21 @@
-.conversation-panel[data-settings-panel]:where(:not(.browser-panel-active)) .conversation-header,
-.conversation-panel[data-settings-panel]:where(:not(.browser-panel-active)) .conversation-scroll,
-.conversation-panel[data-settings-panel]:where(:not(.browser-panel-active)) .composer-wrap {
+.conversation-panel[data-settings-panel]:where(:not(.browser-panel-active, [data-side-dock])) .conversation-header,
+.conversation-panel[data-settings-panel]:where(:not(.browser-panel-active, [data-side-dock])) .conversation-scroll,
+.conversation-panel[data-settings-panel]:where(:not(.browser-panel-active, [data-side-dock])) .composer-wrap {
   width: calc(100% - var(--settings-panel-width, 360px));
 }
 
-.conversation-panel[data-settings-panel] .chat-search {
+/* A docked pane keeps its flag while it is closed (side-dock.ts); in a chat the open state is
+   `.browser-panel-active`. */
+.conversation-panel[data-settings-panel]:where(:not([data-side-dock]), .browser-panel-active) .chat-search {
   inset-inline-end: calc(var(--settings-panel-width, 360px) + 16px);
   max-width: calc(100% - var(--settings-panel-width, 360px) - 32px);
 }
 
-.conversation-panel[data-browser-side-panel] .chat-search,
-.conversation-panel[data-file-preview-panel] .chat-search {
+.conversation-panel:is([data-browser-side-panel], [data-file-preview-panel]):where(
+    :not([data-side-dock]),
+    .browser-panel-active
+  )
+  .chat-search {
   inset-inline-end: calc(var(--browser-panel-width, 380px) + 16px);
   max-width: calc(100% - var(--browser-panel-width, 380px) - 32px);
 }

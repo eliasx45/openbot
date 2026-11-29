@@ -63,7 +63,9 @@
   padding-block: 12px;
 }
 
-.pdf-paper-pages [class~="page"] {
+/* pdf.js's own class names, as class selectors: an attribute selector on `class` with something after
+   it made every class change anywhere in the window restyle the whole subtree below it. */
+.pdf-paper-pages .page {
   --user-unit: 1;
   --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
   --scale-round-x: 1px;
@@ -77,13 +79,13 @@
   direction: ltr;
 }
 
-.pdf-paper-pages [class~="canvasWrapper"] {
+.pdf-paper-pages .canvasWrapper {
   overflow: hidden;
   width: 100%;
   height: 100%;
 }
 
-.pdf-paper-pages [class~="canvasWrapper"] canvas {
+.pdf-paper-pages .canvasWrapper canvas {
   position: absolute;
   top: 0;
   left: 0;
@@ -98,7 +100,7 @@
   visibility: hidden;
 }
 
-.pdf-paper-pages [class~="textLayer"] {
+.pdf-paper-pages .textLayer {
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
   --min-font-size-inv: calc(1 / var(--min-font-size));
 
@@ -117,7 +119,7 @@
   word-spacing: normal;
 }
 
-.pdf-paper-pages [class~="textLayer"] :is(span, br) {
+.pdf-paper-pages .textLayer :is(span, br) {
   position: absolute;
   color: transparent;
   cursor: text;
@@ -126,8 +128,8 @@
   white-space: pre;
 }
 
-.pdf-paper-pages [class~="textLayer"] > :not([class~="markedContent"]),
-.pdf-paper-pages [class~="textLayer"] [class~="markedContent"] span:not([class~="markedContent"]) {
+.pdf-paper-pages .textLayer > :not(.markedContent),
+.pdf-paper-pages .textLayer .markedContent span:not(.markedContent) {
   --font-height: 0;
   --scale-x: 1;
   --rotate: 0deg;
@@ -138,25 +140,25 @@
   transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
 }
 
-.pdf-paper-pages [class~="markedContent"] {
+.pdf-paper-pages .markedContent {
   display: contents;
 }
 
-.pdf-paper-pages [class~="textLayer"] span[role="img"] {
+.pdf-paper-pages .textLayer span[role="img"] {
   cursor: default;
   user-select: none;
 }
 
-.pdf-paper-pages [class~="textLayer"] ::selection {
+.pdf-paper-pages .textLayer ::selection {
   background: var(--openbot-accent-strong);
   color: transparent;
 }
 
-.pdf-paper-pages [class~="textLayer"] br::selection {
+.pdf-paper-pages .textLayer br::selection {
   background: transparent;
 }
 
-.pdf-paper-pages [class~="endOfContent"] {
+.pdf-paper-pages .endOfContent {
   position: absolute;
   z-index: 0;
   display: block;
@@ -165,11 +167,11 @@
   user-select: none;
 }
 
-.pdf-paper-pages [class~="selecting"] [class~="endOfContent"] {
+.pdf-paper-pages .selecting .endOfContent {
   top: 0;
 }
 
-.pdf-paper-pages [class~="annotationLayer"] {
+.pdf-paper-pages .annotationLayer {
   position: absolute;
   top: 0;
   left: 0;
@@ -177,7 +179,7 @@
   transform-origin: 0 0;
 }
 
-.pdf-paper-pages [class~="annotationLayer"] section {
+.pdf-paper-pages .annotationLayer section {
   position: absolute;
   box-sizing: border-box;
   pointer-events: auto;
@@ -185,7 +187,7 @@
   transform-origin: 0 0;
 }
 
-.pdf-paper-pages [class~="linkAnnotation"] > a {
+.pdf-paper-pages .linkAnnotation > a {
   position: absolute;
   inset: 0;
 }

@@ -259,6 +259,17 @@
     width: 100%;
   }
 
+  /* Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the full-width pane slides off the chat. */
+  .web-app-frame[data-web-mobile-pane="conversation"] .conversation-panel[data-side-dock] {
+    --side-dock-cover: 100%;
+  }
+
+  .web-app-frame[data-web-mobile-pane="conversation"]
+    .side-panel-docked:is([data-side-dock="opening"], [data-side-dock="closing"])
+    > :is(.conversation-scroll, .composer-wrap, .unread-messages-banner, .chat-search, .subagents-dock) {
+    visibility: visible;
+  }
+
   .web-app-frame[data-web-mobile-pane="conversation"]
     .side-panel-docked:not(.side-panel-maximized)
     > .side-panel-header {

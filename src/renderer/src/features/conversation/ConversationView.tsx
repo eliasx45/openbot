@@ -6,7 +6,7 @@ import { MessageSelectionActions } from "@openbot/ui/features/conversation/Selec
 import { CoveredVoiceRecording } from "@openbot/ui/features/conversation/VoiceRecordingMorph";
 import { useText } from "@openbot/ui/text";
 import { Portal } from "@solidjs/web";
-import { createEffect, Show } from "solid-js";
+import { createEffect, createMemo, Show } from "solid-js";
 import { deviceQuoteShortcut } from "../../send-shortcut-preference";
 import { agentFolderCalls } from "./agent-folders-port";
 import { ConversationComposer } from "./ConversationComposer";
@@ -32,6 +32,7 @@ export function ConversationView(props: ConversationProps) {
     activeRightPanel,
     sidePanel,
     sidePanelOpen,
+    sideDock,
     handleChatSearchShortcut,
     sendSelectionInstruction,
     queueSelectionNote,
@@ -57,6 +58,15 @@ export function ConversationView(props: ConversationProps) {
     if (mode === "file-preview") return filePreviewOpen();
     return sidePanelOpen();
   };
+  // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the chat narrows once the panel has
+  // slid in (`browser-panel-active`); the docked styles stay while the panel slides out, and so does
+  // a maximized panel's width (closing clears `maximized` at once).
+  const sidePanelDocked = () => sideDock.state() !== "closed";
+  const sidePanelMaximized = createMemo<boolean>((previous) => {
+    const state = sideDock.state();
+    if (state === "closing") return previous ?? false;
+    return state !== "closed" && sidePanelOpen() && sidePanel().maximized;
+  });
   const folderCalls = agentFolderCalls();
   function folderDropAgent() {
     const agent = props.agent;
@@ -88,11 +98,13 @@ export function ConversationView(props: ConversationProps) {
           "conversation-panel",
           {
             "conversation-drop-active": dropActive(),
-            "browser-panel-active": sidePanelUsesBrowserWidth(),
-            "side-panel-docked": sidePanelOpen(),
-            "side-panel-maximized": sidePanelOpen() && sidePanel().maximized,
+            "browser-panel-active": sidePanelUsesBrowserWidth() && sideDock.state() !== "opening",
+            "side-panel-docked": sidePanelDocked(),
+            "side-panel-maximized": sidePanelMaximized(),
           },
         ]}
+        data-side-dock={sideDock.state()}
+        onAnimationEnd={sideDock.onAnimationEnd}
         style={`--settings-panel-width: ${sidePanelWidth()}px; --browser-panel-width: ${sidePanelWidth()}px; --side-panel-width: ${sidePanelWidth()}px`}
         onDragEnter={(event) => {
           if (!props.globalOverlayOpen && event.dataTransfer?.types.includes("Files")) setDropActive(true);

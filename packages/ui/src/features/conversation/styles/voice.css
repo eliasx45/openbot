@@ -174,7 +174,7 @@
   inset-inline-end: var(--browser-panel-width, 380px);
 }
 
-.conversation-panel[data-settings-panel] > .voice-pill-dock {
+.conversation-panel[data-settings-panel]:where(:not([data-side-dock]), .browser-panel-active) > .voice-pill-dock {
   inset-inline-end: var(--settings-panel-width, 360px);
 }
 

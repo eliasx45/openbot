@@ -21,6 +21,10 @@ import { loadPdfViewer } from "./pdf-js";
 import { imageQuads, type PaperPalette, paperPalette, parseHexColour, recolourPage } from "./pdf-paper";
 import { type PdfPageBox, pdfScrollDelta, pdfScrollPosition } from "./pdf-positions";
 
+// pdf.js writes its own class names into the pages; pdf-paper.css styles them as plain class selectors
+// (`textLayer`, `markedContent`, `canvasWrapper`, `endOfContent`, `annotationLayer`, `linkAnnotation`).
+// An attribute selector on `class` there would restyle a whole subtree on every class change in the window.
+
 const FIT_WIDTH = "page-width";
 const WHEEL_ZOOM_SPEED = 0.01;
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);

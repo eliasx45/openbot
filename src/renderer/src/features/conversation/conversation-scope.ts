@@ -69,6 +69,7 @@ import {
 import { createReaderScrollIntent } from "./reader-scroll-intent";
 import { watchReaderMediaPlay } from "./reader-video-play";
 import type { SkillSuggestionSaveResult } from "./SkillSuggestionChatCard";
+import { createSideDock } from "./side-dock";
 import { createActivityStore } from "./stores/activity-store";
 import { createBrowserStore } from "./stores/browser-store";
 import { createComposerActions } from "./stores/composer-actions";
@@ -329,6 +330,12 @@ export function createConversationViewScope(props: ConversationProps) {
     revealSidebarFile,
     clearSidebarFilePreview,
   } = panels;
+  // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the docked panel's slide state.
+  const sideDock = createSideDock(
+    sidePanelOpen,
+    () => conversationOwnerId(props),
+    () => conversationPanelElement(),
+  );
   const changeMarkerActions = createChangeMarkerActions(props, Boolean(channel), {
     skill: openSkillSettings,
     instructions: openInstructionsSettings,
@@ -1679,8 +1686,14 @@ export function createConversationViewScope(props: ConversationProps) {
     keyboardWindow.addEventListener("pointerup", endReaderDrag);
     keyboardWindow.addEventListener("pointercancel", endReaderDrag);
     let viewportHeight = scrollElement?.clientHeight ?? 0;
+    let viewportWidth = scrollElement?.clientWidth ?? 0;
     scrollResizeObserver = new ResizeObserver(() => {
       updateVirtualScrollMargin();
+      // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): a new chat width (a side panel or
+      // the sidebar opening) re-wraps every row; the latest message stays put instead of gliding back.
+      const viewportWidthChanged = scrollElement !== undefined && scrollElement.clientWidth !== viewportWidth;
+      viewportWidth = scrollElement?.clientWidth ?? 0;
+      if (viewportWidthChanged) mediaLoaded();
       const viewportGrowth = scrollElement ? scrollElement.clientHeight - viewportHeight : 0;
       viewportHeight = scrollElement?.clientHeight ?? 0;
       if (scrollElement && stickToLatest && viewportGrowth < 0) scrollElement.scrollTop -= viewportGrowth;
@@ -2641,6 +2654,7 @@ export function createConversationViewScope(props: ConversationProps) {
     toggleSubagentPanel,
     sidePanel,
     sidePanelOpen,
+    sideDock,
     setSidePanelMaximized,
     openSidePanelPane,
     toggleSidePanel,

@@ -182,7 +182,7 @@
   backdrop-filter: blur(3px);
 }
 
-.conversation-panel[data-settings-panel] .agent-folders-chat-drop {
+.conversation-panel[data-settings-panel]:where(:not([data-side-dock]), .browser-panel-active) .agent-folders-chat-drop {
   inset-inline-end: calc(var(--settings-panel-width, 360px) + var(--openbot-space-3));
 }
 

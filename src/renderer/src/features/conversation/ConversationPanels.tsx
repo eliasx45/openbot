@@ -48,10 +48,14 @@ import { htmlAttachmentPageHtml, htmlAttachmentPageUrl } from "./chat-visual-url
 import { useConversationController } from "./conversation-controller-context";
 import { type AgentNotificationLevelCalls, conversationRuntime } from "./conversation-runtime";
 import { useConversationViewScope } from "./conversation-scope";
+import type { RightPanelMode } from "./conversation-types";
 import { agentSkillsMode } from "./installed-skills-source";
 import { desktopChatEventRoutinesApi } from "./routine-webhooks-api";
 import type { RoutineResultsCalls } from "./routines-port";
+import { shownSidePanelMode } from "./side-dock";
 import { type CodexLivePort, createCodexLiveConversation } from "./stores/codex-live-conversation-store";
+import { conversationOwnerId } from "./stores/composer-store";
+import { isSidePanelMode } from "./stores/panels-store";
 import type { VoiceConversationKind } from "./stores/voice-session-store";
 import { useVoiceTalkKey } from "./voice-talk-key";
 import { setVoiceTalkMode, useVoiceTalkMode } from "./voice-talk-mode";
@@ -172,7 +176,6 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     revealSidebarFile,
     conversationPanelElement,
     filePreviewOpen,
-    filesOpen,
     openBrowserAddress,
     openExternalMessageUrl,
     openRoutineRunMessage,
@@ -215,7 +218,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     cancelMessageLinkRelay,
     activeRightPanel,
     sidePanel,
-    sidePanelOpen,
+    sideDock,
     setSidePanelMaximized,
     openSidePanelPane,
     toggleSidePanel,
@@ -503,14 +506,23 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
   createEffect(browserSidebarOpen, (open, previous) => {
     if (open && previous === false) onSettled(() => browserPreviewTrigger?.focus());
   });
-  const selectedPane = () => (activeRightPanel() === "side-panel" ? null : sidePanel().selected);
-  const shownThread = () => (activeRightPanel() === "thread" ? shownPanelThreadId() : null);
+  // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the docked pane to render. It stays
+  // the same while the panel slides out and, for most panes, while it is closed, so reopening shows
+  // the same content at once (an HTML page keeps its state instead of loading again).
+  const shownPanel = createMemo<{ owner: string | undefined; mode: RightPanelMode }>((previous) =>
+    shownSidePanelMode(previous, activeRightPanel(), conversationOwnerId(props), sideDock.state()),
+  );
+  const shownMode = () => shownPanel().mode;
+  const filePreviewShown = () =>
+    shownMode() === "file-preview" && sidebarFilePreview()?.ownerAgentId === conversationOwnerId(props);
+  const selectedPane = () => (shownMode() === "side-panel" ? null : sidePanel().selected);
+  const shownThread = () => (shownMode() === "thread" ? shownPanelThreadId() : null);
   const busyBrowserTabIds = createMemo(
     () => new Set(props.browserControlState.sessions.flatMap((session) => (session.tabId ? [session.tabId] : []))),
   );
   const launcherShown = () =>
-    activeRightPanel() === "side-panel" || (activeRightPanel() === "thread" && shownPanelThreadId() === null);
-  const shownFile = () => (filePreviewOpen() ? sidePanel().file : null);
+    shownMode() === "side-panel" || (shownMode() === "thread" && shownPanelThreadId() === null);
+  const shownFile = () => (filePreviewShown() ? sidePanel().file : null);
   const openRoutineThread = async (routineId: string): Promise<boolean> => {
     const opened = (await props.threads?.onOpenRoutineThread(routineId)) ?? false;
     if (opened) setActiveRightPanel("none");
@@ -560,7 +572,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
   return (
     <>
       <HostFolderPicker request={folderPick()} browse={browsePickFolders} onDone={finishFolderPick} />
-      <Show when={sidePanelOpen()}>
+      <Show when={isSidePanelMode(shownMode())}>
         <SidePanelHeader
           panes={sidePanel().panes}
           selected={selectedPane()}
@@ -611,7 +623,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
         </aside>
       </Show>
 
-      <Show when={filePreviewOpen() && sidebarFilePreview()}>
+      <Show when={filePreviewShown() && sidebarFilePreview()}>
         {(file) => {
           const attached = () => {
             const source = file().source;
@@ -661,7 +673,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
         }}
       </Show>
 
-      <Show when={filesOpen() && filesServer()}>
+      <Show when={shownMode() === "files" && filesServer()}>
         {(server) => (
           <Show when={filesSource()}>
             {(source) => (
@@ -684,7 +696,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
         )}
       </Show>
 
-      <Show when={activeRightPanel() === "question" && props.agent}>
+      <Show when={shownMode() === "question" && props.agent}>
         {(agent) => (
           <SideQuestionPanel
             agent={agent()}
@@ -724,7 +736,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
         {(threadId) => <ConversationSideThread threadId={threadId} resizer={sidePanelResizer("side-thread-panel")} />}
       </Show>
 
-      <Show when={activeRightPanel() === "threads" && sidePanelPanes().includes("threads")}>
+      <Show when={shownMode() === "threads" && sidePanelPanes().includes("threads")}>
         <ThreadsPane
           threads={listedThreads()}
           activeId={props.threads?.header.activeId ?? ""}
@@ -738,7 +750,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
       </Show>
 
       {/* Fork (docs/fork/FEATURES.md #134): the team board of a lead agent. */}
-      <Show when={activeRightPanel() === "team" && sidePanelPanes().includes("team") && props.agent}>
+      <Show when={shownMode() === "team" && sidePanelPanes().includes("team") && props.agent}>
         {(agent) => (
           <TeamBoardPanel
             leadId={agent().id}
@@ -754,7 +766,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
         )}
       </Show>
 
-      <Show when={activeRightPanel() === "subagent"}>
+      <Show when={shownMode() === "subagent"}>
         <SubagentPanel
           subagent={panelSubagent()}
           agentName={props.agent?.name ?? ""}
@@ -764,7 +776,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
         />
       </Show>
 
-      <Show when={browserSidebarOpen() || browserExpandedOpen()}>
+      <Show when={browserSidebarOpen() || browserExpandedOpen() || shownMode() === "browser"}>
         <BrowserPreviewSidebar
           tabs={browserTabs()}
           busyTabIds={busyBrowserTabIds()}
@@ -796,7 +808,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
       </Show>
 
       {channel ? (
-        <Show when={settingsOpen()}>
+        <Show when={shownMode() === "settings"}>
           <channel.SettingsPane
             maxWidth={sidePanelMaxWidth}
             onWidthChange={setSidePanelWidth}
@@ -804,7 +816,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
           />
         </Show>
       ) : null}
-      <Show when={settingsOpen() && props.agent}>
+      <Show when={shownMode() === "settings" && props.agent}>
         {(agent) => (
           <Loading>
             <AgentSettingsPanel

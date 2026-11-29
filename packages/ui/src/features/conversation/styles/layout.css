@@ -6,8 +6,8 @@
   min-width: 0;
   flex-direction: column;
   background: var(--openbot-bg-canvas);
-  transition: padding-inline-end var(--panel-resize-duration, var(--openbot-duration-overlay))
-    cubic-bezier(0.22, 1, 0.36, 1);
+  /* Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the chat width changes once when a
+     docked panel opens or closes, never per frame; the panel slides over it (side-panel.css). */
   --conversation-column-width: clamp(1440px, 65vw, 1920px);
 }
 
@@ -20,7 +20,7 @@
   padding-inline: max(var(--openbot-space-1-5), calc((100% - var(--conversation-column-width) - 12px) / 2));
 }
 
-.conversation-panel[data-settings-panel]:where(:not(.browser-panel-active)) > .composer-wrap {
+.conversation-panel[data-settings-panel]:where(:not(.browser-panel-active, [data-side-dock])) > .composer-wrap {
   padding-inline: max(
     var(--openbot-space-1-5),
     calc((100% - var(--settings-panel-width, 360px) - var(--conversation-column-width) - 12px) / 2)
