@@ -8,7 +8,9 @@ import {
   MessageAvatar,
   MessageContent,
   MessageHeader,
+  Pin,
 } from "@openbot/ui";
+import { Presence } from "@openbot/ui/presence";
 import type { JSX } from "@solidjs/web";
 import { children, createMemo, For, Show } from "solid-js";
 import { avatarHeadColor } from "../../bloub-avatar";
@@ -51,6 +53,8 @@ export interface ChatMessageRowProps {
   onRemoveReaction?: (() => void) | undefined;
   actions?: JSX.Element;
   menu?: (() => JSX.Element) | undefined;
+  /** Fork (docs/fork/FEATURES.md, "Pin any message"): a small pin mark on a pinned message. */
+  pinned?: boolean | undefined;
   children?: JSX.Element;
   steps?: JSX.Element;
   actionsBeside?: boolean | undefined;
@@ -207,11 +211,17 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
       variant={variant()}
       data-author={person() ? "user" : "assistant"}
       data-streaming={props.message.streaming === true ? "" : undefined}
+      data-pinned={props.pinned === true ? "" : undefined}
     >
       <BubbleContent>
         {content}
         {extra()}
       </BubbleContent>
+      <Presence when={props.pinned === true}>
+        <span class="message-pin-mark" role="img" aria-label={t("chat.row.pinned")} title={t("chat.row.pinned")}>
+          <Pin aria-hidden="true" />
+        </span>
+      </Presence>
       <Show when={(props.reactions?.length ?? 0) > 0}>
         <BubbleReactions
           class="message-reaction-anchor"

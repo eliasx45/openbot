@@ -1,8 +1,10 @@
 import { Button, buttonVariants, Pin, PinOff, Popover } from "@openbot/ui";
 import type { AgentProfile } from "@openbot/ui/data";
 import { ReplyQuote } from "@openbot/ui/features/conversation/ReplyQuote";
+import { createPresence, Presence } from "@openbot/ui/presence";
 import { useText } from "@openbot/ui/text";
-import { createSignal, createUniqueId, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
 
 export interface PinnedMessageItem {
   id: string;
@@ -33,10 +35,22 @@ export function PinnedMessages(props: PinnedMessagesProps) {
     change(false);
     props.onJump(id);
   };
+  // Fork (docs/fork/FEATURES.md, "Pin any message"): an unpinned entry plays its exit, then unpins.
+  const [leaving, setLeaving] = createSignal<ReadonlySet<string>>(new Set());
   const unpin = (id: string) => {
     surface?.focus();
-    props.onUnpin(id);
+    setLeaving((current) => new Set([...current, id]));
   };
+  const unpinned = (id: string) => {
+    props.onUnpin(id);
+    setLeaving((current) => {
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+  };
+  const count = () => props.pins.length - props.pins.filter((pin) => leaving().has(pin.id)).length;
+  const label = () => (count() > 0 ? t("chat.pins.toggle", { count: count() }) : t("chat.pins.title"));
   const listId = createUniqueId();
   const meta = (pin: PinnedMessageItem) =>
     [pin.thread, pin.pinnedBy === null ? null : t("chat.pins.pinnedBy", { name: pin.pinnedBy })]
@@ -47,11 +61,19 @@ export function PinnedMessages(props: PinnedMessagesProps) {
   return (
     <Popover.Root open={open()} onOpenChange={change} placement="bottom-end" gutter={6}>
       <Popover.Trigger
-        class={`${buttonVariants({ variant: "ghost" })} header-panel-toggle no-drag`}
-        aria-label={t("chat.pins.title")}
-        title={t("chat.pins.title")}
+        class={`${buttonVariants({ variant: "ghost" })} header-panel-toggle pinned-messages-toggle no-drag`}
+        aria-label={label()}
+        title={label()}
+        data-count={count()}
       >
         <Pin aria-hidden="true" class="size-[14px]" />
+        <Presence when={count() > 0 ? count() : undefined}>
+          {(shown) => (
+            <span ref={shown.ref} class="pinned-messages-count" aria-hidden="true">
+              {shown.value()}
+            </span>
+          )}
+        </Presence>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
@@ -77,7 +99,7 @@ export function PinnedMessages(props: PinnedMessagesProps) {
             <ul class="pinned-messages-list">
               <For each={props.pins} keyed={(pin) => pin.id}>
                 {(pin, index) => (
-                  <li class="pinned-messages-item">
+                  <PinnedMessageEntry leaving={leaving().has(pin().id)} onGone={() => unpinned(pin().id)}>
                     <Button
                       variant="ghost"
                       type="button"
@@ -113,7 +135,7 @@ export function PinnedMessages(props: PinnedMessagesProps) {
                     >
                       <PinOff aria-hidden="true" />
                     </Button>
-                  </li>
+                  </PinnedMessageEntry>
                 )}
               </For>
             </ul>
@@ -121,5 +143,22 @@ export function PinnedMessages(props: PinnedMessagesProps) {
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+function PinnedMessageEntry(props: { leaving: boolean; onGone: () => void; children: JSX.Element }) {
+  const presence = createPresence(() => !props.leaving);
+  createEffect(
+    () => presence.present(),
+    (present) => {
+      if (!present) props.onGone();
+    },
+  );
+  return (
+    <Show when={presence.present()}>
+      <li ref={presence.ref} class="pinned-messages-item">
+        {props.children}
+      </li>
+    </Show>
   );
 }

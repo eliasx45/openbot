@@ -150,3 +150,100 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Fork (docs/fork/FEATURES.md, "Pin any message"): the header toggle counts the pins, entries slide in
+   and out, and a pinned message carries a small pin mark. Transform and opacity only. */
+.header-panel-toggle.pinned-messages-toggle:has(.pinned-messages-count) {
+  display: inline-flex;
+  width: auto;
+  flex: 0 0 auto;
+  align-items: center;
+  min-width: 24px;
+  gap: var(--openbot-space-1);
+  padding-inline: var(--openbot-space-1-5);
+  font-size: var(--openbot-text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pinned-messages-count {
+  display: inline-block;
+  line-height: 1;
+  transition:
+    opacity var(--motion-in-fast) var(--motion-ease-enter),
+    transform var(--motion-in-fast) var(--motion-ease-enter);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(var(--motion-shift-sm));
+  }
+}
+
+.pinned-messages-count[data-presence="closed"] {
+  opacity: 0;
+  transform: translateY(var(--motion-shift-sm));
+  transition-duration: var(--motion-out-fast);
+  transition-timing-function: var(--motion-ease-exit);
+}
+
+.pinned-messages-item {
+  transition:
+    opacity var(--motion-in-fast) var(--motion-ease-enter),
+    transform var(--motion-in-fast) var(--motion-ease-enter);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(var(--motion-shift-sm));
+  }
+}
+
+.pinned-messages-item[data-presence="closed"] {
+  opacity: 0;
+  transform: translateX(var(--motion-shift));
+  transition-duration: var(--motion-out-fast);
+  transition-timing-function: var(--motion-ease-exit);
+  pointer-events: none;
+}
+
+.message-pin-mark {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  inset-inline-end: 0;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-surface);
+  box-shadow: 0 0 0 2px var(--openbot-bg-canvas);
+  color: var(--openbot-text-secondary);
+  pointer-events: none;
+  translate: 40% -40%;
+  transition:
+    opacity var(--motion-in-fast) var(--motion-ease-enter),
+    transform var(--motion-in-fast) var(--motion-ease-enter);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+.message-pin-mark > svg {
+  width: 11px;
+  height: 11px;
+  rotate: 45deg;
+}
+
+.ui-bubble[data-align="end"] > .message-pin-mark {
+  inset-inline: 0 auto;
+  translate: -40% -40%;
+}
+
+.message-pin-mark[data-presence="closed"] {
+  opacity: 0;
+  transform: scale(0.6);
+  transition-duration: var(--motion-out-fast);
+  transition-timing-function: var(--motion-ease-exit);
+}

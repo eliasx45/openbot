@@ -542,7 +542,19 @@ export function AgentThreadView(props: AgentThreadViewProps) {
     const pinned = pins.isPinned(message.id);
     return { pinned, onToggle: () => pins.onToggle(message.id, !pinned) };
   }
+  // Fork (docs/fork/FEATURES.md, "Pin any message"): an agent's reply inside a turn (narration) has Reply,
+  // Copy and Pin, like any message.
+  const narration = (message: AgentMessage) => message.itemType === "commentary";
   function menuItems(message: AgentMessage, onCopy: (message: AgentMessage) => void): MessageMenuItemsProps {
+    if (narration(message))
+      return {
+        message,
+        reactions: false,
+        onReact: () => undefined,
+        onReply: replyAction(message),
+        onCopy: () => onCopy(message),
+        pin: pinAction(message),
+      };
     return {
       message,
       reactions: false,
@@ -558,7 +570,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
   }
   function messageActions(message: AgentMessage): JSX.Element | undefined {
     const onCopy = props.onCopyMessage;
-    if (!onCopy || message.streaming || message.itemType === "commentary") return undefined;
+    if (!onCopy || message.streaming) return undefined;
     return (
       <Show
         when={props.compactMessageActions !== false}
@@ -575,7 +587,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
             onReact={() => undefined}
             onReply={replyAction(message)}
             onCopy={() => onCopy(message)}
-            onBranch={branchAction(message)}
+            onBranch={narration(message) ? undefined : branchAction(message)}
             branchDisabled={branchBusy()}
           />
         }
@@ -597,7 +609,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
   }
   function messageMenu(message: AgentMessage): (() => JSX.Element) | undefined {
     const onCopy = props.onCopyMessage;
-    if (!onCopy || message.streaming || message.itemType === "commentary") return undefined;
+    if (!onCopy || message.streaming) return undefined;
     return () => <MessageMenu {...menuItems(message, onCopy)} authorName={author(message).name} />;
   }
   const shownRow = (message: AgentMessage) =>
@@ -896,6 +908,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
                           actionsBeside={stepsInRow() || author(message()).kind === "you"}
                           menu={messageMenu(message())}
                           textAtOnce={plainActivity()}
+                          pinned={props.messagePins?.isPinned(message().id) === true}
                           data-chat-search-message={message().id}
                         />
                       }

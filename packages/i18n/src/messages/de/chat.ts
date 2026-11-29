@@ -422,6 +422,7 @@ export const messages = {
   "chat.backdrop.agentSet": "Ein Agent hat den Hintergrund geändert: {name}",
   "chat.backdrop.undo": "Rückgängig",
   "chat.pins.title": "Angeheftete Nachrichten",
+  "chat.pins.toggle": "Angeheftete Nachrichten: {count}",
   "chat.pins.emptyTitle": "Keine angehefteten Nachrichten",
   "chat.pins.emptyBody":
     "Klicke mit der rechten Maustaste auf eine Nachricht und wähle „Anheften“, damit sie hier bleibt.",
@@ -468,6 +469,7 @@ export const messages = {
   "chat.selection.sendNowMac": "⌘↩ sendet sofort",
   "chat.selection.sendNowOther": "Strg+Eingabe sendet sofort",
   "chat.row.label": "Nachricht von {name}",
+  "chat.row.pinned": "Angeheftet",
   "chat.row.openChat": "Chat von {name} öffnen",
   "chat.row.reactions": "Reaktionen: {emoji}",
   "chat.row.agentReaction": "{name} hat mit {emoji} reagiert",

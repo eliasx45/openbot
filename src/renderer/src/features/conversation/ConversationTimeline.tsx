@@ -1468,7 +1468,18 @@ export function ConversationTimeline() {
                   spokenReplyIds().has((message() ?? initialMessage).id)
                     ? undefined
                     : readAloudAction(message() ?? initialMessage);
-                const menuItems = (): MessageMenuItemsProps => ({
+                // Fork (docs/fork/FEATURES.md, "Pin any message"): an agent's reply inside a turn (narration,
+                // most replies of Claude and Antigravity agents) has Reply, Copy and Pin, like any message.
+                const narrationMenuItems = (): MessageMenuItemsProps => ({
+                  message: message() ?? initialMessage,
+                  reactions: false,
+                  onReact: () => undefined,
+                  onReply: channel ? undefined : messageActions.onReply,
+                  onCopy: messageActions.onCopy,
+                  pin: pinAction(message() ?? initialMessage),
+                });
+                const menuItems = (): MessageMenuItemsProps => (turnStep() ? narrationMenuItems() : fullMenuItems());
+                const fullMenuItems = (): MessageMenuItemsProps => ({
                   message: message() ?? initialMessage,
                   reactions: !channel,
                   ...messageActions,
@@ -1484,8 +1495,13 @@ export function ConversationTimeline() {
                 const rowMenu = () => (compactActions() ? () => <MessageMenuItems {...menuItems()} /> : undefined);
                 const rowCopy = () => (compactActions() ? undefined : messageActions.onCopy);
                 const rowCopied = () => !compactActions() && copiedMessageId() === message()?.id;
-                const rowReadAloud = () => (compactActions() ? undefined : messageReadAloud());
-                const rowBranch = () => (compactActions() ? undefined : branchAction(message() ?? initialMessage));
+                const rowReadAloud = () => (compactActions() || turnStep() ? undefined : messageReadAloud());
+                const rowBranch = () =>
+                  compactActions() || turnStep() ? undefined : branchAction(message() ?? initialMessage);
+                const rowPinned = () => {
+                  const id = message()?.id;
+                  return id !== undefined && messagePins.available() && messagePins.isPinned(undefined, id);
+                };
                 const rowActionTime = () => Boolean(channel) || !compactActions();
                 return (
                   <div
@@ -1539,8 +1555,8 @@ export function ConversationTimeline() {
                                 : undefined
                             }
                             showTime={!continuesRun()}
-                            actionRow={!turnStep()}
                             actionTime={rowActionTime()}
+                            pinned={rowPinned()}
                             steps={stepsInRow() ? stepsDisclosure() : undefined}
                             actionsBeside={actionsBeside()}
                             animate={animateEntrance}
@@ -1641,12 +1657,12 @@ export function ConversationTimeline() {
                                     }}
                                   />
                                 </Show>
-                                <Show when={!hostless() && !turnStep()}>
+                                <Show when={!hostless()}>
                                   <MessageActions
                                     message={message() ?? initialMessage}
                                     pickerOpen={openReactionMessageId() === message()?.id}
                                     expandedEmoji={expandedEmojiMessageId() === message()?.id}
-                                    reactions={!channel}
+                                    reactions={!channel && !turnStep()}
                                     authorName={channel ? author().name : undefined}
                                     onTogglePicker={() => {
                                       const messageId = message()?.id;
@@ -1662,7 +1678,7 @@ export function ConversationTimeline() {
                                       );
                                     }}
                                     onReact={messageActions.onReact}
-                                    onReply={messageActions.onReply}
+                                    onReply={turnStep() && channel ? undefined : messageActions.onReply}
                                     menu={rowMenu()}
                                     onCopy={rowCopy()}
                                     copied={rowCopied()}
@@ -1674,7 +1690,7 @@ export function ConversationTimeline() {
                               </>
                             }
                             menu={
-                              hostless() || turnStep()
+                              hostless()
                                 ? undefined
                                 : () => (
                                     <MessageMenu {...menuItems()} authorName={channel ? author().name : undefined} />
