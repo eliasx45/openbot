@@ -1,0 +1,519 @@
+/* Planner motion components (REPORT §3b, Woday's catalogue). Timings: the --motion-popover-*, --motion-collapse*, …
+   tokens in packages/brand/src/tokens.css; WAAPI callers use PLANNER_MOTION (motion-tokens.ts). Only transform,
+   opacity and filter move; heights change at once. Every rule here is instant with "Reduce motion". */
+
+/* AnchoredPopover: grows from its tail tip (WAAPI in AnchoredPopover.tsx), no exit, gone in the click frame. */
+.ui-anchored-popover {
+  position: relative;
+  z-index: var(--openbot-layer-popover);
+  min-width: 180px;
+  max-width: min(320px, calc(100vw - var(--openbot-space-4)));
+  border: 0;
+  border-radius: var(--openbot-radius-card);
+  outline: 0;
+  background: var(--openbot-bg-sheet);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--openbot-text-primary) 11%, transparent),
+    0 8px 24px -6px var(--openbot-shadow-popover-ambient);
+  padding: var(--openbot-space-1-5);
+  color: var(--openbot-text-primary);
+}
+
+.ui-anchored-popover-large {
+  max-width: min(420px, calc(100vw - var(--openbot-space-4)));
+  padding: var(--openbot-space-3);
+}
+
+/* Hidden until the grow starts in the frame callback (so no frame shows it unplaced or full size). */
+.ui-anchored-popover[data-grow="pending"] {
+  opacity: 0;
+}
+
+/* Closed: gone at once, even in the task before Kobalte unmounts it. No exit animation (menu-motion.tsx's
+   inert copies are never made for it). */
+.ui-anchored-popover:not([data-expanded]) {
+  visibility: hidden;
+}
+
+.ui-anchored-popover-tail {
+  z-index: -1;
+}
+
+.ui-anchored-popover-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--openbot-space-2);
+  border: 0;
+  border-radius: var(--openbot-radius-sm);
+  background: transparent;
+  padding: var(--openbot-space-1-5) var(--openbot-space-2);
+  color: inherit;
+  font: inherit;
+  font-size: var(--openbot-text-md);
+  text-align: start;
+  cursor: pointer;
+}
+
+.ui-anchored-popover-row:is(:hover, :focus-visible, [data-highlighted]) {
+  outline: 0;
+  background: color-mix(in srgb, var(--openbot-text-primary) 10%, transparent);
+}
+
+.ui-anchored-popover-row-meta {
+  margin-inline-start: auto;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+/* FusedTabs: the active pill is fused to the field below by inverted corner fillets. */
+.ui-fused-tabs {
+  --ui-fused-tabs-fill: var(--openbot-bg-surface-raised);
+  --ui-fused-tabs-fillet: 10px;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.ui-fused-tabs-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: var(--openbot-space-0-5);
+  padding-inline: var(--openbot-space-3);
+}
+
+.ui-fused-tabs-indicator {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  border-radius: var(--openbot-radius-md) var(--openbot-radius-md) 0 0;
+  background: var(--ui-fused-tabs-fill);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ui-fused-tabs-indicator[data-ready] {
+  opacity: 1;
+}
+
+.ui-fused-tabs-indicator::before,
+.ui-fused-tabs-indicator::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: var(--ui-fused-tabs-fillet);
+  height: var(--ui-fused-tabs-fillet);
+}
+
+.ui-fused-tabs-indicator::before {
+  right: 100%;
+  background: radial-gradient(
+    circle at 0 0,
+    transparent calc(var(--ui-fused-tabs-fillet) - 0.5px),
+    var(--ui-fused-tabs-fill) var(--ui-fused-tabs-fillet)
+  );
+}
+
+.ui-fused-tabs-indicator::after {
+  left: 100%;
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent calc(var(--ui-fused-tabs-fillet) - 0.5px),
+    var(--ui-fused-tabs-fill) var(--ui-fused-tabs-fillet)
+  );
+}
+
+.ui-fused-tabs-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--openbot-space-1-5);
+  height: var(--openbot-control-md);
+  border: 0;
+  border-radius: var(--openbot-radius-md) var(--openbot-radius-md) 0 0;
+  outline: 0;
+  background: transparent;
+  padding: 0 var(--openbot-space-3);
+  color: var(--openbot-text-muted);
+  font: inherit;
+  font-size: var(--openbot-text-md);
+  font-weight: var(--openbot-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-fused-tabs-tab svg {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+}
+
+.ui-fused-tabs-tab:hover,
+.ui-fused-tabs-tab[aria-selected="true"] {
+  color: var(--openbot-text-primary);
+}
+
+.ui-fused-tabs-tab:focus-visible {
+  box-shadow: var(--openbot-focus-ring);
+}
+
+/* The old content leaving the body is clipped at its edge (the body's height snaps to the new content). */
+.ui-fused-tabs-body {
+  overflow: clip;
+  overflow-clip-margin: var(--openbot-space-2);
+  border-radius: var(--openbot-radius-card);
+  background: var(--ui-fused-tabs-fill);
+}
+
+/* CrossBlur: the leaving layer is out of the layout, so the height is the new content's at once. */
+.ui-cross-blur {
+  position: relative;
+}
+
+.ui-cross-blur-layer {
+  position: relative;
+}
+
+.ui-cross-blur-layer[data-leaving] {
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+}
+
+/* EdgePanel: translate only (WAAPI). */
+.ui-edge-panel {
+  position: fixed;
+  z-index: var(--openbot-layer-popover);
+  top: var(--openbot-space-4);
+  bottom: var(--openbot-space-4);
+  width: min(320px, calc(100vw - var(--openbot-space-8)));
+  overflow: auto;
+  border-radius: var(--openbot-radius-modal);
+  background: var(--openbot-bg-sheet);
+  box-shadow:
+    0 0 0 1px var(--openbot-border),
+    var(--openbot-shadow-overlay);
+  color: var(--openbot-text-primary);
+}
+
+.ui-edge-panel-contained {
+  position: absolute;
+}
+
+.ui-edge-panel[data-side="right"] {
+  right: var(--openbot-space-4);
+}
+
+.ui-edge-panel[data-side="left"] {
+  left: var(--openbot-space-4);
+}
+
+/* SidePane: in the layout; opacity only (WAAPI). */
+.ui-side-pane {
+  flex: 0 0 auto;
+  width: 320px;
+  min-width: 0;
+  overflow: auto;
+  border-inline-start: 1px solid var(--openbot-border);
+  background: var(--openbot-bg-surface);
+}
+
+/* GroupCollapse: closing rows leave the layout and fade where they were (WAAPI). */
+.ui-collapse-group {
+  position: relative;
+}
+
+.ui-collapse-group-header {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--openbot-space-1-5);
+  border: 0;
+  border-radius: var(--openbot-radius-sm);
+  outline: 0;
+  background: transparent;
+  padding: var(--openbot-space-1-5) var(--openbot-space-2);
+  color: var(--openbot-text-primary);
+  font: inherit;
+  font-size: var(--openbot-text-md);
+  font-weight: var(--openbot-weight-semibold);
+  text-align: start;
+  cursor: pointer;
+}
+
+.ui-collapse-group-header:focus-visible {
+  box-shadow: var(--openbot-focus-ring);
+}
+
+.ui-collapse-group-chevron {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+  color: var(--openbot-text-muted);
+}
+
+/* The chevron turns in the click frame, like Woday's other toggles' icons. */
+.ui-collapse-group:not([data-open]) .ui-collapse-group-chevron {
+  transform: rotate(-90deg);
+}
+
+.ui-collapse-group-count {
+  color: var(--openbot-text-muted);
+  font-weight: var(--openbot-weight-regular);
+}
+
+.ui-collapse-group-rows[data-leaving] {
+  position: absolute;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+/* FilterBarReveal. */
+.ui-filter-reveal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--openbot-space-1-5);
+  padding-block: var(--openbot-space-1) var(--openbot-space-2);
+}
+
+/* CheckboxComplete: the fill moves only toward "done"; unchecking and the strike-through are instant. */
+.ui-check-complete {
+  --ui-check-done: var(--openbot-text-primary);
+  position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--openbot-space-2);
+  cursor: pointer;
+}
+
+.ui-check-complete-input {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ui-check-complete-box {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--openbot-text-muted);
+  border-radius: var(--openbot-radius-pill);
+  background: transparent;
+  color: transparent;
+}
+
+.ui-check-complete-box svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+.ui-check-complete-input:checked + .ui-check-complete-box {
+  border-color: var(--ui-check-done);
+  background: var(--ui-check-done);
+  color: var(--openbot-bg-canvas);
+  transition:
+    background-color var(--motion-check-fill) var(--motion-ease-enter),
+    border-color var(--motion-check-fill) var(--motion-ease-enter),
+    color var(--motion-check-fill) var(--motion-ease-enter);
+}
+
+.ui-check-complete-input:focus-visible + .ui-check-complete-box {
+  outline: 2px solid var(--openbot-border-focus);
+  outline-offset: 2px;
+}
+
+.ui-check-complete-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  line-height: 18px;
+}
+
+.ui-check-complete[data-checked] .ui-check-complete-label {
+  color: var(--openbot-text-muted);
+  text-decoration: line-through;
+}
+
+.ui-check-complete-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--openbot-space-1);
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.ui-progress-pie {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 1.5px solid currentColor;
+  border-radius: var(--openbot-radius-pill);
+  background: conic-gradient(currentColor calc(var(--ui-progress-pie-share, 0) * 1turn), transparent 0);
+  background-clip: content-box;
+  padding: 1px;
+}
+
+/* LineSkeleton: fades in (Woday's steps grow, then hold: ease-in-out), shimmers, swaps to the answer in one frame. */
+.ui-line-answer {
+  display: inline-flex;
+  min-height: 1lh;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--openbot-text-muted);
+}
+
+.ui-line-answer[data-stale] .ui-line-answer-value {
+  text-decoration: line-through;
+}
+
+.ui-line-skeleton {
+  display: inline-block;
+  width: 40px;
+  height: 6px;
+  border-radius: var(--openbot-radius-pill);
+  background:
+    linear-gradient(
+      90deg,
+      transparent 20%,
+      color-mix(in srgb, var(--openbot-text-primary) 14%, transparent) 50%,
+      transparent 80%
+    )
+    0 0 / 200% 100%,
+    color-mix(in srgb, var(--openbot-text-primary) 16%, transparent);
+  animation:
+    ui-line-skeleton-in var(--motion-skeleton-fade) ease-in-out both,
+    ui-line-skeleton-shimmer 1.2s linear var(--motion-skeleton-fade) infinite;
+}
+
+@keyframes ui-line-skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ui-line-skeleton-shimmer {
+  from {
+    background-position:
+      100% 0,
+      0 0;
+  }
+
+  to {
+    background-position:
+      -100% 0,
+      0 0;
+  }
+}
+
+/* FadeToast card, and Sonner toasts with FADE_TOAST_CLASS: fade in place from 45 %, no slide or scale. */
+.ui-fade-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--openbot-space-2);
+  min-height: var(--openbot-control-xl);
+  border-radius: var(--openbot-radius-card);
+  background: var(--openbot-bg-surface-raised);
+  box-shadow:
+    0 0 0 1px var(--openbot-border),
+    var(--openbot-shadow-raised);
+  padding: var(--openbot-space-2) var(--openbot-space-2) var(--openbot-space-2) var(--openbot-space-3);
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-md);
+  animation: ui-fade-toast-in var(--motion-toast-fade) var(--motion-ease-toast) both;
+}
+
+@keyframes ui-fade-toast-in {
+  from {
+    opacity: var(--motion-toast-fade-from);
+  }
+}
+
+.ui-fade-toast-icon {
+  display: inline-flex;
+  color: var(--openbot-success, var(--openbot-text-primary));
+}
+
+.ui-fade-toast-icon svg {
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
+}
+
+.ui-fade-toast-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.ui-fade-toast-title {
+  font-weight: var(--openbot-weight-medium);
+}
+
+.ui-fade-toast-item {
+  overflow: hidden;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-fade-toast-action {
+  height: var(--openbot-control-sm);
+  border: 0;
+  border-radius: var(--openbot-radius-sm);
+  background: var(--openbot-bg-control);
+  padding: 0 var(--openbot-space-2);
+  color: var(--openbot-text-primary);
+  font: inherit;
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-medium);
+  cursor: pointer;
+}
+
+.ui-fade-toast-action:hover {
+  background: var(--openbot-bg-control-hover);
+}
+
+.ui-fade-toast-action:focus-visible {
+  outline: 0;
+  box-shadow: var(--openbot-focus-ring);
+}
+
+.ui-toaster [data-sonner-toast][data-styled="true"].ui-toast-fade:not([data-removed="true"]) {
+  transition:
+    transform var(--openbot-duration-toast-enter) var(--openbot-ease-out),
+    opacity var(--motion-toast-fade) var(--motion-ease-toast),
+    height var(--openbot-duration-toast-enter) var(--openbot-ease-out),
+    box-shadow var(--openbot-duration-normal) ease;
+}
+
+.ui-toaster [data-sonner-toast][data-styled="true"].ui-toast-fade[data-mounted="false"] {
+  --y: translateY(0);
+  opacity: var(--motion-toast-fade-from);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-check-complete-input:checked + .ui-check-complete-box,
+  .ui-toaster [data-sonner-toast][data-styled="true"].ui-toast-fade:not([data-removed="true"]) {
+    transition: none;
+  }
+
+  .ui-line-skeleton,
+  .ui-fade-toast {
+    animation: none;
+  }
+}

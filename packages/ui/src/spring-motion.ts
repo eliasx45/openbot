@@ -33,6 +33,31 @@ export function springKeyframes(spring: Spring, frame: (progress: number) => Key
   });
 }
 
+/**
+ * The planner's screen-edge panel (REPORT §3b #5): a critically damped spring, translate only, that is within
+ * half a pixel of a 300 px travel after 16 frames (267 ms). No overshoot.
+ */
+export const EDGE_PANEL_IN: Spring = { response: 0.19, dampingFraction: 1 };
+
+/**
+ * Keyframes for a spring played over a fixed duration (`springKeyframes` plays it over `spring.response`). The
+ * last keyframe is exactly the target, so a stiff spring may end a hair early; it never jumps at the end.
+ */
+export function springKeyframesOver(
+  spring: Spring,
+  durationMs: number,
+  frame: (progress: number) => Keyframe,
+  sampleCount = 48,
+): Keyframe[] {
+  const seconds = durationMs / 1000;
+  const finalProgress = springProgress(seconds, spring);
+  return Array.from({ length: sampleCount + 1 }, (_, index) => {
+    const offset = index / sampleCount;
+    const progress = index === sampleCount ? 1 : springProgress(offset * seconds, spring) / finalProgress;
+    return { ...frame(progress), offset };
+  });
+}
+
 export function computedScale(transform: string): number {
   if (!transform || transform === "none") return 1;
   const match = transform.match(/^matrix\(([^,]+)/);

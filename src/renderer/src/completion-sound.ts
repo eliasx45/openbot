@@ -56,6 +56,11 @@ export function playSoundChoice(choice: TaskSoundChoice): void {
   else if (choice !== "off") play("success", { theme: choice, force: true });
 }
 
+/** Fork (WP-MOTION): a planner checkbox completing a task plays the chosen task sound (Settings), or none when off. */
+export function playTaskCompletionSound(storage?: PreferenceStorage): void {
+  playSoundChoice(readTaskSound(storage));
+}
+
 export function unlockCompletionSound(): void {
   const choice = readTaskSound();
   if (choice !== "off" && choice !== "classic") void unlock();
