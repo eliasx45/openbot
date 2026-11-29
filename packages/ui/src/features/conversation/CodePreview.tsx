@@ -8,6 +8,7 @@ import { prefersReducedMotion } from "@openbot/ui/utils";
 import type { JSX } from "@solidjs/web";
 import { createSignal, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { ScrollEdges } from "../../components/ScrollEdges";
+import { documentColorScheme } from "../../document-color-scheme";
 import { useText } from "../../text";
 import { CodeBlock } from "./CodeBlock";
 import { CloseIcon } from "./ConversationIcons";
@@ -16,6 +17,8 @@ import { createSmoothHeightResize } from "./createSmoothHeightResize";
 import type { MessageCodeBlock } from "./DataTable";
 import { DiagramCanvas } from "./DiagramCanvas";
 import { BACKDROP_IN, BACKDROP_OUT, IMAGE_FADE_IN, ZOOM_IN, ZOOM_OUT, ZOOM_OUT_DURATION } from "./lightbox-motion";
+import { backgroundBehind, mermaidClipboardHtml, selfContainedSvg } from "./mermaid-clipboard";
+import { mermaidDiagram } from "./mermaid-diagram";
 import { safeBrowserUrl } from "./RichMessageText";
 import { blockSizeKey, rememberedHeight, rememberHeight } from "./remembered-sizes";
 
@@ -80,6 +83,18 @@ export function CodePreview(props: {
     return failure?.status === "invalid" ? failure.message : "";
   };
   const previewable = () => !props.streaming && !diagramFailure();
+  // Fork #145: Copy on a drawn diagram also carries the drawing, as the chat shows it (see
+  // mermaid-clipboard.ts); a diagram that doesn't draw copies its source only.
+  const copyDiagramHtml = async (): Promise<string | undefined> => {
+    // A diagram the chat doesn't draw (remote content off) isn't drawn for the clipboard either.
+    if (props.kind !== "mermaid" || props.streaming || remoteBlocked()) return undefined;
+    const scheme = documentColorScheme();
+    const drawn = await mermaidDiagram(props.block.code, scheme);
+    if (drawn.status !== "ready") return undefined;
+    const body = card?.querySelector(".message-preview-body") ?? undefined;
+    const background = backgroundBehind(body, scheme === "light" ? "rgb(255, 255, 255)" : "rgb(31, 31, 31)");
+    return mermaidClipboardHtml(props.block.code, selfContainedSvg(drawn.svg, background));
+  };
   const title = () => (props.kind === "html" ? t("chat.preview.htmlTitle") : t("chat.preview.mermaidTitle"));
   const content = (fill: boolean) => (
     <Switch>
@@ -199,6 +214,7 @@ export function CodePreview(props: {
           </Show>
         }
         body={previewable() ? previewViews : diagramFailure() ? failedDiagram : undefined}
+        copyHtml={props.kind === "mermaid" ? copyDiagramHtml : undefined}
       />
       <Show when={expanded() && previewable() && (props.kind === "html" || mermaid.shown())}>
         <PreviewDialog

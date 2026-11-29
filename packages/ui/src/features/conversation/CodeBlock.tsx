@@ -135,6 +135,8 @@ export function CodeBlock(props: {
   actions?: JSX.Element;
   trailingActions?: JSX.Element;
   body?: ((code: JSX.Element) => JSX.Element) | undefined;
+  /** HTML to copy with the code (fork: a drawn Mermaid diagram); the code stays the plain text. */
+  copyHtml?: (() => Promise<string | undefined>) | undefined;
 }) {
   const { t } = useText();
   const [lines, setLines] = createSignal<CodeLine[]>(
@@ -187,7 +189,20 @@ export function CodeBlock(props: {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(props.block.code);
+      const code = props.block.code;
+      const html = await props.copyHtml?.().catch(() => undefined);
+      if (html) {
+        await navigator.clipboard
+          .write([
+            new ClipboardItem({
+              "text/plain": new Blob([code], { type: "text/plain" }),
+              "text/html": new Blob([html], { type: "text/html" }),
+            }),
+          ])
+          .catch(() => navigator.clipboard.writeText(code));
+      } else {
+        await navigator.clipboard.writeText(code);
+      }
       setCopied(true);
       if (copiedTimer) clearTimeout(copiedTimer);
       copiedTimer = setTimeout(() => setCopied(false), 1_500);

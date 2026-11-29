@@ -666,3 +666,74 @@ export const MarkdownImageOfFile: Story = {
   },
   render: (storyArgs) => <MessageBodySurface args={storyArgs} variant="ghost" width="460px" />,
 };
+
+// Fork #145: Copy on these blocks writes the source as text and the drawing in the HTML
+// (`scripts/fork-mermaid-copy-e2e.ts` clicks each Copy and reads the clipboard).
+const MERMAID_COPY_DIAGRAMS = [
+  [
+    "flowchart TB",
+    '    subgraph TEAM["🚪 CONTROL ROOM · Two doors for the director"]',
+    '        DIR["👤 Director\\n(Long-term: final review only;\\ntemporary calibration only)"]',
+    '        LEAD["🎬 Project Lead\\nProduction & delivery"]',
+    '        LAB["🧪 Lab\\nExperiments & A/B votes"]',
+    '        BACK["🫥 Backstage helpers\\nScout · Sorter · Builder\\n(1 shared folder · 🟡 cleanup ready)"]',
+    "    end",
+    '    subgraph S1["1️⃣ STAGE 1 · Intake"]',
+    '        IN["Footage + Notes\\n✅ cuts · ✅ assets · 🟡 sounds"]',
+    "    end",
+    '    subgraph S2["2️⃣ STAGE 2 · Quality gate"]',
+    '        G1["1. Math check ✅ (<3s)"]',
+    '        G2["2. Visual critic ⬜ (catches crops/icons before review)"]',
+    '        G3["⚙️ 3. Taste critic 🟡 (Arena + Pacer → calibrated from past picks)"]',
+    "    end",
+    "    DIR --> LEAD",
+    "    DIR --> LAB",
+    "    LAB --- BACK",
+    "    LEAD --> S1 --> S2",
+    '    S2 -. "passes all gates" .-> DIR',
+    "    DIR ==> G2",
+    "    G1 -->|yes| G3",
+  ].join("\n"),
+  [
+    "sequenceDiagram",
+    "    participant A as Alice",
+    "    participant B as Bob",
+    "    A->>B: Hello Bob, how are you?",
+    "    B-->>A: Fine, thanks 👍",
+    "    Note over A,B: A note spanning both",
+  ].join("\n"),
+  [
+    "classDiagram",
+    "    class Animal {",
+    "      +String name",
+    "      +makeSound() void",
+    "    }",
+    "    Animal <|-- Dog",
+  ].join("\n"),
+  ["stateDiagram-v2", "    [*] --> Idle", "    Idle --> Running : start", "    Running --> [*]"].join("\n"),
+  ["pie title Pets adopted", '    "Dogs" : 386', '    "Cats" : 85', '    "Rats" : 15'].join("\n"),
+  [
+    "gantt",
+    "    title A plan",
+    "    dateFormat YYYY-MM-DD",
+    "    section Build",
+    "    Design :a1, 2026-01-01, 7d",
+    "    Code :after a1, 10d",
+  ].join("\n"),
+  ["mindmap", "  root((Product))", "    Design", "      Sketches", "    Build", "      Rust"].join("\n"),
+  ["flowchart LR", "    A[Mail me @ team] -->|email: a@b.c| B(Done)"].join("\n"),
+  ["flowchart TB", "    A[[[ broken -->", "    --> -->"].join("\n"),
+];
+
+export const MermaidCopy: Story = {
+  args: {
+    message: {
+      ...message,
+      id: "message-mermaid-copy",
+      body: MERMAID_COPY_DIAGRAMS.map((diagram) => ["```mermaid", diagram, "```"].join("\n")).join("\n\n"),
+      status: undefined,
+      attachments: [],
+    },
+  },
+  render: (storyArgs) => <MessageBodySurface args={storyArgs} variant="ghost" width="900px" />,
+};
