@@ -712,7 +712,6 @@
   align-self: center;
   transform: translateY(0) scale(1);
   transition: transform var(--openbot-duration-overlay) var(--openbot-ease-out);
-  will-change: transform;
 }
 
 .agent-activity-entry .agent-activity-avatar {

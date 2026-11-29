@@ -271,7 +271,6 @@
   transition:
     opacity var(--openbot-duration-slow) ease-out,
     transform var(--openbot-duration-overlay) cubic-bezier(0.23, 1, 0.32, 1);
-  will-change: top, left, transform;
 }
 
 .selection-actions-layer[data-placement="top"] {
@@ -1502,11 +1501,9 @@
   width: min(320px, calc(100vw - var(--openbot-space-4)));
   gap: var(--openbot-space-1-5);
   border-radius: var(--openbot-radius-card);
-  background: color-mix(in srgb, var(--openbot-bg-sheet) 94%, transparent);
+  background: color-mix(in srgb, var(--openbot-bg-sheet) 97%, transparent);
   box-shadow: var(--ui-menu-panel-shadow);
   padding: var(--openbot-space-1-5);
-  backdrop-filter: blur(32px) saturate(1.4);
-  -webkit-backdrop-filter: blur(32px) saturate(1.4);
   pointer-events: none;
   transform-origin: var(--kb-tooltip-content-transform-origin);
   animation: ui-menu-in var(--ui-menu-duration) var(--ui-menu-ease) both;

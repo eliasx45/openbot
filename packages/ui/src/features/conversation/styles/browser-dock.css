@@ -67,7 +67,6 @@
 .browser-dock-island:is([data-mode="secret"], [data-mode="prompt"], [data-mode="approval"]) {
   border-radius: var(--openbot-radius-xl);
   background: color-mix(in srgb, var(--openbot-bg-glass), var(--openbot-bg-control) 60%);
-  backdrop-filter: blur(32px) saturate(1.4);
 }
 
 .browser-dock-island[data-mode="secret"] {
@@ -390,7 +389,6 @@
   border-radius: var(--openbot-radius-pill);
   background: var(--openbot-glass-surface);
   box-shadow: inset 0 1px 0 var(--openbot-glass-highlight);
-  backdrop-filter: blur(8px);
   color: var(--openbot-text-secondary);
   transition:
     background var(--openbot-duration-hover) ease,

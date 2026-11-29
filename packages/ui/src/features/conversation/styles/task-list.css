@@ -179,7 +179,7 @@
 }
 
 .task-list[data-open] .task-list-item {
-  filter: blur(0);
+  filter: none;
   opacity: 1;
   transform: none;
   transition:
@@ -413,4 +413,15 @@
   .task-list-title[data-showing="task"] .task-list-title-task-text {
     animation: none;
   }
+}
+
+/* Fork (FEATURES.md, "Backdrop motion budget"): with background blur off (the user's choice, or a
+ * window drawn on the CPU), the list and its title fade and slide without the blur. A shown item has
+ * no filter at all, so it does not keep a filter layer. */
+:root[data-openbot-no-blur] .task-list {
+  --task-list-blur: 0px;
+}
+
+:root[data-openbot-no-blur] .task-list :is(.task-list-item, .task-list-title-name, .task-list-title-task) {
+  filter: none;
 }

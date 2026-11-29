@@ -67,39 +67,14 @@
   --scroll-edges-fade-end: var(--scroll-edges-fade-size);
 }
 
-@supports (animation-timeline: scroll()) {
+/* Fork (FEATURES.md, "Backdrop motion budget"): the edge fades turn on and off with the edge state
+ * `ScrollEdges` already keeps, in a short transition. They were scroll-driven animations of these
+ * properties, which restyled and repainted the mask on every scroll frame of every table and code block. */
+@media (prefers-reduced-motion: no-preference) {
   .scroll-edges > .scroll-edges-view {
-    animation:
-      scroll-edges-fade-start linear both,
-      scroll-edges-fade-end linear both;
-    animation-timeline: scroll(self inline), scroll(self inline);
-    animation-range:
-      0 var(--scroll-edges-fade-size),
-      calc(100% - var(--scroll-edges-fade-size)) 100%;
-  }
-
-  .scroll-edges[data-axis="y"] > .scroll-edges-view {
-    animation-timeline: scroll(self block), scroll(self block);
-  }
-}
-
-@keyframes scroll-edges-fade-start {
-  from {
-    --scroll-edges-fade-start: 0px;
-  }
-
-  to {
-    --scroll-edges-fade-start: var(--scroll-edges-fade-size);
-  }
-}
-
-@keyframes scroll-edges-fade-end {
-  from {
-    --scroll-edges-fade-end: var(--scroll-edges-fade-size);
-  }
-
-  to {
-    --scroll-edges-fade-end: 0px;
+    transition:
+      --scroll-edges-fade-start var(--openbot-duration-normal) var(--openbot-ease-out),
+      --scroll-edges-fade-end var(--openbot-duration-normal) var(--openbot-ease-out);
   }
 }
 

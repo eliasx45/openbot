@@ -317,7 +317,10 @@
     .trace-row[data-parent],
     .trace-axis-row
   ) {
-  backdrop-filter: blur(var(--openbot-space-4));
+  /* Fork (FEATURES.md, "Backdrop motion budget"): these rows stick while the content scrolls under
+   * them. A backdrop blur here re-rendered on every scroll frame and every frame of a moving backdrop;
+   * a nearly solid tint hides the rows underneath just as well. */
+  background: color-mix(in srgb, var(--window-solid-canvas) 86%, transparent);
 }
 
 :root[data-openbot-window-glass] .app-window .composer-stack {

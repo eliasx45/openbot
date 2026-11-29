@@ -588,25 +588,37 @@
   background: color-mix(in srgb, var(--trace-hue) 16%, transparent);
 }
 
-.trace-bar[data-running]:not([data-kind="waiting"]) {
+/* Fork (FEATURES.md, "Backdrop motion budget"): the shine is a strip that slides with a transform,
+ * so the compositor moves it. Sliding `background-position` repainted the bar on every frame. Same
+ * path as before: a strip half the bar wide, from half a bar before it to its end. */
+.trace-bar[data-running]:not([data-kind="waiting"])::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 50%;
+  height: 100%;
   background-image: linear-gradient(
     90deg,
     transparent 0%,
     color-mix(in srgb, var(--openbot-text-primary) 35%, transparent) 50%,
     transparent 100%
   );
-  background-repeat: no-repeat;
-  background-size: 50% 100%;
+  content: "";
+  pointer-events: none;
   animation: trace-bar-shine 1.6s linear infinite;
+}
+
+:root[data-openbot-ambient-motion-paused] .trace-bar[data-running]::after {
+  animation-play-state: paused;
 }
 
 @keyframes trace-bar-shine {
   from {
-    background-position: -100% 0;
+    transform: translateX(-100%);
   }
 
   to {
-    background-position: 200% 0;
+    transform: translateX(200%);
   }
 }
 
@@ -765,7 +777,7 @@
 
   .trace-spinner,
   .trace-row[data-running] .trace-span-name,
-  .trace-bar[data-running] {
+  .trace-bar[data-running]::after {
     animation: none;
   }
 

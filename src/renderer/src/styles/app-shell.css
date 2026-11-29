@@ -2548,6 +2548,16 @@ textarea {
     drop-shadow(0 calc(-1 * var(--agent-avatar-ring-width)) 0 var(--agent-avatar-ring-color));
 }
 
+/* Fork (FEATURES.md, "Backdrop motion budget"): the four stacked drop shadows above draw the ring
+ * that cuts an image avatar out of the avatars behind it. Where the ring color is unset or transparent
+ * (the chat, the header, menus, the glass sidebar) they drew nothing, at the cost of four filter
+ * passes on every paint. */
+@container style(--agent-avatar-outline: transparent) or style(--agent-avatar-outline: initial) {
+  .bloub-avatar-svg:has(image) {
+    filter: none;
+  }
+}
+
 .agent-avatar-custom {
   overflow: hidden;
 }
@@ -2613,7 +2623,6 @@ textarea {
     0 22px 60px var(--openbot-bg-overlay),
     0 3px 12px var(--openbot-shadow-popover-ambient),
     inset 0 1px var(--openbot-hover);
-  backdrop-filter: blur(18px);
   transform-origin: var(--kb-popover-content-transform-origin);
   animation: avatar-editor-in var(--openbot-duration-normal) cubic-bezier(0.23, 1, 0.32, 1) both;
 }

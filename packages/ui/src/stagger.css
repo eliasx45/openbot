@@ -15,7 +15,10 @@
     opacity var(--stagger-dur) var(--stagger-ease),
     transform var(--stagger-dur) var(--stagger-ease),
     filter var(--stagger-dur) var(--stagger-ease);
-  will-change: transform, opacity, filter;
+}
+
+:root[data-openbot-no-blur] .t-stagger-line {
+  filter: none;
 }
 .t-stagger-line--2 {
   transition-delay: var(--stagger-stagger);
