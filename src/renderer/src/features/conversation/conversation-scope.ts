@@ -2845,6 +2845,10 @@ export function createConversationViewScope(props: ConversationProps) {
   };
   const setUnreadMessagesDividerElement = (element: HTMLDivElement) => {
     unreadMessagesDivider = element;
+    // The scope outlives chat switches: drop the divider when its row goes, or it keeps the left chat's DOM alive.
+    onCleanup(() => {
+      if (unreadMessagesDivider === element) unreadMessagesDivider = undefined;
+    });
   };
   let animatedUnreadBoundary: string | undefined;
   const unreadDividerArrives = (): boolean => {
