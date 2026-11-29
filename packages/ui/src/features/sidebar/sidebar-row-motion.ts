@@ -23,7 +23,13 @@
 
 import { prefersReducedMotion } from "../../utils";
 
-const ROW_SELECTOR = "[data-chat-id], [data-section-id]";
+/**
+ * Fork (docs/fork/FEATURES.md, "Sidebar rows slide between groups"): chat rows carry
+ * `data-sidebar-motion-id` in every group, the Unread and Waiting groups too. Those rows have no
+ * `data-chat-id` (it makes a row a drag target), so a chat that left the Unread group used to teleport
+ * to its folder; now it slides there like any other move.
+ */
+const ROW_SELECTOR = "[data-sidebar-motion-id], [data-chat-id], [data-section-id]";
 
 /** The key of a chat row or a section, unique across both kinds. */
 export function sidebarRowKey(kind: "chat" | "section", id: string): string {
@@ -31,7 +37,7 @@ export function sidebarRowKey(kind: "chat" | "section", id: string): string {
 }
 
 function rowKey(row: HTMLElement): string {
-  const chatId = row.dataset.chatId;
+  const chatId = row.dataset.sidebarMotionId ?? row.dataset.chatId;
   return chatId !== undefined ? sidebarRowKey("chat", chatId) : sidebarRowKey("section", row.dataset.sectionId ?? "");
 }
 /** How long a row takes to slide to its new place. */
@@ -166,7 +172,10 @@ export function createSidebarRowMotion() {
       });
       animations.set(row, animation);
       animation.onfinish = () => {
-        if (animations.get(row) === animation) animations.delete(row);
+        if (animations.get(row) !== animation) return;
+        animations.delete(row);
+        // The last slide is done: measure again what changed while the rows moved.
+        if (animations.size === 0 && !settle && list) tops = measure();
       };
     }
   }
@@ -227,14 +236,21 @@ export function createSidebarRowMotion() {
         (node) => node instanceof HTMLElement && (node.matches(ROW_SELECTOR) || node.querySelector(ROW_SELECTOR)),
       ),
     );
+    // Fork (docs/fork/FEATURES.md, "Sidebar rows slide between groups"): a change that adds or removes no
+    // row (a badge, a time, a preview) must not stop the rows that are sliding. Measuring cancels the
+    // slides, and such a change follows nearly every reorder, so the rows used to jump after all.
+    if (!rowsChanged) {
+      if (animations.size === 0) tops = measure();
+      return;
+    }
     const now = measure();
-    if (rowsChanged) slide(ownSlideDeltas(carryOver(tops, now), now));
+    slide(ownSlideDeltas(carryOver(tops, now), now));
     tops = now;
   }
 
   /** Measures again after something that moves rows without adding or removing one (a folder opening). */
   function remember(): void {
-    if (!list || settle) return;
+    if (!list || settle || animations.size > 0) return;
     tops = measure();
   }
 
@@ -276,11 +292,11 @@ export function createSidebarRowMotion() {
     if (!list || !observer || prefersReducedMotion()) return;
     const from = measureVisual();
     const dropped = rows().find(
-      (row) => rowKey(row) === drop.key && (row.dataset.chatId === undefined || row.closest("[data-section-id]")),
+      (row) => rowKey(row) === drop.key && (row.dataset.sectionId !== undefined || row.closest("[data-section-id]")),
     );
     if (dropped) {
       // A folder is held by its header, so the header comes to rest under the pointer.
-      const header = dropped.dataset.chatId === undefined ? dropped.querySelector(":scope > header") : null;
+      const header = dropped.dataset.sectionId !== undefined ? dropped.querySelector(":scope > header") : null;
       const height = (header ?? dropped).getBoundingClientRect().height;
       const bounds = list.getBoundingClientRect();
       const top = Math.min(Math.max(drop.clientY - height / 2, bounds.top), bounds.bottom - height);

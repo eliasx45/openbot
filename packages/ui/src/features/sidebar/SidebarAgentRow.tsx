@@ -168,6 +168,7 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
       ]}
       style={`--sidebar-drag-y: ${dragOffset(rowProps.agent.id).y}px;`}
       data-chat-id={rowProps.waiting || rowProps.userHidden ? undefined : rowProps.agent.id}
+      data-sidebar-motion-id={rowProps.agent.id}
       draggable={draggable() ? "true" : "false"}
       onPointerDown={(event: PointerEvent) => {
         dragFromThreads = event.target instanceof Element && event.target.closest(".sidebar-threads") !== null;

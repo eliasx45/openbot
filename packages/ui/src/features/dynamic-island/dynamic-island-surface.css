@@ -448,6 +448,32 @@
   align-items: center;
 }
 
+/* Fork (docs/fork/FEATURES.md, "Notch pill crossfade"): a new agent's name fades in while the old one
+   fades out on top, so a name is never shown cut while the pill resizes. Opacity and translate only:
+   the name's own transform centres it. */
+.dynamic-island-surface-compact-name[data-name-phase="update"] {
+  animation: dynamic-island-name-in var(--motion-in-fast, 150ms) var(--motion-ease-enter, ease-out) both;
+}
+
+.dynamic-island-surface-compact-name-outgoing {
+  pointer-events: none;
+  animation: dynamic-island-name-out var(--motion-out-fast, 120ms) var(--motion-ease-exit, ease-in) both;
+}
+
+@keyframes dynamic-island-name-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--motion-shift-sm, 4px);
+  }
+}
+
+@keyframes dynamic-island-name-out {
+  to {
+    opacity: 0;
+    translate: 0 calc(var(--motion-shift-sm, 4px) * -1);
+  }
+}
+
 .dynamic-island-surface-panel {
   display: grid;
   gap: 10px;

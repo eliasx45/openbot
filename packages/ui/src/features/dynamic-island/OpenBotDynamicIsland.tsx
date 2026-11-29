@@ -809,18 +809,72 @@ function CompactAgentIdentity(props: {
   );
 }
 
+const COMPACT_NAME_OUT_MS = 120;
+
 function CompactAgentName(props: { name: string; displayMode?: "notch" | "island" | undefined }): JSX.Element {
   const nameMaxWidth = () =>
     props.displayMode === "island" ? STATUS_COMPACT_NAME_MAX_WIDTH.island : STATUS_COMPACT_NAME_MAX_WIDTH.notch;
+  // Fork (docs/fork/FEATURES.md, "Notch pill crossfade"): when another agent takes the pill in the same
+  // mode, the old name fades out over the new one instead of being swapped in place. The swap in place
+  // showed the new name next to the old avatar and, in the notch, cut to a letter while the pill resized.
+  // The avatar stays one element, so its own change plays as before.
+  const [outgoing, setOutgoing] = createSignal<{ name: string; version: number }>();
+  let shown = untrack(() => props.name);
+  let swaps = 0;
+  let rendered = 0;
+  let outgoingTimer: ReturnType<typeof setTimeout> | undefined;
+  createEffect(
+    () => props.name,
+    (next) => {
+      if (next === shown) return;
+      const previous = shown;
+      shown = next;
+      swaps += 1;
+      clearTimeout(outgoingTimer);
+      if (prefersReducedMotion()) {
+        setOutgoing(undefined);
+        return;
+      }
+      const version = swaps;
+      setOutgoing({ name: previous, version });
+      outgoingTimer = setTimeout(() => {
+        if (untrack(outgoing)?.version === version) setOutgoing(undefined);
+      }, COMPACT_NAME_OUT_MS + 60);
+    },
+  );
+  onCleanup(() => clearTimeout(outgoingTimer));
   return (
-    <span
-      class="dynamic-island-surface-compact-name"
-      dir="auto"
-      style={{ "max-width": `${nameMaxWidth()}px` }}
-      data-island-motion-content
-    >
-      {props.name}
-    </span>
+    <>
+      <Show keyed when={props.name}>
+        {(name) => {
+          const phase = rendered > 0 ? "update" : "initial";
+          rendered += 1;
+          return (
+            <span
+              class="dynamic-island-surface-compact-name"
+              dir="auto"
+              style={{ "max-width": `${nameMaxWidth()}px` }}
+              data-island-motion-content
+              data-name-phase={phase}
+            >
+              {name}
+            </span>
+          );
+        }}
+      </Show>
+      <Show when={outgoing()} keyed>
+        {(previous) => (
+          <span
+            class="dynamic-island-surface-compact-name dynamic-island-surface-compact-name-outgoing"
+            dir="auto"
+            style={{ "max-width": `${nameMaxWidth()}px` }}
+            aria-hidden="true"
+          >
+            {previous.name}
+          </span>
+        )}
+      </Show>
+    </>
   );
 }
 

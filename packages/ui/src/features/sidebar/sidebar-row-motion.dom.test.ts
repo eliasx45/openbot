@@ -1,0 +1,112 @@
+// Fork (docs/fork/FEATURES.md, "Sidebar rows slide between groups"): a chat that left the Unread group
+// jumped to its folder. Rows in the Unread and Waiting groups had no motion key, and the badge and time
+// updates that follow every reorder cancelled the slide of the rows that did have one.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSidebarRowMotion } from "./sidebar-row-motion";
+
+const ROW_HEIGHT = 50;
+
+interface FakeAnimation {
+  keyframes: Keyframe[] | PropertyIndexedKeyframes;
+  cancel: ReturnType<typeof vi.fn>;
+  onfinish: (() => void) | null;
+}
+
+let animations: Map<HTMLElement, FakeAnimation[]>;
+
+function row(id: string, options: { dragTarget: boolean }): HTMLElement {
+  const element = document.createElement("div");
+  element.className = "sidebar-agent-item";
+  element.dataset.sidebarMotionId = id;
+  if (options.dragTarget) element.dataset.chatId = id;
+  element.textContent = id;
+  return element;
+}
+
+/** Lays the rows out top to bottom in document order, as the browser would. */
+function layOut(list: HTMLElement): void {
+  const rows = [...list.querySelectorAll<HTMLElement>("[data-sidebar-motion-id], [data-section-id]")];
+  rows.forEach((element, index) => {
+    element.getBoundingClientRect = () => new DOMRect(0, index * ROW_HEIGHT, 100, ROW_HEIGHT);
+  });
+}
+
+beforeEach(() => {
+  animations = new Map();
+  HTMLElement.prototype.animate = function (this: HTMLElement, keyframes: Keyframe[] | PropertyIndexedKeyframes) {
+    const animation: FakeAnimation = { keyframes, cancel: vi.fn(), onfinish: null };
+    animations.set(this, [...(animations.get(this) ?? []), animation]);
+    // biome-ignore lint/nursery/noUnsafeTypeAssertion: the fake has only the members the row motion uses.
+    return animation as unknown as Animation;
+  };
+});
+
+afterEach(() => {
+  Reflect.deleteProperty(HTMLElement.prototype, "animate");
+  document.body.replaceChildren();
+});
+
+async function mutationsSettle(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+describe("sidebar rows that leave the Unread group", () => {
+  it("slide to their folder instead of jumping", async () => {
+    const list = document.createElement("nav");
+    list.getBoundingClientRect = () => new DOMRect(0, 0, 100, 600);
+    const unread = document.createElement("section");
+    const folder = document.createElement("section");
+    unread.append(row("notes", { dragTarget: false }), row("charts", { dragTarget: false }));
+    folder.append(row("launch", { dragTarget: true }));
+    list.append(unread, folder);
+    document.body.append(list);
+    layOut(list);
+    const motion = createSidebarRowMotion();
+    motion.attach(list);
+
+    // Both chats were read: the Unread group goes, and they land in the folder in its own order.
+    unread.remove();
+    folder.replaceChildren(
+      row("charts", { dragTarget: true }),
+      row("notes", { dragTarget: true }),
+      row("launch", { dragTarget: true }),
+    );
+    layOut(list);
+    await mutationsSettle();
+
+    const slides = [...folder.querySelectorAll<HTMLElement>(":scope > *")].map((element) => {
+      const keyframes = animations.get(element)?.[0]?.keyframes;
+      return Array.isArray(keyframes) ? keyframes[0] : undefined;
+    });
+    // charts was second (50), is first (0); notes was first (0), is second (50); launch was third (100) and stays.
+    expect(slides[0]).toEqual({ transform: "translate3d(0, 50px, 0)" });
+    expect(slides[1]).toEqual({ transform: "translate3d(0, -50px, 0)" });
+    expect(slides[2]).toBeUndefined();
+    motion.detach();
+  });
+
+  it("keep sliding when a badge or a time changes right after the move", async () => {
+    const list = document.createElement("nav");
+    list.getBoundingClientRect = () => new DOMRect(0, 0, 100, 600);
+    const a = row("a", { dragTarget: true });
+    const b = row("b", { dragTarget: true });
+    list.append(a, b);
+    document.body.append(list);
+    layOut(list);
+    const motion = createSidebarRowMotion();
+    motion.attach(list);
+
+    list.append(a);
+    layOut(list);
+    await mutationsSettle();
+    const slide = animations.get(a)?.[0];
+    expect(slide).toBeDefined();
+
+    // The unread badge goes a moment later: no row is added or removed.
+    b.textContent = "b, read";
+    await mutationsSettle();
+    expect(slide?.cancel).not.toHaveBeenCalled();
+    motion.detach();
+  });
+});

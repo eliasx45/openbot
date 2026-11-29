@@ -349,6 +349,7 @@ import {
   forkCompactPrompt,
   forkKeepWarmPrompt,
 } from "./fork-cache-compact";
+import { latestPreviewText } from "./fork-chat-preview-fill";
 import { ClaudeCodeMcpMirror, claudeCodeMcpOffPath, claudeCodeUserConfigPath } from "./fork-claude-code-mcp";
 import { ForkComposio } from "./fork-composio";
 // Fork (docs/fork/FEATURES.md #130): team follow-through.
@@ -5817,6 +5818,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.#initialized = true;
       this.#memoryHold.start();
     });
+    // Fork (docs/fork/FEATURES.md, "Sidebar previews from the chat"): a chat with messages never shows
+    // "No messages yet". Best effort: a failure here only leaves the old preview.
+    try {
+      const filled = this.#store.fillEmptyPreviews((agent) =>
+        agent.threadId
+          ? latestPreviewText(
+              this.#store.database.readConversationPage(agent.id, agent.threadId, { type: "latest" }, 20).messages,
+            )
+          : null,
+      );
+      if (filled > 0) {
+        logger.info("Filled empty chat previews from the chats.", { count: filled });
+        // A window that listed the agents before this step must get the new previews too.
+        this.#emit({ type: "agents-changed", agents: this.listAgents() });
+      }
+    } catch (error) {
+      logger.warn("Unable to fill empty chat previews.", { error: toLogValue(error) });
+    }
     if (options.rosterLoaded) yield* options.rosterLoaded;
     if (options.beforeProviderStart) yield* options.beforeProviderStart;
     yield* this.#providers

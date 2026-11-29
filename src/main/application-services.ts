@@ -270,6 +270,7 @@ import { createPageData, type PageData, PageUsesStore } from "./fork-page-data";
 import { ForkPhoneVideo, forkPhoneVideo } from "./fork-phone-video";
 import { createSavedApps, type SavedApps } from "./fork-saved-apps";
 import { createForkSectionDefaults } from "./fork-section-defaults";
+import { forkAboveAppsWindowKind, TEST_INSTANCE_ABOVE_APPS_ENV } from "./fork-test-instance-overlays";
 import { githubAppConfig } from "./github-connector-config";
 import { GitHubConnectorService } from "./github-connector-service";
 import { GitHubConnectorStore } from "./github-connector-store";
@@ -1072,7 +1073,16 @@ export async function createApplicationServices({
   const openLink = (url: string) => runCauseEffect(externalLinks.open(url));
   let criticalActionTargets: { agents: AgentService; host: HostService; remoteServers: RemoteServerManager } | null =
     null;
-  const windowKind = aboveAppsWindowKind(Boolean(hostedServer || serverModeEnvironment || localServerChild));
+  // Fork (docs/fork/FEATURES.md, "Test instances draw no screen overlays"): a test copy draws no dock or island.
+  const windowKind = forkAboveAppsWindowKind(
+    aboveAppsWindowKind(Boolean(hostedServer || serverModeEnvironment || localServerChild)),
+    { packaged: app.isPackaged, environment: process.env },
+  );
+  if (windowKind === null && !app.isPackaged) {
+    logger.info(
+      `This test instance shows no agent dock or Dynamic Island. ${TEST_INSTANCE_ABOVE_APPS_ENV}=1 shows them.`,
+    );
+  }
   const language = new LanguageService({
     path: join(app.getPath("userData"), LANGUAGE_PREFERENCE_FILE),
     systemLocale: app.getLocale(),

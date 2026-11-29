@@ -29,6 +29,9 @@ const logger = createOpenBotLogger("agent-dock-window");
 
 const AGENT_DOCK_WINDOW_SIZE = { width: 502, height: 640 } as const;
 
+/** Longer than any animated fit of the dock window (macOS takes about 0.2 s per 150 points). */
+const DOCK_FIT_ANIMATION_GUARD_MS = 1_500;
+
 const DOCK_REOPEN_MAX = 3;
 const DOCK_REOPEN_WINDOW_MS = 60_000;
 
@@ -65,6 +68,9 @@ interface DockWindow {
   reportedExtent?: AgentDockExtent | null;
   interactive?: boolean;
   keyboard?: boolean;
+  /** The bounds last asked for: an animated fit reports in-between bounds until it ends. */
+  target?: Rectangle;
+  animatingUntil?: number;
 }
 
 export class AgentDockWindowController {
@@ -201,11 +207,28 @@ export class AgentDockWindowController {
   }
 
   #fit(entry: DockWindow, extent: AgentDockExtent | null): void {
+    const previous = entry.extent;
     entry.extent = extent;
     const display = this.#displayOf(entry);
     if (!display) return;
     const bounds = this.#placedBounds(entry, display);
-    if (!isDeepStrictEqual(entry.window.getBounds(), bounds)) entry.window.setBounds(bounds, false);
+    this.#place(entry, bounds, dockFitAnimates(previous, extent) && entry.window.isVisible());
+  }
+
+  /**
+   * Fork (docs/fork/FEATURES.md, "Agent dock window keeps still"): a fit from one resting size to another
+   * (a result bubble comes or goes, the dock tucks, a chat closes) is an animated macOS frame change.
+   * A plain resize of a window pinned to the right edge moves its left edge, and macOS draws the last
+   * frame at the new origin until the dock draws again: the heads showed mid-screen or vanished for a
+   * frame or more. The animated change keeps the drawn frames in step with the window (at most a few
+   * points behind). Growing to the full window for a chat, a menu or a drag stays instant: that space is
+   * needed now.
+   */
+  #place(entry: DockWindow, bounds: Rectangle, animate: boolean): void {
+    if (isDeepStrictEqual(entry.target ?? entry.window.getBounds(), bounds)) return;
+    entry.target = bounds;
+    entry.animatingUntil = animate ? Date.now() + DOCK_FIT_ANIMATION_GUARD_MS : 0;
+    entry.window.setBounds(bounds, animate);
   }
 
   #applyShape(entry: DockWindow): void {
@@ -242,8 +265,7 @@ export class AgentDockWindowController {
       const y = drag.windowY + pointerY - drag.pointerY;
       const offset = room > 0 ? Math.min(1, Math.max(0, (y - area.y) / room)) : 0.5;
       this.#offsets.set(entry.displayId, offset);
-      const bounds = this.#placedBounds(entry, display);
-      if (!isDeepStrictEqual(entry.window.getBounds(), bounds)) entry.window.setBounds(bounds, false);
+      this.#place(entry, this.#placedBounds(entry, display), false);
     }
     if (phase !== "end") return;
     this.#drag = null;
@@ -384,8 +406,7 @@ export class AgentDockWindowController {
             }
             current.displayId = display.id;
             this.#applyZoom(current);
-            const bounds = this.#placedBounds(current, display);
-            if (!isDeepStrictEqual(current.window.getBounds(), bounds)) current.window.setBounds(bounds, false);
+            this.#place(current, this.#placedBounds(current, display), false);
             if (!current.window.isVisible()) this.#show(current.window);
           }
           for (const entry of spare) this.#closeWindow(entry.window);
@@ -433,6 +454,8 @@ export class AgentDockWindowController {
           this.#release(entry);
           entry.reportedExtent = null;
           this.#fit(entry, null);
+          // The first fit of a fresh page is instant: nothing is drawn yet to keep in step.
+          entry.extent = undefined;
           sendToRenderer(window, IPC_ENDPOINTS.agentDock.presentation, this.#presentation);
         });
         window.webContents.on("render-process-gone", () => {
@@ -446,11 +469,16 @@ export class AgentDockWindowController {
         });
         window.on("move", () => {
           if (!owned()) return;
+          // An animated fit moves the window through its steps: those moves are ours.
+          if (Date.now() < (entry.animatingUntil ?? 0)) return;
           const display = this.#displayOf(entry);
           if (!display) return;
           const expected = this.#placedBounds(entry, display);
           const { x, y } = window.getBounds();
-          if (x !== expected.x || y !== expected.y) window.setBounds(expected, false);
+          if (x !== expected.x || y !== expected.y) {
+            entry.target = expected;
+            window.setBounds(expected, false);
+          }
         });
         window.on("closed", () => {
           this.#forget(window);
@@ -513,6 +541,14 @@ export class AgentDockWindowController {
       sendToRenderer(main, IPC_ENDPOINTS.agentDock.action, { type: "open-chat", serverId, seat: null });
     }
   }
+}
+
+/**
+ * Whether a fit is animated: any fit to a resting size once the window has one (a bubble comes or goes,
+ * the dock tucks, a chat closes). The first fit after a load and a grow to the full window are instant.
+ */
+export function dockFitAnimates(previous: AgentDockExtent | null | undefined, next: AgentDockExtent | null): boolean {
+  return previous !== undefined && next !== null;
 }
 
 function agentDockWindowHeight(display: Pick<Display, "workArea">, zoom: number): number {

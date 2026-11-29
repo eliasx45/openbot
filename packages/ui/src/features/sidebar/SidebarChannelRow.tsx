@@ -142,6 +142,7 @@ export function SidebarChannelRow(rowProps: { channel: ChannelSummary; waiting?:
       ]}
       style={`--sidebar-drag-y: ${dragOffset(rowProps.channel.id).y}px;`}
       data-chat-id={rowProps.waiting ? undefined : rowProps.channel.id}
+      data-sidebar-motion-id={rowProps.channel.id}
       draggable={draggable() ? "true" : "false"}
       onDragStart={(event: DragEvent & { currentTarget: HTMLElement }) => startChatDragging(event, rowProps.channel.id)}
       onDragEnd={endChatDragging}

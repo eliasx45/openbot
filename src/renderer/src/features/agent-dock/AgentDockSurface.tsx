@@ -3,6 +3,7 @@ import type {
   AgentDockAction,
   AgentDockApproval,
   AgentDockChannel,
+  AgentDockExtent,
   AgentDockPresentation,
   AgentDockSeatRef as AgentDockSeatContract,
   AgentRuntimeApproval,
@@ -30,6 +31,7 @@ import {
   AGENT_DOCK_STRIP_WIDTH,
   AgentDockEdgeStrip,
 } from "./AgentDockEdgeStrip";
+import { heldDockExtent } from "./agent-dock-extent";
 import { agentDockPort } from "./agent-dock-port";
 import { createAgentDockVoice } from "./agent-dock-voice";
 
@@ -65,6 +67,7 @@ export function AgentDockSurface() {
   let dockShape: readonly AgentDockShapeRect[] | null = null;
   let sentShape = "";
   let sentExtent = "";
+  let lastExtent: AgentDockExtent | null = null;
   let failed: { seatKey: string; text: string; clientMessageId: string } | null = null;
 
   const apply = (next: AgentDockPresentation | null) => {
@@ -131,13 +134,19 @@ export function AgentDockSurface() {
 
   function syncExtent() {
     const body = isTucked && edgeStrip ? agentDockBody()?.getBoundingClientRect() : undefined;
-    const extent =
-      dockShape === null || pointerIn || menuOpen()
+    const fitted =
+      dockShape === null || menuOpen()
         ? null
         : windowExtent(
             isTucked ? [...dockShape, tuckedStrip(body, AGENT_DOCK_STRIP_FEEL)] : dockShape,
             presentation()?.edge ?? "right",
           );
+    // Fork (docs/fork/FEATURES.md, "Agent dock window keeps still"): a pointer over the dock no longer
+    // makes the window full size. Each resize moves the window's left or top edge, and macOS shows the
+    // last frame at the new origin until the dock draws again, so the heads were drawn mid-screen for a
+    // moment each time the pointer came and went. Under the pointer the window only grows, never shrinks.
+    const extent = pointerIn ? heldDockExtent(lastExtent, fitted) : fitted;
+    lastExtent = extent;
     const key = JSON.stringify(extent);
     if (key === sentExtent) return;
     sentExtent = key;

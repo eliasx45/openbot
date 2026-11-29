@@ -1448,6 +1448,27 @@ export class AgentStore {
     }
   }, Effect.uninterruptible).bind(this);
 
+  /**
+   * Fork (docs/fork/FEATURES.md, "Sidebar previews from the chat"): fills the preview of each agent whose
+   * stored preview is empty while its chat has messages, so the sidebar does not say "No messages yet"
+   * over a chat of fifty. Chats written outside a turn (imports, restores, seeded test data) never set
+   * it. The activity time is left alone: a filled preview must not reorder the sidebar.
+   */
+  fillEmptyPreviews(latestText: (agent: Pick<AgentSummary, "id" | "threadId">) => string | null): number {
+    let filled = 0;
+    for (const agent of this.#state.agents) {
+      if (agent.preview.trim() !== "" && agent.preview !== NEW_AGENT_PREVIEW) continue;
+      const text = latestText(agent)?.trim();
+      if (!text) continue;
+      const preview = markdownPreviewSource(text, AGENT_PREVIEW_MAX_LENGTH);
+      if (!preview || preview === agent.preview) continue;
+      agent.preview = preview;
+      filled += 1;
+    }
+    if (filled > 0) this.#persist("agent.preview-updated");
+    return filled;
+  }
+
   clearPreview = Effect.fn("AgentStore.clearPreview")(function* (
     this: AgentStore,
     id: string,
