@@ -379,8 +379,20 @@ export function createScrollStore(deps: ScrollStoreDeps) {
   function currentRowsRendered(element: HTMLElement | undefined): boolean {
     const messages = untrack(timelineMessages);
     if (!element || messages.length === 0) return true;
-    const marks = element.querySelectorAll("[data-chat-search-message]");
-    const lastId = marks[marks.length - 1]?.getAttribute("data-chat-search-message");
+    // Fork (perf F3): the last marked row from the end of the list, not a query over every row of the chat.
+    let lastId: string | null | undefined;
+    for (
+      let row = deps.elements.virtualRoot()?.lastElementChild, checked = 0;
+      row && lastId === undefined && checked < LAST_MARK_ROWS;
+      row = row.previousElementSibling, checked += 1
+    ) {
+      const marks = row.querySelectorAll("[data-chat-search-message]");
+      if (marks.length > 0) lastId = marks[marks.length - 1]?.getAttribute("data-chat-search-message");
+    }
+    if (lastId === undefined) {
+      const marks = element.querySelectorAll("[data-chat-search-message]");
+      lastId = marks[marks.length - 1]?.getAttribute("data-chat-search-message");
+    }
     if (!lastId) return element.querySelector(".virtual-chat-row") !== null;
     return messages.findLastIndex((message) => message.id === lastId) !== -1;
   }
@@ -506,6 +518,9 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     jumpToLatestMessage,
   };
 }
+
+/** Fork (perf F3): how many rows from the end `currentRowsRendered` looks at before it queries the whole chat. */
+const LAST_MARK_ROWS = 6;
 
 export function withQuestionContext(
   shown: AgentMessage[],

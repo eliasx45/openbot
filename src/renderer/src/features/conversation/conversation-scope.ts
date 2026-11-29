@@ -50,6 +50,7 @@ import { followDictatedChannelReply } from "../speech/speech-replies";
 import { insideOverlay } from "../window/workspace-shortcuts";
 import { createAttachmentImportSounds } from "./attachment-import-sounds";
 import { createChangeMarkerActions } from "./change-marker-actions";
+import { onlyLastMessageChanged } from "./chat-follow-inputs";
 import { captureScrollAnchor, followAnchorScroll, type ScrollAnchor, scrollAnchorShift } from "./chat-scroll-anchor";
 import { type ChatScrollNote, chatScrollState, noteChatScroll } from "./chat-scroll-log";
 import type { ChatSearchMatch } from "./chat-search";
@@ -2139,9 +2140,28 @@ export function createConversationViewScope(props: ConversationProps) {
         unreadCount: props.unreadCount,
       };
     },
-    ({ agentId, serverId, unreadCount, loaded }) => {
+    (next, previous) => {
+      const { agentId, serverId, unreadCount, loaded } = next;
       currentUnreadCount = unreadCount;
       const conversationIdentity = `${serverId}:${agentId ?? ""}`;
+      // Fork (perf F3): a streamed delta changes only the last message (its text, status or deliveries).
+      // The resize observer already follows the latest when that changes the height, so a delta only
+      // asks for one frame of follow-up, instead of a forced layout here and two more frames each time.
+      if (
+        previous !== undefined &&
+        conversationIdentity === lastConversationIdentity &&
+        onlyLastMessageChanged(previous, next)
+      ) {
+        if (latestScrollFrame !== undefined || latestScrollSettleFrame !== undefined) return;
+        latestScrollFrame = requestAnimationFrame(() => {
+          latestScrollFrame = undefined;
+          if (!scrollElement) return;
+          if (stickToLatest) glideConversationBottom(scrollElement);
+          updateScrollFade(scrollElement);
+          updateUnreadDividerVisibility();
+        });
+        return;
+      }
       if (conversationIdentity !== lastConversationIdentity) {
         if (lastConversationIdentity !== undefined) closeChatSearch(false);
         lastConversationIdentity = conversationIdentity;

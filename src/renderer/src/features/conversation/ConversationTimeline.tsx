@@ -54,7 +54,7 @@ import { VoicePlayer } from "@openbot/ui/features/conversation/VoicePlayer";
 import { teamMemberName } from "@openbot/ui/features/team/TeamPersonAvatar";
 import { NearPaymentRecordCard } from "@openbot/ui/features/vault/NearPaymentRecordCard";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, For, Loading, onSettled, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Loading, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { useShowAgentSteps } from "../../agent-steps-preference";
 import { planItems, planTitle, replacedPlanIds } from "../../app-message-projection";
 import { useChatBubbleStyle } from "../../chat-bubble-style-preference";
@@ -700,6 +700,11 @@ export function ConversationTimeline() {
   };
   const virtualMessageRows = createMemo(() => messageVirtualizer.getVirtualItems());
   let timelineScrollElement: HTMLDivElement | undefined;
+  // Fork (perf F3): one frame for the scroll handler's layout reads, however many scroll events came.
+  let scrollFollowUpFrame: number | undefined;
+  onCleanup(() => {
+    if (scrollFollowUpFrame !== undefined) cancelAnimationFrame(scrollFollowUpFrame);
+  });
   const subagentDock = createSubagentDock({
     rows: () => (channel ? timelineMessages() : withLiveWorkCards(timelineMessages(), props.liveCards)),
     drawnRows: virtualMessageRows,
@@ -900,11 +905,16 @@ export function ConversationTimeline() {
         }}
         onScroll={(event) => {
           const element = event.currentTarget;
+          // The reader's intent is read now; the rest (fades, the NEW line, the reply return) once a frame.
           followReaderScroll(element);
-          updateScrollFade(element);
-          updateUnreadDividerVisibility();
-          replyJump.updateReturnVisibility();
-          subagentDock.update();
+          if (scrollFollowUpFrame !== undefined) return;
+          scrollFollowUpFrame = requestAnimationFrame(() => {
+            scrollFollowUpFrame = undefined;
+            updateScrollFade(element);
+            updateUnreadDividerVisibility();
+            replyJump.updateReturnVisibility();
+            subagentDock.update();
+          });
         }}
       >
         <ChatScrollRail {...rail.props} />

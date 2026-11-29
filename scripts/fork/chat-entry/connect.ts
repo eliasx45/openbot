@@ -81,7 +81,10 @@ export async function agentName(page: Page, agentId: string): Promise<string> {
 
 export async function openAgent(page: Page, agentId: string): Promise<void> {
   const name = await agentName(page, agentId);
-  await agentRow(page, name).click({ force: true, timeout: 60_000 });
+  // A click in the page: the sidebar reorders while agents stream, so a pointer click can land on the next row.
+  await page.evaluate(
+    `[...document.querySelectorAll(".sidebar-agent-item")].find((row) => [...row.querySelectorAll("*")].some((node) => node.childElementCount === 0 && node.textContent === ${JSON.stringify(name)}))?.querySelector("button")?.click()`,
+  );
   await page.locator('main[aria-label="Conversation"] .conversation-scroll').waitFor();
   await page
     .locator('main[aria-label="Conversation"] header')

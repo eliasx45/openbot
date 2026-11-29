@@ -219,6 +219,7 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
       relayout = true;
       if (!element) return;
       let inset: number | undefined;
+      let scrolledTo: number | undefined;
 
       let nearBox: DOMRect | undefined;
 
@@ -261,12 +262,16 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
         }
         if (!geometry) return;
         const { starts, ends, lastScroll, height } = geometry;
-        const reading = element.scrollTop + height * (element.scrollTop / Math.max(1, lastScroll));
+        // Fork (perf F3): the scroll position read in the scroll event, where layout is still clean. Read here,
+        // in the frame, it forced the layout of every row the virtualizer had just drawn.
+        const scrollTop = scrolledTo ?? element.scrollTop;
+        scrolledTo = undefined;
+        const reading = scrollTop + height * (scrollTop / Math.max(1, lastScroll));
         const openedIndex =
           opened === undefined ? -1 : untrack(props.sections).findIndex((section) => section.key === opened);
         const target =
           openedIndex >= 0
-            ? Math.min(Math.max(element.scrollTop, starts[openedIndex] ?? 0), ends[openedIndex] ?? reading)
+            ? Math.min(Math.max(scrollTop, starts[openedIndex] ?? 0), ends[openedIndex] ?? reading)
             : reading;
         let position = target;
         if (jump) {
@@ -297,6 +302,11 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
         if (opened !== undefined && !held() && !nav?.contains(document.activeElement)) opened = undefined;
         schedule(false);
       };
+      // In the capture phase on the document: before the chat's own scroll listeners, which draw new rows.
+      const noteScroll = (event: Event) => {
+        if (event.target === element) scrolledTo = element.scrollTop;
+      };
+      element.ownerDocument.addEventListener("scroll", noteScroll, { capture: true, passive: true });
       const onPointerMove = (event: PointerEvent) => {
         if (event.pointerType === "touch" || !nav) return;
         nearBox ??= nav.getBoundingClientRect();
@@ -326,6 +336,7 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
 
       return () => {
         element.removeEventListener("scroll", onScroll);
+        element.ownerDocument.removeEventListener("scroll", noteScroll, { capture: true });
         element.removeEventListener("wheel", onInput);
         element.removeEventListener("touchmove", onInput);
         element.removeEventListener("keydown", onKey);
