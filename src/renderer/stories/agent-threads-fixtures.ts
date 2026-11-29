@@ -253,3 +253,104 @@ export const UNREAD_OPTIONS: MockOpenBotOptions = {
   },
   taskUnread: { pricing: 1, competitors: 1, "pricing-orphan": 2 },
 };
+
+// Fork (docs/fork/FEATURES.md, thread-bugs B1, B2): a Gemini-like side thread that started 5 background
+// subagents; its replies became progress notes at the agent's next step, as Antigravity's do.
+const GOAL_TURN = "turn-goal";
+const GOAL = thread("goal", "@[goal] Analyze the stream and both repos", "2026-08-19T10:10:00.000Z", {
+  state: "running",
+  outcome: null,
+  activeTurnId: GOAL_TURN,
+  progress: "Reviewing the other agent's response…",
+});
+
+function goalSubagent(index: number, title: string) {
+  return {
+    id: `goal-subagent-${index}`,
+    title,
+    agentType: "self",
+    prompt: `You are subagent ${index} of 5.`,
+    status: "running" as const,
+    startedAt: new Date(Date.now() - (5 - index) * 37_000 - 60_000).toISOString(),
+    endedAt: null,
+    steps: [],
+    error: null,
+  };
+}
+
+function goalNote(suffix: string, text: string, createdAt: string): ConversationMessage {
+  return {
+    id: `${GOAL_TURN}:${suffix}`,
+    turnId: GOAL_TURN,
+    author: "assistant",
+    source: "assistant",
+    text,
+    createdAt,
+    status: "completed",
+    itemType: "commentary",
+  };
+}
+
+export const THREAD_SUBAGENT_OPTIONS: MockOpenBotOptions = {
+  ...THREAD_OPTIONS,
+  tasks: { [AGENT_ID]: [GOAL, ...THREADS] },
+  taskConversations: {
+    ...THREAD_OPTIONS.taskConversations,
+    goal: snapshot(GOAL, [
+      {
+        ...message(
+          GOAL_TURN,
+          "user",
+          "Analyze the stream and both repos deeply. Use 5 subagents.",
+          "2026-08-19T10:00:00.000Z",
+        ),
+        turnId: GOAL_TURN,
+      },
+      goalNote("thought", "Evaluating the stream and the two repositories.", "2026-08-19T10:00:30.000Z"),
+      goalNote(
+        "assistant",
+        "Got it — I'll analyze the stream and both repos, then bring back 20 concrete ideas (ETA ~3–5 min).",
+        "2026-08-19T10:01:00.000Z",
+      ),
+      {
+        id: `${GOAL_TURN}:subagents`,
+        turnId: GOAL_TURN,
+        author: "assistant",
+        source: "assistant",
+        text: "- YouTube Stream Analyst\n- Factory Repo Analyst\n- Archon Engine Analyst\n- Stack Auditor\n- Comparative & Leverage Scout",
+        createdAt: "2026-08-19T10:01:30.000Z",
+        status: "streaming",
+        itemType: "subagents",
+        subagents: [
+          goalSubagent(1, "YouTube Stream Analyst"),
+          goalSubagent(2, "Factory Repo Analyst"),
+          goalSubagent(3, "Archon Engine Analyst"),
+          goalSubagent(4, "Stack Auditor"),
+          goalSubagent(5, "Comparative & Leverage Scout"),
+        ],
+      },
+      goalNote("thought:1", "Subagents deployed in parallel.", "2026-08-19T10:01:45.000Z"),
+      goalNote(
+        "assistant:2",
+        "Waiting for all 5 subagents to report back with their deep dives.",
+        "2026-08-19T10:01:46.000Z",
+      ),
+      {
+        ...message(
+          "goal-steer",
+          "user",
+          "also include this repo — and are your subagents working right now?",
+          "2026-08-19T10:05:00.000Z",
+        ),
+        turnId: GOAL_TURN,
+        steered: true,
+      },
+      goalNote("thought:9", "Checking the running subagents.", "2026-08-19T10:05:10.000Z"),
+      goalNote(
+        "assistant:12",
+        "Yes — all 5 subagents are actively running right now (engine code, stream transcript, factory repo, stack audit, comparison). I'll fold the new repo into the ideas.",
+        "2026-08-19T10:05:40.000Z",
+      ),
+    ]),
+  },
+};

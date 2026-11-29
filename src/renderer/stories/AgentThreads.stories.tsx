@@ -2,7 +2,14 @@ import { LOCAL_SERVER_ID } from "@openbot/contracts/ipc";
 import { onSettled } from "solid-js";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import type { MockOpenBotOptions } from "../src/preview/mock-openbot";
-import { AGENT_ID, TABS_KEY, THREAD_OPTIONS, THREAD_QUEUE_OPTIONS, UNREAD_OPTIONS } from "./agent-threads-fixtures";
+import {
+  AGENT_ID,
+  TABS_KEY,
+  THREAD_OPTIONS,
+  THREAD_QUEUE_OPTIONS,
+  THREAD_SUBAGENT_OPTIONS,
+  UNREAD_OPTIONS,
+} from "./agent-threads-fixtures";
 import { createAppDom, openChat, PrototypeApp } from "./prototype-support";
 import "./agent-threads-story.css";
 
@@ -49,6 +56,12 @@ export const UnreadThreads: Story = {
 
 export const SideThread: Story = {
   render: () => <AgentThreadsApp open={["pricing", "competitors"]} active="pricing" />,
+};
+
+// Fork (docs/fork/FEATURES.md, thread-bugs B1, B2): a side thread's own subagents and a reply that became
+// a progress note.
+export const SideThreadSubagents: Story = {
+  render: () => <AgentThreadsApp open={["goal", "pricing"]} active="goal" options={THREAD_SUBAGENT_OPTIONS} />,
 };
 
 export const ThreadWithQueue: Story = {
