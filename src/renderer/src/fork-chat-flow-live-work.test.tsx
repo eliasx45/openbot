@@ -93,7 +93,7 @@ describe("the live work bar", () => {
       const more = await screen.findByRole("button", { name: "More subagents: 3" });
       expect(more.textContent).toBe("+3");
       // The pills that do not fit are out of the line and hidden from assistive technology.
-      await waitFor(() => expect(screen.getAllByRole("button", { name: /^Task \d/u })).toHaveLength(2));
+      await waitFor(() => expect(screen.getAllByRole("button", { name: /Task \d/u })).toHaveLength(2));
       expect(screen.queryByRole("list")).toBeNull();
       fireEvent.click(more);
       expect((await screen.findAllByRole("list")).length).toBeGreaterThan(0);
