@@ -491,7 +491,11 @@ function RailLogo(props: { variant: AppLogoVariant; href: string | undefined }) 
 
 export function PageRail(props: PageRailProps) {
   const { t } = useText();
-  const usageRows = createMemo(() => props.usageRows.filter((row) => row.reportsUsage && row.windows.length > 0));
+  // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): a stale row (its read failed) stays,
+  // with its last known windows or an "Offline" note, so an account never drops out on a network error.
+  const usageRows = createMemo(() =>
+    props.usageRows.filter((row) => row.reportsUsage && (row.windows.length > 0 || row.stale)),
+  );
   const pages = createMemo((): RailPage[] => {
     const list: RailPage[] = [];
     const { onWorkflows, onTasks, onSchedule } = props;

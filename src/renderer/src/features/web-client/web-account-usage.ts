@@ -1,4 +1,10 @@
-import { type AccountUsage, type AgentStatus, keepUsageCredits, withReadCredits } from "@openbot/contracts/ipc";
+import {
+  type AccountUsage,
+  type AgentStatus,
+  keepLastKnownUsage,
+  keepUsageCredits,
+  withReadCredits,
+} from "@openbot/contracts/ipc";
 import type { TextValue } from "@openbot/ui/text";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import type { WebWorkspace } from "./web-client-context";
@@ -43,13 +49,21 @@ export function createWebAccountUsage(options: {
       Boolean(current.providers?.some((item) => item.state === "checking" || item.connectionState === "connecting"))
     );
   });
-  createEffect(usageHostId, () => {
-    reset();
+  // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): losing the connection to the host keeps
+  // its readings, marked stale; only another host starts a new list.
+  let readHostId: string | null = null;
+  createEffect(usageHostId, (hostId) => {
+    if (hostId === null) {
+      markStale();
+      return;
+    }
+    if (readHostId !== null && hostId !== readHostId) reset();
+    readHostId = hostId;
   });
   createEffect(
-    () => usageReady() || providersLoading(),
+    () => usageReady() || providersLoading() || workspace.state.status !== "online",
     (refreshFollows) => {
-      if (!refreshFollows) reset();
+      if (!refreshFollows) markStale();
     },
   );
   const hasReading = createMemo(() => (accountUsage()?.limits.length ?? 0) > 0);
@@ -61,16 +75,22 @@ export function createWebAccountUsage(options: {
   );
   onCleanup(
     workspace.onHostEvent((event) => {
-      if (event.type === "usage-changed" && untrack(usageTargetKey)) {
+      if (event.type === "usage-changed" && untrack(usageTargetKey) && event.usage.limits.length > 0) {
         usageGeneration += 1;
-        setAccountUsage((current) => ({
-          limits: event.usage.limits.map((limit) =>
+        // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): a push names only the accounts it
+        // read; the others keep their readings instead of dropping out of the list.
+        setAccountUsage((current) => {
+          const pushed = event.usage.limits.map((limit) =>
             keepUsageCredits(
               current?.limits.find((kept) => kept.id === limit.id && kept.accountId === limit.accountId),
               limit,
             ),
-          ),
-        }));
+          );
+          const others = (current?.limits ?? []).filter(
+            (kept) => !pushed.some((limit) => limit.id === kept.id && limit.accountId === kept.accountId),
+          );
+          return { limits: [...pushed, ...others] };
+        });
       }
       if (event.type === "usage-credits-changed" && untrack(usageTargetKey)) void refreshUsage().catch(() => undefined);
     }),
@@ -82,7 +102,7 @@ export function createWebAccountUsage(options: {
     const resets = usageResets;
     const read = ++usageReads;
     const usage = await readUsage();
-    if (generation === usageGeneration) setAccountUsage(usage);
+    if (generation === usageGeneration) setAccountUsage((current) => keepLastKnownUsage(current, usage));
     else if (resets === usageResets && read === usageReads)
       setAccountUsage((current) =>
         current
@@ -97,6 +117,14 @@ export function createWebAccountUsage(options: {
           : current,
       );
     return usage;
+  }
+  function markStale(): void {
+    usageGeneration += 1;
+    setAccountUsage((current) =>
+      current?.limits.some((limit) => limit.stale !== true)
+        ? { limits: current.limits.map((limit) => (limit.stale === true ? limit : { ...limit, stale: true })) }
+        : current,
+    );
   }
   function reset(): void {
     usageGeneration += 1;

@@ -43,11 +43,40 @@ export interface AccountUsageProviderRow {
   ringWindows: AccountUsageWindowRow[];
   reportsUsage: boolean;
   sharedQuotaWith: AgentProviderId | null;
+  /** Fork: the last read failed (offline, timed out); `windows` are the last known ones, if any. */
+  stale: boolean;
+  /** Fork: when the shown reading was taken, in ms since 1970. */
+  readAt: number | null;
+}
+
+type UsageProviderStatus = {
+  id: string;
+  state: string;
+  off?: boolean | undefined;
+  apiKeyInUse?: boolean | undefined;
+  accounts?: readonly ProviderAccountStatus[] | undefined;
+};
+
+/**
+ * Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): a stale limit (its read failed) stays listed
+ * until its account is really gone: removed, signed out, or its provider turned off or signed out. A network
+ * error, timeout or offline state never removes it.
+ */
+function accountGone(limit: AccountUsageLimit, providers: readonly UsageProviderStatus[] | undefined): boolean {
+  const provider = providers?.find((candidate) => candidate.id === limit.id);
+  if (!provider) return false;
+  if (provider.off || provider.state === "sign-in-required" || provider.state === "not-installed") return true;
+  const accountId = limit.accountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
+  if (accountId === DEFAULT_PROVIDER_ACCOUNT_ID && provider.apiKeyInUse) return true;
+  if (!provider.accounts) return false;
+  const account = provider.accounts.find((candidate) => candidate.id === accountId);
+  if (!account) return accountId !== DEFAULT_PROVIDER_ACCOUNT_ID;
+  return account.state === "signed-out";
 }
 
 export function accountUsageProviderRows(
   usage: AccountUsage | null,
-  providers?: ReadonlyArray<{ id: string; state: string; accounts?: readonly ProviderAccountStatus[] | undefined }>,
+  providers?: readonly UsageProviderStatus[],
   text: UsageText = currentText(),
 ): AccountUsageProviderRow[] {
   const accountsOf = (provider: AgentProviderId) => {
@@ -56,7 +85,7 @@ export function accountUsageProviderRows(
   };
   const rows = new Map<string, AccountUsageProviderRow>();
   for (const limit of usage?.limits ?? []) {
-    if (!isAgentProvider(limit.id)) continue;
+    if (!isAgentProvider(limit.id) || (limit.stale === true && accountGone(limit, providers))) continue;
     const accountId = limit.accountId ?? null;
     rows.set(usageRowKey(limit.id, accountId), usageRow(limit.id, accountId, accountsOf(limit.id), limit, text));
   }
@@ -168,6 +197,8 @@ function usageRow(
     ringWindows,
     reportsUsage: agentProviderDescriptor(provider).reportsUsage,
     sharedQuotaWith: limit?.sharedQuotaWith ?? null,
+    stale: limit?.stale === true,
+    readAt: limit?.readAt ?? null,
   };
 }
 
@@ -228,6 +259,7 @@ export function accountUsageRowLabel(
 ): string {
   const { t } = text;
   if (!row.reportsUsage) return t("account.usage.row.notReported", { name: row.name });
+  if (row.stale && row.windows.length === 0) return t("account.usage.row.offline", { name: row.name });
   if (row.remainingPercent === null)
     return t(loading ? "account.usage.row.loading" : "account.usage.row.unavailable", { name: row.name });
   const parts = [row.name];
@@ -235,5 +267,22 @@ export function accountUsageRowLabel(
     parts.push(t("account.usage.row.windowUsed", { window: window.label, percent: 100 - window.remainingPercent }));
     if (window.resetsAtLabel) parts.push(t("account.usage.row.resets", { time: window.resetsAtLabel }));
   }
+  if (row.stale) parts.push(accountUsageStaleLabel(row, Date.now(), text));
   return parts.join(", ");
+}
+
+/** Fork: the quiet note of a stale row, "Offline · updated 12m ago". */
+export function accountUsageStaleLabel(
+  row: Pick<AccountUsageProviderRow, "readAt">,
+  nowMs: number,
+  text: UsageText = currentText(),
+): string {
+  const { t } = text;
+  if (row.readAt === null) return t("account.usage.offline");
+  const minutes = Math.max(0, Math.floor((nowMs - row.readAt) / 60_000));
+  if (minutes < 1) return t("account.usage.offlineUpdatedNow");
+  if (minutes < 60) return t("account.usage.offlineUpdatedMinutes", { minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t("account.usage.offlineUpdatedHours", { hours });
+  return t("account.usage.offlineUpdatedDays", { days: Math.floor(hours / 24) });
 }

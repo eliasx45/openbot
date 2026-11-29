@@ -1,9 +1,10 @@
-import type {
-  AccountUsage,
-  AccountUsageLimit,
-  AgentStatus,
-  ClientAgentSummary,
-  HostProviderAccounts,
+import {
+  type AccountUsage,
+  type AccountUsageLimit,
+  type AgentStatus,
+  type ClientAgentSummary,
+  type HostProviderAccounts,
+  keepLastKnownUsage,
 } from "@openbot/contracts/ipc";
 import type { AgentProfile } from "@openbot/ui/data";
 import { type Accessor, createEffect, createSignal, onCleanup, untrack } from "solid-js";
@@ -106,7 +107,9 @@ export function createHostAccounts(source: HostAccountsSource) {
     if (!serverId) return;
     const request = ++usageGeneration;
     const usage = await source.usage(serverId);
-    if (isCurrent() && request === usageGeneration && serverId === untrack(source.serverId)) setLimits(usage.limits);
+    // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): keep accounts the read left out.
+    if (isCurrent() && request === usageGeneration && serverId === untrack(source.serverId))
+      setLimits((previous) => keepLastKnownUsage({ limits: previous }, usage).limits);
   }
 
   function schedule(): void {

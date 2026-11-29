@@ -4,6 +4,7 @@ import { statSync } from "node:fs";
 import { basename } from "node:path";
 import type {
   AccountUsage,
+  AccountUsageLimit,
   AgentEvent,
   AgentModelId,
   AgentModelOption,
@@ -992,8 +993,15 @@ export class ProviderRuntime implements ProviderPort {
         .sort((left, right) => agentProviderDescriptor(left).pickerOrder - agentProviderDescriptor(right).pickerOrder);
       const collected = new Map<string, AccountUsage["limits"][number]>();
       const logFailure = (provider: AgentProvider) => this.#logUsageFailure(provider);
-      const keptReading = (provider: AgentProvider) =>
-        this.#usageUnreported.has(provider) ? null : (this.#lastUsage.get(provider) ?? null);
+      const keptReading = (provider: AgentProvider): AccountUsageLimit | null => {
+        if (this.#usageUnreported.has(provider)) return null;
+        const kept = this.#lastUsage.get(provider);
+        const gate = this.#usageGate(provider);
+        // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): after a failed read the kept
+        // reading is the last known one; with none yet, an offline placeholder keeps the account listed.
+        if (kept) return gate.failing ? { ...kept, stale: true } : kept;
+        return gate.offline ? { id: provider, primary: null, secondary: null, stale: true } : null;
+      };
       const readOwn = (provider: AgentProvider) =>
         Effect.gen({ self: this }, function* () {
           let usage: AccountUsage;
@@ -1146,11 +1154,17 @@ export class ProviderRuntime implements ProviderPort {
       !agentProviderDescriptor(provider).reportsUsage
     )
       return Effect.succeed([]);
-    return this.#providerAccounts.usage(provider, defaultUsageModel(provider)).pipe(
+    const accounts = this.#providerAccounts;
+    return accounts.usage(provider, defaultUsageModel(provider)).pipe(
       Effect.timeoutOrElse({
         duration: ACCOUNT_USAGE_READ_TIMEOUT_MS,
         orElse: () => Effect.fail(new ProviderOperationFailed({ cause: new Error("Usage read timed out.") })),
       }),
+      // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): a provider read that ran out of
+      // time keeps every account's last known reading instead of dropping them all.
+      Effect.catch((error: ProviderOperationFailed | ProviderAccountFailed) =>
+        Effect.fail(error).pipe(this.#logUsageFailure(provider), Effect.as(accounts.lastKnownUsage(provider))),
+      ),
     );
   }
 
@@ -1290,7 +1304,7 @@ export class ProviderRuntime implements ProviderPort {
     const limit = usage.limits[0];
     if (!limit || (!limit.primary && !limit.secondary)) return;
     this.#usageUnreported.delete(provider);
-    this.#lastUsage.set(provider, { ...limit, id: provider });
+    this.#lastUsage.set(provider, { ...limit, id: provider, readAt: Date.now() });
   }
 
   #forgetUsage(provider: AgentProvider): void {
@@ -2805,6 +2819,7 @@ export class ProviderRuntime implements ProviderPort {
     const limit = {
       ...kept,
       id: provider,
+      readAt: Date.now(),
       primary: pushed.primary ?? kept?.primary ?? null,
       secondary: pushed.secondary ?? kept?.secondary ?? null,
       ...(pushed.creditsAvailable === undefined ? {} : { creditsAvailable: pushed.creditsAvailable }),

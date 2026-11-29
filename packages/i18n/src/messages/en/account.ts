@@ -22,6 +22,13 @@ export const messages = defineMessages("account", {
   "account.usage.row.unavailable": "{name}, unavailable",
   "account.usage.row.notReported": "{name}, usage not reported",
   "account.usage.row.loading": "{name}, loading",
+  // Fork: a usage row whose read failed keeps its last reading with this quiet note.
+  "account.usage.offline": "Offline",
+  "account.usage.offlineUpdatedNow": "Offline · updated just now",
+  "account.usage.offlineUpdatedMinutes": "Offline · updated {minutes}m ago",
+  "account.usage.offlineUpdatedHours": "Offline · updated {hours}h ago",
+  "account.usage.offlineUpdatedDays": "Offline · updated {days}d ago",
+  "account.usage.row.offline": "{name}, offline",
   // Fork: the usage cards and the rail show what is used, as Claude does.
   "account.usage.row.windowUsed": "{window} {percent}% used",
   "account.usage.row.resets": "resets {time}",

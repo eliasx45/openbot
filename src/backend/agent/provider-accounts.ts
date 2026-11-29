@@ -44,6 +44,8 @@ import { UsageReadGate } from "./usage-read-gate";
 const logger = createOpenBotLogger("provider-accounts");
 
 const ACCOUNT_CHECK_TTL_MS = 5 * 60_000;
+// Fork: one account's usage read; below the 30 s deadline of the whole provider read.
+const ACCOUNT_USAGE_READ_TIMEOUT_MS = 25_000;
 
 export class ProviderAccountFailed extends Schema.TaggedError<ProviderAccountFailed>()("ProviderAccountFailed", {
   cause: Schema.Defect(),
@@ -672,42 +674,80 @@ export class ProviderAccounts {
     provider: AgentProviderId,
     model: string | undefined,
   ) {
-    const limits: AccountUsageLimit[] = [];
-    if (!this.#support(provider)) return limits;
-    for (const account of this.#store.list(provider)) {
-      if (isKeyAccount(account)) continue;
-      const kept = () => this.#usage.get(account.id)?.limit ?? null;
-      const state = this.#states.get(account.id)?.state;
-      if (state === "checking" || state === "error") {
-        const reading = kept();
-        if (reading && !usageWindowResetSince(reading, 0)) limits.push(reading);
-        continue;
-      }
-      if (state !== "connected") continue;
-      const limit = yield* this.#usageGate(account.id)
-        .run({
-          read: this.#readUsage(account, model),
-          kept,
-          stale: (readAt) => {
-            const reading = kept();
-            return reading !== null && usageWindowResetSince(reading, readAt);
-          },
-        })
-        .pipe(
-          Effect.catch((error) =>
-            Effect.sync(() => {
-              logger.warn("Could not read provider account usage.", {
-                provider,
-                message: this.#message(provider, error),
-              });
-              return kept();
-            }),
-          ),
-        );
-      if (limit) limits.push(limit);
-    }
-    return limits;
+    const none: AccountUsageLimit[] = [];
+    if (!this.#support(provider)) return none;
+    // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): every account is read on its own, at
+    // the same time and with its own deadline, so one slow or offline account no longer runs the whole
+    // provider out of time; an account whose read fails keeps its last known reading, marked stale.
+    const limits = yield* Effect.forEach(
+      this.#store.list(provider).filter((account) => !isKeyAccount(account)),
+      (account) => this.#accountUsage(account, model),
+      { concurrency: "unbounded" },
+    );
+    return limits.filter((limit): limit is AccountUsageLimit => limit !== null);
   }).bind(this);
+
+  /** Fork: the last known readings of a provider's accounts, marked stale, for when the whole read timed out. */
+  lastKnownUsage(provider: AgentProviderId): AccountUsageLimit[] {
+    if (!this.#support(provider)) return [];
+    return this.#store.list(provider).flatMap((account) => {
+      const state = this.#states.get(account.id)?.state;
+      if (isKeyAccount(account) || (state !== "connected" && state !== "checking" && state !== "error")) return [];
+      const reading = this.#usage.get(account.id)?.limit;
+      return reading ? [{ ...reading, stale: true }] : [];
+    });
+  }
+
+  #accountUsage(account: StoredProviderAccount, model: string | undefined): Effect.Effect<AccountUsageLimit | null> {
+    const gate = this.#usageGate(account.id);
+    const reading = () => this.#usage.get(account.id)?.limit ?? null;
+    const lastKnown = (): AccountUsageLimit | null => {
+      const kept = reading();
+      if (kept) return gate.failing ? { ...kept, stale: true } : kept;
+      return gate.offline
+        ? { id: account.provider, accountId: account.id, primary: null, secondary: null, stale: true }
+        : null;
+    };
+    const state = this.#states.get(account.id)?.state;
+    if (state === "checking") return Effect.sync(lastKnown);
+    if (state === "error")
+      return Effect.sync(() => {
+        const kept = reading();
+        return kept ? { ...kept, stale: true } : null;
+      });
+    if (state !== "connected") return Effect.succeed(null);
+    return gate
+      .run({
+        read: this.#readUsage(account, model).pipe(
+          Effect.timeoutOrElse({
+            duration: ACCOUNT_USAGE_READ_TIMEOUT_MS,
+            orElse: () => Effect.fail(accountFailure("Usage read timed out.")),
+          }),
+        ),
+        kept: lastKnown,
+        stale: (readAt) => {
+          const kept = reading();
+          return kept !== null && usageWindowResetSince(kept, readAt);
+        },
+      })
+      .pipe(
+        // A read that worked but brought no windows keeps the last known reading.
+        Effect.map((limit) => {
+          if (limit) return limit;
+          const kept = reading();
+          return kept ? { ...kept, stale: true } : null;
+        }),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            logger.warn("Could not read provider account usage.", {
+              provider: account.provider,
+              message: this.#message(account.provider, error),
+            });
+            return lastKnown();
+          }),
+        ),
+      );
+  }
 
   readonly usageFor = Effect.fn("ProviderAccounts.usageFor")(function* (
     this: ProviderAccounts,
@@ -877,7 +917,7 @@ export class ProviderAccounts {
     return Effect.sync(() => {
       const first = usage.limits[0];
       if (!first || (!first.primary && !first.secondary)) return null;
-      const limit = { ...first, id: account.provider, accountId: account.id };
+      const limit = { ...first, id: account.provider, accountId: account.id, readAt: Date.now() };
       this.#usage.set(account.id, { limit, resetCredits: this.#host.resetCredits(client) });
       this.#usageGate(account.id).succeeded();
       return limit;

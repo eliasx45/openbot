@@ -3213,6 +3213,18 @@ textarea {
   white-space: nowrap;
 }
 
+/* Fork: a usage row whose read failed keeps its last reading, dimmed, with a quiet "Offline · updated 12m ago". */
+.account-usage-provider > .account-usage-provider-stale {
+  grid-column: 2 / -1;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  line-height: var(--openbot-leading-sm);
+}
+
+.account-usage-provider[data-stale] .account-usage-windows {
+  opacity: 0.6;
+}
+
 .account-usage-provider-remaining {
   grid-column: 4 / -1;
   justify-self: end;

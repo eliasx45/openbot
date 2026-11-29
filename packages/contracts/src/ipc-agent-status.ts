@@ -241,6 +241,10 @@ export interface AccountUsageLimit {
   groups?: AccountUsageGroup[];
   sharedQuotaWith?: AgentProviderId;
   creditsAvailable?: boolean;
+  /** Fork: when this reading was taken, in ms since 1970. */
+  readAt?: number;
+  /** Fork: the last read failed (offline, timed out), so this is the last known reading, or none yet. */
+  stale?: boolean;
 }
 
 export interface AccountUsage {
@@ -264,9 +268,48 @@ export function isAccountUsage(value: unknown): value is AccountUsage {
             limit.groups.length <= MAX_USAGE_GROUPS &&
             limit.groups.every(isAccountUsageGroup))) &&
         (limit.sharedQuotaWith === undefined || isAgentProvider(limit.sharedQuotaWith)) &&
-        (limit.creditsAvailable === undefined || typeof limit.creditsAvailable === "boolean"),
+        (limit.creditsAvailable === undefined || typeof limit.creditsAvailable === "boolean") &&
+        (limit.readAt === undefined || isFiniteNumber(limit.readAt)) &&
+        (limit.stale === undefined || typeof limit.stale === "boolean"),
     )
   );
+}
+
+function usageLimitKey(limit: Pick<AccountUsageLimit, "id" | "accountId">): string {
+  return `${limit.id}\u0000${limit.accountId ?? ""}`;
+}
+
+/** Fork: true when a limit carries at least one usage window. */
+export function usageLimitHasReading(limit: AccountUsageLimit): boolean {
+  return Boolean(
+    limit.primary ||
+      limit.secondary ||
+      limit.tertiary ||
+      limit.groups?.some((group) => group.primary || group.secondary),
+  );
+}
+
+/**
+ * Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): a new usage reading never makes an account
+ * vanish. A limit the new reading lacks stays as its last known reading, marked stale; a stale placeholder
+ * without windows takes the last known windows. Only a real sign-out or removal drops it: the usage list leaves
+ * out stale limits of accounts that are gone (`accountUsageProviderRows`).
+ */
+export function keepLastKnownUsage(previous: AccountUsage | null | undefined, next: AccountUsage): AccountUsage {
+  const before = new Map((previous?.limits ?? []).map((limit) => [usageLimitKey(limit), limit]));
+  const limits = next.limits.map((limit) => {
+    if (limit.stale !== true || usageLimitHasReading(limit)) return limit;
+    const known = before.get(usageLimitKey(limit));
+    return known && usageLimitHasReading(known) ? { ...known, ...pickCredits(limit), stale: true } : limit;
+  });
+  const seen = new Set(next.limits.map(usageLimitKey));
+  for (const [key, limit] of before)
+    if (!seen.has(key)) limits.push(limit.stale === true ? limit : { ...limit, stale: true });
+  return { limits };
+}
+
+function pickCredits(limit: AccountUsageLimit): Partial<AccountUsageLimit> {
+  return limit.creditsAvailable === undefined ? {} : { creditsAvailable: limit.creditsAvailable };
 }
 
 export interface UsageCredits {

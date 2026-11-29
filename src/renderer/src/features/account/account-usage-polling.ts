@@ -6,7 +6,7 @@ import { createUsageRefreshPoll } from "./usage-refresh-poll";
 
 export function useAccountUsagePolling() {
   const auth = useAuth();
-  const { agentStatus, refreshHostAccountUsage } = useAgents();
+  const { agentStatus, refreshHostAccountUsage, hostAccountLimits } = useAgents();
   const { activeServerId } = useServers();
   const usageReady = createMemo(() => {
     const status = agentStatus();
@@ -48,7 +48,8 @@ export function useAccountUsagePolling() {
   createEffect(
     () => usageReady() || providersLoading(),
     (refreshFollows) => {
-      if (!refreshFollows) untrack(auth.invalidateAccountUsage);
+      // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): keep the readings, marked stale.
+      if (!refreshFollows) untrack(auth.markAccountUsageStale);
     },
   );
 
@@ -56,9 +57,23 @@ export function useAccountUsagePolling() {
   createUsageRefreshPoll({
     target: () => (usageReady() && !(hasReading() && providersLoading()) ? usageTargetKey() : null),
     refreshAtStart: true,
-    refresh: (targetKey) => {
-      void refreshHostAccountUsage().catch(() => undefined);
-      void auth.refreshAccountUsage(targetKey).catch(() => undefined);
+    refreshWhenOnline: true,
+    // Fork: a stale or failed reading is read again with backoff (see usage-refresh-poll.ts).
+    refresh: async (targetKey) => {
+      const [host, own] = await Promise.all([
+        refreshHostAccountUsage().then(
+          () => true,
+          () => false,
+        ),
+        auth.refreshAccountUsage(targetKey).then(
+          () => true,
+          () => false,
+        ),
+      ]);
+      const stale = [...(auth.accountUsage()?.limits ?? []), ...hostAccountLimits()].some(
+        (limit) => limit.stale === true,
+      );
+      return host && own && !stale;
     },
   });
 }
