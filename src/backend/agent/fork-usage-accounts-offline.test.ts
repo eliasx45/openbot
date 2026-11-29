@@ -214,7 +214,8 @@ describe("fork: usage accounts stay listed when their read fails", () => {
     );
     later(5 * 60_000);
     const limits = await read();
-    expect(of(limits, third)).toMatchObject({ stale: true, primary: null, secondary: null });
+    // Upstream's read-failed placeholder, marked stale: an older Team client gets neither (usage-read-failed-v1).
+    expect(of(limits, third)).toMatchObject({ stale: true, readFailed: true, primary: null, secondary: null });
   });
 
   it("drops an account only when it is removed", async () => {

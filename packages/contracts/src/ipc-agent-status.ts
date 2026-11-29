@@ -302,14 +302,15 @@ export function usageLimitHasReading(limit: AccountUsageLimit): boolean {
 
 /**
  * Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): a new usage reading never makes an account
- * vanish. A limit the new reading lacks stays as its last known reading, marked stale; a stale placeholder
- * without windows takes the last known windows. Only a real sign-out or removal drops it: the usage list leaves
- * out stale limits of accounts that are gone (`accountUsageProviderRows`).
+ * vanish. A limit the new reading lacks stays as its last known reading, marked stale; a placeholder without
+ * windows (stale offline, or upstream's `readFailed`, which a host also sends over the Team API) takes the last
+ * known windows. Only a real sign-out or removal drops it: the usage list leaves out stale limits of accounts
+ * that are gone (`accountUsageProviderRows`).
  */
 export function keepLastKnownUsage(previous: AccountUsage | null | undefined, next: AccountUsage): AccountUsage {
   const before = new Map((previous?.limits ?? []).map((limit) => [usageLimitKey(limit), limit]));
   const limits = next.limits.map((limit) => {
-    if (limit.stale !== true || usageLimitHasReading(limit)) return limit;
+    if ((limit.stale !== true && limit.readFailed !== true) || usageLimitHasReading(limit)) return limit;
     const known = before.get(usageLimitKey(limit));
     return known && usageLimitHasReading(known) ? { ...known, ...pickCredits(limit), stale: true } : limit;
   });

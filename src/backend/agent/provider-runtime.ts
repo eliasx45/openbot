@@ -1052,9 +1052,10 @@ export class ProviderRuntime implements ProviderPort {
         const kept = this.#lastUsage.get(provider);
         const gate = this.#usageGate(provider);
         // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): after a failed read the kept
-        // reading is the last known one; with none yet, an offline placeholder keeps the account listed.
+        // reading is the last known one; with none yet, upstream's read-failed placeholder, marked stale when
+        // offline, keeps the account listed. An older Team client gets neither (usage-read-failed-v1).
         if (kept) return gate.failing ? { ...kept, stale: true } : kept;
-        if (gate.offline) return { id: provider, primary: null, secondary: null, stale: true };
+        if (gate.offline) return { ...readFailedLimit(provider), stale: true };
         return this.#usageReadFailed.has(provider) ? readFailedLimit(provider) : null;
       };
       const readOwn = (provider: AgentProvider) =>

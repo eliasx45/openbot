@@ -1195,7 +1195,12 @@ try {
       try {
         const results: { protocol: number; limits: number }[] = [];
         for (const protocol of [TEAM_PROTOCOL_V9, 8, TEAM_PROTOCOL_V7]) {
-          const without = await current(protocol, teamCapabilitiesForProtocol(protocol), "/v1/agents/usage");
+          const without = await current(
+            protocol,
+            teamCapabilitiesForProtocol(protocol),
+            "/v1/agents/usage",
+            admin.token,
+          );
           assert.equal(without.status, 200, `Protocol ${protocol}: ${JSON.stringify(without.body)}.`);
           const limits = record(without.body, "usage").limits;
           assert.ok(Array.isArray(limits) && limits.length === 2, `Protocol ${protocol} got the failed read.`);
@@ -1914,11 +1919,14 @@ try {
     );
     const frame = await v2.bridge.rpcFrom(from, rpcResponse(requestId));
     const error = "error" in frame ? frame.error : undefined;
+    // Fork (docs/fork/FEATURES.md #107): an agent that no level names is closed to a member, so the
+    // route reads the kept `agentId` and refuses the save before it looks for the agent.
     assert.equal(
       error?.message,
-      sourceText("error.agent.gone"),
+      sourceText("error.team.agentManageDenied"),
       `The save did not keep its agent: ${JSON.stringify(frame)}.`,
     );
+    assert.equal(error?.status, 403, `The save of a closed agent was not a 403: ${JSON.stringify(frame)}.`);
     return { status: error?.status };
   });
 

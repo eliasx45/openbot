@@ -751,7 +751,7 @@ export class ProviderAccounts {
       const kept = reading();
       if (kept) return gate.failing ? { ...kept, stale: true } : kept;
       return gate.offline
-        ? { id: account.provider, accountId: account.id, primary: null, secondary: null, stale: true }
+        ? { id: account.provider, accountId: account.id, primary: null, secondary: null, readFailed: true, stale: true }
         : null;
     };
     const state = this.#states.get(account.id)?.state;

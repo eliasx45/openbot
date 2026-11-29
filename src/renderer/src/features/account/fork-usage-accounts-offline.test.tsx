@@ -72,6 +72,16 @@ describe("fork: a new usage reading never drops an account", () => {
     expect(kept).toMatchObject({ accountId: HAKI, stale: true, primary: { usedPercent: 60 } });
   });
 
+  it("fills a host's read-failed placeholder (no stale on the Team wire) with the last known windows", () => {
+    const before: AccountUsage = { limits: [limit(undefined, 60)] };
+    const failed = { id: "claude", primary: null, secondary: null, readFailed: true } as const;
+    const [kept] = keepLastKnownUsage(before, { limits: [failed] }).limits;
+    expect(kept).toMatchObject({ stale: true, primary: { usedPercent: 60 } });
+    expect(kept?.readFailed).toBeUndefined();
+    const [first] = keepLastKnownUsage(null, { limits: [failed] }).limits;
+    expect(first).toEqual(failed);
+  });
+
   it("takes a fresh reading as it is", () => {
     const before: AccountUsage = { limits: [limit(HAKI, 60, { stale: true })] };
     const [fresh] = keepLastKnownUsage(before, { limits: [limit(HAKI, 61)] }).limits;

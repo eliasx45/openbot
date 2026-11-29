@@ -8219,8 +8219,9 @@ try {
   {
     const path = TEAM_API_ROUTES.agents.usage;
     readFailedUsageLimit = { id: "grok", primary: null, secondary: null, readFailed: true };
+    // Fork (docs/fork/FEATURES.md #118): only the owner and admins read the AI account usage.
     const read = (headers?: Record<string, string>, protocol: number = TEAM_PROTOCOL_V10) =>
-      call("GET", path, { token: bobToken, protocol, ...(headers ? { headers } : {}) });
+      call("GET", path, { token: adaToken, protocol, ...(headers ? { headers } : {}) });
     const grokLimit = (body: unknown) =>
       isDynamicRecord(body) && Array.isArray(body.limits)
         ? (body.limits.find((limit) => isDynamicRecord(limit) && limit.id === "grok") ?? null)
