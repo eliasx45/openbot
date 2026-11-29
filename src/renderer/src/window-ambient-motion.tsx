@@ -1,4 +1,9 @@
-import { AMBIENT_MOTION_PAUSED_ATTRIBUTE, AmbientMotion, pauseOffscreenLoops } from "@openbot/ui/ambient-motion";
+import {
+  AMBIENT_MOTION_PAUSED_ATTRIBUTE,
+  AmbientMotion,
+  pauseOffscreenLoops,
+  useMotionHolds,
+} from "@openbot/ui/ambient-motion";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import { usePlatform } from "./platform";
@@ -7,7 +12,10 @@ export function WindowAmbientMotion(props: { children: JSX.Element }): JSX.Eleme
   const platform = usePlatform();
   if (platform.landingPreview) return props.children;
   const [pointerOn, setPointerOn] = createSignal(false);
-  const allowed = createMemo(() => platform.appFocused() || pointerOn());
+  // Fork (FEATURES.md, "Backdrop motion budget"): ambient motion (avatar faces, shines, the backdrop)
+  // also rests while a scroller scrolls or a large panel resizes, so those frames go to the scroll.
+  const holds = useMotionHolds();
+  const allowed = createMemo(() => (platform.appFocused() || pointerOn()) && !holds.interaction());
 
   onSettled(() => {
     const move = () => setPointerOn(true);

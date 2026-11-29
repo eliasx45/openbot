@@ -1742,3 +1742,38 @@ Skipped features, to pick up later: [LATER.md](LATER.md).
 - **How:** `src/main/fork-test-instance-overlays.ts` (window kind `null` unless packaged or opted in, used in `application-services.ts`). `src/main/agent-dock-window.ts` (`#place`, `dockFitAnimates`, move guard during an animated fit), `src/renderer/src/features/agent-dock/agent-dock-extent.ts` (`heldDockExtent`) in `AgentDockSurface.tsx`. `data-sidebar-motion-id` on `SidebarAgentRow`/`SidebarChannelRow`, `sidebar-row-motion.ts`. `AgentStore.fillEmptyPreviews` (activity time unchanged), `src/backend/fork-chat-preview-fill.ts`, called in `AgentService.initialize`. `CompactAgentName` in `OpenBotDynamicIsland.tsx` and `dynamic-island-surface.css` (opacity and `translate`, 150 ms in, 120 ms out).
 - **Tests:** `fork-test-instance-overlays.test.ts` (3), `fork-agent-dock-window-fit.test.ts` (5), `agent-dock-extent.test.ts` (2), `sidebar-row-motion.dom.test.ts` (2, both fail on the old code), `fork-chat-preview-fill.test.ts` (2), `fork-island-name-crossfade.test.tsx` (2). Lab: `scripts/fork/race-flicker/lab.ts` (hidden test copy, CDP screencast and per-frame probe).
 - **Not done:** the dock fit could not be recorded in the app (test copies must stay off the screen); an animated fit can trail the window by a few points for a frame. The "N new messages" banner flash on chat entry and the scroll steps while a long chat opens belong to the chat-entry work (fork/chat-entry-stable).
+## Backdrop motion budget and CSS diet (fork perf F6)
+- **Get:** with a moving backdrop (a scene or a custom page such as a rain-on-a-night-city animation) and the glass window, the GPU does a third to a quarter of the work. The backdrop draws at most 30 frames a second. It rests (freezes on its current frame and resumes from it, without jumping) while any list scrolls, for 600 ms after a long main-thread task, during layout transitions and window resizes, while the window is out of focus (the existing ambient pause), while it is hidden, and under reduced motion. Switching backdrops cross-fades over 400 ms: the new one loads under the old one, then fades in over it. Looping animations (spinners, working badges, pulses, shines) pause while out of view. Avatar faces and the other ambient motion also rest while a list scrolls or the window resizes.
+- **Why:** Elias (ultrawide 3440×1440 at 180 Hz and a Retina laptop, pixel-art night-city backdrop with rain, glass on) wants scrolling, typing and animations to stay at full frame rate. Every backdrop frame made the compositor redraw every glass and blurred surface above it, at the display's frame rate.
+- **How:**
+  - `packages/ui/src/ambient-motion.tsx`: motion holds (`holdMotion`, `useMotionHolds`). "interaction" means a scroll of any scroller (capture listener) or a window resize. "busy" means a long task (PerformanceObserver) or a layout-property transition. Also `pauseOffscreenLoops`: an `animationstart` capture listener plus one IntersectionObserver set an inline `animation-play-state: paused` on infinite animations out of view, cached per element kind. Loops on pseudo-elements are paused through Web Animations.
+  - `src/renderer/src/window-ambient-motion.tsx`: ambient motion is now off during an interaction hold, and the window starts the offscreen-loop watcher.
+  - `packages/ui/src/features/conversation/backdrop-motion.ts`: `useBackdropMotion()` (ambient, reduced motion, hidden window, both holds). It also writes the first script of a custom backdrop page (`backdropPageHtml`). The page is an opaque sandboxed frame, so the script runs inside it: it caps `requestAnimationFrame` at 30 fps, and on a postMessage it rests CSS animations, Web Animations, media and timers and stops the page clock (`performance.now` and frame times).
+  - `ChatBackdrop.tsx`: frames run on a timer, then wait for the next display frame, so nothing runs on the frames in between, and the scene's clock stops while it rests.
+  - `CustomBackdrop.tsx`: videos and pages follow `useBackdropMotion`.
+  - `WindowBackdrop.tsx`: layers with the cross-fade. While a custom backdrop is being read, the old backdrop stays shown. Each layer frees its preview page and video URL when it goes.
+  - CSS changes:
+    - No backdrop blur on surfaces that move or are nearly opaque: the glass sticky rows (a nearly solid tint instead), the scroll-rail card, the file peek, the browser island and secret card, the nested queue buttons in the browser dock, the avatar editor and the quit overlay.
+    - The four drop shadows of the image-avatar ring are skipped where the ring color is unset or transparent (an `@container style()` query).
+    - The trace-bar shine is a transformed pseudo-element.
+    - Scroll-edge fades use a short transition when the pointer is over the block, not scroll-driven animations.
+    - The task list and stagger blur follow the no-blur switch, and resting `blur(0)` filters are gone.
+    - Permanent `will-change` is removed.
+- **Tests:** `src/renderer/src/fork-backdrop-motion.test.tsx` has 6 tests:
+  - the page script is placed first;
+  - it caps at 30 fps, rests, resumes from the same frame, and holds back timers;
+  - a scroll rests a backdrop, which then resumes;
+  - the interaction and busy holds;
+  - an offscreen loop pauses and resumes, and a finite animation is not watched;
+  - the cross-fade keeps the old layer until the new one shows, then removes it.
+- **Measured** with `scripts/fork/perf`, the night-city page as the custom backdrop, glass on, the heavy chat of the smoke seed, a 1250×800 window at 2×, and the main build against this branch run alternately on the same machine. Rounds 6 and 7 are the final build; the numbers are totals for the same work:
+  - GPU process main thread: idle 389 → 118 ms per 5 s; scroll 1627 → 640 ms; type 624 → 140 ms; sidebar toggle ×6 990 → 466 ms.
+  - Viz compositor: about 35 to 60 % less.
+  - Backdrop page renderer during scroll: 558 → 143 ms.
+  - Dropped frames, long tasks and the app's main thread are unchanged within noise (scroll about 240 dropped frames, 11 long tasks). Those come from the chat's own main-thread work (F2, F3) and the sidebar's layout animation (F7).
+  - Screenshots (still city, CDP) match before and after to within 0.05 % of pixels. The only differences are avatar blinks and timestamps.
+  - Files: `~/OpenBot/Shared/gotham/perf/css-diet/`.
+- **Not done:**
+  - The `:has()` rules in `message-content.css` and `messages.css`, including the `.virtual-chat-row:has(+ …)` sibling rules, need data attributes set by components this area does not own (`MessageRendering.tsx`, `ChatMessageRow.tsx`, `ConversationTimeline.tsx`).
+  - The settings page edge masks (`window.css` 868–905) are still scroll-driven.
+  - The scroll-rail card, file peek, browser island and avatar editor were not screenshotted before and after.

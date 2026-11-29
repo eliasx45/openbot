@@ -1,5 +1,5 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js";
-import { useAmbientMotion } from "../../ambient-motion";
+import { useAmbientMotion, useMotionHolds } from "../../ambient-motion";
 import { REDUCED_MOTION_QUERY } from "../../utils";
 
 /**
@@ -9,102 +9,12 @@ import { REDUCED_MOTION_QUERY } from "../../utils";
  */
 export const BACKDROP_MAX_FPS = 30;
 
-/** A backdrop rests this long after the last scroll event of any scroller. */
-export const BACKDROP_SCROLL_REST_MS = 200;
-/** ...and this long after a long task (heavy work on the main thread). */
-export const BACKDROP_BUSY_REST_MS = 600;
-/** ...and this long after the window resized or a large surface started a layout transition. */
-export const BACKDROP_LAYOUT_REST_MS = 450;
-
-const LAYOUT_TRANSITIONS = new Set([
-  "width",
-  "height",
-  "min-width",
-  "max-width",
-  "flex-basis",
-  "grid-template-columns",
-  "grid-template-rows",
-  "margin-left",
-  "margin-right",
-  "margin-inline-start",
-  "margin-inline-end",
-  "inset-inline-start",
-  "inset-inline-end",
-  "left",
-  "right",
-]);
-/** A layout transition holds the backdrop only on a surface this share of the window or larger. */
-const LARGE_SURFACE = 0.2;
-
-let holdUntil = 0;
-let held = false;
-let releaseTimer: ReturnType<typeof setTimeout> | undefined;
-const [holding, setHolding] = createSignal(false);
-
-function release(): void {
-  releaseTimer = undefined;
-  const left = holdUntil - performance.now();
-  if (left > 1) {
-    releaseTimer = setTimeout(release, left);
-    return;
-  }
-  held = false;
-  setHolding(false);
-}
-
-/** Holds every moving backdrop still for `ms` from now (or longer, when a hold already runs). */
-export function holdBackdropMotion(ms: number): void {
-  const until = performance.now() + ms;
-  if (until <= holdUntil) return;
-  holdUntil = until;
-  if (!held) {
-    held = true;
-    setHolding(true);
-  }
-  if (releaseTimer === undefined) releaseTimer = setTimeout(release, ms);
-}
-
-let listeners = 0;
-let stopListening: (() => void) | undefined;
-
-function onLayoutTransition(event: TransitionEvent): void {
-  if (!LAYOUT_TRANSITIONS.has(event.propertyName)) return;
-  const target = event.target;
-  if (!(target instanceof HTMLElement)) return;
-  const area = window.innerWidth * window.innerHeight;
-  if (area > 0 && (target.clientWidth * target.clientHeight) / area < LARGE_SURFACE) return;
-  holdBackdropMotion(BACKDROP_LAYOUT_REST_MS);
-}
-
-function listen(): () => void {
-  const scrolled = () => holdBackdropMotion(BACKDROP_SCROLL_REST_MS);
-  const resized = () => holdBackdropMotion(BACKDROP_LAYOUT_REST_MS);
-  document.addEventListener("scroll", scrolled, { capture: true, passive: true });
-  document.addEventListener("transitionrun", onLayoutTransition, { capture: true, passive: true });
-  window.addEventListener("resize", resized, { passive: true });
-  let longTasks: PerformanceObserver | undefined;
-  if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {
-    longTasks = new PerformanceObserver(() => holdBackdropMotion(BACKDROP_BUSY_REST_MS));
-    longTasks.observe({ type: "longtask" });
-  }
-  return () => {
-    document.removeEventListener("scroll", scrolled, { capture: true });
-    document.removeEventListener("transitionrun", onLayoutTransition, { capture: true });
-    window.removeEventListener("resize", resized);
-    longTasks?.disconnect();
-  };
-}
-
-function watchHolds(): void {
-  listeners += 1;
-  if (listeners === 1) stopListening = listen();
-  onCleanup(() => {
-    listeners -= 1;
-    if (listeners > 0) return;
-    stopListening?.();
-    stopListening = undefined;
-  });
-}
+export {
+  holdMotion as holdBackdropMotion,
+  MOTION_BUSY_REST_MS as BACKDROP_BUSY_REST_MS,
+  MOTION_LAYOUT_REST_MS as BACKDROP_LAYOUT_REST_MS,
+  MOTION_SCROLL_REST_MS as BACKDROP_SCROLL_REST_MS,
+} from "../../ambient-motion";
 
 function mediaSignal(query: string): Accessor<boolean> {
   const media = typeof window.matchMedia === "function" ? window.matchMedia(query) : null;
@@ -133,8 +43,8 @@ export function useBackdropMotion(): Accessor<boolean> {
   const ambient = useAmbientMotion();
   const reduced = mediaSignal(REDUCED_MOTION_QUERY);
   const hidden = documentHidden();
-  watchHolds();
-  return () => ambient() && !reduced() && !hidden() && !holding();
+  const holds = useMotionHolds();
+  return () => ambient() && !reduced() && !hidden() && !holds.interaction() && !holds.busy();
 }
 
 // ------------------------------------------------------------------------------- custom pages

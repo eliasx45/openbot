@@ -1,4 +1,4 @@
-import { pauseOffscreenLoops } from "@openbot/ui/ambient-motion";
+import { holdMotion, pauseOffscreenLoops, useMotionHolds } from "@openbot/ui/ambient-motion";
 import { render } from "@solidjs/testing-library";
 import { createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -106,6 +106,28 @@ describe("backdrop motion", () => {
     flush();
     expect(dispose.motion()).toBe(true);
     dispose.dispose();
+  });
+});
+
+describe("motion holds", () => {
+  it("rest ambient motion only for interactions, and the backdrop also while the main thread is busy", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const root = createRoot((dispose) => ({ dispose, holds: useMotionHolds(), backdrop: useBackdropMotion() }));
+    holdMotion(600, "busy");
+    flush();
+    expect(root.holds.interaction()).toBe(false);
+    expect(root.holds.busy()).toBe(true);
+    expect(root.backdrop()).toBe(false);
+    vi.advanceTimersByTime(610);
+    flush();
+    expect(root.backdrop()).toBe(true);
+    window.dispatchEvent(new Event("resize"));
+    flush();
+    expect(root.holds.interaction()).toBe(true);
+    vi.advanceTimersByTime(1_000);
+    flush();
+    expect(root.holds.interaction()).toBe(false);
+    root.dispose();
   });
 });
 

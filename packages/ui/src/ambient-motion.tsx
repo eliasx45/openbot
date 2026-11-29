@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createContext, useContext } from "solid-js";
+import { type Accessor, createContext, createSignal, onCleanup, useContext } from "solid-js";
 
 const AmbientMotionContext = createContext<() => boolean>(() => true);
 
@@ -12,6 +12,118 @@ export function AmbientMotion(props: { when: boolean; children: JSX.Element }): 
 export function useAmbientMotion(): () => boolean {
   return useContext(AmbientMotionContext);
 }
+
+// ------------------------------------------------------------------------------------- holds
+
+/** Moving decoration rests this long after the last scroll event of any scroller... */
+export const MOTION_SCROLL_REST_MS = 200;
+/** ...this long after the window resized or something started a layout transition... */
+export const MOTION_LAYOUT_REST_MS = 450;
+/** ...and the window backdrop also this long after a long task (heavy main-thread work). */
+export const MOTION_BUSY_REST_MS = 600;
+
+const LAYOUT_TRANSITIONS = new Set([
+  "width",
+  "height",
+  "min-width",
+  "max-width",
+  "flex-basis",
+  "grid-template-columns",
+  "grid-template-rows",
+  "margin-left",
+  "margin-right",
+  "margin-inline-start",
+  "margin-inline-end",
+  "inset-inline-start",
+  "inset-inline-end",
+  "left",
+  "right",
+]);
+
+/**
+ * "interaction": scrolling or resizing the window. "busy": a long task or a layout transition (a panel
+ * or the sidebar sliding). Ambient motion (avatar faces, shines, the window backdrop) rests during an
+ * interaction; only the window backdrop also rests while busy, so a working agent's face keeps moving
+ * while it streams or a panel opens.
+ */
+export type MotionHold = "interaction" | "busy";
+
+function createHold() {
+  const [holding, setHolding] = createSignal(false);
+  let until = 0;
+  let held = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const release = () => {
+    timer = undefined;
+    const left = until - performance.now();
+    if (left > 1) {
+      timer = setTimeout(release, left);
+      return;
+    }
+    held = false;
+    setHolding(false);
+  };
+  const hold = (ms: number) => {
+    const next = performance.now() + ms;
+    if (next <= until) return;
+    until = next;
+    if (!held) {
+      held = true;
+      setHolding(true);
+    }
+    if (timer === undefined) timer = setTimeout(release, ms);
+  };
+  return { holding, hold };
+}
+
+const HOLDS: Record<MotionHold, ReturnType<typeof createHold>> = { interaction: createHold(), busy: createHold() };
+
+/** Holds moving decoration still for `ms` from now (or longer, when a hold already runs). */
+export function holdMotion(ms: number, kind: MotionHold = "interaction"): void {
+  HOLDS[kind].hold(ms);
+}
+
+// No size check: reading the element's size here would force a layout at the start of every transition.
+function onLayoutTransition(event: TransitionEvent): void {
+  if (LAYOUT_TRANSITIONS.has(event.propertyName)) holdMotion(MOTION_LAYOUT_REST_MS, "busy");
+}
+
+function listen(): () => void {
+  const scrolled = () => holdMotion(MOTION_SCROLL_REST_MS);
+  const resized = () => holdMotion(MOTION_LAYOUT_REST_MS);
+  document.addEventListener("scroll", scrolled, { capture: true, passive: true });
+  document.addEventListener("transitionrun", onLayoutTransition, { capture: true, passive: true });
+  window.addEventListener("resize", resized, { passive: true });
+  let longTasks: PerformanceObserver | undefined;
+  if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {
+    longTasks = new PerformanceObserver(() => holdMotion(MOTION_BUSY_REST_MS, "busy"));
+    longTasks.observe({ type: "longtask" });
+  }
+  return () => {
+    document.removeEventListener("scroll", scrolled, { capture: true });
+    document.removeEventListener("transitionrun", onLayoutTransition, { capture: true });
+    window.removeEventListener("resize", resized);
+    longTasks?.disconnect();
+  };
+}
+
+let listeners = 0;
+let stopListening: (() => void) | undefined;
+
+/** The current holds. Call it inside a component; the listeners stop when the last owner goes. */
+export function useMotionHolds(): Record<MotionHold, Accessor<boolean>> {
+  listeners += 1;
+  if (listeners === 1) stopListening = listen();
+  onCleanup(() => {
+    listeners -= 1;
+    if (listeners > 0) return;
+    stopListening?.();
+    stopListening = undefined;
+  });
+  return { interaction: HOLDS.interaction.holding, busy: HOLDS.busy.holding };
+}
+
+// ---------------------------------------------------------------------------- offscreen loops
 
 /** A looping animation this close to the window's edge keeps running, so it is moving when it shows. */
 const OFFSCREEN_MARGIN = "96px";

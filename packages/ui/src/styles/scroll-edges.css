@@ -68,10 +68,12 @@
 }
 
 /* Fork (FEATURES.md, "Backdrop motion budget"): the edge fades turn on and off with the edge state
- * `ScrollEdges` already keeps, in a short transition. They were scroll-driven animations of these
- * properties, which restyled and repainted the mask on every scroll frame of every table and code block. */
+ * `ScrollEdges` already keeps. They were scroll-driven animations of these properties, which restyled
+ * and repainted the mask on every scroll frame of every table and code block. The short fade runs only
+ * under the pointer (where someone scrolls the block); blocks that mount while the chat scrolls take
+ * their edges at once instead of starting a transition each. */
 @media (prefers-reduced-motion: no-preference) {
-  .scroll-edges > .scroll-edges-view {
+  .scroll-edges:hover > .scroll-edges-view {
     transition:
       --scroll-edges-fade-start var(--openbot-duration-normal) var(--openbot-ease-out),
       --scroll-edges-fade-end var(--openbot-duration-normal) var(--openbot-ease-out);
