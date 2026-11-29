@@ -13,7 +13,7 @@ import { ensureBenchAuthApi, signInBenchAccount } from "./bench-auth";
 import { checkBudget, parseBudget } from "./bench-budget";
 import { type BenchApp, launchBenchApp } from "./bench-launch";
 import { assertBenchBuild, PROBES_ENVIRONMENT, startProbes } from "./bench-probes";
-import { SCENARIOS, type Scenario, SECOND, type SeedPlan } from "./bench-scenarios";
+import { SCENARIOS as BASE_SCENARIOS, type Scenario, SECOND, type SeedPlan } from "./bench-scenarios";
 import {
   type BenchReport,
   type MetricValues,
@@ -25,6 +25,7 @@ import {
   seriesStats,
   summarizeRuns,
 } from "./bench-stats";
+import { STRESS_SCENARIOS } from "./bench-stress-scenarios";
 import { verifyBrowserOwnership } from "./cdp-client";
 import { InspectorClient } from "./inspector-client";
 import { writeHeapSnapshot } from "./memory-profile";
@@ -37,6 +38,9 @@ const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", ".."
 const BENCH_ROOT = join(PROJECT_ROOT, ".openbot-build", "dev-automation", "bench");
 const READY_TIMEOUT_MS = 90_000;
 const CENTRAL_AUTH_FILE = "openbot-central-auth-v1.bin";
+
+const SCENARIOS: Scenario[] = [...BASE_SCENARIOS, ...STRESS_SCENARIOS];
+const SAVED_SESSION_AUTH_API = "http://127.0.0.1:9";
 
 const INSTANCE_ID = developmentInstanceIdForWorktree(`${PROJECT_ROOT}#bench`);
 
@@ -454,7 +458,10 @@ async function main(): Promise<void> {
   });
   await mkdir(BENCH_ROOT, { recursive: true });
   const jsonPath = join(BENCH_ROOT, `${label}.json`);
-  const authApi = await ensureBenchAuthApi(PROJECT_ROOT, BENCH_ROOT, logger);
+  const authApi =
+    process.env.OPENBOT_BENCH_SAVED_SESSION === "1"
+      ? { url: SAVED_SESSION_AUTH_API, stop: async () => undefined }
+      : await ensureBenchAuthApi(PROJECT_ROOT, BENCH_ROOT, logger);
   const failed: string[] = [];
   try {
     for (const scenario of selectScenarios(selector)) {

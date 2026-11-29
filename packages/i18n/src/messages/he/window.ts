@@ -8,4 +8,6 @@ export const messages = {
   "window.rendererStoppedTitle": "OpenBot הפסיק לעבוד",
   "window.rendererStoppedBody": "החלון נעצר כמה פעמים. הצ׳אטים שלך שמורים, והסוכנים שלך ממשיכים לעבוד.",
   "window.rendererStoppedReload": "טעינה מחדש",
+  "window.renderFailedTitle": "החלון הזה הפסיק לעבוד",
+  "window.renderFailedBody": "הצ׳אטים שלך שמורים, והסוכנים שלך ממשיכים לעבוד. טען מחדש את החלון כדי להמשיך.",
 } as const satisfies PartialTranslation<typeof source>;

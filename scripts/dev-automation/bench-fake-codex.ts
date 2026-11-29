@@ -10,6 +10,8 @@ export interface FakeCodexOptions {
   reasoning?: boolean;
   commands?: boolean;
   prompts?: boolean;
+  textFile?: string;
+  commandBytes?: number;
 }
 
 export interface FakeCodex {
@@ -104,6 +106,10 @@ const MARKDOWN = process.env.OPENBOT_BENCH_CODEX_CORPUS === "markdown";
 const REASONING = process.env.OPENBOT_BENCH_CODEX_REASONING === "1";
 const COMMANDS = process.env.OPENBOT_BENCH_CODEX_COMMANDS === "1";
 const PROMPTS = process.env.OPENBOT_BENCH_CODEX_PROMPTS === "1";
+const TEXT = process.env.OPENBOT_BENCH_CODEX_TEXT_FILE ? fs.readFileSync(process.env.OPENBOT_BENCH_CODEX_TEXT_FILE, "utf8") : null;
+const TEXT_PIECE = TEXT === null ? 0 : Math.max(1, Math.ceil(TEXT.length / DELTAS));
+const COMMAND_BYTES = Number(process.env.OPENBOT_BENCH_CODEX_COMMAND_BYTES || "0");
+const BIG_COMMAND_PARTS = 100;
 const REASONING_DELTAS = 40;
 const COMMAND_COUNT = 5;
 const COMMAND_OUTPUT_DELTAS = 4;
@@ -115,7 +121,9 @@ const WORDS = [
   "\`\`\`ts\\n", "const ", "value ", "= ", "await ", "read(path);\\n", "\`\`\`\\n\\n",
 ];
 const THOUGHTS = ["Reading ", "the ", "request ", "and ", "the ", "config. ", "Next ", "I ", "check ", "the ", "tests. "];
-const nextDelta = (sent) => MARKDOWN
+const nextDelta = (sent) => TEXT !== null
+  ? TEXT.slice(sent * TEXT_PIECE, (sent + 1) * TEXT_PIECE)
+  : MARKDOWN
   ? MARKDOWN_PIECES[(sent * 2) % MARKDOWN_PIECES.length] + MARKDOWN_PIECES[(sent * 2 + 1) % MARKDOWN_PIECES.length]
   : WORDS[sent % WORDS.length] + WORDS[(sent * 7 + 3) % WORDS.length];
 const config = { config: { mcp_servers: {} }, layers: [{ name: { type: "user", file: "/fake/.codex/config.toml", profile: null }, version: "1", config: { mcp_servers: {} } }] };
@@ -165,7 +173,24 @@ const reasoningSteps = (threadId, turnId) => {
   steps.push(() => write({ method: "item/completed", params: { threadId, turnId, item: { type: "reasoning", id, summary: [summary], content: [] } } }));
   return steps;
 };
+const bigCommandSteps = (threadId, turnId) => {
+  const command = { type: "commandExecution", id: "command-" + turnId + "-big", command: "cat big.log", cwd: "/tmp", status: "inProgress" };
+  const line = "2026-11-29T10:00:00.000Z INFO worker-07 processed batch with a long line of fake output text 0123456789\\n";
+  const part = line.repeat(Math.max(1, Math.ceil(COMMAND_BYTES / BIG_COMMAND_PARTS / line.length)));
+  let output = "";
+  const steps = [() => write({ method: "item/started", params: { threadId, turnId, item: command } })];
+  for (let index = 0; index < BIG_COMMAND_PARTS; index += 1) {
+    steps.push((turn) => {
+      output += part;
+      turn.commandOutputDeltas += 1;
+      write({ method: "item/commandExecution/outputDelta", params: { threadId, turnId, itemId: command.id, delta: part } });
+    });
+  }
+  steps.push(() => write({ method: "item/completed", params: { threadId, turnId, item: { ...command, status: "completed", aggregatedOutput: output, exitCode: 0 } } }));
+  return steps;
+};
 const commandSteps = (threadId, turnId) => {
+  if (COMMAND_BYTES > 0) return bigCommandSteps(threadId, turnId);
   const steps = [];
   for (let index = 0; index < COMMAND_COUNT; index += 1) {
     const command = { type: "commandExecution", id: "command-" + turnId + "-" + index, command: "ls -la", cwd: "/tmp", status: "inProgress" };
@@ -289,6 +314,8 @@ export async function writeFakeCodex(directory: string, options: FakeCodexOption
       OPENBOT_BENCH_CODEX_REASONING: options.reasoning ? "1" : "0",
       OPENBOT_BENCH_CODEX_COMMANDS: options.commands ? "1" : "0",
       OPENBOT_BENCH_CODEX_PROMPTS: options.prompts ? "1" : "0",
+      ...(options.textFile ? { OPENBOT_BENCH_CODEX_TEXT_FILE: options.textFile } : {}),
+      ...(options.commandBytes ? { OPENBOT_BENCH_CODEX_COMMAND_BYTES: String(options.commandBytes) } : {}),
     },
   };
 }

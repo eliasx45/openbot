@@ -8,4 +8,6 @@ export const messages = {
   "window.rendererStoppedTitle": "OpenBot이 작동을 멈췄어요",
   "window.rendererStoppedBody": "창이 여러 번 멈췄어요. 채팅은 저장되어 있고 에이전트는 계속 작업해요.",
   "window.rendererStoppedReload": "다시 불러오기",
+  "window.renderFailedTitle": "이 창이 작동을 멈췄어요",
+  "window.renderFailedBody": "채팅은 저장되어 있고 에이전트는 계속 작업해요. 계속하려면 창을 새로 고치세요.",
 } as const satisfies PartialTranslation<typeof source>;

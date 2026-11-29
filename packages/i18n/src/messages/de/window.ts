@@ -9,4 +9,7 @@ export const messages = {
   "window.rendererStoppedBody":
     "Das Fenster wurde mehrmals beendet. Deine Chats sind gespeichert, und deine Agenten arbeiten weiter.",
   "window.rendererStoppedReload": "Neu laden",
+  "window.renderFailedTitle": "Dieses Fenster funktioniert nicht mehr",
+  "window.renderFailedBody":
+    "Deine Chats sind gespeichert, und deine Agenten arbeiten weiter. Lade das Fenster neu, um fortzufahren.",
 } as const satisfies PartialTranslation<typeof source>;

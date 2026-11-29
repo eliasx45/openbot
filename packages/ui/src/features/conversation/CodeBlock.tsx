@@ -126,6 +126,9 @@ const LANGUAGE_LABELS: Partial<Record<ShjLanguage, string>> = {
   yaml: "YAML",
 };
 
+const CODE_SHOWN_LINES = 2_000;
+const HIGHLIGHT_CHARACTERS_LIMIT = 200_000;
+
 export function CodeBlock(props: {
   block: MessageCodeBlock;
   streaming?: boolean | undefined;
@@ -158,7 +161,7 @@ export function CodeBlock(props: {
       const languageChanged = highlighted !== undefined && highlighted.language !== selectedLanguage;
       if (languageChanged) highlighted = undefined;
       setLines((current) => reusedCodeLines(code, highlighted?.lines ?? [], languageChanged ? [] : current));
-      if (selectedLanguage === "plain") return;
+      if (selectedLanguage === "plain" || code.length > HIGHLIGHT_CHARACTERS_LIMIT) return;
 
       const source = blockStreaming ? code.slice(0, code.lastIndexOf("\n") + 1) : code;
       if (blockStreaming && highlighted?.code === source) return;
@@ -193,11 +196,17 @@ export function CodeBlock(props: {
     }
   };
 
+  const shownLines = createMemo(() => {
+    const all = lines();
+    return all.length > CODE_SHOWN_LINES ? all.slice(0, CODE_SHOWN_LINES) : all;
+  });
+  const linesCut = () => lines().length > CODE_SHOWN_LINES;
+
   const code = (
     <ScrollEdges axis="x" class="message-code-frame" viewClass="message-code-scroll" dir="ltr">
       <pre class="message-code-pre">
         <code>
-          <For each={lines()}>
+          <For each={shownLines()}>
             {(line, lineIndex) => (
               <span class="message-code-line">
                 <span class="message-code-line-number" aria-hidden="true">
@@ -214,6 +223,11 @@ export function CodeBlock(props: {
           </For>
         </code>
       </pre>
+      <Show when={linesCut()}>
+        <p class="message-code-cut" role="note">
+          {t("chat.code.firstLinesShown", { shown: CODE_SHOWN_LINES })}
+        </p>
+      </Show>
     </ScrollEdges>
   );
 

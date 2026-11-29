@@ -24,6 +24,7 @@ import { type MessageCodeBlock, parseCodeInfo } from "./DataTable";
 import { type FileChipPeek, FilePagePeek } from "./FilePagePeek";
 import { maskEmphasisInMath } from "./inline-math-mask";
 import { MathFormula } from "./MathFormula";
+import { MessageBlockBoundary } from "./MessageBlockBoundary";
 import { linkTitle, MessageLink, RichMessageText, type RichMessageTextProps, safeBrowserUrl } from "./RichMessageText";
 import {
   sameStreamingTailOffsets,
@@ -397,12 +398,14 @@ function MarkdownBlocks(props: {
       {(item, index) => (
         <Show when={markdownBlockShape(item().token, props.content.excerpt, item().streaming)} keyed>
           {(_shape) => (
-            <MarkdownBlock
-              token={item().token}
-              content={props.content}
-              streaming={item().streaming}
-              streamingTailAfter={tailAfter()[index]}
-            />
+            <MessageBlockBoundary raw={item().token.raw}>
+              <MarkdownBlock
+                token={item().token}
+                content={props.content}
+                streaming={item().streaming}
+                streamingTailAfter={tailAfter()[index]}
+              />
+            </MessageBlockBoundary>
           )}
         </Show>
       )}

@@ -276,6 +276,8 @@ export const messages = {
   "chat.code.blockLabel": "Codeblock in {language}",
   "chat.code.copied": "Code kopiert",
   "chat.code.copy": "Code kopieren",
+  "chat.code.firstLinesShown":
+    "Nur die ersten {shown} Zeilen werden angezeigt. Kopiere den Code, um alles zu erhalten.",
   "chat.visual.loadFailed": "{title} kann nicht geladen werden",
   "chat.visual.fullScreen": "Vollbild",
   "chat.visual.openInSidePanel": "In Seitenleiste öffnen",
@@ -290,6 +292,7 @@ export const messages = {
   "chat.preview.diagramUnavailable": "Das Diagrammwerkzeug kann nicht geladen werden.",
   "chat.preview.diagramTooSlow": "Das Diagramm braucht zu lange zum Zeichnen.",
   "chat.preview.diagramInvalid": "Das Diagramm kann nicht gezeichnet werden.",
+  "chat.preview.diagramTooLarge": "Das Diagramm ist zu groß zum Zeichnen.",
   "chat.preview.canvasLabel":
     "{title}. Ziehen zum Verschieben, Scrollen zum Schwenken, Zwei-Finger-Geste oder Strg und Scrollen zum Zoomen.",
   "chat.preview.zoomLabel": "Zoom",
@@ -470,6 +473,7 @@ export const messages = {
   "chat.row.agentReaction": "{name} hat mit {emoji} reagiert",
   "chat.row.removeReaction": "Deine Reaktion {emoji} entfernen",
   "chat.row.unavailable": "Diese Nachricht konnte nicht angezeigt werden",
+  "chat.block.unavailable": "Dieser Teil konnte nicht angezeigt werden",
   "chat.day.today": "Heute {time}",
   "chat.day.yesterday": "Gestern {time}",
   "chat.day.date": "{date} {time}",

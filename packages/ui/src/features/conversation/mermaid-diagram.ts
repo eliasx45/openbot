@@ -23,7 +23,10 @@ export type MermaidDiagram =
   | ReadyMermaidDiagram
   | { status: "unavailable" }
   | { status: "timeout" }
+  | { status: "too-large" }
   | { status: "invalid"; message: string };
+
+export const MERMAID_SOURCE_LIMIT = 50_000;
 
 export const MERMAID_PRIORITY = { visible: 0, near: 1, background: 2 } as const;
 
@@ -55,6 +58,9 @@ const CACHE_BYTE_BUDGET = 32 * 1024 * 1024;
 const LOCAL_TIMEOUT_MS = 8_000;
 const SIZE_MEMORY_LIMIT = 2_000;
 const SIZE_STORAGE_KEY = "openbot.mermaidSizes.v1";
+const DRAWING_STORAGE_KEY = "openbot.mermaidDrawing.v1";
+const HUNG_STORAGE_KEY = "openbot.mermaidHung.v1";
+const HUNG_LIMIT = 50;
 const FALLBACK_SIZE: MermaidSvgSize = { width: 600, height: 400 };
 
 let host: MermaidRenderHost | undefined;
@@ -176,6 +182,7 @@ export function retainMermaidDiagram(diagram: ReadyMermaidDiagram): () => void {
 }
 
 export function forgetMermaidDiagram(source: string, scheme: DocumentColorScheme): void {
+  forgetHung(source);
   const entry = entries.get(cacheKey(source, scheme));
   if (entry?.result && entry.result.status !== "ready") drop(entry);
 }
@@ -185,6 +192,9 @@ export function requestMermaidDiagram(
   scheme: DocumentColorScheme,
   priority: number = MERMAID_PRIORITY.visible,
 ): MermaidTicket {
+  if (source.length > MERMAID_SOURCE_LIMIT) {
+    return { promise: Promise.resolve({ status: "too-large" }), prioritize: () => undefined, cancel: () => undefined };
+  }
   const existing = entries.get(cacheKey(source, scheme));
   if (existing?.result) {
     touch(existing);
@@ -252,12 +262,67 @@ async function pump(): Promise<void> {
   }
 }
 
-async function draw(source: string, scheme: DocumentColorScheme) {
+async function draw(source: string, scheme: DocumentColorScheme): Promise<MermaidRenderResult> {
+  if (hungSources().includes(sourceHash(source))) return { status: "timeout" };
   if (host) {
     const result = await host({ source, scheme }).catch(() => undefined);
+    if (result?.status === "timeout") rememberHung(sourceHash(source));
     if (result && result.status !== "unavailable") return result;
   }
-  return drawInDocument(source, scheme);
+  const store = storage();
+  try {
+    store?.setItem(DRAWING_STORAGE_KEY, sourceHash(source));
+  } catch {}
+  try {
+    const result = await drawInDocument(source, scheme);
+    if (result.status === "timeout") rememberHung(sourceHash(source));
+    return result;
+  } finally {
+    store?.removeItem(DRAWING_STORAGE_KEY);
+  }
+}
+
+function hungSources(): string[] {
+  try {
+    const saved = JSON.parse(storage()?.getItem(HUNG_STORAGE_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeHung(hung: readonly string[]): void {
+  try {
+    storage()?.setItem(HUNG_STORAGE_KEY, JSON.stringify(hung.slice(-HUNG_LIMIT)));
+  } catch {}
+}
+
+function rememberHung(hash: string): void {
+  writeHung([...hungSources().filter((item) => item !== hash), hash]);
+}
+
+function forgetHung(source: string): void {
+  const hash = sourceHash(source);
+  const hung = hungSources();
+  if (hung.includes(hash)) writeHung(hung.filter((item) => item !== hash));
+}
+
+function rememberUnfinishedDraw(): void {
+  const store = storage();
+  const unfinished = store?.getItem(DRAWING_STORAGE_KEY);
+  if (!store || !unfinished) return;
+  store.removeItem(DRAWING_STORAGE_KEY);
+  rememberHung(unfinished);
+}
+
+rememberUnfinishedDraw();
+
+export function mermaidSourceKey(source: string): string {
+  return sourceHash(source);
+}
+
+export function isMermaidSourceHung(source: string): boolean {
+  return hungSources().includes(sourceHash(source));
 }
 
 function loadLocalRenderer(): Promise<MermaidSvgRenderer> {

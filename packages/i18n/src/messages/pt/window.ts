@@ -9,4 +9,7 @@ export const messages = {
   "window.rendererStoppedBody":
     "A janela parou várias vezes. Suas conversas estão salvas e seus agentes continuam trabalhando.",
   "window.rendererStoppedReload": "Recarregar",
+  "window.renderFailedTitle": "Esta janela parou de funcionar",
+  "window.renderFailedBody":
+    "Suas conversas estão salvas e seus agentes continuam trabalhando. Recarregue a janela para continuar.",
 } as const satisfies PartialTranslation<typeof source>;

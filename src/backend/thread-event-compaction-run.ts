@@ -1,7 +1,7 @@
 import { Duration, Effect, Schema } from "effect";
 import type { ThreadEventCompactionBatch } from "./database/thread-event-compaction";
 
-const COMPACTION_PAUSE = Duration.millis(5);
+const COMPACTION_PAUSE = Duration.millis(20);
 
 export class ThreadEventCompactionFailed extends Schema.TaggedError<ThreadEventCompactionFailed>()(
   "ThreadEventCompactionFailed",

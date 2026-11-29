@@ -9,4 +9,7 @@ export const messages = {
   "window.rendererStoppedBody":
     "ウィンドウが何度か停止しました。チャットは保存されており、エージェントは動作を続けています。",
   "window.rendererStoppedReload": "再読み込み",
+  "window.renderFailedTitle": "このウィンドウが動作しなくなりました",
+  "window.renderFailedBody":
+    "チャットは保存されており、エージェントは動作を続けています。続けるにはウィンドウを再読み込みしてください。",
 } as const satisfies PartialTranslation<typeof source>;

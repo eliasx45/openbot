@@ -115,6 +115,9 @@ export function CodePreview(props: {
             </>
           }
         >
+          <Match when={diagramFailure()?.status === "too-large"}>
+            <span>{t("chat.preview.diagramTooLarge")}</span>
+          </Match>
           <Match when={diagramFailure()?.status === "unavailable" || diagramFailure()?.status === "timeout"}>
             <span>
               {diagramFailure()?.status === "timeout"

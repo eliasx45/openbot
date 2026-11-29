@@ -15,6 +15,7 @@ import { syncGlassContrast } from "./fork-glass-contrast";
 import { syncLogoColor } from "./logo-color";
 import { startRendererTiming } from "./renderer-timing";
 import "./styles.css";
+import { installWindowFailureReports, WindowBoundary } from "./window-failure";
 
 const root = document.getElementById("root");
 
@@ -41,14 +42,19 @@ startRendererTiming();
 // Fork (docs/fork/FEATURES.md #123): a saved app's own window shows only the app.
 const savedAppWindowId = readSavedAppWindowId(window.location.search);
 
+installWindowFailureReports();
+
 render(
-  () =>
-    savedAppWindowId ? (
-      <SavedAppWindow id={savedAppWindowId} />
-    ) : (
-      <WindowBackdropBubbles>
-        <App chatWindow={readChatWindowTarget(window.location.search)} />
-      </WindowBackdropBubbles>
-    ),
+  () => (
+    <WindowBoundary>
+      {savedAppWindowId ? (
+        <SavedAppWindow id={savedAppWindowId} />
+      ) : (
+        <WindowBackdropBubbles>
+          <App chatWindow={readChatWindowTarget(window.location.search)} />
+        </WindowBackdropBubbles>
+      )}
+    </WindowBoundary>
+  ),
   root,
 );

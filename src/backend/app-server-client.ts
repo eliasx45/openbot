@@ -17,7 +17,7 @@ import {
   RequestTimeoutError,
 } from "./agent-client";
 import { cliSpawnTarget } from "./cli";
-import { JsonLineDecoder, LineTooLongError } from "./jsonl";
+import { JsonLineDecoder, LineTooLongError, type SkippedJsonLine } from "./jsonl";
 import {
   type AppServerNotification,
   type AppServerRequest,
@@ -71,6 +71,15 @@ const OUTPUT_ITEM_TYPES: ReadonlySet<unknown> = new Set(["agentMessage", "reason
 
 const logger = createOpenBotLogger("codex-app-server");
 
+let skippedLinesLoggedAt = 0;
+
+function skippedCodexLine(line: SkippedJsonLine): void {
+  const now = Date.now();
+  if (now - skippedLinesLoggedAt < 60_000) return;
+  skippedLinesLoggedAt = now;
+  logger.warn("Skipped a line from Codex that is not a JSON-RPC message.", { ...line });
+}
+
 interface TurnClock {
   threadId: string;
   turnId: string;
@@ -112,7 +121,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   readonly #turnContext: TurnContext;
   readonly #executable: string;
   readonly #requestTimeoutMs: number;
-  #decoder = new JsonLineDecoder();
+  #decoder = new JsonLineDecoder(undefined, skippedCodexLine);
   readonly #pending = new Map<RequestId, PendingRequest>();
   readonly #toolRequests = new Map<RequestId, { threadId: string; turnId: string; controller: AbortController }>();
   readonly #serverRequestIds = new Map<string, RequestId>();
@@ -163,7 +172,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     if (this.running) return;
 
     this.#stopping = false;
-    this.#decoder = new JsonLineDecoder();
+    this.#decoder = new JsonLineDecoder(undefined, skippedCodexLine);
     this.#serverRequestIds.clear();
     const target = cliSpawnTarget(this.#executable, [
       "app-server",

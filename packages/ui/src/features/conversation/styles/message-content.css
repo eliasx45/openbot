@@ -853,6 +853,13 @@
   outline-offset: -2px;
 }
 
+.message-code-cut {
+  margin: 0;
+  padding: var(--openbot-space-2) var(--openbot-space-3);
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-xs);
+}
+
 .message-code-pre {
   width: max-content;
   min-width: 100%;

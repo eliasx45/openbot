@@ -9,4 +9,7 @@ export const messages = {
   "window.rendererStoppedBody":
     "La ventana se detuvo varias veces. Tus chats están guardados y tus agentes siguen trabajando.",
   "window.rendererStoppedReload": "Recargar",
+  "window.renderFailedTitle": "Esta ventana dejó de funcionar",
+  "window.renderFailedBody":
+    "Tus chats están guardados y tus agentes siguen trabajando. Recarga la ventana para continuar.",
 } as const satisfies PartialTranslation<typeof source>;

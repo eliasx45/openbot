@@ -29,14 +29,21 @@ export function limitLineLength(overflow: () => Error, limitBytes = PROVIDER_LIN
   });
 }
 
+export interface SkippedJsonLine {
+  reason: "invalid-json" | "not-rpc";
+  bytes: number;
+}
+
 export class JsonLineDecoder {
   readonly #limitBytes: number;
+  readonly #onSkipped: (line: SkippedJsonLine) => void;
   #parts: Buffer[] = [];
   #held = 0;
   #overflowed = false;
 
-  constructor(limitBytes = PROVIDER_LINE_LIMIT_BYTES) {
+  constructor(limitBytes = PROVIDER_LINE_LIMIT_BYTES, onSkipped: (line: SkippedJsonLine) => void = () => {}) {
     this.#limitBytes = limitBytes;
+    this.#onSkipped = onSkipped;
   }
 
   push(chunk: Uint8Array | string): RpcMessage[] {
@@ -50,7 +57,8 @@ export class JsonLineDecoder {
     for (let newline = bytes.indexOf(NEWLINE); newline >= 0; newline = bytes.indexOf(NEWLINE, start)) {
       const line = this.#takeLine(bytes.subarray(start, newline));
       start = newline + 1;
-      if (line) messages.push(this.#parseLine(line));
+      const message = line ? this.#parseLine(line) : null;
+      if (message) messages.push(message);
     }
     if (start < bytes.length) this.#hold(Buffer.from(bytes.subarray(start)));
     return messages;
@@ -59,7 +67,8 @@ export class JsonLineDecoder {
   end(chunk?: Uint8Array | string): RpcMessage[] {
     const messages = chunk ? this.push(chunk) : [];
     const trailing = this.#takeLine(Buffer.alloc(0));
-    if (trailing) messages.push(this.#parseLine(trailing));
+    const message = trailing ? this.#parseLine(trailing) : null;
+    if (message) messages.push(message);
     return messages;
   }
 
@@ -84,18 +93,20 @@ export class JsonLineDecoder {
     throw new LineTooLongError("Codex");
   }
 
-  #parseLine(line: string): RpcMessage {
+  #parseLine(line: string): RpcMessage | null {
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
-    } catch (error) {
-      throw new Error(`Invalid JSONL from Codex App Server: ${String(error)}`);
+    } catch {
+      perfCount("jsonl.skippedLines");
+      this.#onSkipped({ reason: "invalid-json", bytes: line.length });
+      return null;
     }
-
     if (!isRpcMessage(parsed)) {
-      throw new Error("Invalid JSON-RPC message from Codex App Server.");
+      perfCount("jsonl.skippedLines");
+      this.#onSkipped({ reason: "not-rpc", bytes: line.length });
+      return null;
     }
-
     return parsed;
   }
 }

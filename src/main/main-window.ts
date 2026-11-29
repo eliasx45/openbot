@@ -61,6 +61,7 @@ import {
 import { createQuitShortcut, isQuitGuarded, type QuitShortcut } from "./quit-shortcut";
 import type { RemoteServerManager } from "./remote-server-manager";
 import type { RemoteWorkflowError } from "./remote-service-effects";
+import { guardRenderer } from "./renderer-guard";
 import { sendToRenderer } from "./renderer-ipc";
 import { isTrustedRendererUrl } from "./trusted-renderer";
 import type { UpdateService } from "./update-service";
@@ -368,6 +369,12 @@ export function createMainWindowController({
     window.webContents.on("did-navigate", () => applyMainWindowZoom(window));
     window.webContents.on("render-process-gone", onRendererGone);
     window.webContents.once("destroyed", onRendererGone);
+    guardRenderer({
+      name: "main window",
+      contents: window.webContents,
+      isShown: () => !window.isDestroyed() && window.isVisible() && !window.isMinimized(),
+      isQuitting,
+    });
     // Fork (docs/fork/FEATURES.md #109): the chat's notes on why it scrolled go into the main log.
     forwardChatScrollLog(window.webContents);
     window.webContents.on("render-process-gone", (_event, details) => {
@@ -456,9 +463,6 @@ export function createMainWindowController({
       if (chatWindows.get(key)?.window === window) chatWindows.delete(key);
       announceChatWindows();
     });
-    window.webContents.on("render-process-gone", () => {
-      if (!window.isDestroyed()) window.destroy();
-    });
     forwardChatScrollLog(window.webContents);
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event, targetUrl) => {
@@ -476,9 +480,37 @@ export function createMainWindowController({
     url.searchParams.set("window", "chat");
     url.searchParams.set("server", target.serverId);
     url.searchParams.set("agent", target.agentId);
+    reloadAfterRendererStops(window, url, "chat window");
     window.loadURL(url.toString()).catch((error: unknown) => {
       reportError("Could not load the chat window", error);
       if (!window.isDestroyed()) window.destroy();
+    });
+  }
+
+  function reloadAfterRendererStops(window: BrowserWindow, url: URL, name: string): void {
+    let reloads: number[] = [];
+    guardRenderer({
+      name,
+      contents: window.webContents,
+      isShown: () => !window.isDestroyed() && window.isVisible() && !window.isMinimized(),
+      isQuitting,
+    });
+    window.webContents.on("render-process-gone", (_event, details) => {
+      if (window.isDestroyed() || isQuitting()) return;
+      const now = Date.now();
+      reloads = reloads.filter((time) => now - time < RENDERER_RELOAD_WINDOW_MS);
+      if (!RELOADABLE_RENDERER_EXITS.has(details.reason) || reloads.length >= RENDERER_RELOAD_MAX) {
+        window.destroy();
+        return;
+      }
+      reloads.push(now);
+      setImmediate(() => {
+        if (window.isDestroyed()) return;
+        window.loadURL(url.toString()).catch((error: unknown) => {
+          reportError(`Could not reload the ${name} after its renderer stopped`, error);
+          if (!window.isDestroyed()) window.destroy();
+        });
+      });
     });
   }
 
@@ -544,9 +576,6 @@ export function createMainWindowController({
         reportError("Could not keep the app window size", error);
       }
     });
-    window.webContents.on("render-process-gone", () => {
-      if (!window.isDestroyed()) window.destroy();
-    });
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event, targetUrl) => {
       if (!isTrustedRendererUrl(targetUrl)) event.preventDefault();
@@ -560,6 +589,7 @@ export function createMainWindowController({
     const url = appRendererUrl(process.env.ELECTRON_RENDERER_URL);
     url.searchParams.set("window", "app");
     url.searchParams.set("app", id);
+    reloadAfterRendererStops(window, url, "app window");
     window.loadURL(url.toString()).catch((error: unknown) => {
       reportError("Could not load the app window", error);
       if (!window.isDestroyed()) window.destroy();

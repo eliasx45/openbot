@@ -2,6 +2,7 @@ import { fileQuoteId } from "@openbot/contracts/chat-tag-references";
 import { chatVisualReply } from "@openbot/contracts/chat-visual";
 import type { AttachmentSummary } from "@openbot/contracts/ipc";
 import type { AgentMessage } from "@openbot/ui/data";
+import { ChatRowBoundary } from "@openbot/ui/features/conversation/ChatRowBoundary";
 import { ChatVisual } from "@openbot/ui/features/conversation/ChatVisual";
 import { createSignal, onCleanup, untrack } from "solid-js";
 import { deviceQuoteShortcut } from "../../send-shortcut-preference";
@@ -132,18 +133,20 @@ export function useThreadVisualReplyCard(draftKey: () => string | undefined, foc
     );
     if (!visual) return undefined;
     return (
-      <article data-chat-search-message={message.id} aria-label={message.body}>
-        <ChatVisualReply
-          message={message}
-          initial={visual}
-          onMessage={(text) => {
-            setDraft((draft) => draftWithPageText(draft, text));
-            focusDraft?.();
-          }}
-          onContext={(text) => setDraft((draft) => draftWithPageContext(draft, message.id, text))}
-          onQuote={quote}
-        />
-      </article>
+      <ChatRowBoundary>
+        <article data-chat-search-message={message.id} aria-label={message.body}>
+          <ChatVisualReply
+            message={message}
+            initial={visual}
+            onMessage={(text) => {
+              setDraft((draft) => draftWithPageText(draft, text));
+              focusDraft?.();
+            }}
+            onContext={(text) => setDraft((draft) => draftWithPageContext(draft, message.id, text))}
+            onQuote={quote}
+          />
+        </article>
+      </ChatRowBoundary>
     );
   };
 }

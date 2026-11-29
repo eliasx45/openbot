@@ -145,6 +145,7 @@ import {
 } from "./linux-wayland-output";
 import { openLocalServerControl, takeLocalServerChildEnvironment } from "./local-server-child";
 import { MacHapticFeedback } from "./mac-haptic-feedback";
+import { startMainStallReporter } from "./main-stall-reporter";
 import {
   configureApplicationMenu,
   createMainWindowController,
@@ -283,7 +284,7 @@ const localServerControl = localServerChild
       logger.error("The local server has no control pipe from the desktop app:", toLogValue(cause)),
     )
   : null;
-if (serverMode || hostedServer || localServerChild) hideExceptionErrorBox();
+hideExceptionErrorBox();
 if (serverMode || hostedServer || localServerChild) keepWindowsHidden();
 if (localServerChild && process.platform === "darwin") app.dock?.hide();
 const inviteLinkOptions = {
@@ -379,6 +380,7 @@ if (hasSingleInstanceLock) {
     logger.warn(
       `The previous run did not quit cleanly (${previousUncleanExit.phase}, ${previousUncleanExit.uptime_class}, ${previousUncleanExit.crash_dump_count} crash dumps).`,
     );
+  startMainStallReporter(app.getPath("userData"));
   if (!localServerChild) {
     startAttempts = StartAttempts.begin({
       userDataPath: app.getPath("userData"),

@@ -85,6 +85,7 @@ export async function launchBenchApp(options: LaunchBenchAppOptions): Promise<Be
           OPENBOT_DEV_PROFILE: "app",
           OPENBOT_DEV_INSTANCE_ID: instanceId,
           OPENBOT_DEV_REMOTE_DEBUGGING_PORT: String(remoteDebuggingPort),
+          OPENBOT_TEST_INVISIBLE: "1",
           ...options.environment,
         },
       },

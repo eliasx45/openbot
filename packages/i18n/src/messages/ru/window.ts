@@ -9,4 +9,6 @@ export const messages = {
   "window.rendererStoppedBody":
     "Окно несколько раз останавливалось. Ваши чаты сохранены, а агенты продолжают работать.",
   "window.rendererStoppedReload": "Перезагрузить",
+  "window.renderFailedTitle": "Это окно перестало работать",
+  "window.renderFailedBody": "Ваши чаты сохранены, а агенты продолжают работать. Перезагрузите окно, чтобы продолжить.",
 } as const satisfies PartialTranslation<typeof source>;

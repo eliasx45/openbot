@@ -26,7 +26,8 @@ export interface ThreadEventCompactionBatch {
 }
 
 const BATCH_EVENTS = 256;
-const BATCH_BYTES = 4 * 1024 * 1024;
+const BATCH_BYTES = 1024 * 1024;
+const BATCH_BUDGET_MS = 25;
 const MAX_RESTARTS = 3;
 
 interface ThreadProgress {
@@ -147,8 +148,13 @@ export class ThreadEventCompaction {
     const rewrites: Array<{ row: DynamicRecord; payload: string }> = [];
     let bytes = 0;
     let reachedEnd = true;
+    const startedAt = performance.now();
     for (const value of select.iterate(progress.threadId, progress.through, progress.cutoff)) {
-      if (batch.events >= BATCH_EVENTS || bytes >= BATCH_BYTES) {
+      if (
+        batch.events >= BATCH_EVENTS ||
+        bytes >= BATCH_BYTES ||
+        (batch.events > 0 && performance.now() - startedAt >= BATCH_BUDGET_MS)
+      ) {
         reachedEnd = false;
         break;
       }

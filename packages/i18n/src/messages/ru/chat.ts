@@ -357,6 +357,7 @@ export const messages = {
   "chat.code.blockLabel": "Блок кода: {language}",
   "chat.code.copied": "Код скопирован",
   "chat.code.copy": "Копировать код",
+  "chat.code.firstLinesShown": "Показаны только первые {shown} строк. Скопируйте код, чтобы получить его целиком.",
   "chat.visual.loadFailed": "Не удалось загрузить: {title}",
   "chat.visual.fullScreen": "Во весь экран",
   "chat.visual.openInSidePanel": "Открыть в боковой панели",
@@ -371,6 +372,7 @@ export const messages = {
   "chat.preview.diagramUnavailable": "Не удалось загрузить инструмент для диаграмм.",
   "chat.preview.diagramTooSlow": "Диаграмма рисуется слишком долго.",
   "chat.preview.diagramInvalid": "Не удалось нарисовать диаграмму.",
+  "chat.preview.diagramTooLarge": "Диаграмма слишком большая для отрисовки.",
   "chat.preview.canvasLabel":
     "{title}. Перетаскивайте для перемещения, прокручивайте для сдвига, сводите пальцы или прокручивайте с Ctrl для масштаба.",
   "chat.preview.zoomLabel": "Масштаб",
@@ -558,6 +560,7 @@ export const messages = {
   "chat.row.agentReaction": "{name} отреагировал: {emoji}",
   "chat.row.removeReaction": "Убрать вашу реакцию {emoji}",
   "chat.row.unavailable": "Не удалось показать это сообщение",
+  "chat.block.unavailable": "Не удалось показать эту часть",
   "chat.day.today": "Сегодня {time}",
   "chat.day.yesterday": "Вчера {time}",
   "chat.day.date": "{date} {time}",

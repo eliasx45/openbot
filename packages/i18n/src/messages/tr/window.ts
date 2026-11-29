@@ -9,4 +9,7 @@ export const messages = {
   "window.rendererStoppedBody":
     "Pencere birkaç kez durdu. Sohbetleriniz kaydedildi ve ajanlarınız çalışmaya devam ediyor.",
   "window.rendererStoppedReload": "Yeniden yükle",
+  "window.renderFailedTitle": "Bu pencere çalışmayı durdurdu",
+  "window.renderFailedBody":
+    "Sohbetleriniz kaydedildi ve ajanlarınız çalışmaya devam ediyor. Devam etmek için pencereyi yeniden yükleyin.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -9,4 +9,7 @@ export const messages = {
   "window.rendererStoppedBody":
     "La fenêtre s’est arrêtée plusieurs fois. Vos discussions sont enregistrées et vos agents continuent de travailler.",
   "window.rendererStoppedReload": "Recharger",
+  "window.renderFailedTitle": "Cette fenêtre ne fonctionne plus",
+  "window.renderFailedBody":
+    "Vos discussions sont enregistrées et vos agents continuent de travailler. Rechargez la fenêtre pour continuer.",
 } as const satisfies PartialTranslation<typeof source>;

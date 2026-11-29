@@ -10,12 +10,30 @@ const STORAGE_FAILURE_CODES = new Set([5, 6, 10, 13]);
 const SAVE_INTERVAL_MS = 100;
 const SAVE_INTERVAL_PER_MESSAGE_MS = 10;
 const LONGEST_SAVE_INTERVAL_MS = 500;
+const FLUSH_BYTES = 8 * 1024;
+const FLUSH_GROWTH_SHARE = 0.1;
+const LARGE_MESSAGE_BYTES = 64 * 1024;
+const LONGEST_LARGE_MESSAGE_INTERVAL_MS = 2_000;
+const STREAMED_SIZES_LIMIT = 512;
 
-function saveInterval(messagesInLastSave: number): number {
-  return Math.min(
+function saveInterval(messagesInLastSave: number, largestMessageBytes: number): number {
+  const load = Math.min(
     LONGEST_SAVE_INTERVAL_MS,
     Math.max(SAVE_INTERVAL_MS, messagesInLastSave * SAVE_INTERVAL_PER_MESSAGE_MS),
   );
+  return Math.max(load, largeMessageInterval(largestMessageBytes));
+}
+
+export function largeMessageInterval(messageBytes: number): number {
+  if (messageBytes < LARGE_MESSAGE_BYTES) return 0;
+  return Math.min(
+    LONGEST_LARGE_MESSAGE_INTERVAL_MS,
+    Math.round((SAVE_INTERVAL_MS * messageBytes) / LARGE_MESSAGE_BYTES),
+  );
+}
+
+export function flushesNow(pendingBytes: number, messageBytes: number): boolean {
+  return pendingBytes >= Math.max(FLUSH_BYTES, messageBytes * FLUSH_GROWTH_SHARE);
 }
 
 function isStorageFailure(error: unknown): boolean {
@@ -42,17 +60,21 @@ export interface DeltaBufferHooks {
   emit(event: AgentEvent): void;
 }
 
+type DeltaConversation = Pick<ConversationRuntime, "ensureSnapshot">;
+type DeltaDatabase = Pick<OpenBotDatabase, "persistStreamingMessage" | "persistStreamingMessages">;
+
 export interface DeltaBufferOptions {
-  conversation: ConversationRuntime;
-  database: OpenBotDatabase;
+  conversation: DeltaConversation;
+  database: DeltaDatabase;
   hooks: DeltaBufferHooks;
 }
 
 export class DeltaBuffer {
-  readonly #conversation: ConversationRuntime;
-  readonly #database: OpenBotDatabase;
+  readonly #conversation: DeltaConversation;
+  readonly #database: DeltaDatabase;
   readonly #hooks: DeltaBufferHooks;
   readonly #pending = new Map<string, BufferedDelta>();
+  readonly #streamedBytes = new Map<string, number>();
   #tick: NodeJS.Timeout | null = null;
   #saveFailing = false;
   #messagesInLastSave = 0;
@@ -67,21 +89,40 @@ export class DeltaBuffer {
   buffer(delta: PendingDeltaInput): void {
     perfCount("delta.buffered");
     const key = `${delta.externalThreadId}:${delta.turnId}:${delta.messageId}`;
+    const bytes = Buffer.byteLength(delta.text, "utf8");
+    const messageBytes = this.#grow(key, bytes);
     const existing = this.#pending.get(key);
     if (existing) {
       existing.text += delta.text;
-      existing.bytes += Buffer.byteLength(delta.text, "utf8");
-      if (!existing.retrying && existing.bytes >= 8 * 1024) this.#flush(key, true);
+      existing.bytes += bytes;
+      if (!existing.retrying && flushesNow(existing.bytes, messageBytes)) this.#flush(key, true);
       return;
     }
-    this.#pending.set(key, { ...delta, bytes: Buffer.byteLength(delta.text, "utf8") });
+    this.#pending.set(key, { ...delta, bytes });
     this.#schedule();
+  }
+
+  #grow(key: string, bytes: number): number {
+    const total = (this.#streamedBytes.get(key) ?? 0) + bytes;
+    this.#streamedBytes.delete(key);
+    this.#streamedBytes.set(key, total);
+    if (this.#streamedBytes.size > STREAMED_SIZES_LIMIT) {
+      const oldest = this.#streamedBytes.keys().next();
+      if (!oldest.done) this.#streamedBytes.delete(oldest.value);
+    }
+    return total;
+  }
+
+  #largestPendingMessage(): number {
+    let largest = 0;
+    for (const key of this.#pending.keys()) largest = Math.max(largest, this.#streamedBytes.get(key) ?? 0);
+    return largest;
   }
 
   #schedule(): void {
     if (this.#tick) return;
     const recentLoad = Date.now() - this.#lastSaveAt <= LONGEST_SAVE_INTERVAL_MS ? this.#messagesInLastSave : 0;
-    this.#tick = setTimeout(() => this.#flushWaiting(), saveInterval(recentLoad));
+    this.#tick = setTimeout(() => this.#flushWaiting(), saveInterval(recentLoad, this.#largestPendingMessage()));
   }
 
   flush(key: string): void {
@@ -185,12 +226,16 @@ export class DeltaBuffer {
     for (const [key, pending] of this.#pending) {
       if (pending.turnId === turnId) this.flush(key);
     }
+    for (const key of this.#streamedBytes.keys()) {
+      if (!this.#pending.has(key) && key.includes(`:${turnId}:`)) this.#streamedBytes.delete(key);
+    }
   }
 
   dispose(): void {
     if (this.#tick) clearTimeout(this.#tick);
     this.#tick = null;
     this.#pending.clear();
+    this.#streamedBytes.clear();
   }
 }
 

@@ -258,6 +258,7 @@ export const messages = {
   "chat.code.blockLabel": "{language} 코드 블록",
   "chat.code.copied": "코드를 복사했어요",
   "chat.code.copy": "코드 복사",
+  "chat.code.firstLinesShown": "처음 {shown}줄만 표시돼요. 전체를 가져오려면 코드를 복사하세요.",
   "chat.visual.loadFailed": "{title}을(를) 불러올 수 없어요",
   "chat.visual.fullScreen": "전체 화면",
   "chat.visual.openInSidePanel": "사이드 패널에서 열기",
@@ -272,6 +273,7 @@ export const messages = {
   "chat.preview.diagramUnavailable": "다이어그램 도구를 불러올 수 없어요.",
   "chat.preview.diagramTooSlow": "다이어그램을 그리는 데 시간이 너무 오래 걸려요.",
   "chat.preview.diagramInvalid": "다이어그램을 그릴 수 없어요.",
+  "chat.preview.diagramTooLarge": "다이어그램이 너무 커서 그릴 수 없어요.",
   "chat.preview.canvasLabel":
     "{title}. 드래그하면 이동하고, 스크롤하면 화면이 움직여요. 핀치 또는 Ctrl+스크롤로 확대·축소해요.",
   "chat.preview.zoomLabel": "확대/축소",
@@ -444,6 +446,7 @@ export const messages = {
   "chat.row.agentReaction": "{name}이(가) {emoji}(으)로 반응했어요",
   "chat.row.removeReaction": "내 반응 {emoji} 제거",
   "chat.row.unavailable": "이 메시지를 표시할 수 없어요",
+  "chat.block.unavailable": "이 부분을 표시할 수 없어요",
   "chat.day.today": "오늘 {time}",
   "chat.day.yesterday": "어제 {time}",
   "chat.day.date": "{date} {time}",

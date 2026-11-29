@@ -266,6 +266,7 @@ export const messages = {
   "chat.code.blockLabel": "{language} kod bloğu",
   "chat.code.copied": "Kod kopyalandı",
   "chat.code.copy": "Kodu kopyala",
+  "chat.code.firstLinesShown": "Yalnızca ilk {shown} satır gösteriliyor. Tamamını almak için kodu kopyalayın.",
   "chat.visual.loadFailed": "{title} yüklenemiyor",
   "chat.visual.fullScreen": "Tam ekran",
   "chat.visual.openInSidePanel": "Yan panelde aç",
@@ -280,6 +281,7 @@ export const messages = {
   "chat.preview.diagramUnavailable": "Diyagram aracı yüklenemiyor.",
   "chat.preview.diagramTooSlow": "Diyagramın çizilmesi çok uzun sürüyor.",
   "chat.preview.diagramInvalid": "Diyagram çizilemiyor.",
+  "chat.preview.diagramTooLarge": "Diyagram çizilemeyecek kadar büyük.",
   "chat.preview.canvasLabel":
     "{title}. Taşımak için sürükleyin, kaydırmak için kaydırın, yakınlaştırmak için kıstırın veya Ctrl ile kaydırın.",
   "chat.preview.zoomLabel": "Yakınlaştırma",
@@ -461,6 +463,7 @@ export const messages = {
   "chat.row.agentReaction": "{name}, {emoji} ile tepki verdi",
   "chat.row.removeReaction": "{emoji} tepkinizi kaldır",
   "chat.row.unavailable": "Bu mesaj gösterilemiyor",
+  "chat.block.unavailable": "Bu bölüm gösterilemedi",
   "chat.day.today": "Bugün {time}",
   "chat.day.yesterday": "Dün {time}",
   "chat.day.date": "{date} {time}",

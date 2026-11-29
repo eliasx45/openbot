@@ -39,7 +39,7 @@ export interface Scenario {
 
 type BenchProvider = "claude" | "opencode" | "grok" | "codex";
 
-const PREFERRED_MODELS: Record<BenchProvider, string> = {
+export const PREFERRED_MODELS: Record<BenchProvider, string> = {
   claude: "claude-sonnet-5-5",
   opencode: "opencode-go/muse-spark-1.3-contributor",
   grok: "grok-4.6",
@@ -51,7 +51,7 @@ const LONG_REPLY_PROMPT =
   "Include six fenced code blocks and one table. Answer from memory only. " +
   "Do not use any tools, do not read or write files, and do not run commands.";
 
-const SHORT_REPLY_PROMPT =
+export const SHORT_REPLY_PROMPT =
   "In about 250 words of Markdown with one short code block, explain one idea from functional programming. " +
   "Answer from memory only. Do not use any tools.";
 
@@ -59,19 +59,24 @@ const TURN_TIMEOUT_MS = 8 * MINUTE;
 
 const SHOWCASE: SeedPlan = { kind: "seed", scale: NO_SCALE };
 
-function scaled(raw: string): SeedPlan {
+export function scaled(raw: string): SeedPlan {
   return { kind: "seed", scale: parseSeedScale(raw) };
 }
 
-function scaleAgent(index: number): string {
+export function scaleAgent(index: number): string {
   return `scale-${String(index).padStart(3, "0")}`;
 }
 
-function json(value: unknown): string {
+export function json(value: unknown): string {
   return JSON.stringify(value);
 }
 
-async function poll(what: string, timeoutMs: number, everyMs: number, probe: () => Promise<boolean>): Promise<void> {
+export async function poll(
+  what: string,
+  timeoutMs: number,
+  everyMs: number,
+  probe: () => Promise<boolean>,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!(await probe())) {
     if (Date.now() > deadline) throw new Error(`Timed out after ${timeoutMs} ms waiting for ${what}.`);
@@ -88,7 +93,7 @@ interface ListedModel {
 
 const MODEL_DISCOVERY_TIMEOUT_MS = 2 * MINUTE;
 
-async function useProvider(
+export async function useProvider(
   context: ScenarioContext,
   agentIds: string[],
   provider: BenchProvider,
@@ -122,7 +127,7 @@ function sidebarRowButton(context: ScenarioContext, name: string) {
     .first();
 }
 
-async function openAgent(context: ScenarioContext, agentId: string): Promise<void> {
+export async function openAgent(context: ScenarioContext, agentId: string): Promise<void> {
   const byId = context.page.locator(`[data-chat-id="${agentId}"] button`).first();
   if ((await byId.count()) > 0) {
     await byId.click();
@@ -141,12 +146,12 @@ async function openChannel(context: ScenarioContext, name: string): Promise<void
   await context.page.locator('main[aria-label="Conversation"] .conversation-scroll').waitFor();
 }
 
-interface SentDelivery {
+export interface SentDelivery {
   agentId: string;
   id: string;
 }
 
-async function turnsEnded(context: ScenarioContext, deliveries: SentDelivery[]): Promise<boolean> {
+export async function turnsEnded(context: ScenarioContext, deliveries: SentDelivery[]): Promise<boolean> {
   return context.evaluate<boolean>(`(async (sent) => {
     for (const { agentId, id } of sent) {
       const queue = await window.openbot.agent.listQueue(agentId);
@@ -166,7 +171,7 @@ interface TurnOutcome {
   characters: number;
 }
 
-async function lastReply(context: ScenarioContext, agentId: string): Promise<TurnOutcome> {
+export async function lastReply(context: ScenarioContext, agentId: string): Promise<TurnOutcome> {
   return context.evaluate<TurnOutcome>(`window.openbot.agent
     .readConversationPage({ agentId: ${json(agentId)}, limit: 1 })
     .then((page) => {
@@ -204,7 +209,7 @@ const MAIN_WINDOW = `require("electron").BrowserWindow.getAllWindows().find((win
 
 type MainWindowAction = "close" | "minimize" | "hide" | "show" | "blur";
 
-async function mainWindowCall(context: ScenarioContext, call: MainWindowAction): Promise<void> {
+export async function mainWindowCall(context: ScenarioContext, call: MainWindowAction): Promise<void> {
   if (!context.inspector) throw new Error("This scenario needs the main-process inspector.");
   const done = await context.inspector.evaluate(`(() => {
     const window = ${MAIN_WINDOW};
@@ -215,9 +220,9 @@ async function mainWindowCall(context: ScenarioContext, call: MainWindowAction):
   if (done !== true) throw new Error(`No app window to ${call}.`);
 }
 
-const CHAT_SCROLL = 'main[aria-label="Conversation"] .conversation-scroll';
+export const CHAT_SCROLL = 'main[aria-label="Conversation"] .conversation-scroll';
 
-async function scrollThroughHistory(context: ScenarioContext) {
+export async function scrollThroughHistory(context: ScenarioContext) {
   let steps = 0;
   let unchanged = 0;
   let height = -1;
@@ -319,7 +324,7 @@ function parallel(provider: BenchProvider, count: number): Scenario {
   };
 }
 
-const MAIN_WINDOW_START = `(() => {
+export const MAIN_WINDOW_START = `(() => {
   const { monitorEventLoopDelay } = require("node:perf_hooks");
   const histogram = monitorEventLoopDelay({ resolution: 10 });
   histogram.enable();
@@ -327,7 +332,7 @@ const MAIN_WINDOW_START = `(() => {
   return true;
 })()`;
 
-const MAIN_WINDOW_STOP = `(() => {
+export const MAIN_WINDOW_STOP = `(() => {
   const reading = globalThis.__openbotBenchWindow;
   delete globalThis.__openbotBenchWindow;
   reading.histogram.disable();
@@ -341,7 +346,7 @@ const MAIN_WINDOW_STOP = `(() => {
   };
 })()`;
 
-const WINDOW_LAG_START = `(() => {
+export const WINDOW_LAG_START = `(() => {
   const lags = [];
   let last = performance.now();
   const timer = setInterval(() => {
@@ -353,7 +358,7 @@ const WINDOW_LAG_START = `(() => {
   return true;
 })()`;
 
-const WINDOW_LAG_STOP = `(() => {
+export const WINDOW_LAG_STOP = `(() => {
   const { timer, lags } = window.__openbotBenchLag;
   delete window.__openbotBenchLag;
   clearInterval(timer);
@@ -369,7 +374,7 @@ interface MainWindowReading {
   loopMaxMs: number;
 }
 
-function mainWindowReading(value: unknown): MainWindowReading {
+export function mainWindowReading(value: unknown): MainWindowReading {
   const number = (key: string): number => {
     const field = isDynamicRecord(value) ? value[key] : undefined;
     if (!isNumber(field)) throw new Error(`The main process did not report ${key}.`);
@@ -555,7 +560,7 @@ function manyAgents(total: number, channelMembers: number): Scenario {
   };
 }
 
-async function fakeLogEntries(logPath: string): Promise<DynamicRecord[]> {
+export async function fakeLogEntries(logPath: string): Promise<DynamicRecord[]> {
   const text = await readFile(logPath, "utf8").catch(() => "");
   const entries: DynamicRecord[] = [];
   for (const line of text.split("\n")) {
@@ -679,7 +684,7 @@ const STREAM_DELTAS = 1_200;
 const LONG_STREAM_DELTAS = 6_000;
 const MARKDOWN_SWITCH_AGENTS = 4;
 const MARKDOWN_SWITCH_DELTAS = 1_500;
-const SWITCH_LONG_TASKS_START = `(() => {
+export const SWITCH_LONG_TASKS_START = `(() => {
   const state = { count: 0, ms: 0 };
   const observer = new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) {
@@ -690,7 +695,7 @@ const SWITCH_LONG_TASKS_START = `(() => {
   observer.observe({ type: "longtask" });
   window.__openbotSwitchLongTasks = { state, observer };
 })()`;
-const SWITCH_LONG_TASKS_STOP = `(() => {
+export const SWITCH_LONG_TASKS_STOP = `(() => {
   const probe = window.__openbotSwitchLongTasks;
   if (!probe) return { count: 0, ms: 0 };
   for (const entry of probe.observer.takeRecords()) {

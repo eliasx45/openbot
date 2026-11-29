@@ -66,6 +66,7 @@ import {
   markdownImageName,
   messageImageFiles,
 } from "./MarkdownMessageText";
+import { MessageBlockBoundary } from "./MessageBlockBoundary";
 import { ReplyQuote } from "./ReplyQuote";
 import {
   nextStreamingReveal,
@@ -100,9 +101,25 @@ const STREAMING_HEIGHT_SNAP_BELOW = 64;
 const STREAMING_HEIGHT_SNAP_ABOVE = 600;
 const REVEAL_FRAME_SLACK_MS = 4;
 
+function contentBlockRaw(block: MessageContentBlock): string | undefined {
+  if (block.type === "code") return block.code;
+  if (block.type === "text") return block.text;
+  return undefined;
+}
+
 const LONG_MESSAGE_CHARACTERS = 20_000;
+const HUGE_MESSAGE_CHARACTERS = 200_000;
 const MESSAGE_PREVIEW_CHARACTERS = 3_000;
+const EXPANDED_MESSAGES_LIMIT = 500;
 const expandedLongMessages = new Set<string>();
+
+function keepExpanded(messageId: string): void {
+  expandedLongMessages.delete(messageId);
+  expandedLongMessages.add(messageId);
+  if (expandedLongMessages.size <= EXPANDED_MESSAGES_LIMIT) return;
+  const oldest = expandedLongMessages.values().next();
+  if (!oldest.done) expandedLongMessages.delete(oldest.value);
+}
 
 function messagePreview(text: string): string {
   const lineEnd = text.lastIndexOf("\n", MESSAGE_PREVIEW_CHARACTERS);
@@ -390,16 +407,16 @@ export function MessageBody(props: {
   const longMessage = createMemo(
     () => props.message.streaming !== true && !streamingBody.revealing() && fullText().length > LONG_MESSAGE_CHARACTERS,
   );
-  untrack(() => {
-    if (props.message.streaming === true || streamingBody.revealing()) expandedLongMessages.add(props.message.id);
-  });
+  const watchedStreaming = untrack(() => props.message.streaming === true || streamingBody.revealing());
   const [expanded, setExpanded] = createSignal(() => {
-    if (props.open === true) expandedLongMessages.add(props.message.id);
-    return expandedLongMessages.has(props.message.id);
+    if (props.open === true) keepExpanded(props.message.id);
+    return (
+      expandedLongMessages.has(props.message.id) || (watchedStreaming && fullText().length <= HUGE_MESSAGE_CHARACTERS)
+    );
   });
   const toggleExpanded = () => {
     const next = !expanded();
-    if (next) expandedLongMessages.add(props.message.id);
+    if (next) keepExpanded(props.message.id);
     else expandedLongMessages.delete(props.message.id);
     setExpanded(next);
   };
@@ -799,77 +816,83 @@ export function MessageBody(props: {
                     () => streamingBody.revealing() && index === contentBlocks().length - 1,
                   );
                   return (
-                    <Switch>
-                      <Match when={comparisonTableContent(block())}>
-                        {(table) => (
-                          // Fork: the id lets the selection actions open for text selected in the cells.
-                          <ComparisonTable
-                            table={table()}
-                            renderCell={renderMarkdownInline}
-                            selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
-                          />
-                        )}
-                      </Match>
-                      <Match when={dataTableContent(block())}>
-                        {(table) => (
-                          <DataTable
-                            table={table()}
-                            renderCell={renderMarkdownInline}
-                            selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
-                          />
-                        )}
-                      </Match>
-                      <Match when={codeContent(block())}>
-                        {(code) => (
-                          <div
-                            data-selection-message-id={props.message.streaming !== true ? props.message.id : undefined}
-                          >
-                            <Show
-                              when={chatPreviewKind(code().language)}
-                              fallback={<CodeBlock block={code()} streaming={blockStreaming()} />}
-                            >
-                              {(preview) => (
-                                <CodePreview
-                                  block={code()}
-                                  kind={preview()}
-                                  streaming={blockStreaming()}
-                                  onOpenLink={props.onOpenLink}
-                                />
-                              )}
-                            </Show>
-                          </div>
-                        )}
-                      </Match>
-                      <Match when={textContent(block())}>
-                        {(text) => (
-                          <div
-                            class={`message-copy message-markdown${streamingBody.animateTail() ? " t-stream" : ""}`}
-                            data-selection-message-id={props.message.streaming !== true ? props.message.id : undefined}
-                          >
-                            <MarkdownMessageText
-                              body={text().text}
-                              agents={props.agents}
-                              skills={props.skills}
-                              attachments={props.message.attachments}
-                              citations={props.message.citations}
-                              onSelectAgent={props.onSelectAgent}
-                              onOpenLink={props.onOpenLink}
-                              onOpenAttachment={openAttachment}
-                              onOpenImage={openMarkdownImage}
-                              onOpenSharedFile={props.onOpenSharedFile}
-                              onOpenWorkspaceFile={props.onOpenWorkspaceFile}
-                              onOpenQuote={props.onOpenQuote}
-                              onOpenTag={props.onOpenTag}
-                              checkFileChip={fileChipCheck()}
-                              previewFileChip={props.previewFileChip}
-                              showCitationFooter={index === lastTextBlockIndex()}
-                              streaming={blockStreaming()}
-                              streamingTailAfter={textTailAfter()[index]}
+                    <MessageBlockBoundary raw={contentBlockRaw(block())}>
+                      <Switch>
+                        <Match when={comparisonTableContent(block())}>
+                          {(table) => (
+                            // Fork: the id lets the selection actions open for text selected in the cells.
+                            <ComparisonTable
+                              table={table()}
+                              renderCell={renderMarkdownInline}
+                              selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
                             />
-                          </div>
-                        )}
-                      </Match>
-                    </Switch>
+                          )}
+                        </Match>
+                        <Match when={dataTableContent(block())}>
+                          {(table) => (
+                            <DataTable
+                              table={table()}
+                              renderCell={renderMarkdownInline}
+                              selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
+                            />
+                          )}
+                        </Match>
+                        <Match when={codeContent(block())}>
+                          {(code) => (
+                            <div
+                              data-selection-message-id={
+                                props.message.streaming !== true ? props.message.id : undefined
+                              }
+                            >
+                              <Show
+                                when={chatPreviewKind(code().language)}
+                                fallback={<CodeBlock block={code()} streaming={blockStreaming()} />}
+                              >
+                                {(preview) => (
+                                  <CodePreview
+                                    block={code()}
+                                    kind={preview()}
+                                    streaming={blockStreaming()}
+                                    onOpenLink={props.onOpenLink}
+                                  />
+                                )}
+                              </Show>
+                            </div>
+                          )}
+                        </Match>
+                        <Match when={textContent(block())}>
+                          {(text) => (
+                            <div
+                              class={`message-copy message-markdown${streamingBody.animateTail() ? " t-stream" : ""}`}
+                              data-selection-message-id={
+                                props.message.streaming !== true ? props.message.id : undefined
+                              }
+                            >
+                              <MarkdownMessageText
+                                body={text().text}
+                                agents={props.agents}
+                                skills={props.skills}
+                                attachments={props.message.attachments}
+                                citations={props.message.citations}
+                                onSelectAgent={props.onSelectAgent}
+                                onOpenLink={props.onOpenLink}
+                                onOpenAttachment={openAttachment}
+                                onOpenImage={openMarkdownImage}
+                                onOpenSharedFile={props.onOpenSharedFile}
+                                onOpenWorkspaceFile={props.onOpenWorkspaceFile}
+                                onOpenQuote={props.onOpenQuote}
+                                onOpenTag={props.onOpenTag}
+                                checkFileChip={fileChipCheck()}
+                                previewFileChip={props.previewFileChip}
+                                showCitationFooter={index === lastTextBlockIndex()}
+                                streaming={blockStreaming()}
+                                streamingTailAfter={textTailAfter()[index]}
+                              />
+                            </div>
+                          )}
+                        </Match>
+                      </Switch>
+                    </MessageBlockBoundary>
                   );
                 }}
               </For>

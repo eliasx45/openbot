@@ -76,7 +76,8 @@ const COMPACTED_PREFIX = '"sha256:';
 const compactedSql = (column: string) => `substr(${column}, 1, ${COMPACTED_PREFIX.length}) = '${COMPACTED_PREFIX}'`;
 const COMPACTION_SCHEMA_VERSION = compactionMigration.version;
 const COMPACTION_BATCH_ROWS = 256;
-const COMPACTION_BATCH_BYTES = 4 * 1024 * 1024;
+const COMPACTION_BATCH_BYTES = 1024 * 1024;
+const COMPACTION_BATCH_BUDGET_MS = 25;
 
 export function compactedItemJson(itemJson: string): string {
   return JSON.stringify(`sha256:${createHash("sha256").update(itemJson).digest("hex")}`);
@@ -423,13 +424,19 @@ export class ProviderHistoryStore {
       const rows: DynamicRecord[] = [];
       let lastRowId = afterRowId;
       let bytes = 0;
+      const startedAt = performance.now();
       for (const value of select.iterate(afterRowId)) {
         const row = databaseRow(value);
         if (!row) continue;
         rows.push(row);
         lastRowId = requiredNumberColumn(row, "row_id");
         bytes += Buffer.byteLength(requiredStringColumn(row, "item_json"));
-        if (rows.length >= COMPACTION_BATCH_ROWS || bytes >= COMPACTION_BATCH_BYTES) break;
+        if (
+          rows.length >= COMPACTION_BATCH_ROWS ||
+          bytes >= COMPACTION_BATCH_BYTES ||
+          performance.now() - startedAt >= COMPACTION_BATCH_BUDGET_MS
+        )
+          break;
       }
       const saved = compactRows(db, rows);
       return { lastRowId: rows.length === 0 ? null : lastRowId, rows: rows.length, bytes: saved };
