@@ -5,6 +5,14 @@ import { Tooltip } from "./complex";
 import { type MotionPlace, panelShownInGroup, useMenuMotion } from "./menu-motion";
 
 const LABEL_OPEN_DELAY = 150;
+
+/**
+ * Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): no tooltip opens while a rail
+ * button is pressed or dragged. A tooltip that opens or closes restyles the whole window (40–50 ms on a
+ * busy one), which would drop frames in the middle of the drag.
+ */
+const [allSuppressed, setAllSuppressed] = createSignal(false);
+export const suppressAllTooltips = (suppressed: boolean) => setAllSuppressed(suppressed);
 const LABEL_CLOSE_DELAY = 0;
 
 export interface MotionTooltipProps {
@@ -36,19 +44,21 @@ function MotionTooltipContent(props: {
 export function MotionTooltip(props: MotionTooltipProps) {
   const [open, setOpen] = createSignal(false);
   createEffect(
-    () => props.suppressed,
+    () => props.suppressed || allSuppressed(),
     (suppressed) => {
       if (suppressed) setOpen(false);
     },
   );
   let trigger: HTMLElement | undefined;
   const place = (): MotionPlace | undefined => {
-    const group = trigger?.parentElement;
+    // Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): a rail button sits in its
+    // own drag frame; the tooltip still hands over between the buttons of the rail group.
+    const group = trigger?.closest("[data-motion-group]") ?? trigger?.parentElement;
     return trigger && group ? { trigger, group } : undefined;
   };
   return (
     <Tooltip.Root
-      open={open() && !props.suppressed}
+      open={open() && !props.suppressed && !allSuppressed()}
       onOpenChange={setOpen}
       placement={props.placement ?? "right"}
       gutter={10}

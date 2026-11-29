@@ -119,6 +119,9 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
       current={current()}
       pinned={layout.railPinned()}
       onPinChange={layout.setRailPinned}
+      railLayout={layout.railLayout()}
+      onRailLayoutChange={layout.setRailLayout}
+      onRailReset={layout.resetRail}
       usageRows={usageRows()}
       customAgentUsage={localAgentUsage()}
       mediaCredits={mediaCredits()}

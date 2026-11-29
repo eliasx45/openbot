@@ -391,3 +391,174 @@
 .window-rail-usage-summary .window-rail-agent-usage {
   width: 240px;
 }
+
+/* Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): each rail button sits in a
+ * frame that a drag slides aside, with the sidebar's offset transition (`.sidebar-agent-item`). */
+.window-rail-item {
+  --rail-drag-y: 0px;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate3d(0, var(--rail-drag-y), 0);
+  transition: transform var(--openbot-duration-fast) var(--openbot-ease-out);
+}
+
+/* While a drop settles, `createRailDrag.ts` moves the buttons (FLIP); the offset reset must not also
+ * transition. */
+.window-rail[data-rail-settling] .window-rail-item {
+  transition: none;
+}
+
+.window-rail-item[data-rail-dragging],
+.server-menu-rail-row[data-rail-dragging] {
+  opacity: 0;
+  transition: none;
+}
+
+.window-rail-item-landing {
+  z-index: 1;
+}
+
+.window-rail-button.window-rail-drag-preview {
+  position: fixed;
+  z-index: calc(var(--openbot-layer-tooltip) + 2);
+  margin: 0;
+  background: var(--openbot-bg-surface-raised);
+  box-shadow: var(--openbot-shadow-raised);
+  color: var(--openbot-text-primary);
+  pointer-events: none;
+  transition: none;
+  animation: window-rail-drag-lift var(--openbot-duration-normal) var(--openbot-ease-out) both;
+}
+
+.window-rail-button.window-rail-drag-preview.window-rail-drag-ghost {
+  animation: none;
+  box-shadow: none;
+}
+
+.window-rail-drag-preview *,
+.window-rail-drag-preview::after {
+  animation: none;
+  transition: none;
+}
+
+@keyframes window-rail-drag-lift {
+  from {
+    scale: 1;
+  }
+
+  to {
+    scale: 1.08;
+  }
+}
+
+/* The server button is the drop target: it lights up and grows a little while a button is over it. */
+.window-rail-button.window-rail-server {
+  /* Its own layer for good: a layer made and dropped for each light-up repaints the whole window. */
+  will-change: transform;
+  transition:
+    transform var(--openbot-duration-fast) var(--openbot-ease-out),
+    box-shadow var(--openbot-duration-fast) var(--openbot-ease-out);
+}
+
+.window-rail-button.window-rail-server[data-rail-drop] {
+  background: var(--openbot-bg-control-active);
+  box-shadow: var(--openbot-focus-ring);
+  transform: scale(1.1);
+}
+
+/* The rows of the moved buttons in the server menu: as the More menu's rows, with a "Move to rail"
+ * button at the end that shows on hover. */
+.server-menu .server-menu-rail-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--openbot-control-md);
+  align-items: center;
+  border-radius: var(--ui-menu-item-radius);
+  transform: translate3d(0, var(--rail-drag-y, 0px), 0);
+  transition:
+    transform var(--openbot-duration-fast) var(--openbot-ease-out),
+    background-color var(--openbot-duration-hover) var(--openbot-ease-out);
+}
+
+.server-menu [data-rail-settling] .server-menu-rail-row {
+  transition: none;
+}
+
+.ui-action-menu.server-menu .server-menu-rail-row:is(:hover, :has([data-highlighted])) {
+  background: var(--ui-menu-item-hover);
+}
+
+.ui-action-menu.server-menu
+  .server-menu-rail-row
+  :is([role="menuitem"]):is(:hover, :focus-visible, [data-highlighted]) {
+  background: transparent;
+}
+
+.ui-action-menu.server-menu .server-menu-rail-row > [role="menuitem"]:first-child {
+  cursor: grab;
+}
+
+.ui-action-menu.server-menu .server-menu-rail-restore[role="menuitem"] {
+  justify-content: center;
+  padding: 0;
+  opacity: 0;
+}
+
+.ui-action-menu.server-menu .server-menu-rail-row:is(:hover, :focus-within) .server-menu-rail-restore {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .ui-action-menu.server-menu .server-menu-rail-restore[role="menuitem"] {
+    opacity: 1;
+  }
+}
+
+.server-menu-rail-row .window-rail-credits-logo {
+  overflow: visible;
+  fill: var(--openbot-provider-current);
+}
+
+.server-menu-rail-badge {
+  flex: none;
+  width: var(--openbot-space-2);
+  height: var(--openbot-space-2);
+  margin-inline-start: auto;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-badge-new);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .window-rail-item,
+  .server-menu .server-menu-rail-row,
+  .window-rail-button.window-rail-server {
+    transition: none;
+  }
+
+  .window-rail-button.window-rail-drag-preview {
+    animation: none;
+  }
+}
+
+/* While a rail button is dragged. */
+.window-rail[data-rail-drag-active] .window-rail-item {
+  will-change: transform;
+}
+
+/* Holds the preview, the sheet and the ghost (`createRailDrag.ts`): no box, no stacking context. */
+.window-rail-drag-layer {
+  display: contents;
+}
+
+/* One sheet over the window takes the pointer while a button is dragged: a grabbing cursor and no hover
+ * under it. (A rule on every element under a flag on the root would restyle the whole app at the start
+ * and the end of each drag.) */
+.window-rail-drag-shield {
+  position: fixed;
+  z-index: calc(var(--openbot-layer-tooltip) + 1);
+  inset: 0;
+  cursor: grabbing;
+  user-select: none;
+}

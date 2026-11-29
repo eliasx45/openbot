@@ -478,6 +478,7 @@
     "./features/window/PageRail": "./src/features/window/PageRail.tsx",
     "./features/window/page-rail.css": "./src/features/window/page-rail.css",
     "./features/window/planner-rail-pages": "./src/features/window/planner-rail-pages.ts",
+    "./features/window/rail-layout": "./src/features/window/rail-layout.ts",
     "./features/usage/AgentUsageReport": "./src/features/usage/AgentUsageReport.tsx",
     "./features/usage/UsageChart": "./src/features/usage/UsageChart.tsx",
     "./features/usage/UsageMachineMeter": "./src/features/usage/UsageMachineMeter.tsx",

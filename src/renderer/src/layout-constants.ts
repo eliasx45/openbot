@@ -5,6 +5,8 @@ export const SERVER_VIEW_STORAGE_KEY = "openbot:server-view";
 export const SIDEBAR_CHAT_ORDER_STORAGE_KEY = "openbot:sidebar-chat-order";
 export const RAIL_PINS_STORAGE_KEY = "openbot:rail-pins";
 export const RAIL_HIDDEN_STORAGE_KEY = "openbot:rail-hidden";
+/** Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): where each rail button shows. */
+export const RAIL_LAYOUT_STORAGE_KEY = "openbot:rail-layout";
 export const LEFT_PANEL_DEFAULT = 280;
 export const LEFT_PANEL_MIN = 128;
 export const LEFT_PANEL_MAX = 400;

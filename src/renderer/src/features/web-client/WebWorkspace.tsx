@@ -3144,6 +3144,9 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
               pinned={layout.railPinned()}
               onPinChange={layout.setRailPinned}
               creditModels={creditModels()}
+              railLayout={layout.railLayout()}
+              onRailLayoutChange={layout.setRailLayout}
+              onRailReset={layout.resetRail}
               usageRows={usageRows()}
               onAgents={showAgentsPage}
               onTasks={

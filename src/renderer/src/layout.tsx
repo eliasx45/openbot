@@ -7,6 +7,7 @@ import {
   type PageRailHideableItem,
   type PageRailPinnablePage,
 } from "@openbot/ui/features/window/PageRail";
+import { EMPTY_RAIL_LAYOUT, parseRailLayout, type RailLayout } from "@openbot/ui/features/window/rail-layout";
 import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import { z } from "zod";
 import { readPanelWidth } from "./components/panel-width-storage";
@@ -21,6 +22,7 @@ import {
   MAC_SERVER_RAIL_WIDTH,
   NARROW_SERVER_RAIL_WIDTH,
   RAIL_HIDDEN_STORAGE_KEY,
+  RAIL_LAYOUT_STORAGE_KEY,
   RAIL_PINS_STORAGE_KEY,
   SERVER_RAIL_WIDTH,
   SERVER_VIEW_STORAGE_KEY,
@@ -75,6 +77,16 @@ function readRailHiddenChoices(): RailPinChoices {
   return readRailChoices(RAIL_HIDDEN_STORAGE_KEY);
 }
 
+/** Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"). */
+function readRailLayout(): RailLayout {
+  try {
+    const saved = window.localStorage.getItem(RAIL_LAYOUT_STORAGE_KEY);
+    return saved ? parseRailLayout(JSON.parse(saved)) : EMPTY_RAIL_LAYOUT;
+  } catch {
+    return EMPTY_RAIL_LAYOUT;
+  }
+}
+
 function readSidebarChatOrder(): SidebarChatOrder {
   try {
     const saved = window.localStorage.getItem(SIDEBAR_CHAT_ORDER_STORAGE_KEY);
@@ -99,6 +111,7 @@ const Layout = createSimpleContext({
     );
     const [sidebarChatOrder, setSidebarChatOrderSignal] = createSignal<SidebarChatOrder>(readSidebarChatOrder());
     const [railPinChoices, setRailPinChoices] = createSignal<RailPinChoices>(readRailPinChoices());
+    const [railLayout, setRailLayoutSignal] = createSignal<RailLayout>(readRailLayout());
     const railPinned = createMemo(() => {
       const choices = railPinChoices();
       return PAGE_RAIL_PINNABLE_PAGES.filter((page) => choices[page] ?? RAIL_PINNED_BY_DEFAULT.has(page));
@@ -137,6 +150,7 @@ const Layout = createSimpleContext({
     function readRailPinsFromStorage(event: StorageEvent): void {
       if (event.key === null || event.key === RAIL_PINS_STORAGE_KEY) setRailPinChoices(readRailPinChoices());
       if (event.key === null || event.key === RAIL_HIDDEN_STORAGE_KEY) setRailHiddenChoices(readRailHiddenChoices());
+      if (event.key === null || event.key === RAIL_LAYOUT_STORAGE_KEY) setRailLayoutSignal(readRailLayout());
       if (event.key === null || event.key === SIDEBAR_CHAT_ORDER_STORAGE_KEY)
         setSidebarChatOrderSignal(readSidebarChatOrder());
     }
@@ -184,6 +198,25 @@ const Layout = createSimpleContext({
       } catch {}
     }
 
+    function setRailLayout(next: RailLayout): void {
+      setRailLayoutSignal(next);
+      try {
+        window.localStorage.setItem(RAIL_LAYOUT_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+    }
+
+    /** "Reset rail": the default places and the default pins. */
+    function resetRail(): void {
+      setRailLayoutSignal(EMPTY_RAIL_LAYOUT);
+      setRailPinChoices({});
+      setRailHiddenChoices({});
+      try {
+        window.localStorage.removeItem(RAIL_LAYOUT_STORAGE_KEY);
+        window.localStorage.removeItem(RAIL_PINS_STORAGE_KEY);
+        window.localStorage.removeItem(RAIL_HIDDEN_STORAGE_KEY);
+      } catch {}
+    }
+
     function expandSidebar(): void {
       setSidebarClosed(false);
       setSidebarCollapsed(false);
@@ -208,6 +241,9 @@ const Layout = createSimpleContext({
       setRailPinned,
       railHidden,
       setRailHidden,
+      railLayout,
+      setRailLayout,
+      resetRail,
     };
   },
 });

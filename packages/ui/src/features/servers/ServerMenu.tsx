@@ -16,10 +16,12 @@ import {
   Server,
 } from "@openbot/ui";
 import { SwapLabel } from "@openbot/ui/components/SwapLabel";
-import { createEffect, createSignal, For, Show, untrack } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import { useText } from "../../text";
+import { prefersReducedMotion } from "../../utils";
 import { CreditAmount, CreditIcon } from "../credits/CreditIcon";
 import type { CreditsMenu } from "../credits/credits-store";
+import { type RailOverflow, type RailOverflowRow, useRailOverflow } from "../window/rail-overflow";
 import { type ServerActionCallbacks, ServerActionItems } from "./ServerActionItems";
 import {
   ServerPlanBanner,
@@ -111,6 +113,97 @@ function CreditsCard(props: { label: string; buyLabel: string; balance: number; 
   );
 }
 
+/**
+ * Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): the rail buttons moved into
+ * this menu, one row each. A row opens its page; drag it back onto the rail, or to another place in the
+ * list; its end button moves it back to the rail.
+ */
+function RailOverflowRows(props: {
+  overflow: RailOverflow;
+  /** The rows to show: while the menu closes after a drag out, the rows as they were at the drop. */
+  rows: readonly RailOverflowRow[];
+  hidden: string | null;
+  trigger: () => HTMLElement | undefined;
+  ref: (element: HTMLElement) => void;
+}) {
+  return (
+    <div role="none" class="server-menu-rail-items" ref={props.ref}>
+      <For each={props.rows} keyed={(row) => row.id}>
+        {(row) => (
+          <div
+            role="none"
+            class="window-rail-more-row server-menu-rail-row"
+            data-rail-row={row().id}
+            data-rail-dragging={props.overflow.draggingRow() === row().id || props.hidden === row().id ? "" : undefined}
+            style={{ "--rail-drag-y": `${props.overflow.rowOffset(row().id)}px` }}
+            ref={(element: HTMLElement) => {
+              element.addEventListener(
+                "pointerdown",
+                (event) => {
+                  if (event.target instanceof Element && event.target.closest(".server-menu-rail-restore")) return;
+                  props.overflow.rowPointerDown(event, row().id, element);
+                },
+                true,
+              );
+            }}
+          >
+            <Show
+              when={row().submenu}
+              fallback={
+                <DropdownMenu.Item
+                  onSelectAfterClose={() => {
+                    const anchor = props.trigger();
+                    if (anchor) row().open?.(anchor);
+                  }}
+                >
+                  {row().icon("agent-context-icon size-4")}
+                  <span>{row().label}</span>
+                  <Show when={row().trailing}>{(trailing) => <span class="ui-menu-trailing">{trailing()}</span>}</Show>
+                  <Show when={row().badge}>
+                    <span class="server-menu-rail-badge" aria-hidden="true" />
+                  </Show>
+                </DropdownMenu.Item>
+              }
+            >
+              {(submenu) => {
+                // The submenu closes while any row is dragged, and stays closed under the drag.
+                const [subOpen, setSubOpen] = createSignal(false);
+                return (
+                  <DropdownMenu.Sub
+                    open={subOpen() && props.overflow.draggingRow() === null}
+                    onOpenChange={(open: boolean) => {
+                      setSubOpen(open && props.overflow.draggingRow() === null);
+                      if (open) submenu().onOpen?.();
+                    }}
+                  >
+                    <DropdownMenu.SubTrigger>
+                      {row().icon("agent-context-icon size-4")}
+                      <span>{row().label}</span>
+                      <ChevronRight class="agent-context-submenu-chevron size-4" aria-hidden="true" />
+                    </DropdownMenu.SubTrigger>
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.SubContent class="ui-action-menu agent-context-menu help-menu">
+                        {submenu().items()}
+                      </DropdownMenu.SubContent>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Sub>
+                );
+              }}
+            </Show>
+            <DropdownMenu.Item
+              class="window-rail-more-pin server-menu-rail-restore"
+              aria-label={props.overflow.moveToRailLabel(row())}
+              onSelectAfterClose={() => props.overflow.moveToRail(row().id)}
+            >
+              <PanelLeft class="agent-context-icon size-4" aria-hidden="true" />
+            </DropdownMenu.Item>
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
+
 let lastShown: { id: string | undefined; name: string } | undefined;
 
 export function ServerMenu(props: ServerMenuProps) {
@@ -152,6 +245,7 @@ export function ServerMenu(props: ServerMenuProps) {
     </Show>
   );
   function changeMenuOpen(open: boolean): void {
+    if (open) setFrozenRows(null);
     setMenuOpen(open);
     if (open) props.credits?.onRefresh();
   }
@@ -165,6 +259,39 @@ export function ServerMenu(props: ServerMenuProps) {
     if (sleep === "waking") return t("server.sleep.tooltipWaking", { name: props.serverName });
     return props.serverName;
   };
+  // Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): on the page rail, this
+  // button takes rail buttons dropped on it and lists them in its menu.
+  const overflow = rail ? useRailOverflow() : null;
+  let railList: HTMLElement | undefined;
+  // A row dragged out closes the menu: it fades out with its rows as they were, the dragged one hidden,
+  // so no row moves while it fades (the menu sits on its bottom edge and would shrink under them).
+  const [frozenRows, setFrozenRows] = createSignal<{
+    rows: readonly RailOverflowRow[];
+    hidden: string | null;
+  } | null>(null);
+  if (overflow) {
+    const unregister = overflow.registerHost({
+      trigger: () => trigger,
+      list: () => (railList?.isConnected ? railList : undefined),
+      close: () => {
+        setFrozenRows({ rows: overflow.rows(), hidden: overflow.draggingRow() });
+        setMenuOpen(false);
+      },
+    });
+    onCleanup(unregister);
+    createEffect(
+      () => overflow.received(),
+      (count) => {
+        if (count === 0 || !trigger || prefersReducedMotion() || typeof trigger.animate !== "function") return;
+        trigger.animate([{ scale: "1" }, { scale: "1.16" }, { scale: "1" }], {
+          duration: 340,
+          easing: "cubic-bezier(0.2, 0, 0, 1)",
+        });
+      },
+    );
+  }
+  const shownRailRows = () => frozenRows()?.rows ?? overflow?.rows() ?? [];
+  const railRows = () => (overflow && shownRailRows().length > 0 ? overflow : null);
   const shownBefore = lastShown;
   let markId = shownBefore?.id;
   createEffect(
@@ -204,6 +331,8 @@ export function ServerMenu(props: ServerMenuProps) {
         t("server.menu.open", { name: props.serverName }),
         ...(activeSleep() === "sleeping" ? [t("server.state.sleeping")] : []),
         ...(activeSleep() === "waking" ? [t("server.state.waking")] : []),
+        // Fork: the badges of the rail buttons moved into this menu.
+        ...(overflow?.rows().flatMap((row) => (row.badge ? [row.notice ?? row.label] : [])) ?? []),
         ...(props.view === "menu"
           ? planEnds().flatMap((end) => [
               end.server.name,
@@ -213,6 +342,7 @@ export function ServerMenu(props: ServerMenuProps) {
       ].join(", ")}
       aria-hidden={props.compact ? "true" : undefined}
       aria-keyshortcuts="Shift+F10"
+      data-rail-drop={overflow?.dropActive() ? "" : undefined}
       tabindex={props.compact ? -1 : 0}
       title={rail ? undefined : triggerTitle()}
       onContextMenu={(event) => {
@@ -260,6 +390,9 @@ export function ServerMenu(props: ServerMenuProps) {
         <ChevronsUpDown class="sidebar-server-name-chevron" aria-hidden="true" />
       </Show>
       <Show when={planCount()}>{(count) => <ServerPlanCount count={count()} class="server-plan-trigger-count" />}</Show>
+      <Show when={overflow?.badge()}>
+        <span class="window-rail-notice" aria-hidden="true" />
+      </Show>
     </DropdownMenu.Trigger>
   );
 
@@ -283,6 +416,20 @@ export function ServerMenu(props: ServerMenuProps) {
               fallback={
                 <>
                   {creditsCard()}
+                  <Show when={railRows()}>
+                    {(rows) => (
+                      <>
+                        <RailOverflowRows
+                          overflow={rows()}
+                          rows={shownRailRows()}
+                          hidden={frozenRows()?.hidden ?? null}
+                          trigger={() => trigger}
+                          ref={(element) => (railList = element)}
+                        />
+                        <DropdownMenu.Separator />
+                      </>
+                    )}
+                  </Show>
                   <Show when={props.onOpenSettings ? activeServer() : undefined}>
                     {(server) => (
                       <ServerActionItems
@@ -409,6 +556,20 @@ export function ServerMenu(props: ServerMenuProps) {
                     </span>
                     <span>{t("server.install.title")}</span>
                   </DropdownMenu.Item>
+                )}
+              </Show>
+              <Show when={railRows()}>
+                {(rows) => (
+                  <>
+                    <DropdownMenu.Separator />
+                    <RailOverflowRows
+                      overflow={rows()}
+                      rows={shownRailRows()}
+                      hidden={frozenRows()?.hidden ?? null}
+                      trigger={() => trigger}
+                      ref={(element) => (railList = element)}
+                    />
+                  </>
                 )}
               </Show>
               <Show when={activeServer()}>

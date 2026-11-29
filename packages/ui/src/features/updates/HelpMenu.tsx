@@ -1,10 +1,11 @@
 import type { CreditMediaModel } from "@openbot/contracts/credit-media";
 import { BookOpen, Bug, CircleQuestionMark, DropdownMenu, Gift, Megaphone, MotionTooltip } from "@openbot/ui";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onCleanup, Show } from "solid-js";
 import { useText } from "../../text";
 import { CreditIcon } from "../credits/CreditIcon";
 import { CreditsExplainerDialog } from "../credits/CreditsExplainerDialog";
 import { DiscordMark } from "../settings/brand-marks";
+import { useRailParked } from "../window/rail-overflow";
 
 export interface HelpMenuNews {
   headline: string;
@@ -31,14 +32,84 @@ function releaseDate(value: string): Date {
   return new Date(year, month - 1, day);
 }
 
-export function HelpMenu(props: HelpMenuProps) {
+/** The Help menu's items; also the Help submenu of the server menu when Help moved there (fork). */
+function HelpMenuItems(props: HelpMenuProps & { onExplain: () => void }) {
   const { t, format } = useText();
+  return (
+    <>
+      <Show when={props.news.length > 0}>
+        <div class="ui-menu-label" aria-hidden="true">
+          {t("app.help.whatsNew")}
+        </div>
+        <For each={props.news}>
+          {(item) => (
+            <DropdownMenu.Item class="help-menu-news" onSelect={() => props.onOpenWhatsNew()}>
+              <span class="help-menu-news-headline" title={item.headline}>
+                {item.headline}
+              </span>
+              <span class="ui-menu-trailing">
+                {format.date(releaseDate(item.date), { month: "short", day: "numeric" })}
+              </span>
+            </DropdownMenu.Item>
+          )}
+        </For>
+      </Show>
+      <DropdownMenu.Item onSelect={() => props.onOpenChangelog()}>
+        <Gift class="agent-context-icon size-4" aria-hidden="true" />
+        <span>{t("app.help.changelog")}</span>
+      </DropdownMenu.Item>
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item onSelect={() => props.onOpenGuides()}>
+        <BookOpen class="agent-context-icon size-4" aria-hidden="true" />
+        <span>{t("app.help.guides")}</span>
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => props.onExplain()}>
+        <CreditIcon class="agent-context-icon size-4" />
+        <span>{t("billing.credits.explainer.title")}</span>
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => props.onOpenDiscord()}>
+        <DiscordMark class="agent-context-icon size-4" />
+        <span>{t("app.help.discord")}</span>
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => props.onReportProblem()}>
+        <Bug class="agent-context-icon size-4" aria-hidden="true" />
+        <span>{t("app.help.reportProblem")}</span>
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => props.onSendFeedback()}>
+        <Megaphone class="agent-context-icon size-4" aria-hidden="true" />
+        <span>{t("account.menu.sendFeedback")}</span>
+      </DropdownMenu.Item>
+    </>
+  );
+}
+
+export function HelpMenu(props: HelpMenuProps) {
+  const { t } = useText();
   const [open, setOpen] = createSignal(false);
   const [explaining, setExplaining] = createSignal(false);
   const explain = () => {
     props.onOpenCreditsExplainer?.();
     setExplaining(true);
   };
+  const explainer = () => (
+    <CreditsExplainerDialog
+      open={explaining()}
+      onOpenChange={setExplaining}
+      onOpenPrices={props.onOpenCreditPrices}
+      models={props.creditModels}
+    />
+  );
+  // Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): Help in the server menu
+  // shows no button; its items are a submenu there.
+  const parked = useRailParked();
+  if (parked) {
+    parked.setSubmenu({
+      items: () => <HelpMenuItems {...props} onExplain={explain} />,
+      onOpen: () => props.onOpen?.(),
+    });
+    onCleanup(() => parked.setSubmenu(null));
+    return explainer();
+  }
   return (
     <>
       <DropdownMenu.Root
@@ -56,57 +127,11 @@ export function HelpMenu(props: HelpMenuProps) {
         </MotionTooltip>
         <DropdownMenu.Portal>
           <DropdownMenu.Content class="agent-context-menu help-menu" aria-label={t("app.help.label")}>
-            <Show when={props.news.length > 0}>
-              <div class="ui-menu-label" aria-hidden="true">
-                {t("app.help.whatsNew")}
-              </div>
-              <For each={props.news}>
-                {(item) => (
-                  <DropdownMenu.Item class="help-menu-news" onSelect={() => props.onOpenWhatsNew()}>
-                    <span class="help-menu-news-headline" title={item.headline}>
-                      {item.headline}
-                    </span>
-                    <span class="ui-menu-trailing">
-                      {format.date(releaseDate(item.date), { month: "short", day: "numeric" })}
-                    </span>
-                  </DropdownMenu.Item>
-                )}
-              </For>
-            </Show>
-            <DropdownMenu.Item onSelect={() => props.onOpenChangelog()}>
-              <Gift class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("app.help.changelog")}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Separator />
-            <DropdownMenu.Item onSelect={() => props.onOpenGuides()}>
-              <BookOpen class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("app.help.guides")}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item onSelect={explain}>
-              <CreditIcon class="agent-context-icon size-4" />
-              <span>{t("billing.credits.explainer.title")}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item onSelect={() => props.onOpenDiscord()}>
-              <DiscordMark class="agent-context-icon size-4" />
-              <span>{t("app.help.discord")}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item onSelect={() => props.onReportProblem()}>
-              <Bug class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("app.help.reportProblem")}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item onSelect={() => props.onSendFeedback()}>
-              <Megaphone class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("account.menu.sendFeedback")}</span>
-            </DropdownMenu.Item>
+            <HelpMenuItems {...props} onExplain={explain} />
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
-      <CreditsExplainerDialog
-        open={explaining()}
-        onOpenChange={setExplaining}
-        onOpenPrices={props.onOpenCreditPrices}
-        models={props.creditModels}
-      />
+      {explainer()}
     </>
   );
 }

@@ -7,9 +7,9 @@ import {
   Bot,
   BriefcaseBusiness,
   Button,
-  buttonVariants,
   CalendarClock,
   ChartArea,
+  CircleQuestionMark,
   ContextMenu,
   DropdownMenu,
   Ellipsis,
@@ -22,6 +22,8 @@ import {
   Pin,
   PinOff,
   Plug,
+  RotateCcw,
+  Server,
   Settings,
   Sparkles,
   Store,
@@ -32,15 +34,35 @@ import { AccountUsageDetails, AccountUsageWindowList } from "@openbot/ui/feature
 import type { AccountUsageProviderRow } from "@openbot/ui/features/account/account-usage-view";
 import { useText } from "@openbot/ui/text";
 import { Dynamic, type JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createContext, createMemo, createSignal, For, onCleanup, onSettled, Show, useContext } from "solid-js";
 import { CreditIcon } from "../credits/CreditIcon";
 import { CreditsRailChip } from "../credits/CreditsRailChip";
+import { createRailDrag } from "./createRailDrag";
 import { PLANNER_RAIL_PAGES } from "./planner-rail-pages";
+import {
+  EMPTY_RAIL_LAYOUT,
+  moveRailItem,
+  type RailItemSpec,
+  type RailLayout,
+  type RailPlace,
+  resolveRailLayout,
+  restoreRailItem,
+} from "./rail-layout";
+import {
+  type RailOverflow,
+  type RailOverflowHost,
+  RailOverflowProvider,
+  type RailOverflowRow,
+  RailParkedProvider,
+  type RailSubmenu,
+} from "./rail-overflow";
 
 interface RailMenuItem {
   label: string;
   icon: typeof Bot;
   open: (button: HTMLElement) => void;
+  /** Fork: a line above the item. */
+  separated?: boolean | undefined;
 }
 
 function RailContextMenu(props: {
@@ -52,16 +74,21 @@ function RailContextMenu(props: {
     <ContextMenu.Portal>
       <ContextMenu.Content class="agent-context-menu" aria-label={props.label}>
         <For each={props.items}>
-          {(item) => (
-            <ContextMenu.Item
-              onSelectAfterClose={() => {
-                const button = props.button();
-                if (button) item.open(button);
-              }}
-            >
-              <Dynamic component={item.icon} class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{item.label}</span>
-            </ContextMenu.Item>
+          {(item, index) => (
+            <>
+              <Show when={item.separated && index() > 0}>
+                <ContextMenu.Separator />
+              </Show>
+              <ContextMenu.Item
+                onSelectAfterClose={() => {
+                  const button = props.button();
+                  if (button) item.open(button);
+                }}
+              >
+                <Dynamic component={item.icon} class="agent-context-icon size-4" aria-hidden="true" />
+                <span>{item.label}</span>
+              </ContextMenu.Item>
+            </>
           )}
         </For>
       </ContextMenu.Content>
@@ -69,18 +96,22 @@ function RailContextMenu(props: {
   );
 }
 
+/** Fork: the rail button's right-click menu is open, so its tooltip stays closed. */
+const RailItemMenuOpen = createContext<() => boolean>(() => false);
+
 function RailButton(props: {
   label: string;
   card?: () => JSX.Element;
   current?: boolean;
   class?: string;
-  menu?: readonly RailMenuItem[] | undefined;
+  /** Fork: a small dot on the button (an update, a low limit). */
+  notice?: boolean | undefined;
   onClick: (button: HTMLElement) => void;
   onPreload?: (() => void) | undefined;
   children: JSX.Element;
 }) {
-  const [menuOpen, setMenuOpen] = createSignal(false);
-  const plain = () => (
+  const menuOpen = useContext(RailItemMenuOpen);
+  const button = () => (
     <Button
       variant="ghost"
       type="button"
@@ -92,36 +123,10 @@ function RailButton(props: {
       onClick={(event) => props.onClick(event.currentTarget)}
     >
       {props.children}
+      <Show when={props.notice}>
+        <span class="window-rail-notice" aria-hidden="true" />
+      </Show>
     </Button>
-  );
-  const button = () => (
-    <Show when={props.menu} fallback={plain()}>
-      {(items) => {
-        let element: HTMLElement | undefined;
-        return (
-          <ContextMenu.Root modal={false} onOpenChange={setMenuOpen}>
-            <ContextMenu.Trigger
-              as="button"
-              type="button"
-              ref={(trigger: HTMLElement) => {
-                element = trigger;
-              }}
-              class={`${buttonVariants({ variant: "ghost" })} window-rail-button`}
-              aria-label={props.label}
-              aria-current={props.current ? "page" : undefined}
-              onPointerEnter={() => props.onPreload?.()}
-              onFocus={() => props.onPreload?.()}
-              onClick={(event: MouseEvent) => {
-                if (event.currentTarget instanceof HTMLElement) props.onClick(event.currentTarget);
-              }}
-            >
-              {props.children}
-            </ContextMenu.Trigger>
-            <RailContextMenu label={props.label} items={items()} button={() => element} />
-          </ContextMenu.Root>
-        );
-      }}
-    </Show>
   );
   return (
     <Show
@@ -139,6 +144,7 @@ function RailButton(props: {
           placement="right-end"
           openDelay={250}
           closeDelay={75}
+          suppressed={menuOpen()}
         >
           {button()}
         </MotionTooltip>
@@ -189,6 +195,7 @@ function UsageCardSummary(props: { children: JSX.Element }) {
 function UsageButton(props: {
   rows: readonly AccountUsageProviderRow[];
   customAgents: readonly CustomAgentUsageRailRow[];
+  notice?: boolean | undefined;
   onOpen: (button: HTMLElement) => void;
 }) {
   const { t, format } = useText();
@@ -251,6 +258,7 @@ function UsageButton(props: {
           </For>
         </UsageCardSummary>
       )}
+      notice={props.notice}
       onClick={props.onOpen}
     >
       <Gauge aria-hidden="true" />
@@ -420,6 +428,10 @@ export type PageRailPinnablePage = (typeof PAGE_RAIL_PINNABLE_PAGES)[number];
 export const PAGE_RAIL_HIDEABLE_ITEMS = ["credits", "marketplace", "help"] as const;
 export type PageRailHideableItem = (typeof PAGE_RAIL_HIDEABLE_ITEMS)[number];
 
+function isPinnablePage(id: string): id is PageRailPinnablePage {
+  return PAGE_RAIL_PINNABLE_PAGES.some((page) => page === id);
+}
+
 export interface PageRailProps {
   hidden: boolean;
   current: PageRailPage | null;
@@ -462,6 +474,14 @@ export interface PageRailProps {
   help: JSX.Element;
   server?: JSX.Element;
   logo?: { variant: AppLogoVariant; href?: string | undefined } | undefined;
+  /**
+   * Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): where each button shows.
+   * Without it the rail keeps the layout for as long as it is open.
+   */
+  railLayout?: RailLayout | undefined;
+  onRailLayoutChange?: ((layout: RailLayout) => void) | undefined;
+  /** "Reset rail": the default layout and pins. Without it, only the layout is reset. */
+  onRailReset?: (() => void) | undefined;
 }
 
 interface RailPage {
@@ -476,7 +496,7 @@ interface RailPage {
 function RailMoreMenu(props: {
   pages: readonly RailPage[];
   current: PageRailPage | null;
-  pinned: readonly PageRailPinnablePage[];
+  onRail: (page: PageRailPinnablePage) => boolean;
   onPinChange: (page: PageRailPinnablePage, pinned: boolean) => void;
 }) {
   const { t } = useText();
@@ -487,7 +507,7 @@ function RailMoreMenu(props: {
     anchor = next ? trigger?.getBoundingClientRect() : undefined;
     setOpen(next);
   };
-  const pinned = (page: PageRailPinnablePage) => props.pinned.includes(page);
+  const pinned = (page: PageRailPinnablePage) => props.onRail(page);
   const currentInMenu = () => props.pages.some((page) => page.id === props.current && !pinned(page.id));
   return (
     <DropdownMenu.Root
@@ -601,8 +621,56 @@ function RailLogo(props: { variant: AppLogoVariant; href: string | undefined }) 
   );
 }
 
+/** Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): the ids of the bottom buttons. */
+const USAGE_LIMITS_ID = "usage-limits";
+const MARKETPLACE_ID = "marketplace";
+const HELP_ID = "help";
+/** Upstream's OpenBot credits button (not the media credits rows, `credits:<key>`). */
+const CREDITS_ID = "credits";
+const SETTINGS_ID = "settings";
+const creditsId = (key: string) => `credits:${key}`;
+
+/**
+ * Fork: one rail button that can be dragged, with its right-click menu ("Move to server menu",
+ * "Reset rail", and the button's own commands).
+ */
+function RailItemFrame(props: {
+  id: string;
+  label: string;
+  menu: readonly RailMenuItem[];
+  offset: number;
+  dragging: boolean;
+  onPointerDown: (event: PointerEvent, element: HTMLElement) => void;
+  children: JSX.Element;
+}) {
+  const [menuOpen, setMenuOpen] = createSignal(false);
+  let element: HTMLElement | undefined;
+  return (
+    <ContextMenu.Root modal={false} onOpenChange={setMenuOpen}>
+      <ContextMenu.Trigger
+        as="div"
+        class="window-rail-item"
+        data-rail-item={props.id}
+        data-rail-dragging={props.dragging ? "" : undefined}
+        style={{ "--rail-drag-y": `${props.offset}px` }}
+        ref={(trigger: HTMLElement) => {
+          element = trigger;
+          trigger.addEventListener("pointerdown", (event) => props.onPointerDown(event, trigger), true);
+        }}
+      >
+        <RailItemMenuOpen value={menuOpen}>{props.children}</RailItemMenuOpen>
+      </ContextMenu.Trigger>
+      <RailContextMenu
+        label={props.label}
+        items={props.menu}
+        button={() => element?.querySelector<HTMLElement>(".window-rail-button") ?? element}
+      />
+    </ContextMenu.Root>
+  );
+}
+
 export function PageRail(props: PageRailProps) {
-  const { t } = useText();
+  const { t, format } = useText();
   // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): a stale row (its read failed) stays,
   // with its last known windows or an "Offline" note, so an account never drops out on a network error. A
   // failed read with no reading yet keeps upstream's "Could not read usage" row.
@@ -665,109 +733,385 @@ export function PageRail(props: PageRailProps) {
         });
     return list;
   });
+
+  // Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu").
+  const [ownLayout, setOwnLayout] = createSignal<RailLayout>(EMPTY_RAIL_LAYOUT);
+  const layout = () => props.railLayout ?? ownLayout();
+  const setLayout = (next: RailLayout) => {
+    if (props.onRailLayoutChange) props.onRailLayoutChange(next);
+    else setOwnLayout(next);
+  };
+  const [host, setHost] = createSignal<RailOverflowHost | undefined>(undefined, { ownedWrite: true });
+  const overflow = () => host() !== undefined;
+  const [helpSubmenu, setHelpSubmenu] = createSignal<RailSubmenu | null>(null, { ownedWrite: true });
+  const [announcement, setAnnouncement] = createSignal("");
+  const usageShown = () => usageRows().length > 0 || (props.customAgentUsage?.length ?? 0) > 0;
+  // Upstream: Credits, Marketplace and Help can be hidden from the rail's right-click menu. A hidden one
+  // shows neither on the rail nor in the server menu.
   const shown = (item: PageRailHideableItem) => !props.hiddenItems?.includes(item);
   const hideableItems = () => [
     ...(props.onCredits ? [{ id: "credits" as const, label: t("app.rail.credits") }] : []),
     ...(props.onMarketplace ? [{ id: "marketplace" as const, label: t("app.rail.marketplace") }] : []),
     { id: "help" as const, label: t("app.help.label") },
   ];
-  return (
-    <ContextMenu.Root modal={false}>
-      <ContextMenu.Trigger
-        as="nav"
-        class="window-rail"
-        aria-label={t("app.rail.label")}
-        hidden={props.hidden}
-        disabled={!props.onHiddenChange}
-      >
-        <Show when={props.logo}>{(logo) => <RailLogo variant={logo().variant} href={logo().href} />}</Show>
-        <div class="window-rail-group">
-          <RailButton label={t("app.rail.agents")} current={props.current === "agents"} onClick={props.onAgents}>
-            <Bot aria-hidden="true" />
-          </RailButton>
-          <For each={pages().filter((page) => props.pinned.includes(page.id))} keyed={(page) => page.id}>
-            {(page) => (
-              <RailButton
-                label={page().label}
-                current={props.current === page().id}
-                menu={[
-                  ...(page().menu ?? []),
-                  { label: t("sidebar.unpin"), icon: PinOff, open: () => props.onPinChange(page().id, false) },
-                ]}
-                onClick={page().open}
-                onPreload={page().preload}
-              >
-                <Dynamic component={page().icon} aria-hidden="true" />
-              </RailButton>
-            )}
-          </For>
-          <RailMoreMenu pages={pages()} current={props.current} pinned={props.pinned} onPinChange={props.onPinChange} />
-        </div>
-        <div class="window-rail-end">
-          <div class="window-rail-group">
-            <Show when={usageRows().length > 0 || (props.customAgentUsage?.length ?? 0) > 0}>
-              <UsageButton rows={usageRows()} customAgents={props.customAgentUsage ?? []} onOpen={props.onUsage} />
-            </Show>
-            <For each={props.mediaCredits ?? []} keyed={(row) => row.key}>
-              {(row) => <MediaCreditsButton row={row()} onOpen={() => props.onMediaCredits?.(row().provider)} />}
-            </For>
-            <Show when={shown("credits") && props.onCredits}>
-              {(onCredits) => (
-                <CreditsRailButton
-                  balance={props.creditBalance}
-                  welcome={props.creditWelcome}
-                  current={props.current === "credits"}
-                  agents={props.creditAgents}
-                  onAgentsChange={props.onCreditAgentsChange}
-                  ask={props.creditAsk}
-                  onAskChange={props.onCreditAskChange}
-                  walletName={props.creditWalletName}
-                  onMove={props.onCreditMove}
-                  onOpenPrices={props.onCreditPrices}
-                  creditModels={props.creditModels}
-                  onOpen={() => onCredits()()}
-                />
-              )}
-            </Show>
-            <Show when={shown("marketplace") && props.onMarketplace}>
-              {(onMarketplace) => (
+  const isHideable = (id: string): id is PageRailHideableItem => PAGE_RAIL_HIDEABLE_ITEMS.some((item) => item === id);
+  function hideItem(item: PageRailHideableItem, label: string): void {
+    const onHiddenChange = props.onHiddenChange;
+    if (!onHiddenChange) return;
+    onHiddenChange(item, true);
+    toast(t("app.rail.itemHidden", { name: label }), {
+      description: t("app.rail.itemHiddenHint"),
+      action: { label: t("menu.undo"), onClick: () => onHiddenChange(item, false) },
+    });
+  }
+  const usageLow = () =>
+    usageRows().some((row) => row.windows.some((window) => usageTone(window.remainingPercent) === "critical"));
+  const specs = createMemo((): RailItemSpec[] => [
+    ...pages().map((page) => ({ id: page.id, zone: "top" as const, hidden: !props.pinned.includes(page.id) })),
+    ...(usageShown() ? [{ id: USAGE_LIMITS_ID, zone: "bottom" as const }] : []),
+    ...(props.mediaCredits ?? []).map((row) => ({ id: creditsId(row.key), zone: "bottom" as const })),
+    ...(props.onCredits && shown("credits") ? [{ id: CREDITS_ID, zone: "bottom" as const }] : []),
+    ...(props.onMarketplace && shown("marketplace") ? [{ id: MARKETPLACE_ID, zone: "bottom" as const }] : []),
+    ...(shown("help") ? [{ id: HELP_ID, zone: "bottom" as const }] : []),
+    { id: SETTINGS_ID, zone: "bottom" as const },
+  ]);
+  const resolved = createMemo(() => resolveRailLayout(layout(), specs(), { overflow: overflow() }));
+  const onRail = (page: PageRailPinnablePage) => props.pinned.includes(page) && !resolved().server.includes(page);
+
+  const rows = createMemo(() => {
+    const byId = new Map<string, RailOverflowRow>();
+    for (const page of pages()) {
+      byId.set(page.id, {
+        id: page.id,
+        label: page.label,
+        icon: (className) => <Dynamic component={page.icon} class={className} aria-hidden="true" />,
+        badge: false,
+        open: page.open,
+      });
+    }
+    if (usageShown()) {
+      byId.set(USAGE_LIMITS_ID, {
+        id: USAGE_LIMITS_ID,
+        label: t("app.rail.usageLimits"),
+        icon: (className) => <Gauge class={className} aria-hidden="true" />,
+        badge: usageLow(),
+        open: props.onUsage,
+      });
+    }
+    for (const row of props.mediaCredits ?? []) {
+      byId.set(creditsId(row.key), {
+        id: creditsId(row.key),
+        label: row.name,
+        icon: (className) => <ProviderLogo provider={row.provider} class={`${className} window-rail-credits-logo`} />,
+        badge: mediaCreditsTone(row) === "critical",
+        trailing: format.compact(row.available),
+        open: () => props.onMediaCredits?.(row.provider),
+      });
+    }
+    const onCredits = props.onCredits;
+    if (onCredits) {
+      const balance = props.creditBalance;
+      byId.set(CREDITS_ID, {
+        id: CREDITS_ID,
+        label: t("app.rail.credits"),
+        icon: (className) => <CreditIcon class={className} />,
+        badge: false,
+        trailing: balance === undefined ? undefined : format.compact(balance),
+        open: () => onCredits(),
+      });
+    }
+    const onMarketplace = props.onMarketplace;
+    if (onMarketplace) {
+      byId.set(MARKETPLACE_ID, {
+        id: MARKETPLACE_ID,
+        label: t("app.rail.marketplace"),
+        icon: (className) => <Store class={className} aria-hidden="true" />,
+        badge: false,
+        open: () => onMarketplace(),
+      });
+    }
+    byId.set(HELP_ID, {
+      id: HELP_ID,
+      label: t("app.help.label"),
+      icon: (className) => <CircleQuestionMark class={className} aria-hidden="true" />,
+      badge: false,
+      submenu: helpSubmenu() ?? undefined,
+    });
+    byId.set(SETTINGS_ID, {
+      id: SETTINGS_ID,
+      label: t("app.rail.settings"),
+      icon: (className) => <Settings class={className} aria-hidden="true" />,
+      badge: Boolean(props.settingsNotice),
+      notice: props.settingsNotice ? t("app.rail.settingsNotice", { notice: props.settingsNotice }) : undefined,
+      open: props.onSettings,
+    });
+    return byId;
+  });
+  const serverRows = createMemo(() =>
+    resolved().server.flatMap((id) => {
+      const row = rows().get(id);
+      return row ? [row] : [];
+    }),
+  );
+
+  const announce = (text: string) => {
+    setAnnouncement("");
+    queueMicrotask(() => setAnnouncement(text));
+  };
+  const labelOf = (id: string) => rows().get(id)?.label ?? id;
+
+  function commit(id: string, place: RailPlace, index?: number): void {
+    setLayout(moveRailItem(layout(), resolved(), id, { place, index }));
+    if (place !== "server" && isPinnablePage(id) && !props.pinned.includes(id)) props.onPinChange(id, true);
+    announce(t(place === "server" ? "app.rail.movedToServerMenu" : "app.rail.movedToRail", { name: labelOf(id) }));
+  }
+
+  const drag = createRailDrag({
+    nav: () => nav,
+    resolved,
+    host,
+    overflow,
+    opensOnPress: (id) => id === HELP_ID,
+    commit: (id, target) => commit(id, target.place, target.index),
+  });
+  onCleanup(() => drag.dispose());
+
+  function moveToServer(id: string): void {
+    drag.animateChange(() => commit(id, "server"), { leaving: id });
+  }
+
+  function moveToRail(id: string): void {
+    drag.animateChange(
+      () => {
+        setLayout(restoreRailItem(layout(), id));
+        if (isPinnablePage(id) && !props.pinned.includes(id)) props.onPinChange(id, true);
+      },
+      { entering: id },
+    );
+    announce(t("app.rail.movedToRail", { name: labelOf(id) }));
+  }
+
+  function resetRail(): void {
+    drag.animateChange(
+      () => {
+        if (props.onRailReset) props.onRailReset();
+        else setLayout(EMPTY_RAIL_LAYOUT);
+      },
+      { entering: "*" },
+    );
+    announce(t("app.rail.resetDone"));
+  }
+
+  function pinChange(page: PageRailPinnablePage, pinned: boolean): void {
+    if (pinned && resolved().server.includes(page)) setLayout(restoreRailItem(layout(), page));
+    props.onPinChange(page, pinned);
+  }
+
+  const itemMenu = (id: string, own: readonly RailMenuItem[] = []): RailMenuItem[] => [
+    ...own,
+    ...(isPinnablePage(id)
+      ? [{ label: t("sidebar.unpin"), icon: PinOff, open: () => props.onPinChange(id, false) }]
+      : []),
+    ...(overflow() ? [{ label: t("app.rail.moveToServerMenu"), icon: Server, open: () => moveToServer(id) }] : []),
+    ...(isHideable(id) && props.onHiddenChange
+      ? [
+          {
+            label: t("app.rail.hideItem", { name: labelOf(id) }),
+            icon: EyeOff,
+            open: () => hideItem(id, labelOf(id)),
+          },
+        ]
+      : []),
+    { label: t("app.rail.resetRail"), icon: RotateCcw, open: resetRail, separated: true },
+  ];
+
+  const overflowContext: RailOverflow = {
+    rows: serverRows,
+    badge: () => serverRows().some((row) => row.badge),
+    dropActive: drag.dropOnServer,
+    received: drag.received,
+    draggingRow: () => (drag.draggingKind() === "menu" ? drag.draggingId() : null),
+    rowOffset: drag.rowOffset,
+    registerHost: (next) => {
+      setHost(next);
+      return () => {
+        if (host() === next) setHost(undefined);
+      };
+    },
+    rowPointerDown: (event, id, row) => drag.pointerDown(event, id, "menu", row),
+    moveToRail,
+    moveToRailLabel: (row) => t("app.rail.moveNamedToRail", { name: row.label }),
+  };
+
+  const frame = (id: string, label: string, content: () => JSX.Element, own?: readonly RailMenuItem[]) => (
+    <RailItemFrame
+      id={id}
+      label={label}
+      menu={itemMenu(id, own)}
+      offset={drag.offset(id)}
+      dragging={drag.draggingId() === id && drag.draggingKind() === "rail"}
+      onPointerDown={(event, element) => drag.pointerDown(event, id, "rail", element)}
+    >
+      {content()}
+    </RailItemFrame>
+  );
+
+  /** The rail button of one id, read from the props each time they change. */
+  const railItem = (id: string): JSX.Element => {
+    if (isPinnablePage(id)) {
+      const page = () => pages().find((candidate) => candidate.id === id);
+      return (
+        <Show when={page()}>
+          {(shown) =>
+            frame(
+              id,
+              shown().label,
+              () => (
                 <RailButton
-                  label={t("app.rail.marketplace")}
-                  current={props.current === "marketplace"}
-                  onClick={() => onMarketplace()()}
+                  label={shown().label}
+                  current={props.current === id}
+                  onClick={(button) => shown().open(button)}
+                  onPreload={shown().preload}
                 >
-                  <Store aria-hidden="true" />
+                  <Dynamic component={shown().icon} aria-hidden="true" />
                 </RailButton>
-              )}
-            </Show>
-            <Show when={shown("help")}>{props.help}</Show>
-            <RailButton
-              label={
-                props.settingsNotice
-                  ? t("app.rail.settingsNotice", { notice: props.settingsNotice })
-                  : t("app.rail.settings")
-              }
-              current={props.current === "settings"}
-              onClick={props.onSettings}
+              ),
+              shown().menu,
+            )
+          }
+        </Show>
+      );
+    }
+    if (id === USAGE_LIMITS_ID) {
+      return frame(id, t("app.rail.usageLimits"), () => (
+        <UsageButton
+          rows={usageRows()}
+          customAgents={props.customAgentUsage ?? []}
+          notice={usageLow()}
+          onOpen={props.onUsage}
+        />
+      ));
+    }
+    if (id.startsWith("credits:")) {
+      const row = () => (props.mediaCredits ?? []).find((candidate) => creditsId(candidate.key) === id);
+      return (
+        <Show when={row()}>
+          {(shown) =>
+            frame(id, shown().name, () => (
+              <MediaCreditsButton row={shown()} onOpen={() => props.onMediaCredits?.(shown().provider)} />
+            ))
+          }
+        </Show>
+      );
+    }
+    if (id === CREDITS_ID) {
+      return frame(id, t("app.rail.credits"), () => (
+        <CreditsRailButton
+          balance={props.creditBalance}
+          welcome={props.creditWelcome}
+          current={props.current === "credits"}
+          agents={props.creditAgents}
+          onAgentsChange={props.onCreditAgentsChange}
+          ask={props.creditAsk}
+          onAskChange={props.onCreditAskChange}
+          walletName={props.creditWalletName}
+          onMove={props.onCreditMove}
+          onOpenPrices={props.onCreditPrices}
+          creditModels={props.creditModels}
+          onOpen={() => props.onCredits?.()}
+        />
+      ));
+    }
+    if (id === MARKETPLACE_ID) {
+      return frame(id, t("app.rail.marketplace"), () => (
+        <RailButton
+          label={t("app.rail.marketplace")}
+          current={props.current === "marketplace"}
+          onClick={() => props.onMarketplace?.()}
+        >
+          <Store aria-hidden="true" />
+        </RailButton>
+      ));
+    }
+    if (id === HELP_ID) return frame(id, t("app.help.label"), () => props.help);
+    if (id === SETTINGS_ID) {
+      return frame(id, t("app.rail.settings"), () => (
+        <RailButton
+          label={
+            props.settingsNotice
+              ? t("app.rail.settingsNotice", { notice: props.settingsNotice })
+              : t("app.rail.settings")
+          }
+          current={props.current === "settings"}
+          notice={Boolean(props.settingsNotice)}
+          onClick={props.onSettings}
+        >
+          <Settings aria-hidden="true" />
+        </RailButton>
+      ));
+    }
+    return null;
+  };
+
+  let nav: HTMLElement | undefined;
+  return (
+    <RailOverflowProvider value={overflowContext}>
+      {/* Upstream: right-click the rail's empty space to hide or show Credits, Marketplace and Help. */}
+      <ContextMenu.Root modal={false}>
+        <ContextMenu.Trigger
+          as="nav"
+          class="window-rail"
+          aria-label={t("app.rail.label")}
+          hidden={props.hidden}
+          disabled={!props.onHiddenChange}
+          ref={(element: HTMLElement) => {
+            nav = element;
+          }}
+        >
+          <Show when={props.logo}>{(logo) => <RailLogo variant={logo().variant} href={logo().href} />}</Show>
+          <div class="window-rail-group" data-motion-group="">
+            <RailItemFrame
+              id="agents"
+              label={t("app.rail.agents")}
+              menu={[{ label: t("app.rail.resetRail"), icon: RotateCcw, open: resetRail }]}
+              offset={0}
+              dragging={false}
+              onPointerDown={() => undefined}
             >
-              <Settings aria-hidden="true" />
-              <Show when={props.settingsNotice}>
-                <span class="window-rail-notice" aria-hidden="true" />
-              </Show>
-            </RailButton>
+              <RailButton label={t("app.rail.agents")} current={props.current === "agents"} onClick={props.onAgents}>
+                <Bot aria-hidden="true" />
+              </RailButton>
+            </RailItemFrame>
+            <For each={resolved().top}>{(id) => railItem(id)}</For>
+            <div class="window-rail-item" data-rail-fixed="more" style={{ "--rail-drag-y": `${drag.moreOffset()}px` }}>
+              <RailMoreMenu pages={pages()} current={props.current} onRail={onRail} onPinChange={pinChange} />
+            </div>
           </div>
-          <div class="window-rail-server-slot">{props.server}</div>
-        </div>
-      </ContextMenu.Trigger>
-      <Show when={props.onHiddenChange}>
-        {(onHiddenChange) => (
-          <RailItemsMenu
-            items={hideableItems()}
-            hidden={(item) => !shown(item)}
-            onHiddenChange={(item, hidden) => onHiddenChange()(item, hidden)}
-          />
-        )}
-      </Show>
-    </ContextMenu.Root>
+          <div class="window-rail-end">
+            <div class="window-rail-group" data-motion-group="">
+              <For each={resolved().bottom}>{(id) => railItem(id)}</For>
+            </div>
+            <div class="window-rail-server-slot">{props.server}</div>
+          </div>
+          <Show when={resolved().server.includes(HELP_ID)}>
+            <div hidden>
+              <RailParkedProvider value={{ setSubmenu: setHelpSubmenu }}>{props.help}</RailParkedProvider>
+            </div>
+          </Show>
+          <div class="sr-only" aria-live="polite">
+            {announcement()}
+          </div>
+        </ContextMenu.Trigger>
+        <Show when={props.onHiddenChange}>
+          {(onHiddenChange) => (
+            <RailItemsMenu
+              items={hideableItems()}
+              hidden={(item) => !shown(item)}
+              onHiddenChange={(item, hidden) => onHiddenChange()(item, hidden)}
+            />
+          )}
+        </Show>
+      </ContextMenu.Root>
+    </RailOverflowProvider>
   );
 }
