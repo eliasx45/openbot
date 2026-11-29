@@ -216,7 +216,11 @@
 }
 
 .composer {
-  --composer-resize-duration: 300ms;
+  /*
+   * Fork (perf F9): the composer's height change is a layout animation that resizes the chat above it on
+   * every frame, so it is short (AUDIT #23: 120 ms or less).
+   */
+  --composer-resize-duration: 120ms;
   --composer-resize-ease: linear(
     0,
     0.01588 2%,
@@ -840,13 +844,6 @@
   min-height: 0;
   align-items: flex-start;
   overflow: clip;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .composer {
-    --composer-resize-duration: 120ms;
-    --composer-resize-ease: ease;
-  }
 }
 
 .composer-mention-token.composer-tag-unavailable {

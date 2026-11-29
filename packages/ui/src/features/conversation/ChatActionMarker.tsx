@@ -32,8 +32,8 @@ import type {
   ChatActionMarkerStatus,
   RoutineRunMarkerTransition,
 } from "../../data";
+import { createPresence } from "../../presence";
 import { useText } from "../../text";
-import { prefersReducedMotion } from "../../utils";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import type { AgentInstructionsFileCalls } from "./AgentInstructionsView";
 import { formatChatTimestamp } from "./chat-timestamp";
@@ -228,15 +228,14 @@ function MarkerGroup(
   const { t, format, sourceText } = useText();
   const [listExpanded, setListExpanded] = createSignal(false);
   const expanded = () => (props.onToggle ? props.expanded === true : listExpanded());
-  const [mounted, setMounted] = createSignal(false);
+  // Fork (perf F9): the list plays its exit before it unmounts; its height changes once each way.
+  const list = createPresence(() => !props.onToggle && listExpanded());
   const toggle = (): void => {
     if (props.onToggle) {
       props.onToggle();
       return;
     }
-    const opening = !listExpanded();
-    setListExpanded(opening);
-    if (opening || prefersReducedMotion()) setMounted(opening);
+    setListExpanded(!listExpanded());
   };
   const createdListId = createUniqueId();
   const listId = () => (props.onToggle ? undefined : createdListId);
@@ -253,15 +252,8 @@ function MarkerGroup(
             toggle,
           })}
         </MarkerContent>
-        <Show when={mounted()}>
-          <div
-            class="chat-action-history-panel"
-            data-state={expanded() ? "open" : "closed"}
-            inert={!expanded()}
-            onAnimationEnd={(event) => {
-              if (event.target === event.currentTarget && !expanded()) setMounted(false);
-            }}
-          >
+        <Show when={list.present()}>
+          <div ref={list.ref} class="chat-action-history-panel" data-animated="" inert={!expanded()}>
             <div class="chat-action-history-clip">
               <ol id={createdListId} class="chat-action-history chat-action-group-list" aria-label={props.listLabel}>
                 <For each={props.entries} keyed={(entry) => entry.id}>
@@ -452,11 +444,8 @@ function SingleChatActionMarker(
   const { t, format, sourceText } = useText();
   const label = () => markerLabel(props.marker, t, sourceText);
   const [historyExpanded, setHistoryExpanded] = createSignal(false);
-  const [historyMounted, setHistoryMounted] = createSignal(false);
   const toggleHistory = (): void => {
-    const opening = !historyExpanded();
-    setHistoryExpanded(opening);
-    if (opening || prefersReducedMotion()) setHistoryMounted(opening);
+    setHistoryExpanded(!historyExpanded());
   };
   const routineHistory = () => (props.marker.kind === "routine-run" ? props.marker.previousTransitions : undefined);
   const historyId = () =>
@@ -465,10 +454,12 @@ function SingleChatActionMarker(
     props.marker.kind === "routine-run" && props.marker.expanded !== undefined && props.onToggleRoutineRun
       ? props.marker
       : undefined;
-  const historyShown = () => {
+  const historyOpen = () => {
     const run = messagesRun();
-    return (run ? run.expanded === true : historyMounted()) && (routineHistory()?.length ?? 0) > 0;
+    return (run ? run.expanded === true : historyExpanded()) && (routineHistory()?.length ?? 0) > 0;
   };
+  // Fork (perf F9): the earlier states play their exit before they unmount (Presence).
+  const history = createPresence(() => (historyOpen() ? routineHistory() : undefined));
   const textMessage = () =>
     props.marker.kind === "agent-message" &&
     props.marker.expanded !== undefined &&
@@ -667,14 +658,14 @@ function SingleChatActionMarker(
             </p>
           )}
         </Show>
-        <Show when={historyShown() && routineHistory()}>
+        <Show when={history.present() ? history.value() : undefined}>
           {(transitions) => (
             <RoutineRunHistory
+              ref={history.ref}
               id={historyId()}
               transitions={transitions()}
               animated={messagesRun() === undefined}
-              open={messagesRun() !== undefined || historyExpanded()}
-              onClosed={() => setHistoryMounted(historyExpanded())}
+              open={historyOpen()}
             />
           )}
         </Show>
@@ -730,21 +721,19 @@ function counterpartName(marker: AgentMessageMarkerModel, agents: AgentProfile[]
 }
 
 function RoutineRunHistory(props: {
+  ref: (element: HTMLElement) => void;
   id: string | undefined;
   transitions: RoutineRunMarkerTransition[];
   animated: boolean;
   open: boolean;
-  onClosed: () => void;
 }) {
   const { t, format } = useText();
   return (
     <div
+      ref={props.ref}
       class="chat-action-history-panel"
-      data-state={props.animated ? (props.open ? "open" : "closed") : undefined}
+      data-animated={props.animated ? "" : undefined}
       inert={!props.open}
-      onAnimationEnd={(event) => {
-        if (event.target === event.currentTarget && !props.open) props.onClosed();
-      }}
     >
       <div class="chat-action-history-clip">
         <ol id={props.id} class="chat-action-history" aria-label={t("chat.marker.earlierStates")}>

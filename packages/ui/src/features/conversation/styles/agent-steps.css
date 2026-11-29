@@ -112,18 +112,35 @@
 .agent-steps-panel {
   display: grid;
   width: 100%;
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transition:
-    grid-template-rows var(--openbot-duration-overlay) var(--openbot-ease-out),
-    opacity var(--openbot-duration-normal) var(--openbot-ease-out);
 }
 
-@starting-style {
-  .agent-steps-panel {
-    grid-template-rows: 0fr;
+/*
+ * Fork (perf F9): a steps panel, the steps of the thinking row and a step's error output open and close
+ * without a layout animation: the height changes once (mount, then unmount after the exit), and the
+ * content fades and slides a few pixels from under its header. Presence (AgentSteps.tsx) keeps it
+ * mounted while the exit plays; a transition reverses in place when it opens again mid-exit.
+ */
+.agent-steps-panel,
+.agent-activity-steps,
+.agent-step-error {
+  transition:
+    opacity var(--motion-in) var(--motion-ease-enter),
+    transform var(--motion-in) var(--motion-ease-enter);
+
+  @starting-style {
     opacity: 0;
+    transform: translateY(calc(-1 * var(--motion-shift-sm)));
   }
+}
+
+.agent-steps-panel[data-presence="closed"],
+.agent-activity-steps[data-presence="closed"],
+.agent-step-error[data-presence="closed"] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(calc(-1 * var(--motion-shift-sm)));
+  transition-duration: var(--motion-out);
+  transition-timing-function: var(--motion-ease-exit);
 }
 
 .agent-steps-viewport {
@@ -148,7 +165,7 @@
   margin: 0;
   padding: var(--openbot-space-1-5) 0;
   list-style: none;
-  transition: transform var(--openbot-duration-overlay) var(--openbot-ease-out);
+  transition: transform var(--motion-in) var(--motion-ease-move);
 }
 
 .agent-step {
@@ -159,7 +176,7 @@
   font-size: var(--openbot-text-sm);
   line-height: var(--openbot-leading-sm);
   overflow-wrap: anywhere;
-  animation: message-in var(--openbot-duration-normal) var(--openbot-ease-out) both;
+  animation: message-in var(--motion-in-fast) var(--motion-ease-enter) both;
 }
 
 .agent-step[data-focused] {
@@ -249,6 +266,8 @@
 @media (prefers-reduced-motion: reduce) {
   .agent-steps-chevron,
   .agent-steps-panel,
+  .agent-activity-steps,
+  .agent-step-error,
   .agent-steps-list {
     transition: none;
   }

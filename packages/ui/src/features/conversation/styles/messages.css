@@ -104,19 +104,19 @@
   color: inherit;
 }
 
+/*
+ * Fork (perf F9): a new message fades and rises into its place, transform and opacity only, so its row has
+ * its full height from the first frame and the rows around it do not move with it (the chat's follow and
+ * scroll anchor place the rows). The own message rises from the composer side.
+ */
 .message-entry-animated {
   transform-origin: left bottom;
-  animation: message-bubble-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  animation: message-bubble-in var(--motion-in-slow) var(--motion-ease-enter) both;
 }
 
 .message-entry-animated.message-entry-user {
   transform-origin: right bottom;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .message-entry-animated.message-entry-user {
-    animation: message-sent-in 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
-  }
+  animation: message-sent-in var(--motion-in) var(--motion-ease-enter) both;
 }
 
 .message-entry-agent {
@@ -637,36 +637,23 @@
 
 .chat-action-entry-animated {
   width: 100%;
-  transform-origin: left bottom;
-  animation: message-bubble-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  transform-origin: center bottom;
+  animation: message-in var(--motion-in) var(--motion-ease-enter) both;
 }
 
 .agent-activity-slot[data-reserved="true"] {
   min-height: 52px;
 }
 
+/*
+ * Fork (perf F9): the thinking row enters and leaves with opacity and a 4px rise, no blur and no grid-row
+ * animation: the row's height changes once (the slot keeps its reserved height while a reply comes), so
+ * the chat does not reflow on every frame. The store unmounts it after the exit (activity-timing.ts).
+ */
 .agent-activity-entry {
   width: 100%;
   display: grid;
-  grid-template-rows: 1fr;
   pointer-events: none;
-  transition: grid-template-rows var(--openbot-duration-overlay) var(--openbot-ease-out);
-}
-
-@starting-style {
-  .agent-activity-entry {
-    grid-template-rows: 0fr;
-  }
-}
-
-.agent-activity-entry[data-state="exiting"] {
-  grid-template-rows: 0fr;
-}
-
-.agent-activity-slot[data-reserved="true"] > .agent-activity-entry[data-plain="true"],
-.agent-activity-slot[data-reserved="true"] > .agent-activity-entry[data-plain="true"][data-state="exiting"] {
-  grid-template-rows: 1fr;
-  transition: none;
 }
 
 .agent-activity-content {
@@ -680,27 +667,24 @@
   padding-block: var(--openbot-space-3) 8px;
   padding-inline: 8px 0;
   opacity: 1;
-  filter: blur(0);
   transform: translateY(0);
   transition:
-    opacity var(--openbot-duration-overlay) var(--openbot-ease-out),
-    filter var(--openbot-duration-overlay) var(--openbot-ease-out),
-    transform var(--openbot-duration-overlay) var(--openbot-ease-out);
-  will-change: opacity, filter, transform;
+    opacity var(--motion-in) var(--motion-ease-enter),
+    transform var(--motion-in) var(--motion-ease-enter);
 }
 
 @starting-style {
   .agent-activity-content {
     opacity: 0;
-    filter: blur(2px);
-    transform: translateY(4px);
+    transform: translateY(var(--motion-shift-sm));
   }
 }
 
 .agent-activity-entry[data-state="exiting"] .agent-activity-content {
   opacity: 0;
-  filter: blur(2px);
-  transform: translateY(2px);
+  transform: translateY(calc(var(--motion-shift-sm) / 2));
+  transition-duration: var(--motion-out);
+  transition-timing-function: var(--motion-ease-exit);
 }
 
 .agent-activity-avatar {
@@ -711,12 +695,12 @@
   flex: 0 0 auto;
   align-self: center;
   transform: translateY(0) scale(1);
-  transition: transform var(--openbot-duration-overlay) var(--openbot-ease-out);
+  transition: transform var(--motion-out) var(--motion-ease-exit);
 }
 
 .agent-activity-entry .agent-activity-avatar {
   transform-origin: center bottom;
-  animation: agent-activity-avatar-in 420ms cubic-bezier(0.34, 1.45, 0.64, 1) backwards;
+  animation: agent-activity-avatar-in var(--motion-in-slow) cubic-bezier(0.34, 1.45, 0.64, 1) backwards;
 }
 
 @keyframes agent-activity-avatar-in {
@@ -835,7 +819,7 @@
 }
 
 .agent-activity-entry[data-plain="true"] .agent-activity-label {
-  animation: agent-activity-label-enter 350ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+  animation: agent-activity-label-enter var(--motion-in-slow) var(--motion-ease-enter) backwards;
 }
 
 .agent-activity-entry[data-plain="true"]:not([data-waiting="true"]) .agent-activity-label {
@@ -923,19 +907,8 @@
 }
 
 .chat-action-marker-summary {
-  --chat-action-history-open: 340ms;
-
-  --chat-action-history-ease: cubic-bezier(0.4, 0, 0.2, 1);
-
-  --chat-action-history-close: 200ms;
-
-  --chat-action-history-close-ease: cubic-bezier(0.32, 0.08, 0.24, 1);
-
-  --chat-action-history-lift: 170ms;
-
-  --chat-action-history-fade: 22px;
-  --chat-action-history-entry: 260ms;
-  --chat-action-history-stagger: 60ms;
+  --chat-action-history-entry: var(--motion-in-fast);
+  --chat-action-history-stagger: 30ms;
   display: flex;
   min-width: 0;
   max-width: 100%;
@@ -954,76 +927,45 @@
 }
 
 .chat-action-history-toggle svg {
-  transition: transform var(--chat-action-history-close) var(--openbot-ease-out);
+  transition: transform var(--motion-in) var(--motion-ease-move);
 }
 
 .chat-action-history-toggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
 
+/*
+ * Fork (perf F9): earlier states and grouped runs open and close without a layout animation. The height
+ * changes once each way (Presence in ChatActionMarker.tsx keeps the panel mounted while its exit plays);
+ * the panel fades and slides a few pixels from under its marker. A transition reverses in place when the
+ * panel opens again mid-exit.
+ */
 .chat-action-history-panel {
   display: grid;
   width: 100%;
-  grid-template-rows: 1fr;
 }
 
-.chat-action-history-panel[data-state="open"] {
-  animation: chat-action-history-open var(--chat-action-history-open) var(--chat-action-history-ease);
-}
+.chat-action-history-panel[data-animated] {
+  transition:
+    opacity var(--motion-in) var(--motion-ease-enter),
+    transform var(--motion-in) var(--motion-ease-enter);
 
-.chat-action-history-panel[data-state="closed"] {
-  animation: chat-action-history-close var(--chat-action-history-close) var(--chat-action-history-close-ease) forwards;
-}
-
-@keyframes chat-action-history-open {
-  from {
-    grid-template-rows: 0fr;
-  }
-}
-
-@keyframes chat-action-history-close {
-  to {
-    grid-template-rows: 0fr;
-  }
-}
-
-.chat-action-history-panel[data-state="open"] .chat-action-history {
-  animation: chat-action-history-settle var(--chat-action-history-open) var(--openbot-ease-out);
-}
-
-.chat-action-history-panel[data-state="closed"] .chat-action-history {
-  animation: chat-action-history-lift var(--chat-action-history-lift) var(--openbot-ease-out) forwards;
-}
-
-@keyframes chat-action-history-settle {
-  from {
-    transform: translateY(-25%);
-  }
-}
-
-@keyframes chat-action-history-lift {
-  to {
-    transform: translateY(-8%);
+  @starting-style {
     opacity: 0;
+    transform: translateY(calc(-1 * var(--motion-shift-sm)));
   }
+}
+
+.chat-action-history-panel[data-animated][data-presence="closed"] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(calc(-1 * var(--motion-shift-sm)));
+  transition-duration: var(--motion-out);
+  transition-timing-function: var(--motion-ease-exit);
 }
 
 .chat-action-history-clip {
   min-height: 0;
-  overflow: hidden;
-}
-
-.chat-action-history-panel[data-state="closed"] .chat-action-history-clip {
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    var(--openbot-text-primary) calc(100% - var(--chat-action-history-fade)),
-    transparent
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    var(--openbot-text-primary) calc(100% - var(--chat-action-history-fade)),
-    transparent
-  );
 }
 
 .chat-action-history {
@@ -1046,19 +988,19 @@
   color: var(--openbot-text-secondary);
 }
 
-.chat-action-history-panel[data-state="open"] .chat-action-history-entry {
-  animation: chat-action-history-entry-in var(--chat-action-history-entry) var(--openbot-ease-out) backwards;
+.chat-action-history-panel[data-animated][data-presence="open"] .chat-action-history-entry {
+  animation: chat-action-history-entry-in var(--chat-action-history-entry) var(--motion-ease-enter) backwards;
 }
 
-.chat-action-history-panel[data-state="open"] .chat-action-history-entry:nth-child(2) {
+.chat-action-history-panel[data-animated][data-presence="open"] .chat-action-history-entry:nth-child(2) {
   animation-delay: var(--chat-action-history-stagger);
 }
 
-.chat-action-history-panel[data-state="open"] .chat-action-history-entry:nth-child(3) {
+.chat-action-history-panel[data-animated][data-presence="open"] .chat-action-history-entry:nth-child(3) {
   animation-delay: calc(var(--chat-action-history-stagger) * 2);
 }
 
-.chat-action-history-panel[data-state="open"] .chat-action-history-entry:nth-child(n + 4) {
+.chat-action-history-panel[data-animated][data-presence="open"] .chat-action-history-entry:nth-child(n + 4) {
   animation-delay: calc(var(--chat-action-history-stagger) * 3);
 }
 
@@ -1066,7 +1008,6 @@
   from {
     transform: translateX(calc(var(--openbot-space-1) * -1));
     opacity: 0;
-    filter: blur(2px);
   }
 }
 
@@ -1206,7 +1147,7 @@ button.chat-action-target:active,
 
 .chat-action-target-entering {
   transform-origin: left center;
-  animation: message-bubble-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  animation: message-bubble-in var(--motion-in) var(--motion-ease-enter) both;
 }
 
 .chat-action-marker-unavailable .chat-action-marker-label,

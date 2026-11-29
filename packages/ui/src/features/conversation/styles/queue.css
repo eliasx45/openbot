@@ -26,22 +26,24 @@
   outline: 0;
   transform: translate3d(0, calc(var(--queue-drag-step) * var(--queue-row-height)), 0);
   transition:
-    height var(--openbot-duration-slow) var(--openbot-ease-out),
-    opacity var(--openbot-duration-fast) ease,
-    transform var(--openbot-duration-slow) var(--openbot-ease-out);
+    opacity var(--motion-in-fast) var(--motion-ease-enter),
+    transform var(--motion-in) var(--motion-ease-move);
 }
 
 .agent-queue-item-entering {
-  animation: queue-item-in var(--openbot-duration-slow) var(--openbot-ease-out) both;
+  animation: queue-item-in var(--motion-in) var(--motion-ease-enter) both;
 }
 
+/*
+ * Fork (perf F9): a leaving row fades and shrinks in place first; the panel drops it when the exit ends
+ * (QueuePanel.tsx), so the list's height changes once instead of on every frame.
+ */
 .agent-queue-item-removing {
-  height: 0;
-  overflow: hidden;
   opacity: 0;
   pointer-events: none;
-  transform: translate3d(0, -4px, 0) scale(0.985);
-  will-change: height, opacity, transform;
+  transform: translate3d(0, calc(-1 * var(--motion-shift-sm)), 0) scale(0.985);
+  transition-duration: var(--motion-out);
+  transition-timing-function: var(--motion-ease-exit);
 }
 
 .agent-queue-panel-dragging .agent-queue-item {

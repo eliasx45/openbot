@@ -5,6 +5,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, onSettled,
 import { Badge } from "../../badge";
 import { Button } from "../../button";
 import { Brain, ChevronRight, Puzzle, Sparkles } from "../../icons";
+import { Presence } from "../../presence";
 import { type TextValue, useText } from "../../text";
 import { prefersReducedMotion } from "../../utils";
 import { ActivityShine } from "./ActivityShine";
@@ -151,11 +152,13 @@ function FailedStep(props: { text: string; error: string | undefined; newest: bo
         <ChevronRight class="agent-steps-chevron" aria-hidden="true" />
         {label()}
       </Button>
-      <Show when={open()}>
-        <pre id={outputId} class="agent-step-error" dir="auto">
-          {props.error}
-        </pre>
-      </Show>
+      <Presence when={open()}>
+        {(presence) => (
+          <pre ref={presence.ref} id={outputId} class="agent-step-error" dir="auto" inert={!open()}>
+            {props.error}
+          </pre>
+        )}
+      </Presence>
     </div>
   );
 }
@@ -300,11 +303,14 @@ export function AgentStepsDisclosure(props: {
           );
         }}
       </Show>
-      <Show when={open()}>
-        <div class="agent-steps-panel">
-          <AgentStepList id={panelId} steps={props.steps} live={false} focus={focus()} />
-        </div>
-      </Show>
+      {/* Fork (perf F9): the panel's height changes once each way; it fades and slides, and plays its exit. */}
+      <Presence when={open()}>
+        {(presence) => (
+          <div ref={presence.ref} class="agent-steps-panel" inert={!open()}>
+            <AgentStepList id={panelId} steps={props.steps} live={false} focus={focus()} />
+          </div>
+        )}
+      </Presence>
     </div>
   );
 }

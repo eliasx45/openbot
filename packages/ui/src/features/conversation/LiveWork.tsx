@@ -12,6 +12,7 @@
 
 import type { ConversationSubagent } from "@openbot/contracts/ipc";
 import { Badge, Button, ChevronRight, CircleAlert, ListChecks, RadialProgress } from "@openbot/ui";
+import { createPresence } from "@openbot/ui/presence";
 import { useText } from "@openbot/ui/text";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onSettled, Show } from "solid-js";
@@ -110,6 +111,8 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
   const workCount = () => subagents().length + groups().filter((entry) => entry.plan).length;
   const names = createMemo(() => groups().map((entry) => props.agentName(entry.agentId)));
   const pills = createPillRow(subagents);
+  // Fork (perf F9): the tree rises and fades in above the pills, and plays its exit before it unmounts.
+  const tree = createPresence(open);
 
   createEffect(focus, (request) => {
     if (!request || !groups().some((entry) => entry.agentId === request.agentId)) return;
@@ -128,8 +131,16 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
     <div class="subagents-dock live-work-dock">
       <Show when={props.items.length > 0}>
         <div class="live-work-panel" data-open={open() ? "true" : undefined}>
-          <Show when={open()}>
-            <ul id={listId} ref={(element) => (list = element)} class="subagents-list live-work-list">
+          <Show when={tree.present()}>
+            <ul
+              id={listId}
+              ref={(element) => {
+                list = element;
+                tree.ref(element);
+              }}
+              class="subagents-list live-work-list"
+              inert={!open()}
+            >
               <For each={waiting()} keyed={(item) => item.key}>
                 {(item) => (
                   <li class="live-work-waiting">

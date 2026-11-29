@@ -4,6 +4,7 @@ import { expandChatTagReferences } from "@openbot/contracts/chat-tag-references"
 import type { QueueDelivery, QueueHold, QueueSteerFallback } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
 import { Button, ConfirmDialog, LabelTooltip, LabelTooltipTrigger, Plus } from "@openbot/ui";
+import { MOTION } from "@openbot/ui/motion-tokens";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import { createVerticalDragPreview } from "../../components/createVerticalDragPreview";
@@ -11,7 +12,6 @@ import type { ComposerAgent, ComposerSkill } from "../../data";
 import { useText } from "../../text";
 import { fileBadge } from "./AttachmentCards";
 import { EditIcon, QueueIcon, SteerIcon, TrashIcon } from "./ConversationIcons";
-import { createSmoothHeightResize } from "./createSmoothHeightResize";
 
 interface QueuePanelProps {
   deliveries: QueueDelivery[];
@@ -52,7 +52,6 @@ export function QueuePanel(props: QueuePanelProps) {
   const [editingExitId, setEditingExitId] = createSignal<string | null>(null);
   const [hiddenEditingId, setHiddenEditingId] = createSignal<string | null>(null);
   let queueList: HTMLDivElement | undefined;
-  let queueResizeContainer: HTMLDivElement | undefined;
   let dragSlots: DragSlot[] = [];
   let dragStartScrollTop = 0;
   let lastDragClientY = 0;
@@ -157,7 +156,7 @@ export function QueuePanel(props: QueuePanelProps) {
                 remaining.delete(restoredId);
                 return remaining;
               }),
-            200,
+            MOTION.inMs,
           );
         }
         return;
@@ -175,7 +174,7 @@ export function QueuePanel(props: QueuePanelProps) {
         if (props.editingDeliveryId !== editingId) return;
         setHiddenEditingId(editingId);
         setEditingExitId(null);
-      }, 200);
+      }, MOTION.outSlowMs);
     },
   );
 
@@ -239,7 +238,7 @@ export function QueuePanel(props: QueuePanelProps) {
             next.delete(delivery.id);
             return next;
           });
-        }, 200);
+        }, MOTION.outSlowMs);
         externalRemovalTimers.set(delivery.id, timer);
       }
 
@@ -258,7 +257,7 @@ export function QueuePanel(props: QueuePanelProps) {
               for (const id of addedIds) remaining.delete(id);
               return remaining;
             }),
-          200,
+          MOTION.inMs,
         );
       }
     },
@@ -270,12 +269,6 @@ export function QueuePanel(props: QueuePanelProps) {
     if (editingExitTimer) clearTimeout(editingExitTimer);
     for (const timer of externalRemovalTimers.values()) clearTimeout(timer);
     for (const timer of animationTimers) clearTimeout(timer);
-  });
-
-  createSmoothHeightResize({
-    container: () => queueResizeContainer,
-    content: () => queueList,
-    skip: () => Boolean(queueList?.querySelector(".agent-queue-item-removing")),
   });
 
   function scheduleAnimationCleanup(callback: () => void, delay: number) {
@@ -433,7 +426,7 @@ export function QueuePanel(props: QueuePanelProps) {
           });
         });
       },
-      prefersReducedMotion() ? 0 : 200,
+      prefersReducedMotion() ? 0 : MOTION.outSlowMs,
     );
   }
 
@@ -495,7 +488,8 @@ export function QueuePanel(props: QueuePanelProps) {
             </p>
           )}
         </Show>
-        <div class="agent-queue-panel-resize" ref={(element) => (queueResizeContainer = element)}>
+        {/* Fork (perf F9): the list's height changes once per row (no height animation); rows fade and slide. */}
+        <div class="agent-queue-panel-resize">
           <div class="agent-queue-panel-list" ref={(element) => (queueList = element)}>
             <For each={visibleDeliveries()} keyed={(delivery) => delivery.id}>
               {(delivery) => {

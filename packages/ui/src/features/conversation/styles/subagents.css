@@ -512,10 +512,12 @@
   flex: 0 0 auto;
 }
 
+/* Fork (perf F9): pills fade, rise and grow a little in; the others slide to their places (`translate`). */
 .live-work-dock .live-work-panel :is(.live-work-subagent-pill, .live-work-more-pill) {
   transition:
-    opacity var(--openbot-duration-slow) var(--openbot-ease-out),
-    translate var(--openbot-duration-slow) var(--openbot-ease-out),
+    opacity var(--motion-in-fast) var(--motion-ease-enter),
+    scale var(--motion-in-fast) var(--motion-ease-enter),
+    translate var(--motion-in) var(--motion-ease-move),
     border-color var(--openbot-duration-hover) ease,
     background-color var(--openbot-duration-hover) ease;
 }
@@ -523,7 +525,8 @@
 @starting-style {
   .live-work-dock .live-work-panel :is(.live-work-subagent-pill, .live-work-more-pill) {
     opacity: 0;
-    translate: 0 4px;
+    scale: 0.96;
+    translate: 0 var(--motion-shift-sm);
   }
 }
 
@@ -541,7 +544,7 @@
 .live-work-dock .live-work-panel .live-work-pill.live-work-pill-leaving {
   position: absolute;
   pointer-events: none;
-  animation: live-work-pill-out var(--openbot-duration-normal) cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: live-work-pill-out var(--motion-out-fast) var(--motion-ease-exit) forwards;
 }
 
 @keyframes live-work-pill-out {
@@ -632,6 +635,23 @@
   max-height: min(50vh, 420px);
   overflow-y: auto;
   box-shadow: var(--openbot-shadow-md);
+  transform-origin: bottom left;
+  transition:
+    opacity var(--motion-in) var(--motion-ease-enter),
+    transform var(--motion-in) var(--motion-ease-enter);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(6px) scale(var(--motion-scale-from));
+  }
+}
+
+.live-work-list[data-presence="closed"] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px) scale(var(--motion-scale-from));
+  transition-duration: var(--motion-out);
+  transition-timing-function: var(--motion-ease-exit);
 }
 
 .live-work-agent {

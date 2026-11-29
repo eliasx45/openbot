@@ -5,6 +5,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, Show } from "so
 import { Button } from "../../button";
 import type { AgentProfile } from "../../data";
 import { ChevronDown } from "../../icons";
+import { Presence } from "../../presence";
 import { useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { ActivityShine } from "./ActivityShine";
@@ -184,11 +185,13 @@ export function AgentActivityBody(props: {
           </Button>
         </Show>
       </section>
-      <Show when={stepsOpen()}>
-        <div class="agent-activity-steps">
-          <AgentStepList id={stepsId} steps={props.steps ?? []} live={props.live} />
-        </div>
-      </Show>
+      <Presence when={stepsOpen()}>
+        {(presence) => (
+          <div ref={presence.ref} class="agent-activity-steps" inert={!stepsOpen()}>
+            <AgentStepList id={stepsId} steps={props.steps ?? []} live={props.live} />
+          </div>
+        )}
+      </Presence>
     </div>
   );
 }

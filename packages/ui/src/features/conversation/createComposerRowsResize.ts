@@ -25,7 +25,7 @@ export function createComposerRowsResize(key?: () => string) {
     if (!sameKey || from <= 0 || to <= 0 || Math.abs(to - from) < 1 || prefersReducedMotion()) return;
     const style = getComputedStyle(element);
     const current = element.animate([{ height: `${from}px` }, { height: `${to}px` }], {
-      duration: Number.parseFloat(style.getPropertyValue("--composer-resize-duration")) || 300,
+      duration: Number.parseFloat(style.getPropertyValue("--composer-resize-duration")) || 120,
       easing: style.getPropertyValue("--composer-resize-ease").trim() || "ease-out",
     });
     animation = current;
