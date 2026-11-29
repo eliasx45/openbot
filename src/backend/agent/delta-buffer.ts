@@ -24,7 +24,7 @@ function saveInterval(messagesInLastSave: number, largestMessageBytes: number): 
   return Math.max(load, largeMessageInterval(largestMessageBytes));
 }
 
-export function largeMessageInterval(messageBytes: number): number {
+function largeMessageInterval(messageBytes: number): number {
   if (messageBytes < LARGE_MESSAGE_BYTES) return 0;
   return Math.min(
     LONGEST_LARGE_MESSAGE_INTERVAL_MS,
@@ -32,7 +32,7 @@ export function largeMessageInterval(messageBytes: number): number {
   );
 }
 
-export function flushesNow(pendingBytes: number, messageBytes: number): boolean {
+function flushesNow(pendingBytes: number, messageBytes: number): boolean {
   return pendingBytes >= Math.max(FLUSH_BYTES, messageBytes * FLUSH_GROWTH_SHARE);
 }
 

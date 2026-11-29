@@ -157,7 +157,7 @@ function seekSlide(host: HTMLElement | undefined, startMs: number): void {
 
 /** Docked panes whose content may stay mounted while the panel is closed. The browser preview list
  *  captures page pictures while it is mounted, so it is only kept for its exit. */
-export function keepsSidePanelMounted(mode: RightPanelMode): boolean {
+function keepsSidePanelMounted(mode: RightPanelMode): boolean {
   return isSidePanelMode(mode) && mode !== "browser";
 }
 

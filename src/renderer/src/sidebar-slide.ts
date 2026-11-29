@@ -5,7 +5,7 @@
 import { MOTION } from "@openbot/ui/motion-tokens";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 
-export const SIDEBAR_SLIDE_MS = MOTION.inSlowMs;
+const SIDEBAR_SLIDE_MS = MOTION.inSlowMs;
 
 /**
  * Plays the slide after the columns changed. `openWidth` is the sidebar's width while open (measured

@@ -6,7 +6,7 @@
  * still steers, because the sender of the request waits for it, unless it is only a progress report.
  */
 
-export const SEND_DELIVER_MODES = ["steer", "queue"] as const;
+const SEND_DELIVER_MODES = ["steer", "queue"] as const;
 export type SendDeliver = (typeof SEND_DELIVER_MODES)[number];
 
 export function isSendDeliver(value: unknown): value is SendDeliver {

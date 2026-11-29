@@ -15,7 +15,7 @@ import {
   retainMermaidDiagram,
 } from "./mermaid-diagram";
 
-export type FailedMermaidDiagram = Exclude<MermaidDiagram, ReadyMermaidDiagram>;
+type FailedMermaidDiagram = Exclude<MermaidDiagram, ReadyMermaidDiagram>;
 
 export interface MermaidPreview {
   shown: () => ReadyMermaidDiagram | undefined;

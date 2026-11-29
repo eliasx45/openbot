@@ -2,8 +2,8 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 
-export const MAIN_STALLS_FILE = "main-stalls.ndjson";
-export const MAIN_STALL_REPORT_MS = 10_000;
+const MAIN_STALLS_FILE = "main-stalls.ndjson";
+const MAIN_STALL_REPORT_MS = 10_000;
 const HEARTBEAT_MS = 1_000;
 const STALLS_FILE_LIMIT_BYTES = 512 * 1024;
 

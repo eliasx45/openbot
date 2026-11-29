@@ -20,7 +20,7 @@ import { conversationPort, releaseFilePreviewPage } from "../conversation/conver
 import { setShownBackdropBubbles } from "./backdrop-bubbles";
 
 /** A new backdrop fades in over the one it replaces (both are opaque, so nothing shows through). */
-export const BACKDROP_FADE_MS = 400;
+const BACKDROP_FADE_MS = 400;
 /** A backdrop that never reports it loaded fades in after this long anyway. */
 const READY_TIMEOUT_MS = 1_500;
 const ENTER_EASE = "cubic-bezier(0.23, 1, 0.32, 1)";

@@ -1,19 +1,19 @@
 import { createOpenBotLogger, type Logger } from "@openbot/logging";
 import type { RenderProcessGoneDetails } from "electron";
 
-export const RENDERER_PROBE_INTERVAL_MS = 5_000;
-export const RENDERER_HANG_RECOVER_MS = 30_000;
+const RENDERER_PROBE_INTERVAL_MS = 5_000;
+const RENDERER_HANG_RECOVER_MS = 30_000;
 export const RENDER_FAILURE_LOG_TAG = "[openbot:render-failure]";
 const RENDER_FAILURE_LINE_LIMIT = 400;
 const RENDER_FAILURE_LINES_PER_MINUTE = 30;
 
 const defaultLogger = createOpenBotLogger("renderer-guard");
 
-export type GuardEvent = "unresponsive" | "responsive" | "did-finish-load" | "destroyed";
-export type GoneListener = (event: unknown, details: RenderProcessGoneDetails) => void;
-export type ConsoleListener = (event: { message: string }) => void;
+type GuardEvent = "unresponsive" | "responsive" | "did-finish-load" | "destroyed";
+type GoneListener = (event: unknown, details: RenderProcessGoneDetails) => void;
+type ConsoleListener = (event: { message: string }) => void;
 
-export interface GuardedContents {
+interface GuardedContents {
   on(event: GuardEvent, listener: () => void): unknown;
   on(event: "render-process-gone", listener: GoneListener): unknown;
   on(event: "console-message", listener: ConsoleListener): unknown;

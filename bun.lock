@@ -52,6 +52,7 @@
         "@e2e-dev/web": "0.15.5",
         "@electron/fuses": "1.8.0",
         "@fontsource-variable/inter": "catalog:",
+        "@jridgewell/trace-mapping": "0.3.31",
         "@kobalte/core": "catalog:",
         "@openbot/brand": "workspace:*",
         "@openbot/contracts": "workspace:*",

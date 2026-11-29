@@ -11,8 +11,6 @@ export const BACKDROP_MAX_FPS = 30;
 
 export {
   holdMotion as holdBackdropMotion,
-  MOTION_BUSY_REST_MS as BACKDROP_BUSY_REST_MS,
-  MOTION_LAYOUT_REST_MS as BACKDROP_LAYOUT_REST_MS,
   MOTION_SCROLL_REST_MS as BACKDROP_SCROLL_REST_MS,
 } from "../../ambient-motion";
 
@@ -50,7 +48,7 @@ export function useBackdropMotion(): Accessor<boolean> {
 // ------------------------------------------------------------------------------- custom pages
 
 /** The message a backdrop page gets when it may move again or must rest. */
-export const BACKDROP_MOTION_MESSAGE = "openbot:backdrop-motion";
+const BACKDROP_MOTION_MESSAGE = "openbot:backdrop-motion";
 
 export interface BackdropMotionMessage {
   type: typeof BACKDROP_MOTION_MESSAGE;
