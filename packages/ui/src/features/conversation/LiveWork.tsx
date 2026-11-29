@@ -333,7 +333,8 @@ interface LeavingPill {
  */
 function createPillRow(subagents: () => readonly SubagentWork[]) {
   const drawn = createMemo(() => subagents().slice(0, MAX_SUBAGENT_PILLS));
-  const [shown, setShown] = createSignal(0);
+  // Until the line is measured, every drawn pill shows (the first measure runs before the first paint).
+  const [shown, setShown] = createSignal(MAX_SUBAGENT_PILLS);
   const [ready, setReady] = createSignal(false);
   const [leaving, setLeaving] = createSignal<readonly LeavingPill[]>([]);
   let measured: number | undefined;
@@ -358,6 +359,8 @@ function createPillRow(subagents: () => readonly SubagentWork[]) {
     const slide = slideAfterMeasure;
     slideAfterMeasure = false;
     if (!row || !summary || !more) return;
+    // A line with no width is not laid out (hidden, or no layout engine): keep every pill.
+    if (row.clientWidth <= 0) return;
     const style = getComputedStyle(row);
     const gap = Number.parseFloat(style.columnGap) || 0;
     const items = drawn();
