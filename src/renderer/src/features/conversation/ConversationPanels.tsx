@@ -462,6 +462,12 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
       const found = props.messages[index]?.subagents?.find((subagent) => subagent.id === subagentId);
       if (found) return found;
     }
+    // Fork (docs/fork/FEATURES.md, thread-bugs B1): a pill in a thread opens that thread's subagent.
+    const threadMessages = props.threads?.conversation?.messages ?? [];
+    for (let index = threadMessages.length - 1; index >= 0; index -= 1) {
+      const found = threadMessages[index]?.subagents?.find((subagent) => subagent.id === subagentId);
+      if (found) return found;
+    }
     return undefined;
   });
   const sidePanelMaxWidth = () => settingsPanelMaxWidth(conversationPanelElement());

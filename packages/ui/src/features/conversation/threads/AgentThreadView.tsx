@@ -208,6 +208,8 @@ export interface AgentThreadViewProps {
   onCompactContext?: (() => Promise<void>) | undefined;
   waitsForAnswer?: boolean | undefined;
   attention?: JSX.Element | undefined;
+  /** Fork (docs/fork/FEATURES.md, thread-bugs B1): the thread's own live work (subagent pills), right above the composer. */
+  liveWork?: JSX.Element | undefined;
   olderMessages?: AgentThreadOlderMessages | undefined;
   newerMessages?: AgentThreadOlderMessages | undefined;
   messageCard?:
@@ -951,6 +953,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
           </Show>
         </div>
       </section>
+      {props.liveWork}
       <div class="composer-wrap">
         <div class="composer-stack">
           <ComposerStackCard when={failed()}>

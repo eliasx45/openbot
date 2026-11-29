@@ -5,6 +5,8 @@ import { Input } from "@openbot/ui";
 import type { AgentMessage } from "@openbot/ui/data";
 import { ChatSearch } from "@openbot/ui/features/conversation/ChatSearch";
 import { contextUsageView } from "@openbot/ui/features/conversation/ContextUsage";
+import { LiveWorkDock } from "@openbot/ui/features/conversation/LiveWork";
+import { subagentModelNames } from "@openbot/ui/features/conversation/Subagents";
 import { AgentThreadView, type AgentThreadVoice } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import type { AgentThreadBranchSource } from "@openbot/ui/features/conversation/threads/BranchDivider";
 import { useText } from "@openbot/ui/text";
@@ -31,6 +33,7 @@ import { useThreadMcpSignInCard } from "./McpSignInChatCard";
 import { useMessageBackdropAction } from "./message-backdrop";
 import { useThreadSettingLinkCard } from "./SettingLinkChatCard";
 import { withQuestionContext } from "./stores/scroll-store";
+import { createSubagentDock } from "./subagent-dock";
 import { createTurnSteps } from "./turn-steps";
 import { useTurnTrace } from "./turn-trace";
 
@@ -78,6 +81,7 @@ export function ConversationThread() {
     copiedMessageId,
     branchThread,
     changeMarkerActions,
+    toggleSubagentPanel,
   } = useConversationViewScope();
   const backdropAction = useMessageBackdropAction(conversationRuntime(props));
   const threadBackgroundWorkSince = (taskId: string | undefined) =>
@@ -109,6 +113,21 @@ export function ConversationThread() {
     { key: "id" },
   );
   const shownMessages = createMemo(() => withQuestionContext(messages, messages, props.prompt?.turnId));
+  // Fork (docs/fork/FEATURES.md, thread-bugs B1): a thread shows its own running subagents above its
+  // composer, as the main chat does; the main chat's dock lists only the main chat's work.
+  const subagentDock = createSubagentDock({
+    rows: () => messages,
+    drawnRows: () => [],
+    scrollElement: () => undefined,
+    hidden: () => false,
+  });
+  const subagentModels = createMemo(() => subagentModelNames(props.modelOptions));
+  const [revealFocus, setRevealFocus] = createSignal<{ messageId: string; nonce: number }>();
+  let revealNonce = 0;
+  createEffect(
+    () => props.threads?.focusMessage,
+    () => setRevealFocus(undefined),
+  );
   const turnSteps = createTurnSteps({
     messages: () => messages,
     lines: () => undefined,
@@ -223,6 +242,8 @@ export function ConversationThread() {
     };
   };
   const focusMessage = (threads: ConversationThreads) => {
+    const revealed = revealFocus();
+    if (revealed) return revealed;
     const focus = threads.focusMessage;
     return focus && focus.taskId === threads.open?.id ? focus : undefined;
   };
@@ -328,6 +349,21 @@ export function ConversationThread() {
             onCompactContext={current().threads.onCompactContext}
             waitsForAnswer={props.prompt !== undefined || props.browserTakeover !== undefined}
             attention={attention()}
+            liveWork={
+              <LiveWorkDock
+                items={subagentDock.items()}
+                agentName={(id) =>
+                  (id ? props.agents.find((agent) => agent.id === id)?.name : current().agent.name) ??
+                  t("chat.message.agentFallback")
+                }
+                onOpenSubagent={toggleSubagentPanel}
+                onReveal={(cardId) => {
+                  revealNonce -= 1;
+                  setRevealFocus({ messageId: cardId, nonce: revealNonce });
+                }}
+                modelNames={subagentModels()}
+              />
+            }
             messageCard={(message, quote) =>
               visualReplyCard(message, quote) ??
               mcpSignInCard(message) ??
