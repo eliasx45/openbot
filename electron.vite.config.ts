@@ -12,6 +12,9 @@ const rendererPort = readRendererPort(process.env.OPENBOT_DEV_RENDERER_PORT);
 const devWatch = { exclude: ["**/node_modules/**"] };
 
 const benchBuild = process.env.OPENBOT_BENCH_BUILD === "1";
+// Fork (docs/fork/FEATURES.md, "UI perf harness"): the production build plus source maps, so the
+// perf harness can name the source file of each hot function in its traces.
+const perfBuild = process.env.OPENBOT_PERF_BUILD === "1";
 const perfProbesDefine = { __OPENBOT_PERF_PROBES__: JSON.stringify(benchBuild) };
 
 const SIGNALS_CHUNK = "signals";
@@ -42,6 +45,7 @@ export default defineConfig({
     ],
     build: {
       watch: devWatch,
+      ...(perfBuild ? { sourcemap: true } : {}),
       rollupOptions: {
         external: ["jimp", "sharp", "audio-decode", "link-preview-js"],
         input: {
@@ -105,6 +109,7 @@ export default defineConfig({
         ...(benchBuild ? { output: benchRendererOutput } : {}),
       },
       ...(benchBuild ? { minify: false } : {}),
+      ...(perfBuild ? { sourcemap: true } : {}),
     },
   },
 });
