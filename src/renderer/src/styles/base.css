@@ -23,3 +23,20 @@ input,
 textarea {
   font: inherit;
 }
+
+/* Reduced motion catch-all: every CSS animation and transition ends at once. 0.01ms, not 0, so
+   animationend/transitionend still fire for code that waits on them. */
+/* biome-ignore-start lint/complexity/noImportantStyles: the catch-all must beat every component's own timing. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: the catch-all must beat every component's own timing. */

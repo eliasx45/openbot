@@ -115,6 +115,7 @@
 @import "./styles/fork-sidebar.css";
 @import "./styles/fork-contrast.css";
 @import "./styles/chat-background.css";
+@import "@openbot/ui/styles/ambient-pause.css";
 
 @source "../../../packages/ui/src";
 
