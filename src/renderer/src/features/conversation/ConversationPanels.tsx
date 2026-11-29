@@ -57,6 +57,7 @@ import { type CodexLivePort, createCodexLiveConversation } from "./stores/codex-
 import { conversationOwnerId } from "./stores/composer-store";
 import { isSidePanelMode } from "./stores/panels-store";
 import type { VoiceConversationKind } from "./stores/voice-session-store";
+import { findSubagent } from "./subagent-dock";
 import { useVoiceTalkKey } from "./voice-talk-key";
 import { setVoiceTalkMode, useVoiceTalkMode } from "./voice-talk-mode";
 
@@ -458,17 +459,17 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
   const panelSubagent = createMemo(() => {
     const subagentId = panelSubagentId();
     if (!subagentId) return undefined;
-    for (let index = props.messages.length - 1; index >= 0; index -= 1) {
-      const found = props.messages[index]?.subagents?.find((subagent) => subagent.id === subagentId);
-      if (found) return found;
-    }
-    // Fork (docs/fork/FEATURES.md, thread-bugs B1): a pill in a thread opens that thread's subagent.
-    const threadMessages = props.threads?.conversation?.messages ?? [];
-    for (let index = threadMessages.length - 1; index >= 0; index -= 1) {
-      const found = threadMessages[index]?.subagents?.find((subagent) => subagent.id === subagentId);
-      if (found) return found;
-    }
-    return undefined;
+    // Fork (docs/fork/FEATURES.md, thread-bugs B1, vanish-2 V3): a pill in a thread, in a tab or in the
+    // side panel, opens that thread's subagent.
+    const side = props.threads?.side;
+    return findSubagent(
+      [
+        props.messages,
+        props.threads?.conversation?.messages,
+        ...(side ? side.tabs.map((tab) => side.thread(tab.id)?.conversation?.messages) : []),
+      ],
+      subagentId,
+    );
   });
   const sidePanelMaxWidth = () => settingsPanelMaxWidth(conversationPanelElement());
   const agentFiles = (server: ServerSummary | undefined, agentId: string): AgentFilesOptions | undefined => {

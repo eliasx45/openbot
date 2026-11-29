@@ -29,6 +29,24 @@ export function liveWorkCards(messages: readonly ConversationMessage[], ownerAge
   return live.length === 0 ? [] : toAgentMessages(live, ownerAgentId);
 }
 
+/**
+ * Fork (docs/fork/FEATURES.md, thread-bugs B1, vanish-2 V3): the subagent that a pill opens, from the
+ * newest row that lists it, in the main chat first and then in each open thread (tab or side panel).
+ */
+export function findSubagent(
+  chats: readonly (readonly { subagents?: readonly ConversationSubagent[] | undefined }[] | undefined)[],
+  subagentId: string,
+): ConversationSubagent | undefined {
+  for (const rows of chats) {
+    if (!rows) continue;
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      const found = rows[index]?.subagents?.find((subagent) => subagent.id === subagentId);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
 /** The rows the dock reads: the chat's rows, then the live cards that the chat has not loaded. */
 export function withLiveWorkCards(
   rows: readonly AgentMessage[],

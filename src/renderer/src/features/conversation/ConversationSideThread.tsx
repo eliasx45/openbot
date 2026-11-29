@@ -3,12 +3,14 @@ import type { AppTextKey } from "@openbot/i18n";
 import { classifyFailure } from "@openbot/telemetry";
 import type { AgentMessage } from "@openbot/ui/data";
 import { contextUsageView } from "@openbot/ui/features/conversation/ContextUsage";
+import { LiveWorkDock } from "@openbot/ui/features/conversation/LiveWork";
+import { subagentModelNames } from "@openbot/ui/features/conversation/Subagents";
 import { AgentThreadView } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import type { AgentThreadBranchSource } from "@openbot/ui/features/conversation/threads/BranchDivider";
 import { TaskAnswerCard } from "@openbot/ui/features/tasks/TaskPanel";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createProjection, Show } from "solid-js";
+import { createEffect, createMemo, createProjection, createSignal, Show } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { useShowAgentSteps } from "../../agent-steps-preference";
 import { toAgentMessages } from "../../app-message-projection";
@@ -28,6 +30,7 @@ import { useThreadMcpSignInCard } from "./McpSignInChatCard";
 import { useMessageBackdropAction } from "./message-backdrop";
 import { naturalThreadRows } from "./narration-rows";
 import { useThreadSettingLinkCard } from "./SettingLinkChatCard";
+import { createSubagentDock } from "./subagent-dock";
 import { createTurnSteps } from "./turn-steps";
 import { createTurnStreamHold } from "./turn-stream-hold";
 import { useTurnTrace } from "./turn-trace";
@@ -56,6 +59,7 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
     messagePins,
     changeMarkerActions,
     openWaitingAgent,
+    toggleSubagentPanel,
   } = useConversationViewScope();
   const backdropAction = useMessageBackdropAction(conversationRuntime(view));
   const threadBackgroundWorkSince = (taskId: string | undefined) =>
@@ -85,6 +89,21 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
   const streamHeld = createTurnStreamHold(() => thread()?.task.activeTurnId);
   const shownMessages = createMemo(() =>
     view.responseStyle === "natural" ? naturalThreadRows(messages, view.agent?.provider, streamHeld) : messages,
+  );
+  // Fork (docs/fork/FEATURES.md, vanish-2 V3): a thread in the side panel shows its own running subagents
+  // above its composer, as the thread tab does (thread-bugs B1).
+  const subagentDock = createSubagentDock({
+    rows: () => messages,
+    drawnRows: () => [],
+    scrollElement: () => undefined,
+    hidden: () => false,
+  });
+  const subagentModels = createMemo(() => subagentModelNames(view.modelOptions));
+  const [revealFocus, setRevealFocus] = createSignal<{ messageId: string; nonce: number }>();
+  let revealNonce = 0;
+  createEffect(
+    () => thread()?.focusMessage,
+    () => setRevealFocus(undefined),
   );
   const turnSteps = createTurnSteps({
     messages: () => messages,
@@ -245,6 +264,21 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
             onCompactContext={current().thread.onCompactContext}
             waitsForAnswer={waitsForAnswer()}
             attention={answerCard()}
+            liveWork={
+              <LiveWorkDock
+                items={subagentDock.items()}
+                agentName={(id) =>
+                  (id ? view.agents.find((agent) => agent.id === id)?.name : current().agent.name) ??
+                  t("chat.message.agentFallback")
+                }
+                onOpenSubagent={toggleSubagentPanel}
+                onReveal={(cardId) => {
+                  revealNonce -= 1;
+                  setRevealFocus({ messageId: cardId, nonce: revealNonce });
+                }}
+                modelNames={subagentModels()}
+              />
+            }
             messageCard={(message, quote) =>
               visualReplyCard(message, quote) ??
               mcpSignInCard(message) ??
@@ -253,7 +287,7 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
             }
             olderMessages={current().thread.olderMessages}
             newerMessages={current().thread.newerMessages}
-            focusMessage={current().thread.focusMessage}
+            focusMessage={revealFocus() ?? current().thread.focusMessage}
             stepsAbove={turnSteps.stepsAbove}
             factsAbove={turnSteps.factsAbove}
             traceAbove={turnTrace}
