@@ -392,6 +392,7 @@ async function launch(appRoot: string, authApiUrl: string, logName: string): Pro
         OPENBOT_FORK_TEAM_WATCHDOG: "0",
         OPENBOT_FORK_TEAM_GUARDS: "0",
         OPENBOT_FORK_SKIP_TOUCH_ID: "1",
+        OPENBOT_TEST_INVISIBLE: "1",
       },
     },
   );
