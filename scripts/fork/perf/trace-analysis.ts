@@ -13,6 +13,8 @@ export interface HotFunction {
   name: string;
   location: string;
   selfMs: number;
+  /** The caller that spent most of this self time (useful for native functions such as rAF). */
+  topCaller?: string;
 }
 
 export interface TraceSummary {
@@ -127,6 +129,9 @@ function describe(frame: CallFrame): { name: string; location: string } {
 
 export function bottomUp(profile: CpuProfile, limit = 40): HotFunction[] {
   const byId = new Map(profile.nodes.map((node) => [node.id, node]));
+  // .cpuprofile files give children, trace chunks give parents: index both ways.
+  const parentOf = new Map<number, ProfileNode>();
+  for (const node of profile.nodes) for (const child of node.children ?? []) parentOf.set(child, node);
   const self = new Map<number, number>();
   for (let index = 0; index < profile.samples.length; index += 1) {
     const id = profile.samples[index];
@@ -135,6 +140,7 @@ export function bottomUp(profile: CpuProfile, limit = 40): HotFunction[] {
     self.set(id, (self.get(id) ?? 0) + delta);
   }
   const totals = new Map<string, HotFunction>();
+  const callers = new Map<string, Map<string, number>>();
   for (const [id, micros] of self) {
     const node = byId.get(id);
     if (!node) continue;
@@ -145,9 +151,24 @@ export function bottomUp(profile: CpuProfile, limit = 40): HotFunction[] {
     const entry = totals.get(key) ?? { name, location, selfMs: 0 };
     entry.selfMs += micros / 1000;
     totals.set(key, entry);
+    const parent = node.parent !== undefined ? byId.get(node.parent) : parentOf.get(id);
+    if (parent && parent.callFrame.functionName !== "(root)") {
+      const caller = describe(parent.callFrame);
+      const byCaller = callers.get(key) ?? new Map<string, number>();
+      const callerKey = `${caller.name} (${caller.location})`;
+      byCaller.set(callerKey, (byCaller.get(callerKey) ?? 0) + micros / 1000);
+      callers.set(key, byCaller);
+    }
   }
-  return [...totals.values()]
-    .map((entry) => ({ ...entry, selfMs: Math.round(entry.selfMs * 10) / 10 }))
+  return [...totals.entries()]
+    .map(([key, entry]) => {
+      const top = [...(callers.get(key) ?? new Map<string, number>())].sort((left, right) => right[1] - left[1])[0];
+      return {
+        ...entry,
+        selfMs: Math.round(entry.selfMs * 10) / 10,
+        ...(top ? { topCaller: `${top[0]} ${Math.round(top[1])} ms` } : {}),
+      };
+    })
     .sort((left, right) => right.selfMs - left.selfMs)
     .slice(0, limit);
 }

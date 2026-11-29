@@ -38,11 +38,8 @@ const TRACE_CATEGORIES = [
   "devtools.timeline",
   "disabled-by-default-devtools.timeline",
   "disabled-by-default-devtools.timeline.frame",
-  "disabled-by-default-devtools.timeline.stack",
   "v8.execute",
   "blink.user_timing",
-  "latencyInfo",
-  "loading",
   "toplevel",
   "disabled-by-default-v8.cpu_profiler",
 ];
@@ -408,6 +405,7 @@ interface Offender {
   scenario: string;
   file: string;
   kind: string;
+  caller: string;
 }
 
 export function offenders(results: RunResults, out: string, limit = 10): Offender[] {
@@ -428,6 +426,7 @@ export function offenders(results: RunResults, out: string, limit = 10): Offende
         ms: fn.selfMs,
         scenario: scenario.id,
         file: `traces/${trace}`,
+        caller: fn.topCaller ?? "",
       });
     }
     for (const [phase, ms] of Object.entries(scenario.traceSummary?.phases ?? {})) {
@@ -438,6 +437,7 @@ export function offenders(results: RunResults, out: string, limit = 10): Offende
         ms,
         scenario: scenario.id,
         file: `traces/${trace}`,
+        caller: "",
       });
     }
     for (const fn of scenario.mainFunctions) {
@@ -449,6 +449,7 @@ export function offenders(results: RunResults, out: string, limit = 10): Offende
         ms: fn.selfMs,
         scenario: scenario.id,
         file: scenario.mainProfile ? `traces/${basename(scenario.mainProfile)}` : "",
+        caller: fn.topCaller ?? "",
       });
     }
   }
@@ -514,7 +515,7 @@ export function renderSummary(results: RunResults, out: string, compare: RunResu
     const top = (scenario.traceSummary?.functions ?? []).filter((fn) => fn.name !== "(idle)").slice(0, 5);
     if (top.length > 0)
       lines.push(
-        `- top renderer self time: ${top.map((fn) => `\`${fn.name}\` (${fn.location}) ${fn.selfMs} ms`).join("; ")}.`,
+        `- top renderer self time: ${top.map((fn) => `\`${fn.name}\` (${fn.location}) ${fn.selfMs} ms${fn.topCaller ? ` [from ${fn.topCaller}]` : ""}`).join("; ")}.`,
       );
     const main = scenario.mainFunctions.filter((fn) => fn.name !== "(idle)" && fn.name !== "(program)").slice(0, 3);
     if (main.length > 0)
@@ -532,12 +533,12 @@ export function renderSummary(results: RunResults, out: string, compare: RunResu
   }
   lines.push("## Top 10 worst offenders (bottom-up self time, the scenario where each was worst)", "");
   lines.push(
-    "| # | Kind | Function / phase | Source | ms | Scenario | Evidence |",
-    "| ---: | --- | --- | --- | ---: | --- | --- |",
+    "| # | Kind | Function / phase | Source | ms | Scenario | Mostly called from | Evidence |",
+    "| ---: | --- | --- | --- | ---: | --- | --- | --- |",
   );
   for (const [index, entry] of offenders(results, out).entries()) {
     lines.push(
-      `| ${index + 1} | ${entry.kind} | \`${entry.name}\` | ${entry.location} | ${Math.round(entry.ms)} | ${entry.scenario} | \`${entry.file}\` |`,
+      `| ${index + 1} | ${entry.kind} | \`${entry.name}\` | ${entry.location} | ${Math.round(entry.ms)} | ${entry.scenario} | ${entry.caller || "–"} | \`${entry.file}\` |`,
     );
   }
   lines.push(

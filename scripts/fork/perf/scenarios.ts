@@ -438,7 +438,7 @@ const mermaidPreview: Scenario = {
             await timedAction(page, () => card.locator(".message-preview-expand").click({ timeout: 5_000 })),
           );
           await page
-            .locator(".message-preview-dialog img.message-preview-diagram")
+            .locator(".message-preview-dialog .message-preview-dialog-body > *")
             .first()
             .waitFor({ timeout: 10_000 });
           await wait(400);
