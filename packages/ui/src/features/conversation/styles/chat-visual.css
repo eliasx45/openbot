@@ -74,15 +74,31 @@
   margin: 0;
   border: 0;
   padding: var(--openbot-space-6);
-  background: var(--openbot-dialog-overlay);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: transparent;
   color: var(--openbot-text-primary);
+  transform-origin: 0 0;
   -webkit-app-region: no-drag;
 }
 
 .chat-visual-box:popover-open::backdrop {
-  background: transparent;
+  background: var(--openbot-dialog-overlay);
+  transition: opacity var(--motion-in) var(--motion-ease-enter);
+}
+
+@starting-style {
+  .chat-visual-box:popover-open::backdrop {
+    opacity: 0;
+  }
+}
+
+.chat-visual-box:popover-open[data-presence="closed"] {
+  pointer-events: none;
+}
+
+.chat-visual-box:popover-open[data-presence="closed"]::backdrop {
+  opacity: 0;
+  transition-duration: var(--motion-out);
+  transition-timing-function: var(--motion-ease-exit);
 }
 
 .chat-visual-box:popover-open > .chat-visual-surface {

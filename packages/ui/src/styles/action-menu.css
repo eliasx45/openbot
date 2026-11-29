@@ -13,6 +13,8 @@
     0 2px 4px -2px var(--ui-menu-shadow);
   --ui-menu-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --ui-menu-duration: 150ms;
+  --ui-menu-exit-duration: var(--motion-out-fast);
+  --ui-menu-exit-ease: var(--motion-ease-exit);
   --ui-submenu-ease: cubic-bezier(0.32, 0.72, 0, 1);
   --ui-submenu-duration: var(--openbot-duration-slow);
 }
@@ -27,6 +29,17 @@
     0 4px 6px -1px var(--openbot-shadow-popover-ambient),
     0 2px 4px -2px var(--openbot-shadow-popover-ambient);
   color: var(--openbot-text-primary);
+}
+
+[data-popper-positioner] > .ui-popover-menu-surface {
+  transform-origin: var(--kb-popover-content-transform-origin);
+  animation: ui-menu-in var(--ui-menu-duration) var(--ui-menu-ease) both;
+}
+
+[data-popper-positioner][inert] > :not([data-expanded], .ui-action-menu, .ui-motion-tooltip) {
+  transition: none;
+  animation: ui-menu-out var(--ui-menu-exit-duration) var(--ui-menu-exit-ease) both;
+  pointer-events: none;
 }
 
 .ui-action-menu {
@@ -48,7 +61,7 @@
 }
 
 .ui-action-menu:not([data-expanded]) {
-  animation: ui-menu-out var(--ui-menu-duration) var(--ui-menu-ease) both;
+  animation: ui-menu-out var(--ui-menu-exit-duration) var(--ui-menu-exit-ease) both;
 }
 
 .ui-action-menu[aria-labelledby*="sub-trigger"] {

@@ -751,7 +751,11 @@ html.ui-textarea-resizing {
     0 0 0 1px var(--openbot-border-strong);
   color: var(--openbot-text-primary);
   transform-origin: var(--kb-select-content-transform-origin);
-  animation: ui-select-content-in var(--openbot-duration-dialog) var(--openbot-ease-out) both;
+  animation: ui-select-content-in var(--motion-in-fast) var(--motion-ease-enter) both;
+}
+
+[data-popper-positioner][inert] > .ui-select-content:not([data-expanded]) {
+  animation: ui-select-content-out var(--motion-out-fast) var(--motion-ease-exit) both;
 }
 
 .ui-select-listbox {
@@ -888,18 +892,16 @@ html.ui-textarea-resizing {
 @keyframes ui-select-content-in {
   from {
     opacity: 0;
-    transform: translateY(-8px) scale(0.95);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    translate: 0 calc(var(--motion-shift-sm) * -1);
+    scale: var(--motion-scale-from);
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ui-select-content {
-    animation-name: ui-select-content-fade-in;
+@keyframes ui-select-content-out {
+  to {
+    opacity: 0;
+    translate: 0 calc(var(--motion-shift-sm) * -1);
+    scale: var(--motion-scale-from);
   }
 }
 
@@ -2448,17 +2450,35 @@ html.ui-textarea-resizing {
   place-items: center;
   padding: var(--openbot-space-6);
   background: var(--openbot-dialog-overlay);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  animation: ui-dialog-overlay-in var(--openbot-duration-overlay) var(--openbot-ease-out);
+  transition: opacity var(--motion-in) var(--motion-ease-enter);
 
   -webkit-app-region: no-drag;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.ui-dialog-overlay[data-closed] {
+  opacity: 0;
+  pointer-events: none !important;
+  transition-duration: var(--motion-out);
+  transition-timing-function: var(--motion-ease-exit);
 }
 
 .ui-dialog-content {
   border: 0;
   border-radius: var(--openbot-radius-card);
   box-shadow: 0 0 0 1px var(--openbot-dialog-ring);
+}
+
+:where(.ui-dialog-content) {
+  animation: ui-dialog-content-in var(--motion-in) var(--motion-ease-enter) both;
+}
+
+.ui-dialog-content[data-presence="closed"] {
+  animation: ui-dialog-content-out var(--motion-out) var(--motion-ease-exit) both;
+  pointer-events: none;
 }
 
 .ui-dialog-content[data-dialog-surface="unstyled"] {
@@ -2497,7 +2517,6 @@ html.ui-textarea-resizing {
   color: var(--openbot-text-primary);
   border: 1px solid var(--openbot-dialog-ring);
   box-shadow: none;
-  animation: ui-confirm-dialog-in var(--openbot-duration-slow) var(--openbot-ease-out);
 }
 
 .ui-confirm-dialog-main {
@@ -2626,16 +2645,19 @@ html.ui-textarea-resizing {
   transform: scale(0.97);
 }
 
-@keyframes ui-dialog-overlay-in {
+@keyframes ui-dialog-content-in {
   from {
     opacity: 0;
+    translate: 0 var(--motion-shift-sm);
+    scale: var(--motion-scale-from);
   }
 }
 
-@keyframes ui-confirm-dialog-in {
-  from {
+@keyframes ui-dialog-content-out {
+  to {
     opacity: 0;
-    transform: scale(0.97) translateY(4px);
+    translate: 0 var(--motion-shift-sm);
+    scale: var(--motion-scale-from);
   }
 }
 
@@ -2658,10 +2680,6 @@ html.ui-textarea-resizing {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-dialog-content.ui-confirm-dialog {
-    animation-name: ui-dialog-overlay-in;
-  }
-
   .ui-confirm-dialog-actions .ui-button:active {
     transform: none;
   }

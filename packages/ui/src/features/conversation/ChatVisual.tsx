@@ -26,12 +26,15 @@ import {
 } from "@openbot/contracts/fork-saved-apps";
 import type { AttachmentSummary } from "@openbot/contracts/ipc";
 import { AppWindow, Button, Check, LoaderCircle, Maximize2, PanelRight, Wallpaper } from "@openbot/ui";
+import { createPresence } from "@openbot/ui/presence";
+import { prefersReducedMotion } from "@openbot/ui/utils";
 import { Portal } from "@solidjs/web";
 import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
 import { type DocumentColorScheme, documentColorScheme } from "../../document-color-scheme";
 import { useText } from "../../text";
 import { CloseIcon } from "./ConversationIcons";
 import { ImageLightbox, type ImageLightboxOpening } from "./ImageLightbox";
+import { ZOOM_IN, ZOOM_OUT, zoomTransform } from "./lightbox-motion";
 import { safeBrowserUrl } from "./RichMessageText";
 import {
   isQuoteShortcut,
@@ -135,7 +138,14 @@ function VisualFrame(props: ChatVisualProps) {
   const [selection, setSelection] = createSignal<{ text: string; rect: ChatVisualRect } | null>(null);
   let frame: HTMLIFrameElement | undefined;
   let box: HTMLDivElement | undefined;
+  let surface: HTMLElement | undefined;
+  let slot: HTMLDivElement | undefined;
   let expandButton: HTMLButtonElement | undefined;
+  let zoom: Animation | undefined;
+  let expandWanted = false;
+  const [expandRequested, setExpandRequested] = createSignal(false);
+  const [slotHeight, setSlotHeight] = createSignal<number>();
+  const expanded = createPresence(expandRequested);
   // Fork (docs/fork/FEATURES.md #123): openbotPage.data calls of this frame, at most 10 in 10 seconds.
   const dataRate = createRateLimiter(PAGE_DATA_RATES);
   const url = () => {
@@ -151,18 +161,54 @@ function VisualFrame(props: ChatVisualProps) {
   const filled = () => props.fill === true || fullscreen();
 
   const userActed = () => document.activeElement === frame && navigator.userActivation.isActive;
-  const shown = () => box?.matches(":popover-open") === true;
+  let popoverShown = false;
+  const motionAllowed = () => typeof box?.animate === "function" && !prefersReducedMotion();
+  const shownSurface = () =>
+    surface ? new DOMRect(surface.offsetLeft, surface.offsetTop, surface.offsetWidth, surface.offsetHeight) : undefined;
+  const playZoom = (from: string, to: string, timing: KeyframeAnimationOptions) => {
+    zoom?.cancel();
+    zoom = from === to ? undefined : box?.animate([{ transform: from }, { transform: to }], timing);
+  };
+  const zoomNow = () => (box && zoom ? getComputedStyle(box).transform : "none");
 
   const enterFullscreen = () => {
-    if (props.fill || !box || shown()) return;
+    if (props.fill || !box || expandWanted) return;
+    expandWanted = true;
+    setExpandRequested(true);
+    if (popoverShown) {
+      if (motionAllowed()) playZoom(zoomNow(), "none", ZOOM_IN);
+      frame?.focus({ preventScroll: true });
+      return;
+    }
+    const inline = box.getBoundingClientRect();
+    setSlotHeight(inline.height);
     box.showPopover();
+    popoverShown = true;
+    setFullscreen(true);
     frame?.focus({ preventScroll: true });
+    const shownRect = shownSurface();
+    const from = motionAllowed() && shownRect ? zoomTransform(shownRect, inline) : undefined;
+    if (from) playZoom(from, "none", ZOOM_IN);
   };
   const exitFullscreen = () => {
-    if (box && shown()) box.hidePopover();
+    if (!box || !expandWanted) return;
+    expandWanted = false;
+    const target = slot?.getBoundingClientRect();
+    const shownRect = shownSurface();
+    const to = motionAllowed() && target && shownRect ? zoomTransform(shownRect, target) : undefined;
+    if (to) playZoom(zoomNow(), to, ZOOM_OUT);
+    setExpandRequested(false);
   };
+  createEffect(expanded.present, (present) => {
+    if (present) return;
+    zoom?.cancel();
+    zoom = undefined;
+    if (popoverShown) box?.hidePopover();
+    popoverShown = false;
+    setSlotHeight(undefined);
+  });
   const onToggle = () => {
-    const open = shown();
+    const open = popoverShown;
     setFullscreen(open);
     frame?.contentWindow?.postMessage(chatVisualDisplayModeMessage(open ? "fullscreen" : "inline"), "*");
     if (!open && document.activeElement !== frame) expandButton?.focus({ preventScroll: true });
@@ -206,7 +252,7 @@ function VisualFrame(props: ChatVisualProps) {
       case "display-mode":
         if (message.mode === "inline") exitFullscreen();
         else if (userActed()) enterFullscreen();
-        reply({ mode: shown() ? "fullscreen" : "inline" });
+        reply({ mode: expandWanted ? "fullscreen" : "inline" });
         return;
       case "message":
         if (!props.onMessage || !userActed()) return reply(null);
@@ -270,7 +316,7 @@ function VisualFrame(props: ChatVisualProps) {
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") dismiss();
-    if (event.key === "Escape" && shown() && !event.defaultPrevented) {
+    if (event.key === "Escape" && expandWanted && !event.defaultPrevented) {
       event.preventDefault();
       exitFullscreen();
     }
@@ -309,121 +355,138 @@ function VisualFrame(props: ChatVisualProps) {
   });
 
   return (
-    <div
-      ref={(element) => (box = element)}
-      class={{
-        "chat-visual-box": true,
-        "chat-visual-reply": props.fill !== true,
-        "chat-visual-box-fill": props.fill === true,
-      }}
-      popover={props.fill ? undefined : "manual"}
-    >
-      <section class="chat-visual-surface" aria-label={fullscreen() ? props.title : undefined}>
-        <Show when={fullscreen()}>
-          <header class="message-preview-dialog-header">
-            <h2 class="message-preview-dialog-title">{props.title}</h2>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              aria-label={t("chat.visual.exitFullScreen")}
-              title={t("chat.visual.exitFullScreen")}
-              data-cuelume-tap="close"
-              onClick={exitFullscreen}
-            >
-              <CloseIcon />
-            </Button>
-          </header>
-        </Show>
-        <iframe
-          ref={(element) => (frame = element)}
-          class={{ "chat-visual-frame": true, "chat-visual-frame-fill": filled() }}
-          title={props.title}
-          sandbox={CHAT_VISUAL_FRAME_SANDBOX}
-          referrerpolicy="no-referrer"
-          loading={props.fill ? undefined : "lazy"}
-          src={url()}
-          srcdoc={pageDocument()}
-          style={filled() ? undefined : `height: ${chatVisualFrameHeight(reported(), props.height)}px`}
-          onLoad={() => {
-            if (frame && untrack(theme))
-              frame.contentWindow?.postMessage(
-                chatVisualThemeMessage(visualTheme(frame, untrack(documentColorScheme))),
-                "*",
-              );
-          }}
-        />
-      </section>
-      <Show when={!props.fill}>
-        <div class="chat-visual-actions">
-          <Show when={props.onOpenInSidePanel}>
-            {(open) => (
+    <>
+      <div
+        ref={(element) => {
+          box = element;
+          expanded.ref(element);
+        }}
+        class={{
+          "chat-visual-box": true,
+          "chat-visual-reply": props.fill !== true,
+          "chat-visual-box-fill": props.fill === true,
+        }}
+        popover={props.fill ? undefined : "manual"}
+      >
+        <section
+          ref={(element) => (surface = element)}
+          class="chat-visual-surface"
+          aria-label={fullscreen() ? props.title : undefined}
+        >
+          <Show when={fullscreen()}>
+            <header class="message-preview-dialog-header">
+              <h2 class="message-preview-dialog-title">{props.title}</h2>
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="icon-sm"
                 type="button"
-                aria-label={t("chat.visual.openInSidePanel")}
-                title={t("chat.visual.openInSidePanel")}
-                data-cuelume-open=""
-                onClick={() => open()()}
+                aria-label={t("chat.visual.exitFullScreen")}
+                title={t("chat.visual.exitFullScreen")}
+                data-cuelume-tap="close"
+                onClick={exitFullscreen}
               >
-                <PanelRight aria-hidden="true" />
+                <CloseIcon />
               </Button>
-            )}
+            </header>
           </Show>
-          <Show when={props.onUseAsBackdrop}>
-            {(setBackdrop) => (
-              <Button
-                variant="secondary"
-                size="icon-sm"
-                type="button"
-                aria-label={t("chat.menu.useAsBackdrop")}
-                title={t("chat.menu.useAsBackdrop")}
-                onClick={() => setBackdrop()()}
-              >
-                <Wallpaper aria-hidden="true" />
-              </Button>
-            )}
-          </Show>
-          <Show when={props.saveAsApp}>{(action) => <SaveAsAppButton action={action()} />}</Show>
-          <Button
-            ref={(element) => (expandButton = element)}
-            variant="secondary"
-            size="icon-sm"
-            type="button"
-            aria-label={t("chat.visual.fullScreen")}
-            title={t("chat.visual.fullScreen")}
-            data-cuelume-open=""
-            onClick={enterFullscreen}
-          >
-            <Maximize2 aria-hidden="true" />
-          </Button>
-        </div>
-      </Show>
-      <Show when={!fullscreen() && selection()}>
-        {(selected) => (
-          <PageQuoteAction
-            frame={() => frame}
-            rect={selected().rect}
-            quoteShortcut={props.quoteShortcut ?? "ctrl"}
-            layerRef={(element) => (quoteLayer = element)}
-            onQuote={quote}
-          />
-        )}
-      </Show>
-      <Show when={image()}>
-        {(opening) => (
-          <ImageLightbox
-            opening={opening()}
-            macWindowControls={props.macWindowControls}
-            onClose={() => {
-              setImage(null);
-              frame?.focus({ preventScroll: true });
+          <iframe
+            ref={(element) => (frame = element)}
+            class={{ "chat-visual-frame": true, "chat-visual-frame-fill": filled() }}
+            title={props.title}
+            sandbox={CHAT_VISUAL_FRAME_SANDBOX}
+            referrerpolicy="no-referrer"
+            loading={props.fill ? undefined : "lazy"}
+            src={url()}
+            srcdoc={pageDocument()}
+            style={filled() ? undefined : `height: ${chatVisualFrameHeight(reported(), props.height)}px`}
+            onLoad={() => {
+              if (frame && untrack(theme))
+                frame.contentWindow?.postMessage(
+                  chatVisualThemeMessage(visualTheme(frame, untrack(documentColorScheme))),
+                  "*",
+                );
             }}
           />
-        )}
+        </section>
+        <Show when={!props.fill}>
+          <div class="chat-visual-actions">
+            <Show when={props.onOpenInSidePanel}>
+              {(open) => (
+                <Button
+                  variant="secondary"
+                  size="icon-sm"
+                  type="button"
+                  aria-label={t("chat.visual.openInSidePanel")}
+                  title={t("chat.visual.openInSidePanel")}
+                  data-cuelume-open=""
+                  onClick={() => open()()}
+                >
+                  <PanelRight aria-hidden="true" />
+                </Button>
+              )}
+            </Show>
+            <Show when={props.onUseAsBackdrop}>
+              {(setBackdrop) => (
+                <Button
+                  variant="secondary"
+                  size="icon-sm"
+                  type="button"
+                  aria-label={t("chat.menu.useAsBackdrop")}
+                  title={t("chat.menu.useAsBackdrop")}
+                  onClick={() => setBackdrop()()}
+                >
+                  <Wallpaper aria-hidden="true" />
+                </Button>
+              )}
+            </Show>
+            <Show when={props.saveAsApp}>{(action) => <SaveAsAppButton action={action()} />}</Show>
+            <Button
+              ref={(element) => (expandButton = element)}
+              variant="secondary"
+              size="icon-sm"
+              type="button"
+              aria-label={t("chat.visual.fullScreen")}
+              title={t("chat.visual.fullScreen")}
+              data-cuelume-open=""
+              onClick={enterFullscreen}
+            >
+              <Maximize2 aria-hidden="true" />
+            </Button>
+          </div>
+        </Show>
+        <Show when={!fullscreen() && selection()}>
+          {(selected) => (
+            <PageQuoteAction
+              frame={() => frame}
+              rect={selected().rect}
+              quoteShortcut={props.quoteShortcut ?? "ctrl"}
+              layerRef={(element) => (quoteLayer = element)}
+              onQuote={quote}
+            />
+          )}
+        </Show>
+        <Show when={image()}>
+          {(opening) => (
+            <ImageLightbox
+              opening={opening()}
+              macWindowControls={props.macWindowControls}
+              onClose={() => {
+                setImage(null);
+                frame?.focus({ preventScroll: true });
+              }}
+            />
+          )}
+        </Show>
+      </div>
+      <Show when={slotHeight() !== undefined}>
+        <div
+          ref={(element) => (slot = element)}
+          class="chat-visual-slot chat-visual-reply"
+          style={{ height: `${slotHeight() ?? 0}px` }}
+          aria-hidden="true"
+        />
       </Show>
-    </div>
+    </>
   );
 }
 

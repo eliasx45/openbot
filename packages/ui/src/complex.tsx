@@ -10,9 +10,10 @@ import * as RadioGroupPrimitive from "@kobalte/core/radio-group";
 import * as KobalteSelect from "@kobalte/core/select";
 import * as TabsPrimitive from "@kobalte/core/tabs";
 import * as TooltipPrimitive from "@kobalte/core/tooltip";
-import type { ValidComponent } from "@solidjs/web";
-import { createContext, createEffect, merge, onCleanup, untrack, useContext } from "solid-js";
+import type { JSX, ValidComponent } from "@solidjs/web";
+import { createContext, createEffect, createSignal, merge, onCleanup, onSettled, untrack, useContext } from "solid-js";
 import { useMenuMotion } from "./menu-motion";
+import { createPresence } from "./presence";
 import { createPressedPopupCue } from "./utils";
 
 type OpenChangeHandler = (open: boolean) => void;
@@ -139,6 +140,28 @@ function createMenuFocusRestore(props: { open?: boolean; defaultOpen?: boolean; 
   };
 }
 
+function PopperExitMotion(props: { panel: () => HTMLElement | undefined }): JSX.Element {
+  const attach = useMenuMotion();
+  let frame: number | undefined;
+  const claim = () => {
+    frame = undefined;
+    const panel = props.panel();
+    if (!panel) return;
+    if (!panel.isConnected) {
+      frame = window.requestAnimationFrame(claim);
+      return;
+    }
+    if (!panel.parentElement?.closest(".ui-dialog-content")) attach(panel);
+  };
+  onSettled(() => {
+    claim();
+    return () => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+    };
+  });
+  return undefined;
+}
+
 const MenuFocusContext = createContext<ReturnType<typeof createMenuFocusRestore> | null>(null);
 
 type MenuItemAfterCloseProps<T extends ValidComponent = "div"> = PolymorphicProps<
@@ -193,25 +216,62 @@ interface DialogApi {
 }
 
 export function dialogOpen(): boolean {
-  return document.querySelector(".ui-dialog-content") !== null;
+  return document.querySelector(".ui-dialog-content:not([data-closed])") !== null;
+}
+
+interface DialogExit {
+  ref: (element: HTMLElement) => void;
+  closing: () => boolean;
+}
+
+const DialogExitContext = createContext<DialogExit | null>(null);
+
+function createDialogExit(props: {
+  open?: boolean | undefined;
+  defaultOpen?: boolean | undefined;
+  forceMount?: boolean | undefined;
+  onOpenChange?: OpenChangeHandler | undefined;
+}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = createSignal(untrack(() => props.defaultOpen ?? false));
+  const presence = createPresence(() => props.open ?? uncontrolledOpen());
+  return {
+    exit: { ref: presence.ref, closing: () => presence.phase() === "closed" } satisfies DialogExit,
+    forceMount: () => props.forceMount || presence.present(),
+    onOpenChange: focusRestoreHandler(() => (open: boolean) => {
+      if (props.open === undefined) setUncontrolledOpen(open);
+      props.onOpenChange?.(open);
+    }),
+  };
 }
 
 export const Dialog: DialogApi = {
-  Root: (props) => <DialogPrimitive.Root {...props} onOpenChange={focusRestoreHandler(() => props.onOpenChange)} />,
+  Root: (props) => {
+    const exit = createDialogExit(props);
+    return (
+      <DialogExitContext value={exit.exit}>
+        <DialogPrimitive.Root {...props} forceMount={exit.forceMount()} onOpenChange={exit.onOpenChange} />
+      </DialogExitContext>
+    );
+  },
   Portal: (props) => <DialogPrimitive.Portal {...props} />,
   Trigger: (props) => <DialogPrimitive.Trigger data-cuelume-open="" {...props} />,
   Overlay: (props) => <DialogPrimitive.Overlay {...props} class={withBaseClass("ui-dialog-overlay", props.class)} />,
-  Content: (props) => (
-    <DialogPrimitive.Content
-      {...props}
-      class={withBaseClass("ui-dialog-content", props.class)}
-      onInteractOutside={(event) => {
-        props.onInteractOutside?.(event);
-        const target = event.detail.originalEvent.target;
-        if (target instanceof Element && target.closest("[data-kb-top-layer]")) event.preventDefault();
-      }}
-    />
-  ),
+  Content: (props) => {
+    const exit = useContext(DialogExitContext);
+    return (
+      <DialogPrimitive.Content
+        {...props}
+        ref={[props.ref, exit?.ref]}
+        inert={exit?.closing() || undefined}
+        class={withBaseClass("ui-dialog-content", props.class)}
+        onInteractOutside={(event) => {
+          props.onInteractOutside?.(event);
+          const target = event.detail.originalEvent.target;
+          if (target instanceof Element && target.closest("[data-kb-top-layer]")) event.preventDefault();
+        }}
+      />
+    );
+  },
   Title: (props) => <DialogPrimitive.Title {...props} />,
   Description: (props) => <DialogPrimitive.Description {...props} />,
   CloseButton: (props) => <DialogPrimitive.CloseButton data-cuelume-close="" {...props} />,
@@ -229,17 +289,30 @@ interface AlertDialogApi {
 }
 
 export const AlertDialog: AlertDialogApi = {
-  Root: (props) => (
-    <AlertDialogPrimitive.Root {...props} onOpenChange={focusRestoreHandler(() => props.onOpenChange)} />
-  ),
+  Root: (props) => {
+    const exit = createDialogExit(props);
+    return (
+      <DialogExitContext value={exit.exit}>
+        <AlertDialogPrimitive.Root {...props} forceMount={exit.forceMount()} onOpenChange={exit.onOpenChange} />
+      </DialogExitContext>
+    );
+  },
   Portal: (props) => <AlertDialogPrimitive.Portal {...props} />,
   Trigger: (props) => <AlertDialogPrimitive.Trigger data-cuelume-open="" {...props} />,
   Overlay: (props) => (
     <AlertDialogPrimitive.Overlay {...props} class={withBaseClass("ui-dialog-overlay", props.class)} />
   ),
-  Content: (props) => (
-    <AlertDialogPrimitive.Content {...props} class={withBaseClass("ui-dialog-content", props.class)} />
-  ),
+  Content: (props) => {
+    const exit = useContext(DialogExitContext);
+    return (
+      <AlertDialogPrimitive.Content
+        {...props}
+        ref={[props.ref, exit?.ref]}
+        inert={exit?.closing() || undefined}
+        class={withBaseClass("ui-dialog-content", props.class)}
+      />
+    );
+  },
   Title: (props) => <AlertDialogPrimitive.Title {...props} />,
   Description: (props) => <AlertDialogPrimitive.Description {...props} />,
   CloseButton: (props) => <AlertDialogPrimitive.CloseButton data-cuelume-close="" {...props} />,
@@ -410,7 +483,15 @@ export const Popover: PopoverApi = {
       />
     );
   },
-  Content: (props) => <PopoverPrimitive.Content {...props} />,
+  Content: (props) => {
+    let panel: HTMLElement | undefined;
+    return (
+      <PopoverPrimitive.Content {...props} ref={[props.ref, (element: HTMLElement) => (panel = element)]}>
+        <PopperExitMotion panel={() => panel} />
+        {props.children}
+      </PopoverPrimitive.Content>
+    );
+  },
   Title: (props) => <PopoverPrimitive.Title {...props} />,
   Description: (props) => <PopoverPrimitive.Description {...props} />,
   CloseButton: (props) => (
@@ -429,7 +510,15 @@ export const Tooltip: TooltipApi = {
   Root: (props) => <TooltipPrimitive.Root {...props} />,
   Portal: (props) => <TooltipPrimitive.Portal {...props} />,
   Trigger: (props) => <TooltipPrimitive.Trigger {...props} />,
-  Content: (props) => <TooltipPrimitive.Content {...props} />,
+  Content: (props) => {
+    let panel: HTMLElement | undefined;
+    return (
+      <TooltipPrimitive.Content {...props} ref={[props.ref, (element: HTMLElement) => (panel = element)]}>
+        <PopperExitMotion panel={() => panel} />
+        {props.children}
+      </TooltipPrimitive.Content>
+    );
+  },
 };
 
 interface TabsApi {
@@ -509,7 +598,15 @@ export const SelectPrimitive: SelectPrimitiveApi = {
   Value: (props) => <KobalteSelect.Value {...props} />,
   HiddenSelect: (props) => <KobalteSelect.HiddenSelect {...props} />,
   Portal: (props) => <KobalteSelect.Portal {...props} />,
-  Content: (props) => <KobalteSelect.Content {...props} />,
+  Content: (props) => {
+    let panel: HTMLElement | undefined;
+    return (
+      <KobalteSelect.Content {...props} ref={[props.ref, (element: HTMLElement) => (panel = element)]}>
+        <PopperExitMotion panel={() => panel} />
+        {props.children}
+      </KobalteSelect.Content>
+    );
+  },
   Listbox: (props) => <KobalteSelect.Listbox {...props} />,
   Item: (props) => <KobalteSelect.Item data-cuelume-select="" {...props} />,
   ItemLabel: (props) => <KobalteSelect.ItemLabel {...props} />,
@@ -554,7 +651,15 @@ export const Combobox: ComboboxApi = {
   },
   HiddenSelect: (props) => <ComboboxPrimitive.HiddenSelect {...props} />,
   Portal: (props) => <ComboboxPrimitive.Portal {...props} />,
-  Content: (props) => <ComboboxPrimitive.Content {...props} />,
+  Content: (props) => {
+    let panel: HTMLElement | undefined;
+    return (
+      <ComboboxPrimitive.Content {...props} ref={[props.ref, (element: HTMLElement) => (panel = element)]}>
+        <PopperExitMotion panel={() => panel} />
+        {props.children}
+      </ComboboxPrimitive.Content>
+    );
+  },
   Listbox: (props) => <ComboboxPrimitive.Listbox {...props} />,
   Item: (props) => <ComboboxPrimitive.Item data-cuelume-select="" {...props} />,
   ItemLabel: (props) => <ComboboxPrimitive.ItemLabel {...props} />,

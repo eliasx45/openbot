@@ -35,6 +35,8 @@ let unmatched: { panel: HTMLElement; group: Element; since: number } | undefined
 
 const openInGroup = new Map<HTMLElement, Element>();
 
+const claimedPanels = new WeakSet<HTMLElement>();
+
 interface MovingState {
   rect: DOMRect;
   itemOpacity: number;
@@ -334,6 +336,8 @@ export function useMenuMotion(own?: () => MotionPlace | undefined): (element: HT
     if (panel && motionAllowed(panel)) leave(panel, place, own?.());
   });
   return (element) => {
+    if (claimedPanels.has(element)) return;
+    claimedPanels.add(element);
     panel = element;
     if (!motionAllowed(element)) return;
     const ownGroup = own?.()?.group;

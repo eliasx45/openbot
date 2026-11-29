@@ -15,9 +15,6 @@
   outline: none;
   background: var(--openbot-bg-canvas);
   color: var(--openbot-text-primary);
-  transform-origin: center;
-  animation: settings-modal-in var(--openbot-duration-overlay) var(--openbot-ease-out) both;
-  will-change: transform, opacity;
 }
 
 .settings-modal-nav {
@@ -180,8 +177,7 @@
   display: grid;
   align-content: start;
   gap: var(--openbot-space-6);
-  animation: settings-modal-tab-in var(--openbot-duration-fast) var(--openbot-ease-out) both;
-  will-change: transform, opacity;
+  animation: settings-modal-tab-in var(--motion-in-fast) var(--motion-ease-enter) both;
 }
 
 .settings-modal-tab-panel:not([data-selected]) {
@@ -340,7 +336,6 @@
 :is(.app-settings-modal-shell, .server-settings-modal-shell) .settings-modal-tab-panel {
   gap: var(--openbot-space-6);
   animation: none;
-  will-change: auto;
 }
 
 :is(.app-settings-modal-shell, .server-settings-modal-shell) .ui-settings-section {
@@ -656,24 +651,7 @@
 @keyframes settings-modal-tab-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes settings-modal-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.965);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    translate: 0 var(--motion-shift-sm);
   }
 }
 
@@ -791,10 +769,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings-modal {
-    animation: none;
-  }
-
   .settings-modal-scroll-frame::before,
   .settings-modal-scroll-frame::after {
     transition: none;

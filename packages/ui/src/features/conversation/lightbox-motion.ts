@@ -52,11 +52,19 @@ export const BACKDROP_OUT: KeyframeAnimationOptions = {
 };
 export const SLIDE: KeyframeAnimationOptions = { duration: 260, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
 
+export function zoomTransform(shown: DOMRect, target: DOMRect): string | undefined {
+  if (!shown.width || !shown.height || !target.width || !target.height) return undefined;
+  const scaleX = target.width / shown.width;
+  const scaleY = target.height / shown.height;
+  const x = target.left - scaleX * shown.left;
+  const y = target.top - scaleY * shown.top;
+  return `translate(${x}px, ${y}px) scale(${scaleX}, ${scaleY})`;
+}
+
 const RECEDE_FADE = { duration: 380, easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)" };
 const RECEDE_MOVE = { duration: 460, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
 const RETURN_FADE = { duration: 220, easing: "cubic-bezier(0.33, 1, 0.68, 1)" };
 const RETURN_MOVE = { duration: 300, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
-const RECEDE_BLUR = 6;
 const RECEDE_SCALE = 0.9;
 const RECEDE_MAX_SHIFT = 60;
 const RECEDE_SHIFT_PER_PIXEL = 0.25;
@@ -84,10 +92,7 @@ function tileShift(from: DOMRect, tile: DOMRect): TileShift {
 
 function tileKeyframes(shift: TileShift) {
   return {
-    fade: [
-      { opacity: 1, filter: "blur(0px)" },
-      { opacity: 0, filter: `blur(${RECEDE_BLUR}px)` },
-    ],
+    fade: [{ opacity: 1 }, { opacity: 0 }],
     move: [
       { scale: "1", translate: "0px 0px" },
       { scale: `${RECEDE_SCALE}`, translate: `${shift.x}px ${shift.y}px` },
