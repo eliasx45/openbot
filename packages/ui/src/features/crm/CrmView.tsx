@@ -1,5 +1,15 @@
 import type { CrmCustomer } from "@openbot/contracts/ipc";
-import { buttonVariants, CreditCard, DropdownMenu, IconButton, Plug, Plus, SlidingTabs, UsersRound } from "@openbot/ui";
+import {
+  buttonVariants,
+  CreditCard,
+  DialogHold,
+  DropdownMenu,
+  IconButton,
+  Plug,
+  Plus,
+  SlidingTabs,
+  UsersRound,
+} from "@openbot/ui";
 import { FileSearch } from "@openbot/ui/features/files/FileList";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createMemo, For, Show } from "solid-js";
@@ -150,9 +160,13 @@ export function CrmView(props: CrmViewProps) {
           </Show>
         </div>
       </div>
-      <Show when={crm.view.form} keyed>
-        {(form) => <CrmDialog crm={crm} form={form} />}
-      </Show>
+      <DialogHold when={crm.view.form}>
+        {(form) => (
+          <Show when={form()} keyed>
+            {(held) => <CrmDialog crm={crm} form={held} />}
+          </Show>
+        )}
+      </DialogHold>
     </SlidingTabs.Root>
   );
 }

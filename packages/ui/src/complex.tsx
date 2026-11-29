@@ -11,7 +11,19 @@ import * as KobalteSelect from "@kobalte/core/select";
 import * as TabsPrimitive from "@kobalte/core/tabs";
 import * as TooltipPrimitive from "@kobalte/core/tooltip";
 import type { JSX, ValidComponent } from "@solidjs/web";
-import { createContext, createEffect, createSignal, merge, onCleanup, onSettled, untrack, useContext } from "solid-js";
+import {
+  type Accessor,
+  createContext,
+  createEffect,
+  createMemo,
+  createSignal,
+  merge,
+  onCleanup,
+  onSettled,
+  Show,
+  untrack,
+  useContext,
+} from "solid-js";
 import { useMenuMotion } from "./menu-motion";
 import { createPresence } from "./presence";
 import { createPressedPopupCue } from "./utils";
@@ -295,20 +307,59 @@ interface DialogExit {
 
 const DialogExitContext = createContext<DialogExit | null>(null);
 
+interface DialogHold {
+  open: () => boolean;
+  settled: (present: boolean) => void;
+}
+
+const DialogHoldContext = createContext<DialogHold | null>(null);
+
+/**
+ * Fork (ux sweep): `<Show>` for a dialog that renders `open` and is removed by its parent to close it. It keeps
+ * the dialog mounted, closed, until its exit has played, so the dialog slides out instead of vanishing.
+ */
+export function DialogHold<T>(props: {
+  when: T | undefined | null | false;
+  children: (value: Accessor<NonNullable<T>>) => JSX.Element;
+}): JSX.Element {
+  const shown = () => Boolean(props.when);
+  const value = createMemo<T | undefined | null | false>((previous) => props.when || previous);
+  const [mounted, setMounted] = createSignal(untrack(shown));
+  createEffect(shown, (now) => {
+    if (now) setMounted(true);
+  });
+  const hold: DialogHold = {
+    open: shown,
+    settled: (present) => {
+      if (!present && !untrack(shown)) setMounted(false);
+    },
+  };
+  return (
+    <DialogHoldContext value={hold}>
+      <Show when={mounted() ? value() : undefined}>{(held) => props.children(held)}</Show>
+    </DialogHoldContext>
+  );
+}
+
 function createDialogExit(props: {
   open?: boolean | undefined;
   defaultOpen?: boolean | undefined;
   forceMount?: boolean | undefined;
   onOpenChange?: OpenChangeHandler | undefined;
 }) {
+  const hold = useContext(DialogHoldContext);
   const [uncontrolledOpen, setUncontrolledOpen] = createSignal(untrack(() => props.defaultOpen ?? false));
-  const presence = createPresence(() => props.open ?? uncontrolledOpen());
+  const open = () => (hold === null || hold.open()) && (props.open ?? uncontrolledOpen());
+  const presence = createPresence(open);
+  if (hold) createEffect(presence.present, (present) => hold.settled(present));
   return {
     exit: { ref: presence.ref, closing: () => presence.phase() === "closed" } satisfies DialogExit,
+    // Always a boolean: an uncontrolled dialog is driven by its own signal, which onOpenChange keeps in step.
+    open,
     forceMount: () => props.forceMount || presence.present(),
-    onOpenChange: focusRestoreHandler(() => (open: boolean) => {
-      if (props.open === undefined) setUncontrolledOpen(open);
-      props.onOpenChange?.(open);
+    onOpenChange: focusRestoreHandler(() => (next: boolean) => {
+      if (props.open === undefined) setUncontrolledOpen(next);
+      props.onOpenChange?.(next);
     }),
   };
 }
@@ -329,7 +380,12 @@ export const Dialog: DialogApi = {
     const exit = createDialogExit(props);
     return (
       <DialogExitContext value={exit.exit}>
-        <DialogPrimitive.Root {...props} forceMount={exit.forceMount()} onOpenChange={exit.onOpenChange} />
+        <DialogPrimitive.Root
+          {...props}
+          open={exit.open()}
+          forceMount={exit.forceMount()}
+          onOpenChange={exit.onOpenChange}
+        />
       </DialogExitContext>
     );
   },
@@ -384,7 +440,12 @@ export const AlertDialog: AlertDialogApi = {
     const exit = createDialogExit(props);
     return (
       <DialogExitContext value={exit.exit}>
-        <AlertDialogPrimitive.Root {...props} forceMount={exit.forceMount()} onOpenChange={exit.onOpenChange} />
+        <AlertDialogPrimitive.Root
+          {...props}
+          open={exit.open()}
+          forceMount={exit.forceMount()}
+          onOpenChange={exit.onOpenChange}
+        />
       </DialogExitContext>
     );
   },

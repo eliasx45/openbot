@@ -1,4 +1,4 @@
-import { ConfirmDialog, Dialog, dialogOpen } from "@openbot/ui";
+import { ConfirmDialog, Dialog, DialogHold, dialogOpen } from "@openbot/ui";
 import { ChatVisual } from "@openbot/ui/features/conversation/ChatVisual";
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
@@ -158,6 +158,41 @@ describe("Dialog exit", () => {
     setOpen(false);
     await waitFor(() => expect(contents()).toHaveLength(0));
     expect(exits).toHaveLength(0);
+  });
+});
+
+describe("DialogHold", () => {
+  it("plays the exit of a dialog that its parent removes to close it, then unmounts it", async () => {
+    exitSelector = '.ui-dialog-content[data-presence="closed"]';
+    const [offer, setOffer] = createSignal<{ name: string } | null>({ name: "Studio" });
+    render(() => (
+      <DialogHold when={offer()}>
+        {(held) => (
+          <Dialog.Root open onOpenChange={(open) => !open && setOffer(null)}>
+            <Dialog.Portal>
+              <Dialog.Overlay>
+                <Dialog.Content aria-label={`Upgrade ${held().name}`}>
+                  <Dialog.Title>Upgrade {held().name}</Dialog.Title>
+                </Dialog.Content>
+              </Dialog.Overlay>
+            </Dialog.Portal>
+          </Dialog.Root>
+        )}
+      </DialogHold>
+    ));
+    const dialog = await screen.findByRole("dialog", { name: "Upgrade Studio" });
+
+    setOffer(null);
+
+    await waitFor(() => expect(dialog).toHaveAttribute("data-presence", "closed"));
+    expect(dialog.isConnected).toBe(true);
+    expect(dialog).toHaveTextContent("Upgrade Studio");
+    await waitFor(() => expect(exits.length).toBeGreaterThan(0));
+    finishExits();
+    await waitFor(() => expect(contents()).toHaveLength(0));
+
+    setOffer({ name: "Lab" });
+    expect(await screen.findByRole("dialog", { name: "Upgrade Lab" })).toHaveAttribute("data-presence", "open");
   });
 });
 

@@ -5,11 +5,12 @@ import {
   serverStorageGb,
 } from "@openbot/contracts/billing";
 import type { ServerSummary } from "@openbot/contracts/ipc";
+import { DialogHold } from "@openbot/ui";
 import type { BillingCalls } from "@openbot/ui/features/billing/billing-store";
 import { StorageTierDialog } from "@openbot/ui/features/billing/StorageTierDialog";
 import type { SidebarStorageLevel } from "@openbot/ui/features/sidebar/SidebarStorageCard";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createStore, Show, untrack } from "solid-js";
+import { createEffect, createStore, untrack } from "solid-js";
 import { usePlatform } from "../../platform";
 import { readUpgradeOffered, writeUpgradeOffered } from "./storage-card";
 
@@ -128,7 +129,7 @@ export function ServerUpgradeOffer(props: {
   const disk = (offer: Offer) => (props.card?.serverId === offer.card.serverId ? props.card : offer.card);
 
   return (
-    <Show when={shown()}>
+    <DialogHold when={shown()}>
       {(offer) => (
         <StorageTierDialog
           mode="offer"
@@ -152,6 +153,6 @@ export function ServerUpgradeOffer(props: {
           }}
         />
       )}
-    </Show>
+    </DialogHold>
   );
 }

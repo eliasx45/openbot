@@ -17,6 +17,7 @@ import {
   Button,
   buttonVariants,
   CreditCard,
+  DialogHold,
   DropdownMenu,
   Ellipsis,
   HardDrive,
@@ -362,14 +363,16 @@ function BillingServerRow(props: { server: BillingServerPlan; store: BillingStor
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       </ItemActions>
-      <Show when={addingStorage()}>
-        <BillingStorageDialog
-          plan={props.server}
-          serverName={name()}
-          store={props.store}
-          onClose={() => setAddingStorage(false)}
-        />
-      </Show>
+      <DialogHold when={addingStorage()}>
+        {() => (
+          <BillingStorageDialog
+            plan={props.server}
+            serverName={name()}
+            store={props.store}
+            onClose={() => setAddingStorage(false)}
+          />
+        )}
+      </DialogHold>
     </Item>
   );
 }

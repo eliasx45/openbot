@@ -1,6 +1,7 @@
 import { type BillingServerPlan, serverStorageGb } from "@openbot/contracts/billing";
 import type { HostedServerSummary } from "@openbot/contracts/hosted-servers";
-import { createEffect, createSignal, createStore, Show } from "solid-js";
+import { createEffect, createSignal, createStore } from "solid-js";
+import { DialogHold } from "../../complex";
 import { useText } from "../../text";
 import type { SettingsHostedServersStore } from "../settings/stores/hosted-servers-store";
 import { BillingServerLifecycle, type BillingServerLifecycleAction } from "./BillingServerLifecycle";
@@ -153,14 +154,16 @@ export function BillingManagedServer(props: {
             : undefined
         }
       />
-      <Show when={addingStorage()}>
-        <BillingStorageDialog
-          plan={props.plan}
-          serverName={props.server.name}
-          store={props.billing}
-          onClose={() => setAddingStorage(false)}
-        />
-      </Show>
+      <DialogHold when={addingStorage()}>
+        {() => (
+          <BillingStorageDialog
+            plan={props.plan}
+            serverName={props.server.name}
+            store={props.billing}
+            onClose={() => setAddingStorage(false)}
+          />
+        )}
+      </DialogHold>
     </>
   );
 }

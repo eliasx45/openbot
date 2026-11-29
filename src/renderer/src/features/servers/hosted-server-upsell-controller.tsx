@@ -1,4 +1,5 @@
 import type { RoutineFields } from "@openbot/contracts/ipc";
+import { DialogHold } from "@openbot/ui";
 import { HostedServerUpsellDialog } from "@openbot/ui/features/servers/HostedServerUpsellDialog";
 import { HostedServerUpsellNotice } from "@openbot/ui/features/servers/HostedServerUpsellNotice";
 import type { HostedUpsellHost } from "@openbot/ui/features/servers/hosted-server-upsell-host";
@@ -191,7 +192,7 @@ export function HostedServerUpsell(props: HostedServerUpsellProps) {
   });
 
   return (
-    <Show when={openRoutine()}>
+    <DialogHold when={openRoutine()}>
       {(routine) => (
         <HostedServerUpsellDialog
           routine={{ name: routine().name }}
@@ -205,7 +206,7 @@ export function HostedServerUpsell(props: HostedServerUpsellProps) {
           }}
         />
       )}
-    </Show>
+    </DialogHold>
   );
 }
 
