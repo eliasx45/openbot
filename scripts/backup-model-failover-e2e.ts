@@ -1283,7 +1283,9 @@ try {
     return { status: mailbox.getDelivery(deliveryId)?.delivery.status };
   });
 
-  await check("a Codex turn that ends before the capacity hand-off keeps its answer and its model", async () => {
+  // Fork #81: with no hand-off at capacity, the turn rides out the retry on its own model and shows the
+  // capacity notice once, as for an agent with no backup models (upstream hands the turn off without a notice).
+  await check("a Codex turn that ends after a capacity retry keeps its answer and its model", async () => {
     await restart();
     const agent = await createCodex("Codex capacity race", automaticBackups);
     const since = events.length;
@@ -1292,7 +1294,12 @@ try {
     assert.equal(outcome.status, "completed", `The message completes: ${outcome.error}`);
     assert.equal(turns().length, beforeClaude, "No backup model runs the message.");
     assert.equal(agentOf(agent.id).provider, "codex", "The agent stays on its own model.");
-    assert.deepEqual(errorsFor(agent.id, since), [], "No capacity error shows.");
+    const shown = errorsFor(agent.id, since);
+    assert.deepEqual(
+      shown.map((event) => (event.type === "error" ? [event.code, event.message] : [event.type])),
+      [["agent_warning", sourceText("error.backend.providerModelAtCapacity")]],
+      "The capacity notice shows once, and no error.",
+    );
     return outcome;
   });
 
