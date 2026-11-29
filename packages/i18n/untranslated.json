@@ -1216,6 +1216,8 @@
   ],
   "chat.file.pagePeek": ["he"],
   "chat.liveWork.approval": ["he"],
+  "chat.liveWork.more": ["he"],
+  "chat.liveWork.moreLabel": ["he"],
   "chat.liveWork.showWork": ["he"],
   "chat.liveWork.title": ["he"],
   "chat.liveWork.waiting": ["he"],

@@ -82,6 +82,7 @@ import {
   type FinishCheckResult,
   finishCheckGap,
 } from "./finish-check";
+import { storedStreamingRow, TurnRerunItems } from "./fork-rerun-item-ids";
 import { readCapturedSteps } from "./handoff-tool-steps";
 import type { ImageGenRuntime } from "./image-gen-runtime";
 import { markIncompleteMediaGeneration } from "./image-generation";
@@ -399,6 +400,10 @@ export class TurnLifecycle {
   readonly #failedTurns = new Map<string, string>();
   readonly #observedCompactions = new Map<string, string>();
   readonly #itemTurns = new Map<string, string>();
+  /** Fork (vanish-2 V1): per running turn, the earlier run's note ids and this run's new ids for them. */
+  readonly #rerunItems = new TurnRerunItems((agentId, turnId) =>
+    this.#store.database.readTurnAssistantMessages(agentId, turnId),
+  );
   readonly #traces = new TurnTraces();
   #scope = Scope.makeUnsafe();
   readonly #turnAssociations = new Map<string, Deferred.Deferred<void, TurnOperationFailed>>();
@@ -650,6 +655,7 @@ export class TurnLifecycle {
     this.#codexChildTurns.clear();
     this.#waitingThreads.clear();
     this.#itemTurns.clear();
+    this.#rerunItems.clear();
     this.#traces.clear();
     this.#noUpdateSteps.clear();
     this.#observedCompactions.clear();
@@ -1316,17 +1322,21 @@ export class TurnLifecycle {
     const { threadId, agentId } = this.#noteEvent(params);
     if (!threadId || !agentId) return;
     const turnId = getString(params, "turnId");
-    const itemId = getString(params, "itemId");
+    const providerItemId = getString(params, "itemId");
     const delta = notification.method === "item/reasoning/summaryPartAdded" ? "\n\n" : getString(params, "delta");
-    if (!turnId || !itemId || delta === null || this.#compaction.isCompactionTurn(threadId, turnId)) return;
+    if (!turnId || !providerItemId || delta === null || this.#compaction.isCompactionTurn(threadId, turnId)) return;
     this.#capacityNotices.delete(turnId);
     this.#retryNotices.delete(turnId);
+    const itemId = this.#runItemId(agentId, turnId, providerItemId);
     this.#itemTurns.set(itemId, turnId);
     const publicThreadId = this.#conversation.publicThreadId(agentId, threadId);
     const snapshot = this.#conversation.ensureSnapshot(agentId, publicThreadId);
     let message = snapshot.messages.find((candidate) => candidate.id === itemId);
     if (!message) {
-      message = newAssistantMessage(itemId, turnId);
+      // Fork (docs/fork/FEATURES.md, vanish-2 V2): a reply that streams on after a pause can be missing
+      // from the live snapshot (a reloaded latest page holds only the end of a long turn). A new empty row
+      // with its id then replaced the stored text with only the text after the pause.
+      message = this.#storedStreamingMessage(agentId, turnId, itemId) ?? newAssistantMessage(itemId, turnId);
       snapshot.messages.push(message);
     }
     this.#markProduced(
@@ -1502,8 +1512,13 @@ export class TurnLifecycle {
         }
         if (!threadId || !agentId) return;
         const turnId = getString(params, "turnId");
-        const item = getRecord(params, "item");
-        if (!turnId || !item) return;
+        const providerItem = getRecord(params, "item");
+        if (!turnId || !providerItem) return;
+        // Fork (docs/fork/FEATURES.md, vanish-2 V1): a note of a turn's earlier run keeps its id.
+        const item =
+          providerItem.type === "agentMessage" && isString(providerItem.id)
+            ? { ...providerItem, id: this.#runItemId(agentId, turnId, providerItem.id) }
+            : providerItem;
         this.fileHistory.record(
           agentId,
           this.#conversation.publicThreadId(agentId, threadId),
@@ -3331,6 +3346,7 @@ export class TurnLifecycle {
       });
     }).pipe(Effect.catchCause(report));
     for (const [itemId, itemTurnId] of this.#itemTurns) if (itemTurnId === turnId) this.#itemTurns.delete(itemId);
+    this.#rerunItems.endTurn(turnId);
     if (runningThreadId && this.#conversation.isRoutineSession(runningThreadId))
       yield* this.#hooks.closeRoutineSession(runningThreadId, !this.#subagentsWork(agentId, turnId));
     yield* turnStep(() => this.#mailboxSync.emitQueue(agentId)).pipe(Effect.catchCause(report));
@@ -4012,6 +4028,21 @@ export class TurnLifecycle {
       this.#hooks.emitError("usage_collection_failed", new Error("Usage data could not be saved."), agentId);
     }
   });
+
+  /**
+   * Fork (docs/fork/FEATURES.md, vanish-2 V1): the stored id of a provider item of a running turn. A
+   * progress note id that an earlier run of the same turn wrote gets a new id, so the earlier note stays.
+   */
+  #runItemId(agentId: string, turnId: string, itemId: string): string {
+    const running = this.#runningTurns.get(turnId);
+    return running ? this.#rerunItems.itemId(agentId, turnId, running.startedAt, itemId) : itemId;
+  }
+
+  /** Fork (docs/fork/FEATURES.md, vanish-2 V2): the stored copy of a reply that is still being written. */
+  #storedStreamingMessage(agentId: string, turnId: string, itemId: string): ConversationMessage | undefined {
+    if (!this.#runningTurns.has(turnId)) return undefined;
+    return storedStreamingRow(this.#store.database.readTurnAssistantMessages(agentId, turnId), itemId);
+  }
 
   readonly #applyItem = Effect.fn("TurnLifecycle.applyItem")(function* (
     this: TurnLifecycle,

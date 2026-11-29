@@ -4,6 +4,7 @@ import {
   type AvatarColor,
   type AvatarImageInput,
   type CentralAuthState,
+  keepLastKnownUsage,
   keepUsageCredits,
   withReadCredits,
 } from "@openbot/contracts/ipc";
@@ -193,14 +194,22 @@ const Auth = createSimpleContext({
       });
     }
 
+    /** Fork: the readings can't be refreshed (the host stopped or went away); keep them, marked stale. */
+    function markAccountUsageStale(): void {
+      accountUsageRequestGeneration += 1;
+      setAccountUsageState((state) => {
+        if (!state.data || state.data.limits.every((limit) => limit.stale === true)) return;
+        state.data = {
+          limits: state.data.limits.map((limit) => (limit.stale === true ? limit : { ...limit, stale: true })),
+        };
+      });
+    }
+
     function applyAccountUsage(usage: AccountUsage): void {
-      if (usage.limits.length === 0) {
-        accountUsageRequestGeneration += 1;
-        setAccountUsageState((state) => {
-          state.data = usage;
-        });
-        return;
-      }
+      // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): an empty push (a provider that read
+      // no windows, often while offline) says nothing about the other accounts, so it no longer wipes them.
+      // Signed-out and removed accounts leave the list through the provider status instead.
+      if (usage.limits.length === 0) return;
       for (const limit of usage.limits) accountUsageEventIds.add(usageLimitKey(limit));
       setAccountUsageState((state) => {
         const byId = new Map((state.data?.limits ?? []).map((limit) => [usageLimitKey(limit), limit]));
@@ -219,7 +228,10 @@ const Auth = createSimpleContext({
       const usage = await accountPort().agent.getUsage();
       if (generation === accountUsageRequestGeneration && accountUsageTarget === targetKey) {
         setAccountUsageState((state) => {
-          const byId = new Map(usage.limits.map((limit) => [usageLimitKey(limit), limit]));
+          // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): an account the read left out
+          // (offline, timed out, its provider reconnecting) keeps its last known reading, marked stale.
+          const read = keepLastKnownUsage(state.data, usage);
+          const byId = new Map(read.limits.map((limit) => [usageLimitKey(limit), limit]));
           for (const limit of state.data?.limits ?? []) {
             const key = usageLimitKey(limit);
             if (accountUsageEventIds.has(key)) byId.set(key, withReadCredits(byId.get(key), limit));
@@ -280,6 +292,7 @@ const Auth = createSimpleContext({
       accountUsageTargetKey,
       selectAccountUsageTarget,
       invalidateAccountUsage,
+      markAccountUsageStale,
       applyAccountUsage,
       refreshAccountUsage,
       requestEmailCode,

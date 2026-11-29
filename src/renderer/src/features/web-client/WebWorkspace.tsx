@@ -1096,9 +1096,20 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
   createUsageRefreshPoll({
     target: () => (usageReading.usageReady() ? usageReading.usageTargetKey() : null),
     refreshAtStart: false,
-    refresh: () => {
-      void providerAdmin.hostAccounts.refreshUsage().catch(() => undefined);
-      void usageReading.refreshUsage().catch(() => undefined);
+    refreshWhenOnline: true,
+    // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): stale or failed readings retry with backoff.
+    refresh: async () => {
+      const read = await Promise.all([
+        providerAdmin.hostAccounts.refreshUsage().then(
+          () => true,
+          () => false,
+        ),
+        usageReading.refreshUsage().then(
+          () => true,
+          () => false,
+        ),
+      ]);
+      return read.every(Boolean) && !(accountUsage()?.limits.some((limit) => limit.stale === true) ?? false);
     },
   });
   const connectFromComposer = (provider: AgentProviderId) =>

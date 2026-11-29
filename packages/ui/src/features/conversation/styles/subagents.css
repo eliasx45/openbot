@@ -455,22 +455,33 @@
  * the plans that run) and names who works. Fork (FEATURES.md 141): it sits right above the composer as a row of
  * pills (a summary pill, then one per running subagent); the summary pill opens the tree upward.
  */
+/* Fork (FEATURES.md 144): as wide as the composer under it (`.composer-wrap` padding in layout.css). */
 .subagents-dock.live-work-dock {
+  width: calc(100% - 2 * var(--openbot-space-1-5));
+  max-width: calc(var(--conversation-column-width, 100%) + 2 * var(--openbot-space-1-5));
   height: auto;
 }
 
+/* Fork (FEATURES.md 144): the pill line spans the full width of the dock, as the composer does. */
 .live-work-panel {
   position: relative;
-  width: var(--message-wide-bubble-width);
-  max-width: 100%;
+  width: 100%;
 }
 
+/*
+ * Fork (FEATURES.md 144): one line. LiveWork.tsx shows as many pills as fit and puts the rest behind a
+ * "+N" pill, so the dock keeps one height and the chat above it does not move. The clip only covers the
+ * frame between a size change and its measure.
+ */
 .live-work-pills {
+  position: relative;
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--openbot-space-1-5);
+  overflow: clip;
+  overflow-clip-margin: var(--openbot-space-1);
   padding-block: var(--openbot-space-1);
 }
 
@@ -497,6 +508,64 @@
   cursor: pointer;
 }
 
+.live-work-dock .live-work-panel .live-work-pill {
+  flex: 0 0 auto;
+}
+
+.live-work-dock .live-work-panel :is(.live-work-subagent-pill, .live-work-more-pill) {
+  transition:
+    opacity var(--openbot-duration-slow) var(--openbot-ease-out),
+    translate var(--openbot-duration-slow) var(--openbot-ease-out),
+    border-color var(--openbot-duration-hover) ease,
+    background-color var(--openbot-duration-hover) ease;
+}
+
+@starting-style {
+  .live-work-dock .live-work-panel :is(.live-work-subagent-pill, .live-work-more-pill) {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+/* A pill that does not fit: still laid out, so that LiveWork.tsx can measure it, but out of the line. */
+.live-work-dock .live-work-panel .live-work-pill[data-overflow] {
+  position: absolute;
+  top: var(--openbot-space-1);
+  inset-inline-start: 0;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.live-work-dock .live-work-panel .live-work-pill.live-work-pill-leaving {
+  position: absolute;
+  pointer-events: none;
+  animation: live-work-pill-out var(--openbot-duration-normal) cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes live-work-pill-out {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-work-dock .live-work-panel :is(.live-work-subagent-pill, .live-work-more-pill) {
+    transition: none;
+  }
+
+  .live-work-dock .live-work-panel .live-work-pill.live-work-pill-leaving {
+    display: none;
+  }
+}
+
+.live-work-more-pill {
+  color: var(--openbot-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .live-work-dock .live-work-panel .live-work-pill:hover {
   border-color: var(--openbot-border-strong);
   background: var(--openbot-hover);
@@ -519,6 +588,7 @@
 
 .live-work-pill .subagents-elapsed {
   font-size: inherit;
+  font-variant-numeric: tabular-nums;
 }
 
 .live-work-names {
@@ -553,11 +623,12 @@
   rotate: 90deg;
 }
 
+/* Fork (FEATURES.md 144): the tree keeps its width while the pill line above the composer is full width. */
 .live-work-list {
   position: absolute;
   bottom: calc(100% + var(--openbot-space-1));
   inset-inline-start: 0;
-  width: 100%;
+  width: var(--message-wide-bubble-width);
   max-height: min(50vh, 420px);
   overflow-y: auto;
   box-shadow: var(--openbot-shadow-md);

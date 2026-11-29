@@ -10,6 +10,7 @@ import {
   type AccountUsageWindowRow,
   accountUsageRowKey,
   accountUsageRowLabel,
+  accountUsageStaleLabel,
   formatUsageResetIn,
 } from "./account-usage-view";
 
@@ -81,7 +82,11 @@ export function AccountUsageDetails(props: {
         >
           <For each={props.rows} keyed={accountUsageRowKey}>
             {(row) => (
-              <li class="account-usage-provider" aria-label={accountUsageRowLabel(row(), text, props.loading)}>
+              <li
+                class="account-usage-provider"
+                data-stale={row().stale ? "" : undefined}
+                aria-label={accountUsageRowLabel(row(), text, props.loading)}
+              >
                 <ProviderLogo provider={row().provider} class="account-usage-provider-logo" />
                 <Show
                   when={row().windows.length > 0}
@@ -90,26 +95,34 @@ export function AccountUsageDetails(props: {
                       <span class="account-usage-provider-copy">
                         <strong class="account-usage-provider-name">{row().name}</strong>
                         <span class="account-usage-provider-meta">
-                          {!row().reportsUsage
-                            ? t("account.usage.providerNotReported")
-                            : props.loading
-                              ? t("account.usage.window.limit")
-                              : row().readFailed
-                                ? t("account.usage.readFailed")
-                                : t("account.usage.notReported")}
+                          {row().stale
+                            ? accountUsageStaleLabel(row(), now(), text)
+                            : !row().reportsUsage
+                              ? t("account.usage.providerNotReported")
+                              : props.loading
+                                ? t("account.usage.window.limit")
+                                : row().readFailed
+                                  ? t("account.usage.readFailed")
+                                  : t("account.usage.notReported")}
                         </span>
                       </span>
                       <strong class="account-usage-provider-remaining">
-                        {!row().reportsUsage
-                          ? t("account.usage.value.notReported")
-                          : props.loading
-                            ? t("account.usage.value.loading")
-                            : t("account.usage.value.unavailable")}
+                        {row().stale
+                          ? null
+                          : !row().reportsUsage
+                            ? t("account.usage.value.notReported")
+                            : props.loading
+                              ? t("account.usage.value.loading")
+                              : t("account.usage.value.unavailable")}
                       </strong>
                     </>
                   }
                 >
                   <strong class="account-usage-provider-name">{row().name}</strong>
+                  {/* Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): last known reading. */}
+                  <Show when={row().stale}>
+                    <span class="account-usage-provider-stale">{accountUsageStaleLabel(row(), now(), text)}</span>
+                  </Show>
                   <AccountUsageWindowList windows={row().windows} now={now()} />
                 </Show>
               </li>

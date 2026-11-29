@@ -17,8 +17,13 @@ import { MessagePinRefused } from "../message-pins";
 import { type StoredStateFailure, storedSync } from "../stored-state-effects";
 
 export interface MessagePinsOptions {
-  store: AgentStore;
-  tasks: AgentTasks;
+  store: { list: () => readonly { id: string; threadId: string | null }[]; database: AgentStore["database"] };
+  tasks: {
+    threadIdsForAgent: AgentTasks["threadIdsForAgent"];
+    taskForThread: AgentTasks["taskForThread"];
+    has: AgentTasks["has"];
+    require: (agentId: string, taskId: string) => { threadId: string; title: string };
+  };
   changed: (agentId: string) => void;
 }
 
@@ -27,8 +32,8 @@ export type AgentPinRefusal = MessagePinRefused["reason"] | "pinned-by-person" |
 const QUOTE_MATCH_LIMIT = 20;
 
 export class MessagePins {
-  readonly #store: AgentStore;
-  readonly #tasks: AgentTasks;
+  readonly #store: MessagePinsOptions["store"];
+  readonly #tasks: MessagePinsOptions["tasks"];
   readonly #changed: (agentId: string) => void;
 
   constructor(options: MessagePinsOptions) {

@@ -6,7 +6,7 @@ import {
 import { Button, Dialog, Maximize2, SlidingTabs } from "@openbot/ui";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import type { JSX } from "@solidjs/web";
-import { createSignal, Match, onSettled, Show, Switch } from "solid-js";
+import { createSignal, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { ScrollEdges } from "../../components/ScrollEdges";
 import { useText } from "../../text";
 import { CodeBlock } from "./CodeBlock";
@@ -17,6 +17,7 @@ import type { MessageCodeBlock } from "./DataTable";
 import { DiagramCanvas } from "./DiagramCanvas";
 import { BACKDROP_IN, BACKDROP_OUT, IMAGE_FADE_IN, ZOOM_IN, ZOOM_OUT, ZOOM_OUT_DURATION } from "./lightbox-motion";
 import { safeBrowserUrl } from "./RichMessageText";
+import { blockSizeKey, rememberedHeight, rememberHeight } from "./remembered-sizes";
 
 type PreviewView = "preview" | "code";
 
@@ -376,7 +377,9 @@ function PreviewDialog(props: {
 }
 
 function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; onOpenLink: (url: string) => void }) {
-  const [height, setHeight] = createSignal<number>();
+  // Fork (docs/fork/FEATURES.md #144): the page takes the height it had the last time, before it loads.
+  const sizeKey = () => blockSizeKey("html", props.html);
+  const [height, setHeight] = createSignal<number | undefined>(untrack(() => rememberedHeight(sizeKey())));
   let frame: HTMLIFrameElement | undefined;
   let measureFrame: number | undefined;
   let frameWidth: number | undefined;
@@ -395,7 +398,9 @@ function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; o
     const content = Math.max(Math.ceil(root.getBoundingClientRect().height), root.scrollHeight);
     frame.style.height = "";
     holder.style.height = "";
-    setHeight(Math.ceil(shown) > content + 1 ? Math.max(content, HTML_PREVIEW_DEFAULT_HEIGHT) : content);
+    const next = Math.ceil(shown) > content + 1 ? Math.max(content, HTML_PREVIEW_DEFAULT_HEIGHT) : content;
+    setHeight(next);
+    rememberHeight(sizeKey(), next);
   };
   const openLink = (event: MouseEvent) => {
     const page = frame?.contentDocument;

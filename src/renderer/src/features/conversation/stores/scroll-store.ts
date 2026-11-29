@@ -358,6 +358,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     followLatest: deps.sticky.followLatest,
     drawLatestFirst: deps.drawLatestFirst,
     onRowsDrawn: deps.sticky.followReaderScroll,
+    ownsStaticScrollAnchor: true,
     onChange: (instance) => {
       const first = instance.getVirtualItems()[0];
       if (!first) return;
