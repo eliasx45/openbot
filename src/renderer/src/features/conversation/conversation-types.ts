@@ -156,6 +156,8 @@ export interface ConversationProps {
   loaded: boolean;
   hasOlder?: boolean | undefined;
   unloadedHistory?: UnloadedHistory | undefined;
+  /** Fork (docs/fork/FEATURES.md, thread-bugs B3): the chat's live cards, also when not loaded. */
+  liveCards?: readonly AgentMessage[] | undefined;
   discontinuous?: boolean | undefined;
   loadingOlder?: boolean | undefined;
   olderError?: string | null | undefined;

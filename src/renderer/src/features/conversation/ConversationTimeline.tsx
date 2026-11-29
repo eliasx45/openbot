@@ -97,7 +97,7 @@ import { ServerInstallChatCard } from "./ServerInstallChatCard";
 import { SettingLinkChatCard } from "./SettingLinkChatCard";
 import { SkillSuggestionChatCard, skillSuggestionOutcome } from "./SkillSuggestionChatCard";
 import { PENDING_SEND_ID_PREFIX, pendingSendRetrySafe } from "./stores/pending-send-store";
-import { createSubagentDock } from "./subagent-dock";
+import { createSubagentDock, withLiveWorkCards } from "./subagent-dock";
 import { createTurnSteps, SUBAGENT_SPAN_PREFIX } from "./turn-steps";
 import { useTurnTrace } from "./turn-trace";
 
@@ -665,7 +665,7 @@ export function ConversationTimeline() {
   const virtualMessageRows = createMemo(() => messageVirtualizer.getVirtualItems());
   let timelineScrollElement: HTMLDivElement | undefined;
   const subagentDock = createSubagentDock({
-    rows: timelineMessages,
+    rows: () => (channel ? timelineMessages() : withLiveWorkCards(timelineMessages(), props.liveCards)),
     drawnRows: virtualMessageRows,
     scrollElement: () => timelineScrollElement,
     hidden: sideThreadOpen,

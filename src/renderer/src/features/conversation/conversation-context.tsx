@@ -62,6 +62,7 @@ import type { ConversationMessagePins, SendMessageResult } from "./conversation-
 import { useDirectMessages } from "./direct-messages-context";
 import { noteAgentMessageSent } from "./github-star-prompt";
 import { noteSocialFollowMessageSent } from "./social-follow-prompt";
+import { liveWorkCards } from "./subagent-dock";
 
 type ConversationDeltaEvent = Extract<AgentEvent, { type: "conversation-delta" }>;
 
@@ -117,6 +118,8 @@ interface ConversationState {
   olderError?: string | null;
   read?: ConversationReadState | undefined;
   recentReply?: boolean;
+  /** Fork (docs/fork/FEATURES.md, thread-bugs B3): the live cards of the newest snapshot. */
+  liveCards?: AgentMessage[];
 }
 
 const Conversation = createSimpleContext({
@@ -647,9 +650,19 @@ const Conversation = createSimpleContext({
           ? snapshot.messages.slice(-INACTIVE_SNAPSHOT_TAIL)
           : snapshot.messages;
       const activeTurnId = completedTurnByAgent.get(agentId) === snapshot.activeTurnId ? null : snapshot.activeTurnId;
+      const liveCards = liveWorkCards(snapshot.messages, snapshot.agentId);
       updateConversation(agentId, (conversation) => {
         conversation.revision = snapshot.revision;
         conversation.loaded = true;
+        const previousCards = conversation.liveCards ?? [];
+        if (
+          previousCards.length !== liveCards.length ||
+          previousCards.some((card, index) => {
+            const next = liveCards[index];
+            return !next || !agentMessagesEqual(card, next);
+          })
+        )
+          conversation.liveCards = liveCards;
         const previous = conversation.messages;
         const previousById = new Map(previous.map((message) => [message.id, message]));
         const allMappedMessages = toAgentMessages(sourceMessages, snapshot.agentId, undefined, HOLD_STARTING);

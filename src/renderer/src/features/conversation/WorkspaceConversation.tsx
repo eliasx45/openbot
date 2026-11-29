@@ -559,6 +559,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
             : false
         }
         unloadedHistory={activeAgent() ? unloadedHistory(conversations[activeAgent()?.id ?? ""]?.page) : undefined}
+        liveCards={activeAgent() ? conversations[activeAgent()?.id ?? ""]?.liveCards : undefined}
         discontinuous={activeAgent() ? conversations[activeAgent()?.id ?? ""]?.windowMode === "around" : false}
         loadingOlder={activeAgent() ? conversations[activeAgent()?.id ?? ""]?.olderLoading === true : false}
         olderError={activeAgent() ? (conversations[activeAgent()?.id ?? ""]?.olderError ?? null) : null}
