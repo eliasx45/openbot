@@ -20,15 +20,20 @@ const listeners = new Map<Element, HeightListener>();
 let sharedObserver: ResizeObserver | undefined;
 let motionTokens: { duration: number; easing: string } | undefined;
 
+function notifyHeights(entries: ResizeObserverEntry[]): void {
+  const heights: [HeightListener, number][] = [];
+  for (const entry of entries) {
+    const listener = listeners.get(entry.target);
+    if (listener) heights.push([listener, observedHeight(entry)]);
+  }
+  for (const [listener, height] of heights) listener(height);
+}
+
 function observeHeight(element: Element, listener: HeightListener): () => void {
-  sharedObserver ??= new ResizeObserver((entries) => {
-    const heights: [HeightListener, number][] = [];
-    for (const entry of entries) {
-      const listener = listeners.get(entry.target);
-      if (listener) heights.push([listener, observedHeight(entry)]);
-    }
-    for (const [listener, height] of heights) listener(height);
-  });
+  // Fork (perf F5, leak): the observer's callback is a module function. Written inline, it shared this
+  // call's closure scope with the cleanup below, so the one shared observer kept the first caller's
+  // element and listener, and through them a whole chat that was left long ago.
+  sharedObserver ??= new ResizeObserver(notifyHeights);
   listeners.set(element, listener);
   sharedObserver.observe(element, { box: "border-box" });
   return () => {
