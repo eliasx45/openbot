@@ -46,6 +46,7 @@ import {
 import { countableTimelineMessage } from "@openbot/ui/features/conversation/new-message-tally";
 import { ownMessageAuthor } from "@openbot/ui/features/conversation/own-bubble";
 import { PendingSendStatus } from "@openbot/ui/features/conversation/PendingSendStatus";
+import { playRowExit } from "@openbot/ui/features/conversation/row-exit";
 import { SubagentGroup, subagentModelNames, subagentModelText } from "@openbot/ui/features/conversation/Subagents";
 import { TaskList } from "@openbot/ui/features/conversation/TaskList";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
@@ -109,6 +110,7 @@ import { desktopChatEventRoutinesApi } from "./routine-webhooks-api";
 import { ServerInstallChatCard } from "./ServerInstallChatCard";
 import { SettingLinkChatCard } from "./SettingLinkChatCard";
 import { SkillSuggestionChatCard, skillSuggestionOutcome } from "./SkillSuggestionChatCard";
+import { conversationOwnerId } from "./stores/composer-store";
 import { PENDING_SEND_ID_PREFIX, pendingSendRetrySafe } from "./stores/pending-send-store";
 import { createSubagentDock, withLiveWorkCards } from "./subagent-dock";
 import { sameMap, sameSet } from "./timeline-identity";
@@ -819,6 +821,8 @@ export function ConversationTimeline() {
     },
   });
   const plainActivity = () => !channel && props.responseStyle === "natural";
+  /** Fork (perf F9): rows that leave when another chat opens do not fade out. */
+  const leavingRowChat = () => `${props.server?.id ?? "local"}:${conversationOwnerId(props) ?? ""}`;
   const channelWorkingSteps = createMemo(() => (channel ? turnSteps.workingSteps(channel.workingTurns()) : []));
   const [channelActivity, setChannelActivity] = createSignal<{
     workers: ChannelWorker[];
@@ -993,6 +997,20 @@ export function ConversationTimeline() {
                 });
                 const initialMessage = untrack(message);
                 if (!initialMessage) return null;
+                // Fork (perf F9): a message that leaves the chat fades out; the rows it moves slide (row-exit.ts).
+                let rowElement: HTMLElement | undefined;
+                const rowRef = (element: HTMLDivElement) => {
+                  rowElement = element;
+                  messageVirtualizer.measureElement(element);
+                };
+                const rowChat = untrack(leavingRowChat);
+                onCleanup(() => {
+                  const row = rowElement;
+                  const scroller = row?.closest<HTMLElement>(".conversation-scroll");
+                  if (!row?.parentElement || !scroller || untrack(chatOpening)) return;
+                  if (untrack(leavingRowChat) !== rowChat || untrack(timelineIndexById).has(virtualRow.key)) return;
+                  playRowExit(row, scroller, row.parentElement);
+                });
                 // Fork (docs/fork/FEATURES.md #144): rows drawn while the chat opens are there, they do not arrive.
                 const arrives = untrack(
                   () => initialMessage.animate === true && markMessageSeen(initialMessage.id) && !chatOpening(),
@@ -1117,7 +1135,7 @@ export function ConversationTimeline() {
                     <div
                       data-index={virtualRow.index}
                       data-grouped={groupedWithMarker() ? "marker" : undefined}
-                      ref={messageVirtualizer.measureElement}
+                      ref={rowRef}
                       class="virtual-chat-row"
                       style={{
                         transform: messageVirtualizer.isVirtualized()
@@ -1325,7 +1343,7 @@ export function ConversationTimeline() {
                   return (
                     <div
                       data-index={virtualRow.index}
-                      ref={messageVirtualizer.measureElement}
+                      ref={rowRef}
                       class="virtual-chat-row"
                       style={{
                         transform: messageVirtualizer.isVirtualized()
@@ -1377,7 +1395,7 @@ export function ConversationTimeline() {
                   return (
                     <div
                       data-index={virtualRow.index}
-                      ref={messageVirtualizer.measureElement}
+                      ref={rowRef}
                       class="virtual-chat-row"
                       style={{
                         transform: messageVirtualizer.isVirtualized()
@@ -1429,7 +1447,7 @@ export function ConversationTimeline() {
                   return (
                     <div
                       data-index={virtualRow.index}
-                      ref={messageVirtualizer.measureElement}
+                      ref={rowRef}
                       class="virtual-chat-row"
                       style={{
                         transform: messageVirtualizer.isVirtualized()
@@ -1478,7 +1496,7 @@ export function ConversationTimeline() {
                   return (
                     <div
                       data-index={virtualRow.index}
-                      ref={messageVirtualizer.measureElement}
+                      ref={rowRef}
                       class="virtual-chat-row"
                       style={{
                         transform: messageVirtualizer.isVirtualized()
@@ -1521,7 +1539,7 @@ export function ConversationTimeline() {
                   return (
                     <div
                       data-index={virtualRow.index}
-                      ref={messageVirtualizer.measureElement}
+                      ref={rowRef}
                       class="virtual-chat-row"
                       style={{
                         transform: messageVirtualizer.isVirtualized()
@@ -1658,7 +1676,7 @@ export function ConversationTimeline() {
                     data-index={virtualRow.index}
                     data-grouped={groupedWithMarker() ? "marker" : continuesRun() ? "sender" : undefined}
                     data-next-grouped={nextGroupedEntry()}
-                    ref={messageVirtualizer.measureElement}
+                    ref={rowRef}
                     class="virtual-chat-row"
                     style={{
                       transform: messageVirtualizer.isVirtualized()
