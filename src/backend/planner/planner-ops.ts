@@ -20,11 +20,13 @@ import {
   PLANNER_VIEW_SCOPES,
   type PlannerActor,
   type PlannerEntity,
+  type PlannerEvent,
   type PlannerItem,
   type PlannerItemRef,
   type PlannerItems,
   type PlannerLink,
   type PlannerMoveTarget,
+  type PlannerNote,
   type PlannerOp,
   type PlannerOwner,
   type PlannerSettings,
@@ -448,7 +450,7 @@ export function newPlannerId(): string {
   return randomBytes(16).toString("hex");
 }
 
-function withoutNulls<T extends object>(patch: { [Key in keyof T]?: T[Key] | null }): Partial<T> {
+function withoutNulls<T extends object>(patch: { [Key in keyof T]?: T[Key] | null | undefined }): Partial<T> {
   const result: Partial<T> = {};
   for (const key in patch) {
     const value = patch[key];
@@ -457,11 +459,15 @@ function withoutNulls<T extends object>(patch: { [Key in keyof T]?: T[Key] | nul
   return result;
 }
 
-function clearedKeys<T extends PlannerItem>(patch: { [Key in keyof T]?: T[Key] | null }): string[] {
+function clearedKeys<T extends PlannerItem>(patch: { [Key in keyof T]?: T[Key] | null | undefined }): string[] {
   return Object.entries(patch).flatMap(([key, value]) => (value === null ? [key] : []));
 }
 
-function patched<T extends PlannerItem>(item: T, patch: { [Key in keyof T]?: T[Key] | null }, at: string): T {
+function patched<T extends PlannerItem>(
+  item: T,
+  patch: { [Key in keyof T]?: T[Key] | null | undefined },
+  at: string,
+): T {
   const next: T = { ...item, ...withoutNulls<T>(patch), updatedAt: at };
   for (const key of clearedKeys<T>(patch)) Reflect.deleteProperty(next, key);
   return next;
@@ -658,10 +664,10 @@ export class PlannerWrite {
         const { id: _id, owner: _owner, links: _links, source: _source, ...fields } = op.item;
         const status = fields.status ?? (fields.due?.date || fields.due?.period ? "todo" : "inbox");
         const task: PlannerTask = {
-          priority: 0,
-          tags: [],
           ...fields,
           ...base,
+          priority: fields.priority ?? 0,
+          tags: fields.tags ?? [],
           status,
           assignees: fields.assignees ?? this.#defaultAssignees(),
           drafts: [],
@@ -674,22 +680,29 @@ export class PlannerWrite {
       }
       case "event": {
         const { id: _id, owner: _owner, links: _links, source: _source, ...fields } = op.item;
-        entry = { entity: "event", item: { allDay: false, attendees: [], ...fields, ...base } };
+        const event: PlannerEvent = {
+          ...fields,
+          ...base,
+          allDay: fields.allDay ?? false,
+          attendees: fields.attendees ?? [],
+        };
+        entry = { entity: "event", item: event };
         break;
       }
       case "note": {
         const { id: _id, owner: _owner, links: _links, source: _source, ...fields } = op.item;
-        entry = { entity: "note", item: { bodyMd: "", tags: [], ...fields, ...base } };
+        const note: PlannerNote = { ...fields, ...base, bodyMd: fields.bodyMd ?? "", tags: fields.tags ?? [] };
+        entry = { entity: "note", item: note };
         break;
       }
       case "view": {
         const { id: _id, owner: _owner, links: _links, source: _source, ...fields } = op.item;
         const view: PlannerView = {
-          scope: "global",
-          layout: "list",
-          query: {},
           ...fields,
           ...base,
+          scope: fields.scope ?? "global",
+          layout: fields.layout ?? "list",
+          query: fields.query ?? {},
           order: fields.order ?? this.#nextOrder("planner_views"),
         };
         entry = { entity: "view", item: view };

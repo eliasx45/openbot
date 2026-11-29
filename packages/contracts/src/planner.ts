@@ -84,48 +84,48 @@ export const PLANNER_LIMITS = {
 } as const;
 
 export type PlannerActor =
-  | { kind: "user"; personId?: string }
-  | { kind: "agent"; agentId: string; threadId?: string; turnId?: string }
+  | { kind: "user"; personId?: string | undefined }
+  | { kind: "agent"; agentId: string; threadId?: string | undefined; turnId?: string | undefined }
   | { kind: "sync"; source: string };
 export type Actor = PlannerActor;
 
 export type PlannerOwner = { kind: "user" } | { kind: "agent"; agentId: string };
 
 export interface PlannerDue {
-  date?: string;
-  time?: string;
-  period?: PlannerDuePeriod;
+  date?: string | undefined;
+  time?: string | undefined;
+  period?: PlannerDuePeriod | undefined;
 }
 
 export interface PlannerRepeatRule {
   every: "day" | "week" | "month" | "year";
   interval: number;
-  weekdays?: number[];
-  until?: string;
-  count?: number;
-  habit?: { target?: number; agentCanComplete?: boolean };
+  weekdays?: number[] | undefined;
+  until?: string | undefined;
+  count?: number | undefined;
+  habit?: { target?: number | undefined; agentCanComplete?: boolean | undefined };
 }
 
 export type PlannerLink =
   | {
       kind: "chat";
       agentId: string;
-      threadId?: string;
-      messageId?: string;
-      messageIds?: string[];
-      contextSnapshot?: string;
+      threadId?: string | undefined;
+      messageId?: string | undefined;
+      messageIds?: string[] | undefined;
+      contextSnapshot?: string | undefined;
     }
-  | { kind: "run"; agentId: string; threadId: string; agentTaskId?: string }
+  | { kind: "run"; agentId: string; threadId: string; agentTaskId?: string | undefined }
   | { kind: "task" | "event" | "note" | "view"; id: string }
   | { kind: "record"; table: string; rowId: string }
-  | { kind: "url"; url: string; title?: string };
+  | { kind: "url"; url: string; title?: string | undefined };
 
 /** Who OpenBot picked to work a task, and why (Elias: auto-assign by matching agent titles and descriptions). */
 export interface PlannerAssignment {
   agentId: string;
   method: "auto" | "manual" | "chat";
   reason: string;
-  score?: number;
+  score?: number | undefined;
   candidates?: { agentId: string; score: number }[];
   at: string;
 }
@@ -135,23 +135,23 @@ export interface TaskDraft {
   taskId: string;
   kind: PlannerDraftKind;
   agentId: string;
-  threadId?: string;
+  threadId?: string | undefined;
   state: PlannerDraftState;
-  summary?: string;
-  contentMd?: string;
-  files?: string[];
-  confidence?: number;
-  estimateMin?: number;
-  brief?: string;
+  summary?: string | undefined;
+  contentMd?: string | undefined;
+  files?: string[] | undefined;
+  confidence?: number | undefined;
+  estimateMin?: number | undefined;
+  brief?: string | undefined;
   startedAt: string;
-  finishedAt?: string;
+  finishedAt?: string | undefined;
 }
 
 export interface PlannerExternal {
   source: string;
   id: string;
-  readOnly?: boolean;
-  etag?: string;
+  readOnly?: boolean | undefined;
+  etag?: string | undefined;
 }
 
 interface PlannerItemBase {
@@ -159,86 +159,86 @@ interface PlannerItemBase {
   owner: PlannerOwner;
   links: PlannerLink[];
   source: PlannerSource;
-  external?: PlannerExternal;
+  external?: PlannerExternal | undefined;
   createdBy: PlannerActor;
   createdAt: string;
   updatedAt: string;
-  trashedAt?: string;
+  trashedAt?: string | undefined;
 }
 
 export interface PlannerTask extends PlannerItemBase {
   title: string;
-  notes?: string;
-  noteId?: string;
+  notes?: string | undefined;
+  noteId?: string | undefined;
   status: PlannerTaskStatus;
   priority: PlannerPriority;
-  due?: PlannerDue;
-  waitUntil?: string;
-  durationMin?: number;
-  reminderAt?: string;
-  repeat?: PlannerRepeatRule;
-  parentId?: string;
+  due?: PlannerDue | undefined;
+  waitUntil?: string | undefined;
+  durationMin?: number | undefined;
+  reminderAt?: string | undefined;
+  repeat?: PlannerRepeatRule | undefined;
+  parentId?: string | undefined;
   tags: string[];
   order: number;
   assignees: string[];
-  assignment?: PlannerAssignment;
+  assignment?: PlannerAssignment | undefined;
   drafts: TaskDraft[];
-  autonomy?: PlannerAutonomy;
-  completedAt?: string;
+  autonomy?: PlannerAutonomy | undefined;
+  completedAt?: string | undefined;
 }
 
 export interface PlannerEvent extends PlannerItemBase {
   title: string;
-  notes?: string;
+  notes?: string | undefined;
   start: string;
   end: string;
   allDay: boolean;
-  timezone?: string;
-  location?: string;
-  calendarId?: string;
-  repeat?: PlannerRepeatRule;
+  timezone?: string | undefined;
+  location?: string | undefined;
+  calendarId?: string | undefined;
+  repeat?: PlannerRepeatRule | undefined;
   attendees: string[];
 }
 
 export interface PlannerNote extends PlannerItemBase {
   title: string;
   bodyMd: string;
-  date?: string;
-  parentId?: string;
-  icon?: string;
-  cover?: string;
+  date?: string | undefined;
+  parentId?: string | undefined;
+  icon?: string | undefined;
+  cover?: string | undefined;
   tags: string[];
 }
 
 export interface PlannerRelativeDue {
-  overdue?: boolean;
-  none?: boolean;
-  fromDays?: number;
-  toDays?: number;
+  overdue?: boolean | undefined;
+  none?: boolean | undefined;
+  fromDays?: number | undefined;
+  toDays?: number | undefined;
 }
 
 export interface PlannerViewQuery {
-  entities?: PlannerEntity[];
-  status?: PlannerTaskStatus[];
-  due?: PlannerRelativeDue;
-  priority?: PlannerPriority[];
-  tags?: string[];
-  owners?: string[];
-  assignees?: string[];
-  draftStates?: PlannerDraftState[];
-  text?: string;
-  includeDone?: boolean;
+  entities?: PlannerEntity[] | undefined;
+  status?: PlannerTaskStatus[] | undefined;
+  due?: PlannerRelativeDue | undefined;
+  priority?: PlannerPriority[] | undefined;
+  tags?: string[] | undefined;
+  owners?: string[] | undefined;
+  assignees?: string[] | undefined;
+  draftStates?: PlannerDraftState[] | undefined;
+  text?: string | undefined;
+  includeDone?: boolean | undefined;
 }
 
 export interface PlannerView extends PlannerItemBase {
   name: string;
   scope: PlannerViewScope;
-  page?: PlannerPage;
+  page?: PlannerPage | undefined;
   layout: PlannerViewLayout;
   query: PlannerViewQuery;
-  group?: string;
-  sort?: string;
-  fields?: string[];
+  group?: string | undefined;
+  sort?: string | undefined;
+  fields?: string[] | undefined;
   order: number;
 }
 
@@ -251,20 +251,21 @@ export interface PlannerItems {
 export type PlannerItem = PlannerItems[PlannerEntity];
 
 type ItemManaged = "id" | "createdBy" | "createdAt" | "updatedAt" | "trashedAt";
-type Clearable<T> = { [Key in keyof T]?: T[Key] | null };
+type Clearable<T> = { [Key in keyof T]?: T[Key] | null | undefined };
+type Optional<T> = { [Key in keyof T]?: T[Key] | undefined };
 
-export type PlannerTaskInput = Partial<Omit<PlannerTask, ItemManaged | "drafts" | "completedAt">> & {
-  id?: string;
+export type PlannerTaskInput = Optional<Omit<PlannerTask, ItemManaged | "drafts" | "completedAt">> & {
+  id?: string | undefined;
   title: string;
 };
-export type PlannerEventInput = Partial<Omit<PlannerEvent, ItemManaged>> & {
-  id?: string;
+export type PlannerEventInput = Optional<Omit<PlannerEvent, ItemManaged>> & {
+  id?: string | undefined;
   title: string;
   start: string;
   end: string;
 };
-export type PlannerNoteInput = Partial<Omit<PlannerNote, ItemManaged>> & { id?: string; title: string };
-export type PlannerViewInput = Partial<Omit<PlannerView, ItemManaged>> & { id?: string; name: string };
+export type PlannerNoteInput = Optional<Omit<PlannerNote, ItemManaged>> & { id?: string | undefined; title: string };
+export type PlannerViewInput = Optional<Omit<PlannerView, ItemManaged>> & { id?: string | undefined; name: string };
 
 export type PlannerTaskPatch = Clearable<Omit<PlannerTask, ItemManaged | "drafts" | "completedAt" | "source">>;
 export type PlannerEventPatch = Clearable<Omit<PlannerEvent, ItemManaged | "source">>;
@@ -272,13 +273,16 @@ export type PlannerNotePatch = Clearable<Omit<PlannerNote, ItemManaged | "source
 export type PlannerViewPatch = Clearable<Omit<PlannerView, ItemManaged | "source">>;
 
 export interface PlannerMoveTarget {
-  due?: PlannerDue | null;
-  status?: PlannerTaskStatus;
-  parentId?: string | null;
-  order?: number;
+  due?: PlannerDue | null | undefined;
+  status?: PlannerTaskStatus | undefined;
+  parentId?: string | null | undefined;
+  order?: number | undefined;
 }
 
-export type TaskDraftInput = Omit<TaskDraft, "id" | "taskId" | "startedAt"> & { id?: string; startedAt?: string };
+export type TaskDraftInput = Omit<TaskDraft, "id" | "taskId" | "startedAt"> & {
+  id?: string | undefined;
+  startedAt?: string | undefined;
+};
 
 /**
  * The one write type. `put` and `delete` are what the journal stores as inverses (a full record back, or a
@@ -322,10 +326,10 @@ export interface PlannerChange {
   summary: string;
   refs: PlannerItemRef[];
   undoable: boolean;
-  undoes?: string;
-  undoneBy?: string;
-  proposalId?: string;
-  approvedBy?: PlannerActor;
+  undoes?: string | undefined;
+  undoneBy?: string | undefined;
+  proposalId?: string | undefined;
+  approvedBy?: PlannerActor | undefined;
 }
 
 export const PLANNER_PROPOSAL_STATES = ["pending", "approved", "rejected"] as const;
@@ -334,16 +338,16 @@ export type PlannerProposalState = (typeof PLANNER_PROPOSAL_STATES)[number];
 export interface PlannerProposal {
   id: string;
   agentId: string;
-  threadId?: string;
-  turnId?: string;
+  threadId?: string | undefined;
+  turnId?: string | undefined;
   groupId: string;
   op: PlannerOp;
   reason: string;
   summary: string;
   state: PlannerProposalState;
   createdAt: string;
-  decidedAt?: string;
-  changeId?: string;
+  decidedAt?: string | undefined;
+  changeId?: string | undefined;
 }
 
 export type PlannerApplyResult =
@@ -393,20 +397,20 @@ export function effectivePlannerAutonomy(
 }
 
 export interface PlannerTaskQuery {
-  status?: PlannerTaskStatus[];
-  includeDone?: boolean;
-  dueFrom?: string;
-  dueTo?: string;
-  overdueOn?: string;
-  noDue?: boolean;
-  owner?: string;
-  assignee?: string;
-  tag?: string;
-  parentId?: string | null;
-  text?: string;
-  includeTrashed?: boolean;
-  limit?: number;
-  cursor?: string;
+  status?: PlannerTaskStatus[] | undefined;
+  includeDone?: boolean | undefined;
+  dueFrom?: string | undefined;
+  dueTo?: string | undefined;
+  overdueOn?: string | undefined;
+  noDue?: boolean | undefined;
+  owner?: string | undefined;
+  assignee?: string | undefined;
+  tag?: string | undefined;
+  parentId?: string | null | undefined;
+  text?: string | undefined;
+  includeTrashed?: boolean | undefined;
+  limit?: number | undefined;
+  cursor?: string | undefined;
 }
 
 export interface PlannerTaskPage {
@@ -420,8 +424,8 @@ export interface PlannerRangeQuery {
 }
 
 export interface PlannerAgendaQuery {
-  date?: string;
-  days?: number;
+  date?: string | undefined;
+  days?: number | undefined;
 }
 
 export interface PlannerAgenda {
@@ -436,8 +440,8 @@ export interface PlannerAgenda {
 
 export interface PlannerSearchQuery {
   text: string;
-  entities?: PlannerEntity[];
-  limit?: number;
+  entities?: PlannerEntity[] | undefined;
+  limit?: number | undefined;
 }
 
 export interface PlannerSearchHit {
@@ -448,26 +452,26 @@ export interface PlannerSearchHit {
 }
 
 export interface PlannerHistoryQuery {
-  limit?: number;
-  itemId?: string;
-  agentId?: string;
-  beforeSeq?: number;
+  limit?: number | undefined;
+  itemId?: string | undefined;
+  agentId?: string | undefined;
+  beforeSeq?: number | undefined;
 }
 
 export interface PlannerUndoInput {
-  changeId?: string;
-  groupId?: string;
+  changeId?: string | undefined;
+  groupId?: string | undefined;
 }
 
 export interface PlannerApplyInput {
   op: PlannerOp;
-  groupId?: string;
+  groupId?: string | undefined;
 }
 
 export interface PlannerDecideInput {
   proposalId: string;
   approve: boolean;
-  alwaysAllow?: boolean;
+  alwaysAllow?: boolean | undefined;
 }
 
 export interface PlannerSnapshot {

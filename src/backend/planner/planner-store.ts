@@ -13,6 +13,7 @@ import {
   type PlannerApplyResult,
   type PlannerChange,
   type PlannerChangedEvent,
+  type PlannerDecideInput,
   type PlannerEntity,
   type PlannerEvent,
   type PlannerHistoryQuery,
@@ -66,9 +67,9 @@ export interface PlannerFreeTimeQuery {
   from: string;
   to: string;
   durationMin: number;
-  dayStart?: string;
-  dayEnd?: string;
-  limit?: number;
+  dayStart?: string | undefined;
+  dayEnd?: string | undefined;
+  limit?: number | undefined;
 }
 
 export interface PlannerFreeSlot {
@@ -282,10 +283,7 @@ export class PlannerStore {
       .map((row) => proposalRow(row.proposal_json));
   }
 
-  decide(
-    input: { proposalId: string; approve: boolean; alwaysAllow?: boolean },
-    decider: PlannerActor = { kind: "user" },
-  ): PlannerApplyResult | null {
+  decide(input: PlannerDecideInput, decider: PlannerActor = { kind: "user" }): PlannerApplyResult | null {
     const row = this.#db
       .prepare("SELECT proposal_json FROM planner_proposals WHERE proposal_id = ? AND state = 'pending'")
       .get(input.proposalId);
