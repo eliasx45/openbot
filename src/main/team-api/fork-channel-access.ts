@@ -25,7 +25,7 @@ export function forkChannelRoute(pathname: string): boolean {
 
 type ForkAttachmentScope =
   | { draft: true }
-  | { draft: false; agentIds: string[]; channelId: string | null; threadId: string | null }
+  | { draft: false; agentIds: string[]; channelId: string | null; threadId: string | null; workflowAsset?: true }
   | null;
 
 export interface ForkAttachmentAccess {
@@ -42,7 +42,7 @@ export function forkAttachmentAllowed(attachmentId: string, access: ForkAttachme
     ? attachmentId.slice(PHONE_COPY_PREFIX.length)
     : attachmentId;
   const scope = access.scope(sourceId);
-  if (scope === null || scope.draft) return true;
+  if (scope === null || scope.draft || scope.workflowAsset) return true;
   if (scope.agentIds.some((agentId) => access.agentLevel(agentId) !== "none")) return true;
   if (scope.channelId !== null && access.channelLevel(scope.channelId) !== "none") return true;
   const threadChannel = scope.threadId === null ? null : access.channelForThread(scope.threadId);

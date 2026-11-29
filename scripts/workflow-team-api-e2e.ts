@@ -969,7 +969,15 @@ try {
       });
       assert.equal(joined.status, 201, `Join returned ${joined.status}.`);
       const memberToken = await login(MEMBER);
-      await setLevels(ownerToken, { [closed]: "none", [viewer]: "view", [chatter]: "chat" });
+      // Fork (docs/fork/FEATURES.md #107): an agent that no level names is closed to members, so the open ones
+      // are named.
+      await setLevels(ownerToken, {
+        [open]: "manage",
+        [closed]: "none",
+        [viewer]: "view",
+        [later]: "manage",
+        [chatter]: "chat",
+      });
       return { ids: { open, closed, viewer, later, chatter }, memberToken };
     },
     ({ ids }) => ({ ids }),
@@ -1819,7 +1827,13 @@ try {
       }),
     );
     assert.ok(saved.ok);
-    await setLevels(ownerToken, { [closed]: "none", [viewer]: "view", [chatter]: "chat", [later]: "none" });
+    await setLevels(ownerToken, {
+      [open]: "manage",
+      [closed]: "none",
+      [viewer]: "view",
+      [chatter]: "chat",
+      [later]: "none",
+    });
     const nodesOf = (detail: JsonObject) =>
       list(detail.steps, "steps")
         .map((row) => text(record(row, "step").nodeId, "node id"))
@@ -2071,7 +2085,13 @@ try {
       });
       await ownerSees;
       await mateSees;
-      await setLevels(ownerToken, { [closed]: "none", [viewer]: "view", [chatter]: "chat", [later]: "none" });
+      await setLevels(ownerToken, {
+        [open]: "manage",
+        [closed]: "none",
+        [viewer]: "view",
+        [chatter]: "chat",
+        [later]: "none",
+      });
       const back = nextSpot(presence.owner, (event) => event.memberId === presence.memberId && spotAt(event, 5, 5));
       const snapshot = nextSpot(presence.mate, (event) => event.memberId === presence.ownerId && event.spot !== null);
       sendSpot(presence.mate, ids.open, { x: 5, y: 5 });

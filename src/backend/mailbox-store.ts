@@ -3871,7 +3871,10 @@ export class MailboxStore {
   // Fork (docs/fork/FEATURES.md #107): the agents, channel and thread that an attachment belongs to.
   forkAttachmentScope(
     id: string,
-  ): { draft: true } | { draft: false; agentIds: string[]; channelId: string | null; threadId: string | null } | null {
+  ):
+    | { draft: true }
+    | { draft: false; agentIds: string[]; channelId: string | null; threadId: string | null; workflowAsset?: true }
+    | null {
     if (this.#state.drafts.some((candidate) => candidate.id === id)) return { draft: true };
     for (const message of this.#state.messages) {
       if (!messageFiles(message).some((candidate) => candidate.id === id)) continue;
@@ -3884,6 +3887,10 @@ export class MailboxStore {
       return { draft: false, agentIds: [...agentIds], channelId: message.channelId ?? null, threadId: null };
     }
     const generated = this.#state.generatedAttachments.find((candidate) => candidate.id === id);
+    // A generated file with no agent and no thread is a workflow asset: a kept picture or clip (`keepDraft`), a
+    // workflow's generated or sized media. The workflow routes decide who sees the workflow, as for a draft.
+    if (generated && !generated.ownerAgentId && !generated.ownerThreadId)
+      return { draft: false, agentIds: [], channelId: null, threadId: null, workflowAsset: true };
     if (generated)
       return {
         draft: false,

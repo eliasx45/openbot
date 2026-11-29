@@ -527,6 +527,23 @@ describe("fork #107 channel-only partner access", () => {
     expect(await statuses(get(ids.outsideFile))).toEqual({ owner: 200, chat: 404, view: 404, none: 404 });
   });
 
+  it("opens a workflow asset (a generated file with no agent and no thread) to members, not an agent's", async () => {
+    const get = (id: string) => (who: Who) => call("GET", TEAM_API_ROUTES.attachment(id), tokens[who]);
+    const store = (name: string, ownerAgentId?: string) =>
+      host.runCauseEffect(
+        host.mailbox.storeGeneratedAttachment({
+          bytes: Buffer.from(name),
+          name,
+          mimeType: "image/png",
+          ...(ownerAgentId ? { ownerAgentId } : {}),
+        }),
+      );
+    const asset = await store("kept-picture.png");
+    const agentImage = await store("outside-image.png", ids.outside);
+    expect(await statuses(get(asset.id))).toEqual({ owner: 200, chat: 200, view: 200, none: 200 });
+    expect(await statuses(get(agentImage.id))).toEqual({ owner: 200, chat: 404, view: 404, none: 404 });
+  });
+
   it("keeps the outbound webhook settings to owners and admins, without the secret", async () => {
     const set = await call("POST", CHANNEL_WEBHOOK_ROUTES.set, tokens.owner, {
       channelId: ids.channel,

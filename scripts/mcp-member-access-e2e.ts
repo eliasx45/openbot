@@ -825,7 +825,9 @@ try {
         serverId,
         {
           revision: roles.get(serverId).revision,
-          everyone: { [ownerAgent.id]: "chat" },
+          // Fork (docs/fork/FEATURES.md #107): an agent that no level names is closed to members, so the agent
+          // the member manages is named.
+          everyone: { [ownerAgent.id]: "chat", [memberAgent.id]: "manage" },
           roles: [{ id: roleId, name: "Ops", agents: {}, memberIds: [memberId] }],
         },
         agentIds,
