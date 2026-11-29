@@ -382,6 +382,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
         aria-label={t("chat.row.label", { name: props.author.name })}
         data-author={person() ? "user" : "assistant"}
         data-chat-search-message={props["data-chat-search-message"]}
+        data-has-reactions={(props.reactions?.length ?? 0) > 0 ? "" : undefined}
         style={[authorStyle(), props.menu ? undefined : "-webkit-touch-callout: default"]
           .filter((style) => style !== undefined)
           .join("; ")}

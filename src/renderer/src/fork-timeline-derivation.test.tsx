@@ -304,3 +304,52 @@ describe("the drawn chat", () => {
     expect([...touched].filter((row) => row !== changed)).toEqual([]);
   });
 });
+
+describe("the row attributes that replace the :has() rules", () => {
+  const rules: [string, string][] = [
+    [
+      '.virtual-chat-row:has(+ .virtual-chat-row[data-grouped="sender"] > .message-entry-agent:first-child) > .message-entry-agent:last-child',
+      '.virtual-chat-row[data-next-grouped="agent"] > .message-entry-agent:last-child',
+    ],
+    [
+      '.virtual-chat-row:has(+ .virtual-chat-row[data-grouped="sender"] > .message-entry-user:first-child) > .message-entry-user:last-child',
+      '.virtual-chat-row[data-next-grouped="user"] > .message-entry-user:last-child',
+    ],
+    [".message-entry:has(.message-reaction-anchor)", ".message-entry[data-has-reactions]"],
+    [".message-entry:has(.message-actions-open)", ".message-entry[data-actions-open]"],
+  ];
+
+  function matching(selector: string): string[] {
+    return [...document.querySelectorAll(selector)].map(
+      (element) => element.getAttribute("data-chat-search-message") ?? element.className.toString(),
+    );
+  }
+
+  it("mark the same rows as the old selectors", async () => {
+    const said = (id: string, author: "you" | "agent", minute: number, extra: Partial<AgentMessage> = {}) =>
+      createStoredMessage({
+        id,
+        turnId: `turn-${Math.floor(minute / 10)}`,
+        author,
+        body: `Message ${id}`,
+        time: "10:00",
+        createdAt: at(minute),
+        kind: "text",
+        ...extra,
+      });
+    const messages = [
+      said("u1", "you", 0),
+      said("u2", "you", 1, { reaction: "👍" }),
+      said("a1", "agent", 2),
+      said("a2", "agent", 3),
+      said("a3", "agent", 4, { reactions: [{ emoji: "🎉", actor: { kind: "user" } }] }),
+      said("u3", "you", 30),
+      said("a4", "agent", 31),
+    ];
+    render(() => <StoryConversation messages={messages} activeTurnId={null} />);
+    await expect.poll(() => document.querySelectorAll(".virtual-chat-row").length).toBe(messages.length);
+    await expect.poll(() => matching(rules[0]?.[1] ?? "").length).toBeGreaterThan(0);
+    for (const [old, next] of rules) expect(matching(next), next).toEqual(matching(old));
+    expect(matching(rules[2]?.[1] ?? "").length).toBeGreaterThan(0);
+  });
+});

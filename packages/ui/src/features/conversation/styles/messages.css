@@ -204,7 +204,7 @@
 
 .message-entry:hover .message-time,
 .message-entry:focus-within .message-time,
-.message-entry:has(.message-actions-open) .message-time {
+.message-entry[data-actions-open] .message-time {
   opacity: 1;
 }
 
@@ -271,7 +271,7 @@
 
 .message-entry:hover .message-steps,
 .message-entry:focus-within .message-steps,
-.message-entry:has(.message-actions-open) .message-steps {
+.message-entry[data-actions-open] .message-steps {
   opacity: 1;
   pointer-events: auto;
 }
@@ -589,7 +589,7 @@
   transition: background var(--openbot-duration-hover) ease;
 }
 
-.message-entry:has(.message-reaction-anchor) > .ui-message-content {
+.message-entry[data-has-reactions] > .ui-message-content {
   padding-bottom: var(--openbot-space-3);
 }
 

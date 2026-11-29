@@ -1094,8 +1094,19 @@ export function MessageActions(props: {
   const { t } = useText();
   const [menuOpen, setMenuOpen] = createSignal(false);
   const authorName = () => props.authorName ?? t("chat.message.agentFallback");
+  let toolbar: HTMLDivElement | undefined;
+  createEffect(
+    () => props.pickerOpen || menuOpen(),
+    (open) => {
+      const entry = open ? toolbar?.closest(".message-entry") : undefined;
+      if (!entry) return;
+      entry.setAttribute("data-actions-open", "");
+      return () => entry.removeAttribute("data-actions-open");
+    },
+  );
   return (
     <div
+      ref={(element) => (toolbar = element)}
       class={["message-actions", { "message-actions-open": props.pickerOpen || menuOpen() }]}
       role="toolbar"
       aria-label={
