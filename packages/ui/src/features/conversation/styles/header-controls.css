@@ -394,10 +394,6 @@
   animation: ui-menu-in var(--ui-menu-duration) var(--ui-menu-ease) both;
 }
 
-.provider-model-popover:not([data-expanded]) {
-  animation: ui-menu-out var(--ui-menu-duration) var(--ui-menu-ease) both;
-}
-
 .provider-model-layout {
   max-height: min(520px, calc(100dvh - 100px), var(--kb-popper-content-available-height, 520px));
   display: flex;
@@ -916,7 +912,6 @@
   }
 
   .provider-model-popover,
-  .provider-model-popover:not([data-expanded]),
   .provider-model-effort-content {
     animation: none;
   }

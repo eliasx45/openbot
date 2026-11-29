@@ -9,6 +9,7 @@ import Search from "lucide-solid/icons/search";
 import { children, createMemo, createSignal, createUniqueId, omit, onSettled, Show } from "solid-js";
 import { Combobox, Popover } from "./complex";
 import { Input } from "./form";
+import { ContentExitMotion } from "./menu-motion";
 import { useText } from "./text";
 import { createPressedPopupCue, cx } from "./utils";
 
@@ -93,6 +94,7 @@ export function SelectContent(props: SelectContentProps): JSX.Element {
         data-slot="select-content"
         {...others}
       >
+        <ContentExitMotion panel={() => contentElement} />
         <SelectPrimitive.Listbox class="ui-select-listbox" scrollRef={() => contentElement} />
         <Show when={footer.toArray().length > 0}>
           <div class="ui-select-footer">{footer()}</div>

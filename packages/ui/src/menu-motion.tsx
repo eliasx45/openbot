@@ -166,9 +166,138 @@ function nextPanelExpected(panel: HTMLElement, own: MotionPlace | undefined): El
   return nextTriggerHovered ? parentMenu : null;
 }
 
+/** The properties a panel's enter animates: a closing panel's exit starts from their values on screen. */
+const ENTER_PROPERTIES = ["opacity", "transform", "translate", "scale"] as const;
+
+type ShownStyle = Partial<Record<(typeof ENTER_PROPERTIES)[number], string>>;
+
+function cssAnimations(element: HTMLElement): CSSAnimation[] {
+  if (typeof CSSAnimation === "undefined") return [];
+  return element.getAnimations().filter((animation): animation is CSSAnimation => animation instanceof CSSAnimation);
+}
+
+/**
+ * What a panel shows now while its enter still runs (a menu closed right after it opened), so its exit goes on
+ * from there instead of jumping back to full strength. Undefined once the enter has played.
+ */
+function enterInProgress(panel: HTMLElement): ShownStyle | undefined {
+  if (!cssAnimations(panel).some((animation) => animation.pending || animation.playState === "running"))
+    return undefined;
+  const style = getComputedStyle(panel);
+  return Object.fromEntries(ENTER_PROPERTIES.map((property) => [property, style.getPropertyValue(property)]));
+}
+
+interface ClosingExit {
+  /** The exit's start on the document timeline, or how far it has played (and when that was read). */
+  startTime: CSSNumberish | null;
+  time: number;
+  at: number;
+  finished: boolean;
+}
+
+interface Closing {
+  startTime: CSSNumberish | null;
+  start: number;
+  ended: boolean;
+}
+
+/** When the exit of a closed, still mounted panel started and whether it ended (it is read after the unmount). */
+const closings = new WeakMap<HTMLElement, Closing>();
+
+/** The exit a closed panel played before it unmounted. */
+function closingExit(panel: HTMLElement): ClosingExit | undefined {
+  const closing = closings.get(panel);
+  if (!closing) return undefined;
+  const at = performance.now();
+  return {
+    startTime: closing.startTime,
+    time: at - closing.start,
+    at,
+    finished: closing.ended,
+  };
+}
+
+/**
+ * The copy goes on with the exit from the point the live panel reached: one exit, never a restart. It takes the live
+ * exit's start time, so it does not wait a frame for its own start either.
+ */
+function continueExit(copyPanel: HTMLElement, exit: ClosingExit | undefined): void {
+  if (!exit) return;
+  for (const animation of cssAnimations(copyPanel)) {
+    if (exit.startTime !== null) animation.startTime = exit.startTime;
+    else animation.currentTime = exit.time + (performance.now() - exit.at);
+  }
+}
+
+/** The panel's copy inside the positioner's copy (a select's content has no id: found by its place). */
+function counterpart(copy: HTMLElement, positioner: HTMLElement, panel: HTMLElement): HTMLElement | null {
+  if (panel.id) return copy.querySelector<HTMLElement>(`#${CSS.escape(panel.id)}`);
+  const path: number[] = [];
+  for (let node: Element = panel; node !== positioner; ) {
+    const parent = node.parentElement;
+    if (!parent) return null;
+    path.unshift(Array.prototype.indexOf.call(parent.children, node));
+    node = parent;
+  }
+  let found: Element | undefined = copy;
+  for (const index of path) found = found?.children[index];
+  return found instanceof HTMLElement ? found : null;
+}
+
+/**
+ * Starts a panel's exit the moment it closes (Kobalte drops data-expanded and unmounts the panel a task later,
+ * which can be frames later on a busy app). The live panel plays it (data-menu-closing); the copy that leave()
+ * makes at the unmount goes on from the same point. Returns how to undo it if the panel opens again first.
+ */
+function startClosing(panel: HTMLElement, own: MotionPlace | undefined): (() => void) | undefined {
+  // A panel that the next one may take over from stays as it is: leave() holds it in place for the hand-off.
+  if (nextPanelExpected(panel, own)) return undefined;
+  const shown = enterInProgress(panel);
+  const before: ShownStyle = {};
+  for (const property of ENTER_PROPERTIES) {
+    const value = shown?.[property];
+    if (value === undefined) continue;
+    before[property] = panel.style.getPropertyValue(property);
+    panel.style.setProperty(property, value);
+  }
+  // Until its animationstart arrives (late on a busy main thread), the exit counts as started at the close: the copy
+  // may then run a little ahead of the live panel, never behind it, so it never shows more than the panel did.
+  const closing: Closing = {
+    startTime: document.timeline?.currentTime ?? null,
+    start: performance.now(),
+    ended: false,
+  };
+  const started = (event: Event) => {
+    if (event.target !== panel) return;
+    const elapsed =
+      typeof AnimationEvent !== "undefined" && event instanceof AnimationEvent ? event.elapsedTime * 1000 : 0;
+    closing.start = performance.now() - elapsed;
+    closing.startTime = cssAnimations(panel)[0]?.startTime ?? null;
+  };
+  const ended = (event: Event) => {
+    if (event.target === panel) closing.ended = true;
+  };
+  panel.addEventListener("animationstart", started);
+  panel.addEventListener("animationend", ended);
+  closings.set(panel, closing);
+  panel.dataset.menuClosing = "";
+  return () => {
+    panel.removeEventListener("animationstart", started);
+    panel.removeEventListener("animationend", ended);
+    closings.delete(panel);
+    delete panel.dataset.menuClosing;
+    for (const [property, value] of Object.entries(before)) panel.style.setProperty(property, value);
+  };
+}
+
+/** Plays a closed panel's exit on an inert copy of it once the panel unmounts. */
 function leave(panel: HTMLElement, place: Node | null, own: MotionPlace | undefined): void {
   const positioner = positionerOf(panel);
   if (!positioner) return;
+  const exit = closingExit(panel);
+  // The live panel already played its whole exit before it unmounted: nothing is left to show.
+  if (exit?.finished) return;
+  const startFrom = exit ? undefined : enterInProgress(panel);
   const copy = positioner.cloneNode(true);
   if (!(copy instanceof HTMLElement)) return;
   const offsets: Array<[number, number, number]> = [];
@@ -177,7 +306,7 @@ function leave(panel: HTMLElement, place: Node | null, own: MotionPlace | undefi
       offsets.push([index, element.scrollTop, element.scrollLeft]);
   }
   if (offsets.length > 0) scrollOffsets.set(copy, offsets);
-  const copyPanel = panel.id ? copy.querySelector<HTMLElement>(`#${CSS.escape(panel.id)}`) : null;
+  const copyPanel = counterpart(copy, positioner, panel);
   if (!copyPanel) return;
   copy.inert = true;
   copy.setAttribute("aria-hidden", "true");
@@ -186,8 +315,12 @@ function leave(panel: HTMLElement, place: Node | null, own: MotionPlace | undefi
     if (!(element instanceof SVGElement)) element.removeAttribute("id");
   copyPanel.removeAttribute("data-expanded");
   delete copyPanel.dataset.menuSwapIn;
+  delete copyPanel.dataset.menuClosing;
+  if (startFrom)
+    for (const [property, value] of Object.entries(startFrom)) copyPanel.style.setProperty(property, value);
 
-  const group = nextPanelExpected(panel, own);
+  // A panel that already plays its exit goes on fading: holding its copy for a hand-off would show it again.
+  const group = exit ? null : nextPanelExpected(panel, own);
   if (group) {
     releaseHeld();
     copyPanel.dataset.menuHold = "";
@@ -217,6 +350,7 @@ function leave(panel: HTMLElement, place: Node | null, own: MotionPlace | undefi
       return;
     }
     insertCopy(copy, place?.isConnected ? place : document.body);
+    continueExit(copyPanel, exit);
     playExit(copy, copyPanel);
   });
 }
@@ -364,7 +498,10 @@ export function panelShownInGroup(group: Element): boolean {
 export function useMenuMotion(own?: () => MotionPlace | undefined): (element: HTMLElement) => void {
   let panel: HTMLElement | undefined;
   let place: Node | null = null;
+  let undoClosing: (() => void) | undefined;
+  let watch: MutationObserver | undefined;
   onCleanup(() => {
+    watch?.disconnect();
     if (panel) openInGroup.delete(panel);
     if (panel && motionAllowed(panel)) leave(panel, place, own?.());
   });
@@ -373,6 +510,21 @@ export function useMenuMotion(own?: () => MotionPlace | undefined): (element: HT
     claimedPanels.add(element);
     panel = element;
     if (!motionAllowed(element)) return;
+    // The exit starts when the panel closes (Kobalte drops data-expanded), not when it unmounts a task later.
+    if (typeof MutationObserver === "function") {
+      watch = new MutationObserver(() => {
+        if (!element.isConnected) return;
+        if (element.hasAttribute("data-expanded")) {
+          // Opened again before it unmounted: it shows again and plays its enter.
+          undoClosing?.();
+          undoClosing = undefined;
+          return;
+        }
+        if (undoClosing || "menuClosing" in element.dataset || !motionAllowed(element)) return;
+        undoClosing = startClosing(element, own?.());
+      });
+      watch.observe(element, { attributes: true, attributeFilter: ["data-expanded"] });
+    }
     const ownGroup = own?.()?.group;
     if (ownGroup) {
       trackPointer();

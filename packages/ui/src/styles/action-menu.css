@@ -43,7 +43,14 @@
   animation: ui-menu-in var(--ui-menu-duration) var(--ui-menu-ease) both;
 }
 
-[data-popper-positioner][inert] > :not([data-expanded], .ui-action-menu, .ui-motion-tooltip) {
+:is([data-popper-positioner][inert] > *, [data-popper-positioner] > [data-menu-closing]):not(
+  [data-expanded],
+  .ui-action-menu,
+  .ui-motion-tooltip,
+  [data-menu-hold],
+  [data-menu-swap-in],
+  [data-menu-swap-out]
+) {
   transition: none;
   animation: ui-menu-out var(--ui-menu-exit-duration) var(--ui-menu-exit-ease) both;
   pointer-events: none;
@@ -73,7 +80,14 @@
   --ui-popover-frost: 100%;
 }
 
-.ui-action-menu:not([data-expanded]) {
+/* One exit per close (menu-motion.tsx): the closed panel starts it ([data-menu-closing]) and its inert copy goes on
+   from the same point when the panel unmounts. A rule on every closed panel replayed the exit on the copy. */
+:is([data-popper-positioner][inert] > .ui-action-menu, .ui-action-menu[data-menu-closing]):not(
+  [data-expanded],
+  [data-menu-hold],
+  [data-menu-swap-in],
+  [data-menu-swap-out]
+) {
   animation: ui-menu-out var(--ui-menu-exit-duration) var(--ui-menu-exit-ease) both;
 }
 
@@ -253,7 +267,12 @@
   animation: ui-menu-in var(--ui-submenu-duration) var(--ui-submenu-ease) both;
 }
 
-.ui-motion-tooltip:not([data-expanded]) {
+:is([data-popper-positioner][inert] > .ui-motion-tooltip, .ui-motion-tooltip[data-menu-closing]):not(
+  [data-expanded],
+  [data-menu-hold],
+  [data-menu-swap-in],
+  [data-menu-swap-out]
+) {
   animation: ui-menu-out var(--ui-submenu-duration) var(--ui-submenu-ease) both;
 }
 
@@ -293,6 +312,12 @@
   opacity: 0;
 }
 
+/* A closed panel that Kobalte has not unmounted yet plays its exit (menu-motion.tsx); it takes no clicks. */
+[data-popper-positioner] > [data-menu-closing] {
+  /* biome-ignore lint/complexity/noImportantStyles: Kobalte sets pointer-events inline on the content. */
+  pointer-events: none !important;
+}
+
 .ui-action-menu[data-menu-swap-out],
 .ui-motion-tooltip[data-menu-swap-out],
 .ui-motion-tooltip[data-menu-swap-out] .ui-motion-tooltip-label {
@@ -318,9 +343,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ui-action-menu,
-  .ui-action-menu:not([data-expanded]),
+  :is([data-popper-positioner][inert] > .ui-action-menu, .ui-action-menu[data-menu-closing]),
   .ui-motion-tooltip,
-  .ui-motion-tooltip:not([data-expanded]) {
+  :is([data-popper-positioner][inert] > .ui-motion-tooltip, .ui-motion-tooltip[data-menu-closing]) {
     animation: none;
   }
 

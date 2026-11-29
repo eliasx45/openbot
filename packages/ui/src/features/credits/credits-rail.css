@@ -27,7 +27,13 @@
   animation: ui-menu-in var(--ui-submenu-duration) var(--ui-submenu-ease) both;
 }
 
-.credits-rail-card:not([data-expanded]) {
+/* One exit per close (menu-motion.tsx): the closed card starts it, its inert copy goes on from the same point. */
+:is([data-popper-positioner][inert] > .credits-rail-card, .credits-rail-card[data-menu-closing]):not(
+  [data-expanded],
+  [data-menu-hold],
+  [data-menu-swap-in],
+  [data-menu-swap-out]
+) {
   animation: ui-menu-out var(--ui-submenu-duration) var(--ui-submenu-ease) both;
 }
 
@@ -586,7 +592,7 @@
 @media (prefers-reduced-motion: reduce) {
   .credits-rail-star,
   .credits-rail-card,
-  .credits-rail-card:not([data-expanded]),
+  :is([data-popper-positioner][inert] > .credits-rail-card, .credits-rail-card[data-menu-closing]),
   .credits-rail-glow-haze,
   .credits-rail-buy :is(.credits-rail-glow-haze, .credits-rail-glow-ring)::before,
   .credits-rail-spin {

@@ -756,7 +756,7 @@ html.ui-textarea-resizing {
   animation: ui-select-content-in var(--motion-in-fast) var(--motion-ease-enter) both;
 }
 
-[data-popper-positioner][inert] > .ui-select-content:not([data-expanded]) {
+:is([data-popper-positioner][inert] > .ui-select-content, .ui-select-content[data-menu-closing]):not([data-expanded]) {
   animation: ui-select-content-out var(--motion-out-fast) var(--motion-ease-exit) both;
 }
 

@@ -46,13 +46,8 @@
   animation: ui-menu-in var(--ui-menu-duration) var(--ui-menu-ease) both;
 }
 
-.context-meter-popover:not([data-expanded]) {
-  animation: ui-menu-out var(--ui-menu-duration) var(--ui-menu-ease) both;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .context-meter-popover,
-  .context-meter-popover:not([data-expanded]) {
+  .context-meter-popover {
     animation: none;
   }
 }

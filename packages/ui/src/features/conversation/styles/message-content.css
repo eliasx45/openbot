@@ -1524,10 +1524,6 @@
   animation: ui-menu-in var(--ui-menu-duration) var(--ui-menu-ease) both;
 }
 
-.message-file-peek:not([data-expanded]) {
-  animation: ui-menu-out var(--ui-menu-duration) var(--ui-menu-ease) both;
-}
-
 .message-file-peek-page {
   display: block;
   width: 100%;
@@ -1553,8 +1549,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .message-file-peek,
-  .message-file-peek:not([data-expanded]) {
+  .message-file-peek {
     animation: none;
   }
 }
