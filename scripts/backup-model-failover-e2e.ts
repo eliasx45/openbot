@@ -1855,31 +1855,26 @@ try {
     return { failedModels, workedModels };
   });
 
-  await check("a refused sign-in moves to the backup and tells the user", async () => {
+  // Fork #81: a sign-in error is not a usage limit, so it does not move the agent (upstream moves a refused
+  // sign-in to the backup model). The turn fails on its own model with the reason, as with no backup listed.
+  await check("a refused sign-in does not move the agent to its backup model and shows why", async () => {
     await restart();
     const agent = await withBackup("Refuser");
     failing([]);
     const since = events.length;
     const before = turns().length;
     const outcome = await send(agent.id, "refused-key work");
-    assert.equal(outcome.status, "completed", `The message completes: ${outcome.error}`);
+    assert.equal(outcome.status, "failed", "The message fails on its own model.");
     const models = turns()
       .slice(before)
       .map((turn) => turn.model);
-    assert.deepEqual(models, [PRIMARY, BACKUP], "The refused model fails once, then the backup answers.");
-    assert.equal(agentOf(agent.id).model, BACKUP, "The refused sign-in moved the agent to its backup.");
+    assert.deepEqual(models, [PRIMARY], "No backup model runs the message.");
+    assert.equal(agentOf(agent.id).model, PRIMARY, "The agent stays on its own model.");
+    assert.equal(agentOf(agent.id).usageLimitReturn ?? null, null, "Nothing to go back to.");
     const shown = errorsFor(agent.id, since).map((event) => (event.type === "error" ? event.message : ""));
-    assert.equal(shown.length, 1, "The user sees why the agent left its model.");
+    assert.equal(shown.length, 1, "The user sees why the message failed.");
     assert.ok(shown[0], "The shown reason has text.");
-
-    const next = turns().length;
-    const again = await send(agent.id, "refused-key again");
-    assert.equal(again.status, "completed", `The next message completes: ${again.error}`);
-    const nextModels = turns()
-      .slice(next)
-      .map((turn) => turn.model);
-    assert.deepEqual(nextModels, [BACKUP], "The next message does not try the refused sign-in again.");
-    return { models, shown, nextModels };
+    return { status: outcome.status, models, shown };
   });
 
   report.passed = true;
