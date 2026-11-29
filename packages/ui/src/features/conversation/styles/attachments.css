@@ -474,6 +474,41 @@
   align-items: center;
 }
 
+/*
+ * Fork (composer spacing): a file card has one column for each of its buttons. Open in Finder
+ * (FEATURES.md entry 140) added a button the grid had no column for, so it wrapped onto a row of its own
+ * under the card. With four actions the card is a little wider, so the file name keeps some room.
+ */
+.message-attachment:has(> button:nth-of-type(4)) {
+  grid-template-columns: minmax(0, 1fr) repeat(3, 40px);
+}
+
+.message-attachment:has(> button:nth-of-type(5)) {
+  grid-template-columns: minmax(0, 1fr) repeat(4, 40px);
+}
+
+.message-attachment:has(> button:nth-of-type(6)) {
+  grid-template-columns: minmax(0, 1fr) repeat(5, 40px);
+}
+
+.message-attachment[data-media]:has(> button:nth-of-type(4)) {
+  grid-template-columns: minmax(0, 1fr) repeat(3, var(--openbot-control-sm));
+}
+
+.message-attachment[data-media]:has(> button:nth-of-type(5)) {
+  grid-template-columns: minmax(0, 1fr) repeat(4, var(--openbot-control-sm));
+}
+
+.message-attachment[data-media]:has(> button:nth-of-type(6)) {
+  grid-template-columns: minmax(0, 1fr) repeat(5, var(--openbot-control-sm));
+}
+
+:is(.message-attachments, .message-attachments-group):has(
+  .message-attachment:not([data-media]) > button:nth-of-type(5)
+) {
+  width: min(100%, 320px);
+}
+
 .attachment-video-caption .attachment-quote-button {
   width: var(--openbot-control-sm);
   height: var(--openbot-control-sm);
