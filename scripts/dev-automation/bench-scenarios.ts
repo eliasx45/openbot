@@ -34,7 +34,7 @@ export interface Scenario {
   act: (context: ScenarioContext) => Promise<void>;
   settleMs?: number;
   snapshots?: boolean;
-  prepare?: (directory: string) => Promise<Record<string, string>>;
+  prepare?: ((directory: string) => Promise<Record<string, string>>) | undefined;
 }
 
 type BenchProvider = "claude" | "opencode" | "grok" | "codex";

@@ -65,6 +65,7 @@ function setup(closed: ReadonlySet<string>) {
     readTask: () => {
       throw new Error("No task in this test.");
     },
+    listTaskReads: () => [],
   };
   const service = new PushNotificationService({
     agents,

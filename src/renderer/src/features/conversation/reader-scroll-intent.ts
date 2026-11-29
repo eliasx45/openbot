@@ -46,6 +46,10 @@ export function createReaderScrollIntent(clock: ReaderScrollIntentClock) {
       const age = clock.now() - last.at;
       return age < READER_INPUT_WINDOW_MS || last.framesLeft > 0 ? { up: last.up, age } : null;
     },
+    /** When the last input came, on the clock's time; for upstream's answer-start check. */
+    at(): number | undefined {
+      return last?.at;
+    },
     /** Milliseconds since the last input, for the scroll log. */
     age(): number | undefined {
       return last ? Math.round(clock.now() - last.at) : undefined;

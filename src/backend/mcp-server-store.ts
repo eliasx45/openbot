@@ -91,7 +91,7 @@ export class McpServerStore {
       throw new McpServerError(sourceText("error.backend.mcpServerFromClaudeCode"));
     const normalized = normalizeMcpConfig(config);
     const errors = mcpConfigErrors(normalized);
-    const firstError = errors.name ?? errors.command ?? errors.url;
+    const firstError = errors.name ?? errors.command ?? errors.url ?? errors.headers;
     if (firstError) throw new McpServerError(firstError);
     if (!isMcpServerConfig(normalized)) throw new McpServerError(sourceText("error.backend.mcpServerInvalid"));
 

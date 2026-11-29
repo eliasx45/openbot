@@ -9,9 +9,10 @@ import { MIGRATIONS } from "./migrations/registry";
 
 const BASELINE_SCHEMA_VERSION = 8;
 
+// Upstream's migration 70 (v0.81) adds `thread_activities_sequence` on the same columns as the fork's
+// `thread_activities_thread`, so the fork's copy is dropped: two equal indexes only slow every activity write.
 const FORK_THREAD_CHILD_INDEX_SQL = `
-  CREATE INDEX IF NOT EXISTS thread_activities_thread
-    ON projection_thread_activities(thread_id, last_event_sequence);
+  DROP INDEX IF EXISTS thread_activities_thread;
   CREATE INDEX IF NOT EXISTS turns_thread ON projection_turns(thread_id);
   CREATE INDEX IF NOT EXISTS turns_provider_session ON projection_turns(provider_session_id)
     WHERE provider_session_id IS NOT NULL;
@@ -19,7 +20,6 @@ const FORK_THREAD_CHILD_INDEX_SQL = `
 `;
 
 export const FORK_SCHEMA_INDEX_NAMES: ReadonlySet<string> = new Set([
-  "thread_activities_thread",
   "turns_thread",
   "turns_provider_session",
   "turns_running",

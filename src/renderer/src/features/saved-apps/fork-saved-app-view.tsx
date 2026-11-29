@@ -125,6 +125,9 @@ export function SavedAppView(props: SavedAppViewProps) {
           src={src()}
           title={props.app.name}
           fill
+          // Fork (docs/fork/FEATURES.md #123): an app the user saved and opened runs its page; upstream's
+          // click-to-run for remote chat content (#18012) is for pages in a chat.
+          remoteContent
           onOpenLink={openLink}
           onState={pageStateHost(() => ({ appId: appId() }))}
           onData={pageDataHost(() => ({ appId: appId() }))}

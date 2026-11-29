@@ -1,3 +1,4 @@
+import { CHAT_HTML_PREVIEW_POLICY } from "./chat-preview";
 import {
   isPageStateKey,
   type PageDataOperation,
@@ -36,6 +37,7 @@ export const CHAT_VISUAL_PAGE_DATA = "openbot/page-data";
 export const CHAT_VISUAL_DATA_UNAVAILABLE = "Live data is not available here.";
 export const CHAT_VISUAL_DATA_UNDECLARED = "This page did not ask for data.";
 export const CHAT_VISUAL_DATA_TOO_MANY = "Too many data calls from this page. Wait a moment.";
+export const CHAT_VISUAL_FOCUSED = "openbot/notifications/focused";
 
 export type ChatVisualDisplayMode = "inline" | "fullscreen";
 const DISPLAY_MODES: readonly ChatVisualDisplayMode[] = ["inline", "fullscreen"];
@@ -218,6 +220,7 @@ export type ChatVisualMessage =
   | { type: "open-image"; src: string; name: string }
   | { type: "key"; key: ChatVisualKey }
   | { type: "selection"; text: string; rect: ChatVisualRect }
+  | { type: "focused" }
   | { type: "state"; id: number | string; request: PageStateOperation } // Fork (docs/fork/FEATURES.md #123)
   | { type: "data"; id: number | string; request: PageDataOperation }; // Fork (docs/fork/FEATURES.md #123)
 
@@ -322,6 +325,8 @@ export function parseChatVisualMessage(data: unknown): ChatVisualMessage | null 
       if (!metaKey && !ctrlKey && key !== "Escape") return null;
       return { type: "key", key: { key, code, metaKey, ctrlKey, shiftKey, altKey } };
     }
+    case CHAT_VISUAL_FOCUSED:
+      return { type: "focused" };
     case CHAT_VISUAL_SELECTION_CHANGED: {
       const { text, top, left, bottom, right } = params;
       if (!isBoundedString(text, CHAT_VISUAL_CONTEXT_LIMIT)) return null;
@@ -443,6 +448,7 @@ const report=()=>{const height=Math.ceil(root.getBoundingClientRect().height);if
 new ResizeObserver(report).observe(root);
 addEventListener("DOMContentLoaded",report);
 addEventListener("load",report);
+addEventListener("focus",(event)=>{if(event.isTrusted)send({method:"${CHAT_VISUAL_FOCUSED}",params:{}});});
 const fields=new Set(["INPUT","TEXTAREA","SELECT"]);
 addEventListener("keydown",(event)=>{
 if(!event.isTrusted||event.isComposing)return;
@@ -467,6 +473,11 @@ const src=image.currentSrc||image.src;
 if(!event.defaultPrevented&&src)send({method:"${CHAT_VISUAL_OPEN_IMAGE}",params:{src,name:image.alt||image.title||""}});
 });
 });
+const jump=(fragment)=>{
+const target=document.getElementById(decodeURIComponent(fragment.slice(1)));
+if(target)target.scrollIntoView();
+else if(fragment.length>1)location.replace(location.href.split("#")[0]+fragment);
+};
 document.addEventListener("click",(event)=>{
 if(event.button!==0||!(event.target instanceof Element))return;
 const link=event.target.closest("a[href],area[href]");
@@ -474,8 +485,7 @@ if(!link)return;
 const href=link.getAttribute("href")||"";
 if(href.startsWith("#")){
 event.preventDefault();
-const target=document.getElementById(decodeURIComponent(href.slice(1)));
-if(target)target.scrollIntoView();
+jump(href);
 return;
 }
 if(!event.isTrusted)return;
@@ -483,8 +493,7 @@ let url;
 try{url=new URL(link.getAttribute("href"),document.baseURI);}catch{return;}
 if(url.hash&&url.href.split("#")[0]===location.href.split("#")[0]){
 event.preventDefault();
-const target=document.getElementById(decodeURIComponent(url.hash.slice(1)));
-if(target)target.scrollIntoView();
+jump(url.hash);
 return;
 }
 if(url.protocol!=="http:"&&url.protocol!=="https:")return;
@@ -572,4 +581,28 @@ export function chatVisualDocument(html: string, options: ChatVisualDocumentOpti
     }
   }
   return `<!doctype html><html><head>${head}</head><body>${html}</body></html>`;
+}
+
+export const CHAT_VISUAL_STATIC_SANDBOX = "";
+
+export const CHAT_VISUAL_STATIC_PARAMETER = "static";
+
+export const CHAT_VISUAL_STATIC_APPEARANCE_PARAMETER = "appearance";
+
+export function chatVisualStaticFrameUrl(src: string, appearance: ChatVisualAppearance): string {
+  const base = src.split("#", 1)[0] ?? src;
+  return `${base}${base.includes("?") ? "&" : "?"}${CHAT_VISUAL_STATIC_PARAMETER}=1&${CHAT_VISUAL_STATIC_APPEARANCE_PARAMETER}=${appearance}`;
+}
+
+const RESOURCE_HINT =
+  /<link\b[^>]*\brel\s*=\s*["']?[^"'>]*\b(?:dns-prefetch|preconnect|prefetch|prerender|preload|modulepreload)\b[^>]*>/giu;
+
+export const CHAT_VISUAL_NO_DNS_PREFETCH = '<meta http-equiv="x-dns-prefetch-control" content="off">';
+
+export function withoutResourceHints(html: string): string {
+  return html.replace(RESOURCE_HINT, "");
+}
+
+export function chatVisualStaticDocument(html: string, options: ChatVisualDocumentOptions = {}): string {
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${CHAT_HTML_PREVIEW_POLICY}">${CHAT_VISUAL_NO_DNS_PREFETCH}${chatVisualDocument(withoutResourceHints(html), { ...options, bootstrap: false })}`;
 }

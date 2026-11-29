@@ -53,7 +53,7 @@ function release(shown: ShownBackdrop | null): void {
   if (shown.video !== undefined) URL.revokeObjectURL(shown.video);
 }
 
-export function WindowBackdrop(props: { pages?: "desktop" | "srcdoc" }) {
+export function WindowBackdrop(props: { pages?: "desktop" | "srcdoc"; remoteContent?: boolean | undefined }) {
   const choice = useChatBackdrop();
   const scene = () => {
     const current = choice();
@@ -287,7 +287,12 @@ export function WindowBackdrop(props: { pages?: "desktop" | "srcdoc" }) {
           {layer.scene !== null ? (
             <ChatBackdrop scene={layer.scene} onReady={() => reveal(layer.id)} />
           ) : layer.custom !== null ? (
-            <CustomBackdrop source={layer.custom.source} title={layer.custom.name} onReady={() => reveal(layer.id)} />
+            <CustomBackdrop
+              source={layer.custom.source}
+              title={layer.custom.name}
+              remoteContent={props.remoteContent}
+              onReady={() => reveal(layer.id)}
+            />
           ) : null}
         </div>
       )}

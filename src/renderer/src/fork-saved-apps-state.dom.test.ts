@@ -52,7 +52,9 @@ function savedApp() {
 
 /** Shows the page in ChatVisual, runs its bootstrap in the frame, and joins the two windows as a browser does. */
 async function showPage(onState?: (request: PageStateOperation) => Promise<PageStateReply>): Promise<PageState> {
-  render(() => ChatVisual({ html: "<p>count</p>", title: "Counter", onOpenLink: vi.fn(), onState }));
+  render(() =>
+    ChatVisual({ html: "<p>count</p>", title: "Counter", onOpenLink: vi.fn(), onState, remoteContent: true }),
+  );
   const frame = screen.getByTitle<HTMLIFrameElement>("Counter");
   await waitFor(() => expect(frame.getAttribute("srcdoc")).toContain("openbot-visual-bootstrap"));
   const page = frame.contentWindow;

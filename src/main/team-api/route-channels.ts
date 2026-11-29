@@ -12,9 +12,12 @@ import {
   type ChannelTaskWait,
   canAdministerServer,
   channelAccessRank,
+  channelPageTasks,
   isReleasedRoutineSchedule,
   parseChannelCommand,
   parseChannelRead,
+  settingLinkEvent,
+  type TeamRole,
 } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import {
@@ -23,9 +26,11 @@ import {
 } from "@openbot/contracts/team-protocol/channel-picture-v1";
 import { CHANNEL_ROUTES, channelRequest, isChannelSettingsRoute } from "@openbot/contracts/team-protocol/channels-v1";
 import {
+  CHANNEL_PAGE_TASKS_CAPABILITY,
   CHANNEL_SEEN_SUBTASKS_CAPABILITY,
   CHANNEL_TASK_WAITS_CAPABILITY,
 } from "@openbot/contracts/team-protocol/current";
+import { SETTING_LINK_MARKERS_CAPABILITY } from "@openbot/contracts/team-protocol/setting-link-markers-v1";
 import { sourceText } from "@openbot/i18n/source";
 import type { ChannelService } from "../../backend/channel-service";
 import { runCauseEffect } from "../../backend/effect-boundary";
@@ -67,6 +72,13 @@ export type ChannelSettingsAgents = Pick<
   | "listChannelRoutineRuns"
 >;
 
+const DEFAULT_CHANNEL_PAGE_LIMIT = 100;
+const REMOTE_INITIAL_CHANNEL_PAGE_LIMIT = 24;
+
+function firstChannelPageLimit(messagesAfterRead: number): number {
+  return Math.min(DEFAULT_CHANNEL_PAGE_LIMIT, Math.max(REMOTE_INITIAL_CHANNEL_PAGE_LIMIT, messagesAfterRead + 1));
+}
+
 export async function routeChannels(
   context: TeamApiRequestContext,
   channels: ChannelService | undefined,
@@ -86,6 +98,8 @@ export async function routeChannels(
   if (!list && !read && !command && !remove && !settings && !image) return "unmatched";
   if (!channels || !capabilities.has(CHANNEL_CHATS_CAPABILITY))
     throw new HttpError(400, sourceText("error.team.channelsUnsupported"));
+  // Fork (docs/fork/FEATURES.md #107): a member reaches a channel through its channel level, not its agents.
+  const channelHiddenAgentIds: ReadonlySet<string> = canAdministerServer(member.role) ? new Set() : hiddenAgentIds;
   if (image) return routeChannelImage(context, channels);
   if (list)
     return json(
@@ -98,54 +112,16 @@ export async function routeChannels(
   if (read) {
     const input = parseChannelRead(channelRequest(url.pathname, await readJson(request)));
     requireVisibleChannel(context, channels, input.channelId);
-    const seenSubtasks = capabilities.has(CHANNEL_SEEN_SUBTASKS_CAPABILITY);
-    const taskWaits = capabilities.has(CHANNEL_TASK_WAITS_CAPABILITY) && input.beforeSequence === undefined;
-    const newest = channels.store.pageWithoutExtent(input.channelId, input.beforeSequence, 100);
-    const tasks =
-      seenSubtasks && input.beforeSequence === undefined
-        ? channels.store.withSeenDependencies(input.channelId, newest.tasks)
-        : newest.tasks;
-    const waits = taskWaits
-      ? visibleWaits(context, channels.taskWaits(input.channelId, newest.tasks), hiddenAgentIds)
-      : [];
-    const withWaits = <Page extends { tasks: ChannelTask[] }>(value: Page): Page & { waits?: ChannelTaskWait[] } => {
-      const kept = waits.filter((wait) => value.tasks.some((task) => task.id === wait.taskId));
-      return kept.length ? { ...value, waits: kept } : value;
-    };
-    for (let limit = 100; ; limit = Math.floor(limit / 2)) {
-      const messages = newest.messages.slice(-limit);
-      const hasOlder = newest.olderCursor !== null || newest.messages.length > limit;
-      const olderCursor = hasOlder ? (messages[0]?.sequence ?? null) : null;
-      const base = {
-        ...newest,
-        tasks,
-        olderCursor,
-        channel: peerChannel(newest.channel),
-        messages: messages.filter((item) => !hiddenAuthor(item, hiddenAgentIds)),
-      };
-      let extent: { olderCount: number; oldestAt?: string } | undefined;
-      const sized = <Page extends typeof base>(value: Page) => {
-        if (olderCursor !== null) extent ??= channels.store.olderExtent(input.channelId, olderCursor);
-        const page = extent ? { ...value, ...extent } : value;
-        return { body: page, bytes: Buffer.byteLength(JSON.stringify(page)) };
-      };
-      let body = withWaits(base);
-      let bytes = Buffer.byteLength(JSON.stringify(body));
-      if (bytes <= WEBRTC_FRAME_BODY_BUDGET) ({ body, bytes } = sized(body));
-      if (bytes > WEBRTC_FRAME_BODY_BUDGET) {
-        body = withWaits({ ...base, tasks: pageTasks(base.tasks, base.messages) });
-        bytes = Buffer.byteLength(JSON.stringify(body));
-        if (bytes <= WEBRTC_FRAME_BODY_BUDGET || limit === 1) ({ body, bytes } = sized(body));
-      }
-      if (bytes <= WEBRTC_FRAME_BODY_BUDGET) return json(200, body);
-      if (limit === 1) {
-        const cut = messageTextCut(
-          body.messages.map((item) => item.message),
-          bytes - WEBRTC_FRAME_BODY_BUDGET,
-        );
-        return json(200, { ...body, messages: body.messages.map((item) => ({ ...item, message: cut(item.message) })) });
-      }
-    }
+    return json(
+      200,
+      channelReadPage(channels, input.channelId, input.beforeSequence, {
+        capabilities,
+        hiddenAgentIds,
+        channelHiddenAgentIds,
+        seesChannel: (id) => context.channelLevel(id) !== "none",
+        memberId: member.id,
+      }),
+    );
   }
   if (remove) {
     if (!capabilities.has(CHANNEL_DELETE_CAPABILITY))
@@ -179,15 +155,100 @@ export async function routeChannels(
   );
 }
 
+export function channelReadPage(
+  channels: Pick<ChannelService, "store" | "taskWaits">,
+  channelId: string,
+  beforeSequence: number | undefined,
+  viewer: {
+    capabilities: ReadonlySet<string>;
+    hiddenAgentIds: ReadonlySet<string>;
+    channelHiddenAgentIds: ReadonlySet<string>;
+    /** Fork (docs/fork/FEATURES.md #107): the request's channel levels decide which waits a member sees. */
+    seesChannel?: (channelId: string) => boolean;
+    memberId?: string;
+  },
+) {
+  const { capabilities, hiddenAgentIds, channelHiddenAgentIds, memberId } = viewer;
+  const sees =
+    viewer.seesChannel ?? ((id: string) => seesChannel(channels.store.get(id).members, channelHiddenAgentIds));
+  const seenSubtasks = capabilities.has(CHANNEL_SEEN_SUBTASKS_CAPABILITY);
+  const taskWaits = capabilities.has(CHANNEL_TASK_WAITS_CAPABILITY) && beforeSequence === undefined;
+  const settingLinks = capabilities.has(SETTING_LINK_MARKERS_CAPABILITY);
+  const pageTasksOnly = capabilities.has(CHANNEL_PAGE_TASKS_CAPABILITY);
+  const initialLimit =
+    beforeSequence === undefined && memberId !== undefined
+      ? firstChannelPageLimit(channels.store.messagesAfterRead(channelId, memberId, DEFAULT_CHANNEL_PAGE_LIMIT))
+      : DEFAULT_CHANNEL_PAGE_LIMIT;
+  const newest = channels.store.pageWithoutExtent(channelId, beforeSequence, initialLimit);
+  const tasks =
+    seenSubtasks && beforeSequence === undefined
+      ? channels.store.withSeenDependencies(channelId, newest.tasks)
+      : newest.tasks;
+  const waits = taskWaits ? visibleWaits(sees, channels.taskWaits(channelId, newest.tasks), hiddenAgentIds) : [];
+  const withWaits = <Page extends { tasks: ChannelTask[] }>(value: Page): Page & { waits?: ChannelTaskWait[] } => {
+    const kept = waits.filter((wait) => value.tasks.some((task) => task.id === wait.taskId));
+    return kept.length ? { ...value, waits: kept } : value;
+  };
+  for (let limit = initialLimit; ; limit = Math.floor(limit / 2)) {
+    const messages = newest.messages.slice(-limit);
+    const hasOlder = newest.olderCursor !== null || newest.messages.length > limit;
+    const olderCursor = hasOlder ? (messages[0]?.sequence ?? null) : null;
+    const shown = messages.filter((item) => shownChannelMessage(item, hiddenAgentIds, settingLinks));
+    const base = {
+      ...newest,
+      tasks: pageTasksOnly ? channelPageTasks(tasks, shown) : tasks,
+      olderCursor,
+      channel: peerChannel(newest.channel),
+      messages: shown,
+    };
+    let extent: { olderCount: number; oldestAt?: string } | undefined;
+    const sized = <Page extends typeof base>(value: Page) => {
+      if (olderCursor !== null) extent ??= channels.store.olderExtent(channelId, olderCursor);
+      const page = extent ? { ...value, ...extent } : value;
+      return { body: page, bytes: Buffer.byteLength(JSON.stringify(page)) };
+    };
+    let body = withWaits(base);
+    let bytes = Buffer.byteLength(JSON.stringify(body));
+    if (bytes <= WEBRTC_FRAME_BODY_BUDGET) ({ body, bytes } = sized(body));
+    if (bytes > WEBRTC_FRAME_BODY_BUDGET) {
+      body = withWaits({ ...base, tasks: channelPageTasks(base.tasks, base.messages) });
+      bytes = Buffer.byteLength(JSON.stringify(body));
+      if (bytes <= WEBRTC_FRAME_BODY_BUDGET || limit === 1) ({ body, bytes } = sized(body));
+    }
+    if (bytes <= WEBRTC_FRAME_BODY_BUDGET) return body;
+    if (limit === 1) {
+      const cut = messageTextCut(
+        body.messages.map((item) => item.message),
+        bytes - WEBRTC_FRAME_BODY_BUDGET,
+      );
+      return { ...body, messages: body.messages.map((item) => ({ ...item, message: cut(item.message) })) };
+    }
+  }
+}
+
+export function visiblePeerChannels(
+  channels: Pick<ChannelService, "store">,
+  member: { id: string; role: TeamRole | null },
+  hiddenAgentIds: ReadonlySet<string>,
+) {
+  const channelHiddenAgentIds: ReadonlySet<string> = canAdministerServer(member.role) ? new Set() : hiddenAgentIds;
+  return channels.store
+    .list(member.id)
+    .filter((channel) => seesChannel(channel.members, channelHiddenAgentIds))
+    .map(peerChannel);
+}
+
+export function seesChannel(members: readonly { agentId: string }[], hiddenAgentIds: ReadonlySet<string>): boolean {
+  return members.length === 0 || members.some((item) => !hiddenAgentIds.has(item.agentId));
+}
+
 function visibleWaits(
-  context: Pick<TeamApiRequestContext, "channelLevel">,
+  seesChannel: (channelId: string) => boolean,
   waits: readonly ChannelTaskWait[],
   hiddenAgentIds: ReadonlySet<string>,
 ): ChannelTaskWait[] {
   return waits.filter(
-    (wait) =>
-      !hiddenAgentIds.has(wait.agentId) &&
-      (wait.reason !== "agent-busy" || context.channelLevel(wait.channelId) !== "none"),
+    (wait) => !hiddenAgentIds.has(wait.agentId) && (wait.reason !== "agent-busy" || seesChannel(wait.channelId)),
   );
 }
 
@@ -210,16 +271,25 @@ export function requireChannelAdmin(context: Pick<TeamApiRequestContext, "member
     throw new HttpError(403, sourceText("error.team.channelSettingsAdminOnly"));
 }
 
-function pageTasks(tasks: readonly ChannelTask[], messages: readonly ChannelMessage[]): ChannelTask[] {
-  const openRuns = new Set(
-    tasks.flatMap((task) => (task.state === "completed" || task.state === "cancelled" ? [] : [task.rootTaskId])),
-  );
-  const shown = new Set(messages.map((item) => item.taskId));
-  return tasks.filter((task) => openRuns.has(task.rootTaskId) || shown.has(task.id));
+export function channelVisible(
+  channels: Pick<ChannelService, "store">,
+  channelId: string,
+  hiddenAgentIds: ReadonlySet<string>,
+): boolean {
+  if (hiddenAgentIds.size === 0 || !channels.store.exists(channelId)) return true;
+  return seesChannel(channels.store.get(channelId).members, hiddenAgentIds);
 }
 
 function hiddenAuthor(message: ChannelMessage, hiddenAgentIds: ReadonlySet<string>): boolean {
   return message.author.kind === "agent" && hiddenAgentIds.has(message.author.id);
+}
+
+export function shownChannelMessage(
+  item: ChannelMessage,
+  hiddenAgentIds: ReadonlySet<string>,
+  settingLinks: boolean,
+): boolean {
+  return !hiddenAuthor(item, hiddenAgentIds) && (settingLinks || settingLinkEvent(item.message) === null);
 }
 
 function keepHiddenMembers(
@@ -245,7 +315,7 @@ function peerInstructions(text: string): string {
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
-function peerChannel<T extends { instructions: string }>(channel: T): T {
+export function peerChannel<T extends { instructions: string }>(channel: T): T {
   const instructions = peerInstructions(channel.instructions);
   return instructions === channel.instructions ? channel : { ...channel, instructions };
 }

@@ -107,6 +107,7 @@ describe("WhatsApp watch placement: guard on the real messaging threads", () => 
       interrupt: () => Effect.void,
       forgetThread: () => Effect.void,
       ownChat: (threadId) => threadId === mainThreadId || sideThreads.has(threadId),
+      appendSystemMessage: () => {},
       contextSession: () => null,
       progressUpdates: () => null,
       placement: {

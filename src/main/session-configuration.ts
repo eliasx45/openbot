@@ -8,7 +8,13 @@ import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import type { MailboxStore } from "../backend/mailbox-store";
 import { applicationContentType } from "./application-content-type";
-import { attachmentCorsHeaders, attachmentDocumentHeaders, chatVisualResponse } from "./chat-visual-protocol";
+import type { AttachmentPreviews } from "./attachment-previews";
+import {
+  attachmentCorsHeaders,
+  attachmentDocumentHeaders,
+  chatVisualResponse,
+  staticChatVisualOptions,
+} from "./chat-visual-protocol";
 import { inlineContentDisposition } from "./content-disposition";
 import { buildContentSecurityPolicy, readSelfHostedSignalOrigin } from "./content-security-policy";
 import { filePreviewPages } from "./file-preview-pages";
@@ -64,6 +70,7 @@ export interface AttachmentProtocolDependencies {
   remoteServers: RemoteServerManager;
   /** Fork (docs/fork/FEATURES.md #123): openbot-visual://app/<id>?rev=N serves a saved app's page. */
   savedApps: SavedApps;
+  attachmentPreviews: AttachmentPreviews;
 }
 
 function asksForPreview(url: URL): boolean {
@@ -79,6 +86,7 @@ export function configureAttachmentProtocol({
   agents,
   remoteServers,
   savedApps,
+  attachmentPreviews,
 }: AttachmentProtocolDependencies): void {
   const logger = createOpenBotLogger("attachment-protocol");
   session.defaultSession.protocol.handle("openbot-attachment", async (request) => {
@@ -86,15 +94,20 @@ export function configureAttachmentProtocol({
       const url = new URL(request.url);
       const id = url.pathname.split("/").filter(Boolean).at(-1);
       const attachment = id ? await runCauseEffect(mailbox.resolveAttachment(id)) : null;
-      if (!attachment) return new Response("Not found", { status: 404 });
+      if (!id || !attachment) return new Response("Not found", { status: 404 });
+      const copy =
+        asksForPreview(url) && attachment.mimeType.startsWith("image/")
+          ? await runCauseEffect(attachmentPreviews.file(id, { path: attachment.path, mimeType: attachment.mimeType }))
+          : null;
+      const shown = copy ?? attachment;
       return await runCauseEffect(
         fileResponse(
-          attachment.path,
+          shown.path,
           {
-            "Content-Type": attachment.mimeType,
+            "Content-Type": shown.mimeType,
             "Cache-Control": "no-store",
             ...attachmentCorsHeaders(request.headers.get("Origin")),
-            ...attachmentDocumentHeaders(attachment.mimeType),
+            ...attachmentDocumentHeaders(shown.mimeType),
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": inlineContentDisposition(attachment.name),
           },
@@ -155,7 +168,7 @@ export function configureAttachmentProtocol({
       if (!attachment || !isChatVisualMimeType(attachment.mimeType)) return new Response("Not found", { status: 404 });
       if ((await stat(attachment.path)).size > CHAT_VISUAL_PAGE_LIMIT)
         return new Response("Not found", { status: 404 });
-      return chatVisualResponse(await readFile(attachment.path));
+      return chatVisualResponse(await readFile(attachment.path), {}, staticChatVisualOptions(url));
     } catch {
       return new Response("Not found", { status: 404 });
     }
@@ -168,7 +181,7 @@ export function configureAttachmentProtocol({
       if (!serverId || !attachmentId) return new Response("Not found", { status: 404 });
       const attachment = await runCauseEffect(remoteServers.downloadAttachment(attachmentId, serverId));
       if (!isChatVisualMimeType(attachment.mimeType)) return new Response("Not found", { status: 404 });
-      return chatVisualResponse(attachment.bytes);
+      return chatVisualResponse(attachment.bytes, {}, staticChatVisualOptions(url));
     } catch (error) {
       logger.warn("A remote visual reply could not be shown.", { cause: toLogValue(error) });
       return new Response("Not found", { status: 404 });

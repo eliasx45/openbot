@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 async function showPage(onData?: (request: PageDataOperation) => Promise<PageStateReply>): Promise<PageData> {
-  render(() => ChatVisual({ html: "<p>tasks</p>", title: "Tasks", onOpenLink: vi.fn(), onData }));
+  render(() => ChatVisual({ html: "<p>tasks</p>", title: "Tasks", onOpenLink: vi.fn(), onData, remoteContent: true }));
   const frame = screen.getByTitle<HTMLIFrameElement>("Tasks");
   await waitFor(() => expect(frame.getAttribute("srcdoc")).toContain("openbot-visual-bootstrap"));
   const page = frame.contentWindow;

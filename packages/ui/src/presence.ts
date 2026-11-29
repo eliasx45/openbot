@@ -17,7 +17,7 @@ export type PresencePhase = "open" | "closed";
 
 export interface PresenceOptions {
   /** Without the Web Animations API (tests), how long the exit is given before unmounting. */
-  exitTimeoutMs?: number;
+  exitTimeoutMs?: number | undefined;
 }
 
 export interface PresenceControl<T> {

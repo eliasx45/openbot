@@ -829,6 +829,22 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return true;
   }
 
+  function targetShown(target: ConversationTarget): boolean {
+    const activeTarget = deps.currentTarget();
+    return activeTarget?.agentId === target.agentId && activeTarget.serverId === target.serverId;
+  }
+
+  function sendWaits(target: ConversationTarget): boolean {
+    return (
+      targetShown(target) &&
+      !deps.props.channel &&
+      !hostSteers() &&
+      (Boolean(deps.props.activeTurnId) ||
+        deps.orderedQueuedDeliveries().length > 0 ||
+        deps.pendingSends.list(target).some((send) => send.state !== "failed"))
+    );
+  }
+
   function queueSend(
     target: ConversationTarget,
     draft: ComposerDraft,
@@ -837,10 +853,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     steer = false,
     queue = false,
   ): void {
-    const onScreen = () => {
-      const activeTarget = deps.currentTarget();
-      return activeTarget?.agentId === target.agentId && activeTarget.serverId === target.serverId;
-    };
+    const onScreen = () => targetShown(target);
     if (onScreen()) deps.followSentMessage();
     const agentSteersForTarget =
       (deps.props.agent?.id === target.agentId
@@ -882,12 +895,12 @@ export function createComposerActions(deps: ComposerActionsDeps) {
         pending.voiceRecordingDraftId ?? undefined,
         queue,
       );
-      if ("error" in result) {
-        playActionSound("error");
-        voice?.onFailed();
-      } else {
+      if ("messageId" in result) {
         dictatedSent?.(result.messageId);
         if (steer && onScreen()) steerQueued?.(result.messageId);
+      } else {
+        playActionSound("error");
+        voice?.onFailed();
       }
       return result;
     });
@@ -1036,6 +1049,11 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return true;
   }
 
+  function sendCardReplyNow(body: string, target = deps.currentTarget()): boolean {
+    if (!target || !targetShown(target) || sendWaits(target)) return false;
+    return sendCardMessage(body, target);
+  }
+
   async function sendCardFile(body: string, file: File): Promise<boolean> {
     const target = deps.currentTarget();
     if (!target || deps.submitting() || !deps.agentReady()) return false;
@@ -1072,6 +1090,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     removeSelectionNote,
     editSelectionNote,
     sendCardMessage,
+    sendCardReplyNow,
     sendCardFile,
     retryPendingSend,
     editPendingSend,

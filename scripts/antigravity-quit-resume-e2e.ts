@@ -221,7 +221,7 @@ try {
   const second = start();
   await runCauseEffect(second.agents.initialize());
   // Fork (#136): an MCP refresh at boot, before the wakes (in the app: the Computer Use server comes up).
-  await runCauseEffect(second.agents.refreshAllAgentRuntimes());
+  await runCauseEffect(second.agents.refreshAllAgentRuntimes("after-background-work"));
   const isWake = (entry: { text?: string }) => entry.text?.includes("[OpenBot: 🔄 restart]") === true;
   const wake = await waitFor("the wake prompts", async () => {
     const found = (await prompts()).slice(before).filter(isWake);

@@ -62,6 +62,8 @@ import { ContextUsageMeter, type ContextUsageView } from "@openbot/ui/features/c
 import { ApprovalCard } from "@openbot/ui/features/conversation/ConversationPrompts";
 import { createChatDayClock, dayMarkerLabel } from "@openbot/ui/features/conversation/chat-day-markers";
 import { CHAT_TIME_GAP_MS, continuesSenderRun } from "@openbot/ui/features/conversation/chat-grouping";
+import type { ImageCopies } from "@openbot/ui/features/conversation/ImageLightbox";
+import type { MediaApprovalControls } from "@openbot/ui/features/conversation/MediaApprovalCard";
 import {
   preferredMessageScrollBehavior,
   ScrollToLatestButton,
@@ -79,11 +81,23 @@ import {
   MessageSelectionActions,
   type QuoteShortcutModifier,
 } from "@openbot/ui/features/conversation/SelectionActions";
+import { SubagentGroup } from "@openbot/ui/features/conversation/Subagents";
 import type { SendShortcut } from "@openbot/ui/features/conversation/send-shortcut";
 import { ComposerVoiceControls, type VoicePhase } from "@openbot/ui/features/conversation/VoiceRecordingMorph";
 import { type TextValue, useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
-import { children, createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
+import {
+  children,
+  createEffect,
+  createMemo,
+  createSignal,
+  createStore,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 import { createComposerRowsResize } from "../createComposerRowsResize";
 import { type AgentThreadBranchSource, BranchDivider } from "./BranchDivider";
 import { MAIN_THREAD_ID } from "./thread-types";
@@ -103,11 +117,13 @@ const MARKER_ROW_KINDS: ReadonlySet<ChatActionMarkerModel["kind"]> = new Set([
   "skill-lifecycle",
   "instructions-change",
   "plan-continuation",
+  "no-answer",
   "model-switch",
   "channel-change",
   "vault-change",
   "context-reset",
   "sign-in-failure",
+  "routine-run",
 ]);
 const NEAR_SCROLL_VIEWS = 2;
 const OLDER_PRELOAD_VIEWS = 1;
@@ -181,6 +197,7 @@ export interface AgentThreadViewProps {
   pendingImages?: readonly ComposerPendingImage[] | undefined;
   onRemoveAttachment?: ((attachment: DraftAttachment) => void) | undefined;
   mediaSource?: AttachmentMediaSource | undefined;
+  imageCopies?: ImageCopies | undefined;
   downloads?: AttachmentDownloads | undefined;
   onDraftChange: (text: string) => void;
   onPasteFiles?:
@@ -207,8 +224,11 @@ export interface AgentThreadViewProps {
   onPreview: (attachment: AttachmentSummary) => void;
   onAttachmentAction: (attachment: AttachmentSummary, action: "open" | "reveal" | "download") => void;
   macWindowControls?: boolean | undefined;
+  remoteContent?: boolean | undefined;
   approval?: AgentApproval | undefined;
   onRespondApproval: (decision: "accept" | "decline") => Promise<boolean>;
+  media?: MediaApprovalControls | undefined;
+  approvalCard?: ((approval: AgentApproval) => JSX.Element | undefined) | undefined;
   context?: ContextUsageView | undefined;
   onCompactContext?: (() => Promise<void>) | undefined;
   waitsForAnswer?: boolean | undefined;
@@ -251,6 +271,13 @@ export interface AgentThreadViewProps {
   awaiting?: readonly AwaitingReplyItem[] | undefined;
   onOpenWaitingAgent?: ((agentId: string) => void) | undefined;
   selectionActions?: AgentThreadSelectionActions | undefined;
+  failureText?: ((error: string) => string) | undefined;
+  subagents?: AgentThreadSubagents | undefined;
+}
+
+export interface AgentThreadSubagents {
+  selectedId: string | null;
+  onOpen: (subagentId: string) => void;
 }
 
 export interface AgentThreadSelectionActions {
@@ -531,6 +558,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
             onOpenSharedFile={sharedFileOpener(current().exchange?.senderAgentId)}
             onOpenWorkspaceFile={workspaceFileOpener(current().exchange?.senderAgentId)}
             macWindowControls={props.macWindowControls}
+            remoteContent={props.remoteContent}
           />
         )}
       </Show>
@@ -613,6 +641,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
     message.kind !== "plan" &&
     message.kind !== "subagents" &&
     message.kind !== "memory-changes" &&
+    message.kind !== "near-payment" &&
     message.questionPrompt === undefined &&
     !agentMessageMarker(message) &&
     !changeMarker(message);
@@ -655,6 +684,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
     }
     return ids;
   });
+  const [runOpeners, setRunOpeners] = createStore<Record<string, "agent" | "user">>({});
   const branchDividerId = createMemo(() => {
     const source = props.branchSource;
     if (!source) return undefined;
@@ -673,7 +703,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
     const reason = error?.trim() ?? "";
     if (!reason) return { body: t("conversation.threads.view.failedBody"), details: null };
     const fallback = t("agent.error.continueFailed");
-    const body = errorMessage(reason, fallback);
+    const body = errorMessage(props.failureText?.(reason) ?? reason, fallback);
     return { body, details: body === fallback ? reason : null };
   };
   const running = () =>
@@ -787,8 +817,10 @@ export function AgentThreadView(props: AgentThreadViewProps) {
             </p>
           </Show>
           <For each={shownRows()} keyed={(message) => message.id}>
-            {(message) => {
+            {(message, index) => {
               const card = createMemo(() => props.messageCard?.(message(), quoteSelection));
+              const subagentGroup = () =>
+                props.subagents && message().kind === "subagents" ? message().subagents : undefined;
               const stepsInRow = () =>
                 props.traceAbove !== undefined &&
                 !props.stepsOpenByDefault &&
@@ -797,6 +829,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
                 !agentMessageMarker(message()) &&
                 !changeMarker(message()) &&
                 !card() &&
+                !subagentGroup() &&
                 author(message()).kind === "agent";
               const stepsDisclosure = () => (
                 <Show when={props.stepsAbove?.(message().id)}>
@@ -811,10 +844,34 @@ export function AgentThreadView(props: AgentThreadViewProps) {
                   )}
                 </Show>
               );
+              const opensRun = createMemo((): "agent" | "user" | undefined => {
+                const current = message();
+                if (card() || !continuesRunIds().has(current.id)) return undefined;
+                if (!stepsInRow() && props.stepsAbove?.(current.id)) return undefined;
+                return author(current).kind === "agent" ? "agent" : "user";
+              });
+              createEffect(
+                () => ({ id: message().id, kind: opensRun() }),
+                ({ id, kind }) => {
+                  if (!kind) return;
+                  setRunOpeners((draft) => {
+                    draft[id] = kind;
+                  });
+                  return () =>
+                    setRunOpeners((draft) => {
+                      delete draft[id];
+                    });
+                },
+              );
+              const nextOpensRun = () => {
+                const next = shownRows()[index() + 1];
+                return next ? runOpeners[next.id] : undefined;
+              };
               return (
                 <div
                   class="virtual-chat-row"
                   data-grouped={!card() && continuesRunIds().has(message().id) ? "sender" : undefined}
+                  data-next-grouped={nextOpensRun()}
                 >
                   <Show when={timeMarkers().get(message().id)}>
                     {(label) => (
@@ -861,8 +918,24 @@ export function AgentThreadView(props: AgentThreadViewProps) {
                       </article>
                     )}
                   </Show>
+                  <Show when={subagentGroup()}>
+                    {(subagents) => (
+                      <article data-chat-search-message={message().id}>
+                        <SubagentGroup
+                          subagents={subagents()}
+                          selectedId={props.subagents?.selectedId}
+                          onOpen={(subagentId) => props.subagents?.onOpen(subagentId)}
+                        />
+                      </article>
+                    )}
+                  </Show>
                   <Show
-                    when={message().kind !== "thinking" && !agentMessageMarker(message()) && !changeMarker(message())}
+                    when={
+                      message().kind !== "thinking" &&
+                      !subagentGroup() &&
+                      !agentMessageMarker(message()) &&
+                      !changeMarker(message())
+                    }
                   >
                     <Show
                       when={card()}
@@ -882,9 +955,11 @@ export function AgentThreadView(props: AgentThreadViewProps) {
                           onOpenSharedFile={sharedFileOpener(props.agent.id)}
                           onOpenWorkspaceFile={workspaceFileOpener(props.agent.id)}
                           mediaSource={props.mediaSource}
+                          imageCopies={props.imageCopies}
                           downloads={props.downloads}
                           onDownload={(attachment) => props.onAttachmentAction(attachment, "download")}
                           macWindowControls={props.macWindowControls}
+                          remoteContent={props.remoteContent}
                           referencedMessage={referenced(message())}
                           onOpenReference={() => {
                             const id = message().replyToMessageId;
@@ -938,12 +1013,15 @@ export function AgentThreadView(props: AgentThreadViewProps) {
           <Show keyed when={props.approval}>
             {(approval) => (
               <div class="virtual-chat-row">
-                <ApprovalCard
-                  approval={approval}
-                  agentName={props.agent.name}
-                  onApprove={() => props.onRespondApproval("accept")}
-                  onReject={() => props.onRespondApproval("decline")}
-                />
+                {props.approvalCard?.(approval) ?? (
+                  <ApprovalCard
+                    approval={approval}
+                    agentName={props.agent.name}
+                    onApprove={() => props.onRespondApproval("accept")}
+                    onReject={() => props.onRespondApproval("decline")}
+                    media={props.media}
+                  />
+                )}
               </div>
             )}
           </Show>

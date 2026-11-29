@@ -10,6 +10,8 @@ it("hides the link symbol once the favicon loads, and shows it again when the fa
       agents={[]}
       onSelectAgent={vi.fn()}
       onOpenLink={vi.fn()}
+      // Upstream (#18012) loads a link's site icon only where remote content is allowed.
+      remoteContent
     />
   ));
   const icon = container.querySelector(".message-link-icon");

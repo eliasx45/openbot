@@ -68,6 +68,7 @@ import {
   SlidingTabs,
   Switch,
   Text,
+  toast,
 } from "@openbot/ui";
 import { normalizeAvatarFile } from "@openbot/ui/avatar-image";
 import { createAvatarImageDrop } from "@openbot/ui/avatar-image-drop";
@@ -123,6 +124,7 @@ import { avatarColorChoiceLabel } from "../agents/avatar-hue-label";
 import { BrowserProfileDot } from "../browser/BrowserProfileColor";
 import { SERVER_NOTIFICATION_LEVEL_LABELS } from "../servers/ServerActionItems";
 import { AgentChatColorRow } from "../settings/ChatColorSetting";
+import { AgentDeleteDialog } from "./AgentDeleteDialog";
 import { AgentDeleteHistoryDialog } from "./AgentDeleteHistoryDialog";
 import { type AgentFolderCalls, AgentFoldersPage, AgentFoldersRow, createAgentFolders } from "./AgentFolders";
 import { AgentNewChatDialog } from "./AgentNewChatDialog";
@@ -200,6 +202,7 @@ export interface AgentSettingsPanelProps {
   onUnshownSaveError?: ((message: string) => void) | undefined;
   onStartNewChat?: (() => Promise<void>) | undefined;
   onDeleteHistory?: (() => Promise<void>) | undefined;
+  onDeleteAgent?: ((agentId: string) => Promise<void>) | undefined;
 }
 
 export interface AgentBrowserProfileOptions {
@@ -277,6 +280,7 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
   const agentDefaults = () => props.agentDefaults ?? DEFAULT_AGENT_DEFAULTS;
   const [newChatOpen, setNewChatOpen] = createSignal(false);
   const [deleteHistoryOpen, setDeleteHistoryOpen] = createSignal(false);
+  const [agentToDelete, setAgentToDelete] = createSignal<AgentProfile | null>(null);
   const [draft, setDraft] = createStore<AgentSettingsDraft>({
     avatar: {
       hue: null,
@@ -1637,8 +1641,13 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
                     type="button"
                     aria-label={t("agentSettings.newChat.confirm")}
                     aria-haspopup="dialog"
-                    disabled={props.working}
-                    onClick={() => setNewChatOpen(true)}
+                    onClick={() => {
+                      if (props.working) {
+                        toast.info(t("agentSettings.newChat.busy"), { id: "agent-new-chat-busy" });
+                        return;
+                      }
+                      setNewChatOpen(true);
+                    }}
                   >
                     {t("agentSettings.newChat.button")}
                   </Button>
@@ -1721,6 +1730,23 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
                   </div>
                 )}
               </Show>
+              <Show when={props.onDeleteAgent}>
+                <div class="agent-settings-notifications">
+                  <div>
+                    <strong>{t("agentSettings.deleteAgent.title")}</strong>
+                    <span>{t("agentSettings.deleteAgent.description")}</span>
+                  </div>
+                  <Button
+                    variant="destructive"
+                    type="button"
+                    aria-label={t("agentSettings.deleteAgent.title")}
+                    aria-haspopup="dialog"
+                    onClick={() => setAgentToDelete({ ...props.agent })}
+                  >
+                    {t("agentSettings.deleteAgent.button")}
+                  </Button>
+                </div>
+              </Show>
             </Show>
             <Show when={draft.saveError}>
               {(message) => (
@@ -1749,6 +1775,15 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
               open={deleteHistoryOpen()}
               onClose={() => setDeleteHistoryOpen(false)}
               remove={() => remove()()}
+            />
+          )}
+        </Show>
+        <Show when={props.onDeleteAgent && agentToDelete()}>
+          {(agent) => (
+            <AgentDeleteDialog
+              agent={agent()}
+              onClose={() => setAgentToDelete(null)}
+              remove={() => props.onDeleteAgent?.(agent().id) ?? Promise.resolve()}
             />
           )}
         </Show>

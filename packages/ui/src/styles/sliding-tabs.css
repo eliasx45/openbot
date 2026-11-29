@@ -89,7 +89,7 @@
 
 .ui-sliding-tabs-content[data-selected] {
   opacity: 1;
-  visibility: visible;
+  visibility: inherit;
   transform: none;
   pointer-events: auto;
   transition:

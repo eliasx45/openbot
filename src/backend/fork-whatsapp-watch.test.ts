@@ -24,19 +24,27 @@ function rules(overrides: Partial<WhatsAppSenderRules> = {}): WhatsAppSenderRule
     contacts: new Map([[FRIEND, "Friend"]]),
     groups: new Set(["120363000000000001@g.us"]),
     watched: new Map([[ICHIRO, "Ichiro"]]),
+    readOnly: new Set(),
     ...overrides,
   };
 }
 
-const direct = (authorNumber: string | null, extra: Partial<Parameters<typeof senderDecision>[1]> = {}) => ({
-  isGroup: false,
-  chatJid: `${authorNumber}@s.whatsapp.net`,
-  authorNumber,
-  isSelfChat: false,
-  fromMe: false,
-  chatNumber: authorNumber,
-  ...extra,
-});
+const direct = (
+  authorNumber: string | null,
+  extra: Partial<Parameters<typeof senderDecision>[1]> = {},
+): Parameters<typeof senderDecision>[1] => {
+  const facts = {
+    isGroup: false,
+    chatJid: `${authorNumber}@s.whatsapp.net`,
+    authorNumber,
+    isSelfChat: false,
+    fromMe: false,
+    chatNumber: authorNumber,
+    ...extra,
+  };
+  // Upstream's `contactNumber` is the other person of a direct chat, as the fork's `chatNumber`.
+  return { contactNumber: facts.chatNumber ?? null, ...facts };
+};
 
 describe("WhatsApp Watch: sender decision", () => {
   it("reads a watched contact's direct chat as watch", () => {
@@ -64,6 +72,7 @@ describe("WhatsApp Watch: sender decision", () => {
         isGroup: true,
         chatJid: "120363000000000001@g.us",
         authorNumber: ICHIRO,
+        contactNumber: null,
         isSelfChat: false,
         fromMe: false,
         chatNumber: null,

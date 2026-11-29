@@ -173,6 +173,7 @@ async function setUp() {
       markRunningForTurn: (turnId) => {
         if (turnId === ROUTINE_TURN && runStatus === "needs-attention") transition("running");
       },
+      runsTurn: (turnId) => turnId === ROUTINE_TURN,
     },
     emit: () => {},
     emitError: (code) => {

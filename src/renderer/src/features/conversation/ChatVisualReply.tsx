@@ -1,6 +1,6 @@
 import { fileQuoteId } from "@openbot/contracts/chat-tag-references";
 import { chatVisualReply } from "@openbot/contracts/chat-visual";
-import type { AttachmentSummary } from "@openbot/contracts/ipc";
+import { type AttachmentSummary, LOCAL_SERVER_ID } from "@openbot/contracts/ipc";
 import type { AgentMessage } from "@openbot/ui/data";
 import { ChatRowBoundary } from "@openbot/ui/features/conversation/ChatRowBoundary";
 import { ChatVisual } from "@openbot/ui/features/conversation/ChatVisual";
@@ -15,6 +15,7 @@ import {
   savedAppsPort,
   watchSavedApps,
 } from "../saved-apps/fork-saved-apps-store";
+import { useRemoteChatContent } from "../servers/remote-chat-content";
 import { isChatVisualAppShortcut } from "./chat-visual-shortcuts";
 import { chatVisualPageUrl } from "./chat-visual-url";
 import { conversationRuntime } from "./conversation-runtime";
@@ -41,8 +42,11 @@ export function ChatVisualReply(props: {
   onMessage: (text: string) => void;
   onContext: (text: string) => void;
   onQuote: (quoteId: string, text: string) => void;
+  onUse?: () => void;
+  threadId?: string | undefined;
 }) {
-  const { props: view, openExternalMessageUrl, previewAttachment } = useConversationViewScope();
+  const { props: view, openExternalMessageUrl, previewAttachment, openFileFromThread } = useConversationViewScope();
+  const remoteChatContent = useRemoteChatContent();
   const visual = () => chatVisualReply(props.message) ?? props.initial;
   const pageUrl = () => chatVisualPageUrl(visual().attachment.previewUrl);
   const pageQuoteId = () =>
@@ -105,20 +109,26 @@ export function ChatVisualReply(props: {
       onOpenLink={(url) => void openExternalMessageUrl(url)}
       onMessage={props.onMessage}
       onContext={props.onContext}
+      onUse={props.onUse}
       onQuote={(text) => props.onQuote(pageQuoteId(), text)}
       quoteShortcut={deviceQuoteShortcut(view.platform)}
-      onOpenInSidePanel={() => void previewAttachment(visual().attachment)}
+      onOpenInSidePanel={() => openFileFromThread(props.threadId, () => void previewAttachment(visual().attachment))}
       onUseAsBackdrop={backdropAction(props.message)}
       isAppShortcut={isChatVisualAppShortcut}
       macWindowControls={view.platform === "darwin"}
       onState={pageStateHost(pageSource)}
       onData={pageDataHost(pageSource)}
       saveAsApp={saveAsApp()}
+      remoteContent={remoteChatContent.enabled(view.server?.id ?? LOCAL_SERVER_ID)}
     />
   );
 }
 
-export function useThreadVisualReplyCard(draftKey: () => string | undefined, focusDraft?: () => void) {
+export function useThreadVisualReplyCard(
+  draftKey: () => string | undefined,
+  focusDraft?: () => void,
+  threadId?: string,
+) {
   const { props: view, threadComposer } = useConversationViewScope();
   const setDraft = (next: (draft: string) => string | undefined) => {
     const key = draftKey();
@@ -144,6 +154,7 @@ export function useThreadVisualReplyCard(draftKey: () => string | undefined, foc
             }}
             onContext={(text) => setDraft((draft) => draftWithPageContext(draft, message.id, text))}
             onQuote={quote}
+            threadId={threadId}
           />
         </article>
       </ChatRowBoundary>

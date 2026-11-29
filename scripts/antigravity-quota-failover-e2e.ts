@@ -30,6 +30,7 @@ const { AgentStore } = await import("../src/backend/agent-store");
 const { runCauseEffect } = await import("../src/backend/effect-boundary");
 const { MailboxStore } = await import("../src/backend/mailbox-store");
 const { OpenBotDatabase } = await import("../src/backend/openbot-database");
+const { providerResetDelayMs } = await import("../src/backend/agent/provider-diagnostics");
 
 const FAKE_AGY = `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -40,7 +41,7 @@ if (process.argv[2] === "--version") {
 }
 const log = (entry) => fs.appendFileSync(process.env.FAKE_AGY_LOG, JSON.stringify(entry) + NL);
 const write = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + NL);
-const MODELS = ["gemini-quota-a", "gemini-quota-b", "gemini-quota-c", "gemini-quota-d", "gemini-quota-e", "gemini-spent", "gemini-rate", "gemini-rate-b", "gemini-net", "gemini-gone", "gemini-gone-b", "gemini-gone-c", "gemini-gone-d", "gemini-credits-a", "gemini-credits-b", "gemini-flash"];
+const MODELS = ["gemini-quota-a", "gemini-quota-b", "gemini-quota-c", "gemini-quota-d", "gemini-quota-e", "gemini-spent", "gemini-rate", "gemini-rate-b", "gemini-net", "gemini-gone", "gemini-gone-b", "gemini-gone-c", "gemini-gone-d", "gemini-license", "gemini-credits-a", "gemini-credits-b", "gemini-lost", "gemini-reset", "gemini-flash"];
 const models = { availableModels: MODELS.map((modelId) => ({ modelId, name: modelId })) };
 const current = new Map();
 const setup = (sessionId) => ({ sessionId, models: { ...models, currentModelId: current.get(sessionId) ?? MODELS[0] } });
@@ -64,16 +65,30 @@ function handle(message) {
     const rate = model.startsWith("gemini-rate") && text.includes("RATE-NOW");
     const net = model === "gemini-net" && text.includes("NET-NOW");
     const gone = model.startsWith("gemini-gone") && text.includes("GONE-NOW");
+    const license = model === "gemini-license" && text.includes("LICENSE-NOW");
     const credits = model.startsWith("gemini-credits-") && text.includes("CREDITS-NOW");
-    log({ model, quota: quota || credits, rate: rate || net || gone, text });
+    const lost = model === "gemini-lost" && text.includes("LOST-NOW");
+    const reset = model === "gemini-reset" && text.includes("RESET-NOW");
+    log({ model, quota: quota || credits || reset, rate: rate || net || gone || license || lost, text });
+    if (lost || reset) {
+      if (text.includes("ACT-FIRST"))
+        update(params.sessionId, { sessionUpdate: "tool_call", toolCallId: "read-" + Date.now(), title: "Read notes.txt", kind: "read", status: "completed", rawInput: { path: "notes.txt" } });
+      const failure = lost
+        ? "\u26A0 Agent execution error: agent executor error: Error 404, Message: Requested entity was not found., Status: NOT_FOUND, Details: []"
+        : "\u26A0 Agent execution error: agent executor error: Error 429, Message: Quota exhausted for this model., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:42s] map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:cloudcode-pa.googleapis.com metadata:map[model:gemini-reset quotaResetDelay:1h0m0s] reason:QUOTA_EXHAUSTED]]";
+      update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: NL + failure } });
+      return write({ id: message.id, result: { stopReason: "end_turn" } });
+    }
     if (credits) {
       if (text.includes("ACT-FIRST"))
         update(params.sessionId, { sessionUpdate: "tool_call", toolCallId: "read-" + Date.now(), title: "Read notes.txt", kind: "read", status: "completed", rawInput: { path: "notes.txt" } });
       update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: NL + "\u26A0 Your AI credits balance is too low to continue." } });
       return write({ id: message.id, result: { stopReason: "end_turn" } });
     }
-    if (net || gone) {
-      const failure = net
+    if (net || gone || license) {
+      const failure = license
+        ? "\u26A0 Agent execution error: agent executor error: Error 403, Message: You do not have a valid license of this product., Status: PERMISSION_DENIED, Details: []"
+        : net
         ? "\u26A0 Agent execution terminated due to error: Post https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent: read tcp 192.0.2.5:5555->198.51.100.1:443: read: connection reset by peer"
         : model === "gemini-gone"
           ? "\u26A0 Unknown model ID: " + model
@@ -311,17 +326,50 @@ try {
   );
   chained.passed = true;
 
+  {
+    const name = "quota with a Google reset delay, no backup";
+    const agent = await runCauseEffect(
+      agents.createAgent({
+        name,
+        description: "Checks a Google reset delay.",
+        avatarSeed: "gemini-reset",
+        avatarHue: null,
+        provider: "antigravity",
+        model: "gemini-reset",
+        initialMessage: "Hello.",
+      }),
+    );
+    await waitFor(`${name}: the first turn`, () => idle(agent.id));
+    const receipt = await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: "RESET-NOW" }));
+    const deliveryId = receipt.deliveries[0]?.id;
+    assert.ok(deliveryId, `${name}: the message has a delivery`);
+    const error = await waitFor(`${name}: the error`, () => mailbox.getDelivery(deliveryId)?.delivery.error);
+    const resetDelayMs = providerResetDelayMs(error);
+    report.cases.push({
+      name,
+      status: mailbox.getDelivery(deliveryId)?.delivery.status ?? "unknown",
+      model: "gemini-reset",
+      prompts: [],
+      errors: 0,
+      passed: resetDelayMs === 3_600_000,
+    });
+    assert.ok(error.includes("quotaResetDelay:1h0m0s"), `${name}: the error keeps Google's reset delay: ${error}`);
+    assert.equal(resetDelayMs, 3_600_000, `${name}: the hold uses quotaResetDelay, not retryDelay`);
+  }
+
   // Fork (docs/fork/FEATURES.md #81): only a usage limit moves an agent to a backup. A rate limit, a
-  // dropped connection and a model that is gone fail on the agent's own model and show the error, as
-  // with no backup listed.
+  // dropped connection, a model that is gone (also a 404 after work) and a refused Gemini license (upstream
+  // #16795 moves it) fail on the agent's own model and show the error, as with no backup listed.
   for (const [name, model, automatic, text] of [
     ["rate limit before work", "gemini-rate", true, "RATE-NOW"],
     ["rate limit after work, switch without asking", "gemini-rate-b", true, "ACT-FIRST RATE-NOW"],
+    ["404 after work", "gemini-lost", true, "ACT-FIRST LOST-NOW"],
     ["dropped connection before work", "gemini-net", true, "NET-NOW"],
     ["unknown model before work", "gemini-gone", true, "GONE-NOW"],
     ["unavailable model before work", "gemini-gone-b", true, "GONE-NOW"],
     ["410 Gone model before work", "gemini-gone-c", true, "GONE-NOW"],
     ["retired model before work", "gemini-gone-d", true, "GONE-NOW"],
+    ["license refusal before work", "gemini-license", true, "LICENSE-NOW"],
   ] as const) {
     const stays = await runCase(name, model, automatic, text, [BACKUP], false);
     assert.deepEqual(

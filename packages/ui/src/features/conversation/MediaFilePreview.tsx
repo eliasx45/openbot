@@ -19,6 +19,7 @@ export function MediaFilePreview(props: {
   onLoad?: (() => void) | undefined;
   onError?: (() => void) | undefined;
   menu?: VideoStageMenu | undefined;
+  onDownload?: (() => void) | undefined;
 }) {
   const [video, setVideo] = createSignal<HTMLVideoElement>();
   const [size, setSize] = createSignal<MediaSize | null>(untrack(() => rememberedMediaSize(props.attachmentId)));
@@ -65,6 +66,7 @@ export function MediaFilePreview(props: {
             fullControls
             speed={menu() ? "stage" : "bar"}
             ref={setVideo}
+            onDownload={props.onDownload}
             onMetadata={(video) => {
               const next = { width: video.videoWidth, height: video.videoHeight };
               if (next.width <= 0 || next.height <= 0) return;

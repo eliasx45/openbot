@@ -1,8 +1,11 @@
 import {
   CHAT_VISUAL_FRAME_SANDBOX,
+  CHAT_VISUAL_STATIC_SANDBOX,
   chatVisualAppTheme,
   chatVisualDocument,
   chatVisualFrameUrl,
+  chatVisualStaticDocument,
+  chatVisualStaticFrameUrl,
 } from "@openbot/contracts/chat-visual";
 import { type Accessor, createEffect, Match, Switch } from "solid-js";
 import { documentColorScheme } from "../../document-color-scheme";
@@ -16,7 +19,7 @@ export type CustomBackdropSource =
   | { kind: "page"; src: string }
   | { kind: "page"; html: string };
 
-function BackdropVideo(props: { url: string; motion: Accessor<boolean>; onReady?: () => void }) {
+function BackdropVideo(props: { url: string; motion: Accessor<boolean>; onReady?: (() => void) | undefined }) {
   let video: HTMLVideoElement | undefined;
   const sync = (moving: boolean) => {
     if (!video) return;
@@ -49,13 +52,15 @@ function BackdropVideo(props: { url: string; motion: Accessor<boolean>; onReady?
 function BackdropPage(props: {
   src?: string;
   srcdoc?: string;
+  sandbox: string;
   title: string;
   motion: Accessor<boolean>;
-  onReady?: () => void;
+  onReady?: (() => void) | undefined;
 }) {
   let frame: HTMLIFrameElement | undefined;
   // The page is an opaque sandboxed frame: it rests and keeps to the frame budget through the script
-  // `backdropPageHtml` put first in it, which this message drives.
+  // `backdropPageHtml` put first in it, which this message drives. A static page (upstream #18012) runs
+  // no script, so the message goes nowhere.
   const tell = (moving: boolean) => frame?.contentWindow?.postMessage(backdropMotionMessage(moving), "*");
   createEffect(props.motion, tell);
   return (
@@ -65,7 +70,7 @@ function BackdropPage(props: {
       }}
       class="chat-backdrop-media"
       title={props.title}
-      sandbox={CHAT_VISUAL_FRAME_SANDBOX}
+      sandbox={props.sandbox}
       referrerpolicy="no-referrer"
       tabindex={-1}
       src={props.src}
@@ -78,8 +83,15 @@ function BackdropPage(props: {
   );
 }
 
-export function CustomBackdrop(props: { source: CustomBackdropSource; title: string; onReady?: () => void }) {
+export function CustomBackdrop(props: {
+  source: CustomBackdropSource;
+  title: string;
+  remoteContent?: boolean | undefined;
+  onReady?: (() => void) | undefined;
+}) {
   const theme = () => chatVisualAppTheme(documentColorScheme());
+  const staticPage = () => props.remoteContent !== true;
+  const sandbox = () => (staticPage() ? CHAT_VISUAL_STATIC_SANDBOX : CHAT_VISUAL_FRAME_SANDBOX);
   const motion = useBackdropMotion();
   return (
     <div class="chat-backdrop chat-backdrop-custom" aria-hidden="true">
@@ -103,7 +115,12 @@ export function CustomBackdrop(props: { source: CustomBackdropSource; title: str
           {(src) => (
             <BackdropPage
               title={props.title}
-              src={chatVisualFrameUrl(src(), theme())}
+              sandbox={sandbox()}
+              src={
+                staticPage()
+                  ? chatVisualStaticFrameUrl(src(), documentColorScheme())
+                  : chatVisualFrameUrl(src(), theme())
+              }
               motion={motion}
               onReady={props.onReady}
             />
@@ -113,10 +130,12 @@ export function CustomBackdrop(props: { source: CustomBackdropSource; title: str
           {(html) => (
             <BackdropPage
               title={props.title}
-              srcdoc={chatVisualDocument(backdropPageHtml(html()), {
-                theme: theme(),
-                appearance: documentColorScheme(),
-              })}
+              sandbox={sandbox()}
+              srcdoc={
+                staticPage()
+                  ? chatVisualStaticDocument(html(), { theme: theme(), appearance: documentColorScheme() })
+                  : chatVisualDocument(backdropPageHtml(html()), { theme: theme(), appearance: documentColorScheme() })
+              }
               motion={motion}
               onReady={props.onReady}
             />

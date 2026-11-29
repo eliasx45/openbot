@@ -40,12 +40,14 @@ import {
 } from "@openbot/contracts/team-protocol/workspace-directory-v1";
 import type { AppTranslate } from "@openbot/i18n";
 import { sourceText } from "@openbot/i18n/source";
+import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Schema } from "effect";
 import { app, type BrowserWindow, dialog, type OpenDialogOptions, shell, type WebContents } from "electron";
 import { type Zippable, zip } from "fflate";
 import type { AgentService } from "../../backend/agent-service";
 import { causeHelpers, runCauseEffect } from "../../backend/effect-boundary";
 import type { MailboxStore } from "../../backend/mailbox-store";
+import { openWithXdg } from "../external-link-opener";
 import { filePreviewFromBytes, localFilePreview, mimeTypeForName } from "../file-preview";
 import { filePreviewPages } from "../file-preview-pages";
 import { readPdfViewerPosition, restorePdfViewerPosition } from "../pdf-viewer-position";
@@ -77,6 +79,8 @@ import {
 import { eventPayloadHandler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 import { routeToServer } from "./route-to-server";
 import { scopedHandler } from "./scoped-handler";
+
+const logger = createOpenBotLogger("attachments");
 
 export interface AttachmentIpcDependencies {
   service: Pick<
@@ -336,10 +340,11 @@ export function attachmentIpcHandlers({
           );
         },
         remote: async (parsed, serverId) => {
+          const generation = filePreviewPages.generation;
           const downloaded = await runCauseEffect(
             remoteServers.downloadSharedFile(parsed.path, serverId, parsed.maxBytes),
           );
-          return filePreviewFromBytes(downloaded.name, downloaded.bytes);
+          return filePreviewFromBytes(downloaded.name, downloaded.bytes, generation);
         },
       }),
       previewWorkspaceFile: scopedHandler(parsePreviewWorkspaceFile, {
@@ -353,6 +358,7 @@ export function attachmentIpcHandlers({
           );
         },
         remote: async (parsed, serverId) => {
+          const generation = filePreviewPages.generation;
           const downloaded = await runCauseEffect(
             remoteServers.downloadWorkspaceFile(
               parsed.agentId,
@@ -362,7 +368,7 @@ export function attachmentIpcHandlers({
               parsed.exactPath === true,
             ),
           );
-          return filePreviewFromBytes(downloaded.name, downloaded.bytes);
+          return filePreviewFromBytes(downloaded.name, downloaded.bytes, generation);
         },
       }),
     },
@@ -445,6 +451,13 @@ async function cacheRemoteFile(
 }
 
 async function openPath(path: string): Promise<void> {
+  if (process.platform === "linux") {
+    await openWithXdg(path).catch((cause: unknown) => {
+      logger.warn("No app on this computer opened the file.", toLogValue(cause));
+      throw new Error(sourceText("error.attachment.noApp"));
+    });
+    return;
+  }
   const error = await shell.openPath(path);
   if (error) throw new Error(error);
 }

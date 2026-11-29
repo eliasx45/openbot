@@ -98,9 +98,17 @@ export function withModelSources(status: AgentStatus, sources: readonly Provider
   };
 }
 
+export const PROVIDER_ACCOUNT_POOL_STRATEGIES = ["fillFirst", "spread"] as const;
+export type ProviderAccountPoolStrategy = (typeof PROVIDER_ACCOUNT_POOL_STRATEGIES)[number];
+
+export function isProviderAccountPoolStrategy(value: unknown): value is ProviderAccountPoolStrategy {
+  return PROVIDER_ACCOUNT_POOL_STRATEGIES.some((strategy) => strategy === value);
+}
+
 export interface ProviderAccountPool {
   leftOut: string[];
   inUse: string | null;
+  strategy?: ProviderAccountPoolStrategy;
 }
 
 export const DEFAULT_PROVIDER_ACCOUNT_ID = "default";
@@ -111,7 +119,7 @@ export function isProviderAccountId(value: unknown): value is string {
   return typeof value === "string" && PROVIDER_ACCOUNT_ID.test(value);
 }
 
-export const MAX_PROVIDER_ACCOUNTS = 20;
+export const MAX_PROVIDER_ACCOUNTS = 100;
 
 export const PROVIDER_ACCOUNT_STATES = ["connected", "connecting", "checking", "signed-out", "error"] as const;
 export type ProviderAccountState = (typeof PROVIDER_ACCOUNT_STATES)[number];
@@ -180,7 +188,8 @@ export function isProviderAccountPool(value: unknown): value is ProviderAccountP
     Array.isArray(value.leftOut) &&
     value.leftOut.length <= MAX_PROVIDER_ACCOUNTS &&
     value.leftOut.every(isProviderAccountId) &&
-    (value.inUse === null || isProviderAccountId(value.inUse))
+    (value.inUse === null || isProviderAccountId(value.inUse)) &&
+    (value.strategy === undefined || isProviderAccountPoolStrategy(value.strategy))
   );
 }
 
@@ -241,6 +250,7 @@ export interface AccountUsageLimit {
   groups?: AccountUsageGroup[];
   sharedQuotaWith?: AgentProviderId;
   creditsAvailable?: boolean;
+  readFailed?: true;
 }
 
 export interface AccountUsage {
@@ -264,7 +274,8 @@ export function isAccountUsage(value: unknown): value is AccountUsage {
             limit.groups.length <= MAX_USAGE_GROUPS &&
             limit.groups.every(isAccountUsageGroup))) &&
         (limit.sharedQuotaWith === undefined || isAgentProvider(limit.sharedQuotaWith)) &&
-        (limit.creditsAvailable === undefined || typeof limit.creditsAvailable === "boolean"),
+        (limit.creditsAvailable === undefined || typeof limit.creditsAvailable === "boolean") &&
+        (limit.readFailed === undefined || limit.readFailed === true),
     )
   );
 }
@@ -377,6 +388,7 @@ export interface SetProviderAccountPoolInput {
   provider: AgentProviderId;
   enabled: boolean;
   leftOut: string[];
+  strategy?: ProviderAccountPoolStrategy;
 }
 
 export interface SetLiveVoiceAccountInput {

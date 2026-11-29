@@ -14,7 +14,7 @@ import { isUpdateBusyPhase } from "@openbot/contracts/ipc";
 import { isNewerRelease } from "@openbot/contracts/release-version";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
-import { Cause, Deferred, Effect, Fiber, Result, Schema, Scope, Semaphore } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Result, Schema, Scope, Semaphore } from "effect";
 import type { ProgressInfo, UpdateInfo } from "electron-updater";
 import type { HostUpdateState } from "../../packages/contracts/src/host-manager";
 import { causeHelpers } from "../backend/effect-boundary";
@@ -106,6 +106,7 @@ interface UpdateServiceOptions {
   currentUid?: number | undefined;
   platform?: NodeJS.Platform;
   appBundlePath?: string | undefined;
+  restartFromInstalledCopy?: ((bundlePath: string) => Effect.Effect<boolean>) | undefined;
   appImagePath?: string | undefined;
   logDirectory?: string;
   shipItDirectory?: string | undefined;
@@ -126,7 +127,8 @@ export interface UpdateDiagnosticEvent {
   errorCode: UpdateFailureCode | null;
 }
 
-const DEFAULT_CHECK_INTERVAL = 4 * 60 * 1_000;
+const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1_000;
+const DEFAULT_INITIAL_CHECK_DELAY_MS = 12_000;
 const MAX_LOG_BYTES = 1024 * 1024;
 const MAX_DIAGNOSTIC_EVENTS = 20;
 
@@ -162,6 +164,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
     Pick<
       UpdateServiceOptions,
       | "appBundlePath"
+      | "restartFromInstalledCopy"
       | "appImagePath"
       | "beforeInstall"
       | "checkSiblingInstances"
@@ -183,6 +186,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
   #installStarted = false;
   #pendingInstallRequests = 0;
   #installHandedOver = false;
+  #installedCopyRestart: Deferred.Deferred<boolean> | null = null;
   #operation: UpdateOperation = "check";
   #history: UpdateDiagnosticEvent[] = [];
   readonly #logLock = Semaphore.makeUnsafe(1);
@@ -214,8 +218,8 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
     this.#options = {
       ...options,
       platform: options.platform ?? process.platform,
-      initialCheckDelayMs: options.initialCheckDelayMs ?? 12_000,
-      checkIntervalMs: options.checkIntervalMs ?? DEFAULT_CHECK_INTERVAL,
+      initialCheckDelayMs: options.initialCheckDelayMs ?? DEFAULT_INITIAL_CHECK_DELAY_MS,
+      checkIntervalMs: options.checkIntervalMs ?? DEFAULT_UPDATE_CHECK_INTERVAL_MS,
       phaseTimeoutsMs: {
         checking: options.checkTimeoutMs ?? DEFAULT_PHASE_TIMEOUTS.checking,
         downloading: options.downloadStallTimeoutMs ?? DEFAULT_PHASE_TIMEOUTS.downloading,
@@ -295,7 +299,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
 
     this.#checksScheduled = scheduleChecks;
     if (scheduleChecks && this.#options.enabled) {
-      this.#scheduleCheck(this.#options.initialCheckDelayMs);
+      this.#scheduleCheck(this.#options.initialCheckDelayMs, true);
     }
   }
 
@@ -303,7 +307,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
     if (!this.#started) return;
     if (!this.#phaseTimer) this.#armPhaseTimer();
     if (!this.#checksScheduled || !this.#options.enabled || this.#checkTimer) return;
-    this.#scheduleCheck(this.#options.initialCheckDelayMs);
+    this.#scheduleCheck(this.#options.initialCheckDelayMs, true);
   }
 
   getStatus(): UpdateStatus {
@@ -373,7 +377,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
       message: null,
       errorCode: null,
     });
-    if (!managed && this.#options.enabled) this.#scheduleCheck(this.#options.initialCheckDelayMs);
+    if (!managed && this.#options.enabled) this.#scheduleCheck(this.#options.initialCheckDelayMs, true);
   }
 
   setHostState(state: HostUpdateState): void {
@@ -538,6 +542,26 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
     });
   }
 
+  #restartFromInstalledCopy(bundle: string): Effect.Effect<boolean> {
+    return Effect.gen({ self: this }, function* () {
+      const { restartFromInstalledCopy } = this.#options;
+      if (!restartFromInstalledCopy) return false;
+      if (this.#installedCopyRestart) return yield* Deferred.await(this.#installedCopyRestart);
+      const result = Deferred.makeUnsafe<boolean>();
+      this.#installedCopyRestart = result;
+      return yield* restartFromInstalledCopy(bundle).pipe(
+        Effect.catchDefect(() => Effect.succeed(false)),
+        Effect.onExit((exit) =>
+          Effect.gen({ self: this }, function* () {
+            const restarted = Exit.isSuccess(exit) && exit.value;
+            if (!restarted) this.#installedCopyRestart = null;
+            yield* Deferred.succeed(result, restarted);
+          }),
+        ),
+      );
+    });
+  }
+
   #install(): Effect.Effect<void, UpdateOperationFailure> {
     return Effect.gen({ self: this }, function* () {
       this.#pendingInstallRequests += 1;
@@ -555,6 +579,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
         return yield* new UpdateOperationFailure({ cause: new Error(this.#siblingSessionMessage(siblings)) });
       const bundle = this.#options.platform === "darwin" ? this.#options.appBundlePath : undefined;
       if (bundle && (yield* isOnReadOnlyVolume(bundle))) {
+        if (yield* this.#restartFromInstalledCopy(bundle)) return;
         logger.warn("OpenBot update install refused: the application runs from a read-only volume.");
         return yield* new UpdateOperationFailure({ cause: new Error(sourceText("error.update.readOnlyLocation")) });
       }
@@ -717,9 +742,14 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
     });
   }
 
-  #scheduleCheck(delayMs: number): void {
+  #jitteredCheckDelay(delayMs: number, initial: boolean): number {
+    if (delayMs <= 0) return 0;
+    return initial ? Math.round(delayMs * (1 + Math.random())) : Math.round(delayMs * (0.75 + Math.random() * 0.5));
+  }
+
+  #scheduleCheck(delayMs: number, initial = false): void {
     if (this.#checkTimer) clearTimeout(this.#checkTimer);
-    this.#checkTimer = setTimeout(() => this.#fork(this.#check(false)), delayMs);
+    this.#checkTimer = setTimeout(() => this.#fork(this.#check(false)), this.#jitteredCheckDelay(delayMs, initial));
     this.#checkTimer.unref?.();
   }
 

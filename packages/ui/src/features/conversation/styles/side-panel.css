@@ -5,11 +5,22 @@
   inset-inline-end: 0;
   display: flex;
   align-items: center;
-  gap: var(--openbot-space-1);
+  gap: var(--openbot-space-0-5);
   width: var(--side-panel-width, 380px);
   height: var(--left-header-height, 38px);
   min-width: 0;
   padding: 0 var(--openbot-space-2);
+}
+
+.side-panel-toggle-slot {
+  position: absolute;
+  z-index: 17;
+  top: 0;
+  inset-inline-end: 0;
+  display: flex;
+  height: var(--left-header-height, 38px);
+  align-items: center;
+  padding-inline-end: calc(var(--openbot-space-2) + var(--openbot-space-1));
 }
 
 .side-panel-header::before {
@@ -38,8 +49,13 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--openbot-space-0-5);
+  gap: var(--openbot-space-1);
   color: var(--openbot-text-muted);
+}
+
+.side-panel-actions > .ui-button {
+  width: var(--openbot-control-sm);
+  height: var(--openbot-control-sm);
 }
 
 .side-panel-actions svg {
@@ -177,6 +193,7 @@
 
 .side-panel-header > .side-panel-tabs {
   --side-panel-tab-fade: calc(var(--openbot-space-8) * 2);
+  --side-panel-tab-basis: 140px;
   position: relative;
   overflow-x: auto;
   padding: var(--openbot-space-0-5);
@@ -207,13 +224,19 @@
 }
 
 .side-panel-header .side-panel-tab {
-  flex: 0 1 140px;
+  flex: 0 1 var(--side-panel-tab-basis, 140px);
   min-width: min(96px, 100%);
   padding: 0;
   user-select: none;
   transition:
     flex-basis var(--openbot-duration-normal) var(--openbot-ease-out),
     transform var(--openbot-duration-normal) var(--openbot-ease-out);
+}
+
+@supports (min-width: calc-size(max-content, size)) {
+  .side-panel-header .side-panel-tab {
+    min-width: calc-size(max-content, min(96px, 100%, size));
+  }
 }
 
 .side-panel-header > .side-panel-tabs[data-frozen] > .side-panel-tab {
@@ -308,7 +331,95 @@
   gap: var(--openbot-space-3);
 }
 
-.side-panel-maximized > :is(.browser-panel, .settings-panel, .side-panel-header) {
+.side-panel-split {
+  --side-split-area: calc(
+    (100% - var(--left-header-height, 38px)) *
+    var(--side-split-share, var(--side-split-count, 1) / (var(--side-split-count, 1) + 1))
+  );
+}
+
+.side-panel-split > :is(.browser-panel, .settings-panel) {
+  bottom: var(--side-split-area);
+}
+
+.side-splits {
+  position: absolute;
+  z-index: 14;
+  inset-inline-end: 0;
+  bottom: 0;
+  display: flex;
+  width: var(--side-panel-width, 380px);
+  height: var(--side-split-area);
+  min-height: 0;
+  flex-direction: column;
+  border-inline-start: 1px solid var(--openbot-border);
+  background: var(--openbot-bg-canvas);
+  color: var(--openbot-text-primary);
+}
+
+.side-split {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  border-top: 1px solid var(--openbot-border);
+}
+
+.side-split:has(+ .side-split) {
+  flex-grow: calc(1 - var(--side-split-lower, 0.5));
+}
+
+.side-split + .side-split {
+  flex-grow: var(--side-split-lower, 0.5);
+}
+
+.side-split > .side-panel-header {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: auto;
+  flex: none;
+}
+
+.side-split > .side-panel-header::before {
+  display: none;
+}
+
+.side-splits-resizer.panel-resizer {
+  position: absolute;
+  z-index: 40;
+  top: 0;
+  inset-inline: 0;
+}
+
+.side-split-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.side-split-body > :is(.browser-panel, .settings-panel) {
+  inset: 0;
+  width: auto;
+  max-width: none;
+  border: 0;
+  animation: none;
+}
+
+.side-split-body .right-panel-resizer,
+.side-splits :is(.side-panel-pane-header, .side-panel-pane-title, .side-panel-pane-close) {
+  display: none;
+}
+
+.side-splits .settings-panel-header > .side-panel-pane-close {
+  display: inline-flex;
+  visibility: hidden;
+}
+
+.side-panel-maximized > :is(.browser-panel, .settings-panel, .side-panel-header, .side-splits) {
   width: 100%;
 }
 
@@ -532,17 +643,17 @@
   animation: none;
 }
 
-.conversation-panel[data-side-dock="open"] > :is(.browser-panel, .settings-panel) {
+.conversation-panel[data-side-dock="open"] > :is(.browser-panel, .settings-panel, .side-splits) {
   transition: opacity var(--motion-in-fast) var(--motion-ease-enter);
 }
 
 @starting-style {
-  .conversation-panel[data-side-dock="open"] > :is(.browser-panel, .settings-panel) {
+  .conversation-panel[data-side-dock="open"] > :is(.browser-panel, .settings-panel, .side-splits) {
     opacity: 0;
   }
 }
 
-.conversation-panel[data-side-dock="opening"] > :is(.browser-panel, .settings-panel, .side-panel-header) {
+.conversation-panel[data-side-dock="opening"] > :is(.browser-panel, .settings-panel, .side-splits, .side-panel-header) {
   animation: side-dock-in var(--motion-in-slow) var(--motion-ease-enter) both;
 }
 
@@ -551,7 +662,7 @@
   animation: side-dock-in-cover var(--motion-in-slow) var(--motion-ease-enter) both;
 }
 
-.conversation-panel[data-side-dock="closing"] > :is(.browser-panel, .settings-panel, .side-panel-header) {
+.conversation-panel[data-side-dock="closing"] > :is(.browser-panel, .settings-panel, .side-splits, .side-panel-header) {
   animation: side-dock-out var(--motion-out-slow) var(--motion-ease-exit) both;
   pointer-events: none;
 }
@@ -577,9 +688,30 @@
   visibility: visible;
 }
 
-.conversation-panel[data-side-dock="closed"] > :is(.browser-panel, .settings-panel, .side-panel-header) {
+.conversation-panel[data-side-dock="closed"] > :is(.browser-panel, .settings-panel, .side-splits, .side-panel-header) {
   content-visibility: hidden;
   visibility: hidden;
+}
+
+/* Upstream (PR 16017) keeps the side panel toggle in the top right corner, outside the sliding header. */
+.conversation-panel:has(> .side-panel-toggle-slot) > .side-panel-header {
+  --side-panel-toggle-space: calc(
+    var(--openbot-space-2) +
+    var(--openbot-space-1) +
+    var(--openbot-control-sm) +
+    var(--openbot-space-1)
+  );
+  padding-inline-end: var(--side-panel-toggle-space);
+}
+
+.conversation-panel:has(> .side-panel-toggle-slot > [aria-expanded="false"]) > .conversation-header {
+  padding-inline-end: calc(
+    var(--openbot-space-2) +
+    var(--openbot-space-1) +
+    var(--openbot-control-sm) +
+    var(--openbot-space-4) +
+    1px
+  );
 }
 
 .side-panel-docked > .file-preview-panel.t-panel-slide {

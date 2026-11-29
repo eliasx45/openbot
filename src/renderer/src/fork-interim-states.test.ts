@@ -7,7 +7,7 @@ import type { AgentMessage } from "@openbot/ui/data";
 import { describe, expect, it } from "vitest";
 import { toAgentMessage, toAgentMessages } from "./app-message-projection";
 import { agentAwaitingReplies } from "./awaiting-replies";
-import { createRetryNotices, laterTurnRunning } from "./features/agents/agent-error-text";
+import { createTurnErrorBanners, laterTurnRunning } from "./features/agents/agent-error-text";
 import type { PendingSend } from "./features/conversation/stores/pending-send-store";
 import { queueSendingRows } from "./features/conversation/stores/queue-store";
 import { presentQueueDeliveries, runningTurnTakesMessages } from "./queue-reconciliation";
@@ -174,7 +174,7 @@ describe("a queued send", () => {
 
 describe("the error banner", () => {
   it("ends when a later turn starts, but a live retry notice stays", () => {
-    const notices = createRetryNotices();
+    const notices = createTurnErrorBanners();
     let errors: Record<string, string> = { "local:vegapunk": "Gemini did not answer in time" };
     let runs: Record<string, { message: string }> = { "local:vegapunk": { message: "Gemini did not answer in time" } };
     const setErrors = (update: (current: Record<string, string>) => Record<string, string>) => {

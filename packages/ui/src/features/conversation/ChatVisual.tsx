@@ -4,6 +4,7 @@ import {
   CHAT_VISUAL_DATA_UNAVAILABLE,
   CHAT_VISUAL_FRAME_SANDBOX,
   CHAT_VISUAL_STATE_UNAVAILABLE,
+  CHAT_VISUAL_STATIC_SANDBOX,
   type ChatVisualKey,
   type ChatVisualRect,
   type ChatVisualReplyResult,
@@ -14,6 +15,8 @@ import {
   chatVisualFrameUrl,
   chatVisualReplyMessage,
   chatVisualStateReplyMessage,
+  chatVisualStaticDocument,
+  chatVisualStaticFrameUrl,
   chatVisualThemeMessage,
   parseChatVisualMessage,
 } from "@openbot/contracts/chat-visual";
@@ -29,7 +32,7 @@ import { AppWindow, Button, Check, LoaderCircle, Maximize2, PanelRight, Wallpape
 import { createPresence } from "@openbot/ui/presence";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import { Portal } from "@solidjs/web";
-import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from "solid-js";
 import { type DocumentColorScheme, documentColorScheme } from "../../document-color-scheme";
 import { useText } from "../../text";
 import { CloseIcon } from "./ConversationIcons";
@@ -88,12 +91,14 @@ interface ChatVisualProps {
   onOpenLink: (url: string) => void;
   onMessage?: ((text: string) => void) | undefined;
   onContext?: ((text: string) => void) | undefined;
+  onUse?: (() => void) | undefined;
   isAppShortcut?: ((key: ChatVisualKey) => boolean) | undefined;
   onQuote?: ((text: string) => void) | undefined;
   onOpenInSidePanel?: (() => void) | undefined;
   onUseAsBackdrop?: (() => void) | undefined;
   quoteShortcut?: QuoteShortcutModifier | undefined;
   macWindowControls?: boolean | undefined;
+  remoteContent?: boolean | undefined;
   /** Fork (docs/fork/FEATURES.md #123): openbotPage.state; without it the page hears that saved data is not available. */
   onState?: ((request: PageStateOperation) => Promise<PageStateReply>) | undefined;
   /** Fork (docs/fork/FEATURES.md #123): openbotPage.data; main checks the page declared it. */
@@ -136,6 +141,7 @@ function VisualFrame(props: ChatVisualProps) {
   const [fullscreen, setFullscreen] = createSignal(false);
   const [image, setImage] = createSignal<ImageLightboxOpening | null>(null);
   const [selection, setSelection] = createSignal<{ text: string; rect: ChatVisualRect } | null>(null);
+  const [running, setRunning] = createSignal(false);
   let frame: HTMLIFrameElement | undefined;
   let box: HTMLDivElement | undefined;
   let surface: HTMLElement | undefined;
@@ -148,17 +154,42 @@ function VisualFrame(props: ChatVisualProps) {
   const expanded = createPresence(expandRequested);
   // Fork (docs/fork/FEATURES.md #123): openbotPage.data calls of this frame, at most 10 in 10 seconds.
   const dataRate = createRateLimiter(PAGE_DATA_RATES);
+  const staticPage = createMemo(() => props.remoteContent !== true && !running());
   const url = () => {
     const current = theme();
-    return current && props.html === undefined && props.src !== undefined
-      ? chatVisualFrameUrl(props.src, current)
-      : undefined;
+    if (!current || props.html !== undefined || props.src === undefined) return undefined;
+    return staticPage()
+      ? chatVisualStaticFrameUrl(props.src, documentColorScheme())
+      : chatVisualFrameUrl(props.src, current);
   };
   const pageDocument = () => {
     const current = theme();
-    return current && props.html !== undefined ? chatVisualDocument(props.html, { theme: current }) : undefined;
+    if (!current || props.html === undefined) return undefined;
+    return staticPage()
+      ? chatVisualStaticDocument(props.html, { theme: current })
+      : chatVisualDocument(props.html, { theme: current });
   };
   const filled = () => props.fill === true || fullscreen();
+  const pageFrame = (isStatic: boolean) => (
+    <iframe
+      ref={(element) => (frame = element)}
+      class={{ "chat-visual-frame": true, "chat-visual-frame-fill": filled() }}
+      title={props.title}
+      sandbox={isStatic ? CHAT_VISUAL_STATIC_SANDBOX : CHAT_VISUAL_FRAME_SANDBOX}
+      referrerpolicy="no-referrer"
+      loading={props.fill ? undefined : "lazy"}
+      src={url()}
+      srcdoc={pageDocument()}
+      style={filled() ? undefined : `height: ${chatVisualFrameHeight(reported(), props.height)}px`}
+      onLoad={() => {
+        if (frame && untrack(theme))
+          frame.contentWindow?.postMessage(
+            chatVisualThemeMessage(visualTheme(frame, untrack(documentColorScheme))),
+            "*",
+          );
+      }}
+    />
+  );
 
   const userActed = () => document.activeElement === frame && navigator.userActivation.isActive;
   let popoverShown = false;
@@ -239,6 +270,9 @@ function VisualFrame(props: ChatVisualProps) {
     switch (message.type) {
       case "size":
         setReported(message.height);
+        return;
+      case "focused":
+        if (document.activeElement === frame) props.onUse?.();
         return;
       case "open-link": {
         reply({});
@@ -389,24 +423,19 @@ function VisualFrame(props: ChatVisualProps) {
               </Button>
             </header>
           </Show>
-          <iframe
-            ref={(element) => (frame = element)}
-            class={{ "chat-visual-frame": true, "chat-visual-frame-fill": filled() }}
-            title={props.title}
-            sandbox={CHAT_VISUAL_FRAME_SANDBOX}
-            referrerpolicy="no-referrer"
-            loading={props.fill ? undefined : "lazy"}
-            src={url()}
-            srcdoc={pageDocument()}
-            style={filled() ? undefined : `height: ${chatVisualFrameHeight(reported(), props.height)}px`}
-            onLoad={() => {
-              if (frame && untrack(theme))
-                frame.contentWindow?.postMessage(
-                  chatVisualThemeMessage(visualTheme(frame, untrack(documentColorScheme))),
-                  "*",
-                );
-            }}
-          />
+          <div class="chat-visual-stage" data-fill={filled() ? "" : undefined}>
+            <Show when={staticPage()} fallback={pageFrame(false)}>
+              {pageFrame(true)}
+            </Show>
+            <Show when={staticPage()}>
+              <div class="chat-visual-static-bar">
+                <span>{t("chat.remoteContent.pageStatic")}</span>
+                <Button variant="outline" size="sm" type="button" onClick={() => setRunning(true)}>
+                  {t("chat.remoteContent.runPage")}
+                </Button>
+              </div>
+            </Show>
+          </div>
         </section>
         <Show when={!props.fill}>
           <div class="chat-visual-actions">

@@ -573,7 +573,7 @@ try {
     const agent = await createAgent(profile.agents, "Quiet lead");
     const { threadId, sessionId } = await startBackground(profile, agent.id, 10, true);
     const pid = processOf(sessionId);
-    await runCauseEffect(profile.agents.refreshAllAgentRuntimes());
+    await runCauseEffect(profile.agents.refreshAllAgentRuntimes("after-background-work"));
     await sendTurn(profile.agents, agent.id, "after-refresh");
     details.line = await waitFor("the refresh-waits line", () =>
       lines(profile, threadId).find((text) => text.includes("applies when its background subagent finishes")),

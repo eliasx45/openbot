@@ -218,6 +218,7 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
     interrupt: () => Effect.void,
     forgetThread: () => Effect.void,
     ownChat: (threadId) => threadId === THREAD_ID,
+    appendSystemMessage: () => {},
     contextSession: () => null,
     progressUpdates: () => null,
     placement: {
@@ -257,6 +258,9 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
     accountModels: () => [],
     listModels: () => [],
     refreshProvider: () => Effect.void,
+    reloadPending: () => false,
+    configRevision: () => 0,
+    runningAgentClient: () => client,
   };
   const threads = {
     applyPendingRuntimeRefresh: () => Effect.void,
@@ -265,6 +269,9 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
     consumePendingHandoff: () => undefined,
     deletePendingHandoff: () => Effect.void,
     closeRoutineThread: () => Effect.void,
+    approvalPolicy: () => "never" as const,
+    writeAreas: () => [],
+    writeAreasParam: () => ({}),
     requestWithArchivedThreadRecovery: (_agent: unknown, _client: unknown, method: string) => {
       const outcome = outcomes.shift() ?? "ok";
       if (method !== "turn/start") return Effect.fail({ cause: new Error(`unexpected ${method}`) });
@@ -293,7 +300,7 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
       expectInput: () => {},
       reserve: () => false,
     }),
-    routines: fake<DrainSchedulerOptions["routines"]>({ mayDrain: () => true }),
+    routines: fake<DrainSchedulerOptions["routines"]>({ mayDrain: () => true, linkedRunForDelivery: () => null }),
     threads: fake<DrainSchedulerOptions["threads"]>(threads),
     memory: fake<DrainSchedulerOptions["memory"]>({
       turnLimit: () => 8,
@@ -307,6 +314,7 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
       tryStarted: () => {},
       reached: () => Effect.void,
       failed: () => {},
+      notOffered: () => {},
     }),
     planContinuation: fake<DrainSchedulerOptions["planContinuation"]>({ claim: () => null, cancel: () => {} }),
     tasks: {
@@ -339,6 +347,9 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
       startRequestedNewChat: () => Effect.void,
       dropRequestedNewChat: () => {},
       signInWait: () => {},
+      fromChrome: () => false,
+      pendingRuntimeWaits: () => false,
+      settleStaleTaskTurns: () => {},
     },
     messaging,
   });

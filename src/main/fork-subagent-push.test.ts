@@ -73,6 +73,7 @@ function setup(state: { idleSeconds: number }) {
     readTask: () => {
       throw new Error("No task in this test.");
     },
+    listTaskReads: () => [],
   };
   const service = new PushNotificationService({
     agents,

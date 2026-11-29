@@ -244,6 +244,17 @@ function createDialogExit(props: {
   };
 }
 
+const [mountedDialogs, setMountedDialogs] = createSignal(0);
+
+export const dialogShown = () => mountedDialogs() > 0;
+
+function countMountedDialog() {
+  onSettled(() => {
+    setMountedDialogs((count) => count + 1);
+    return () => setMountedDialogs((count) => count - 1);
+  });
+}
+
 export const Dialog: DialogApi = {
   Root: (props) => {
     const exit = createDialogExit(props);
@@ -257,6 +268,7 @@ export const Dialog: DialogApi = {
   Trigger: (props) => <DialogPrimitive.Trigger data-cuelume-open="" {...props} />,
   Overlay: (props) => <DialogPrimitive.Overlay {...props} class={withBaseClass("ui-dialog-overlay", props.class)} />,
   Content: (props) => {
+    countMountedDialog();
     const exit = useContext(DialogExitContext);
     return (
       <DialogPrimitive.Content
@@ -303,6 +315,7 @@ export const AlertDialog: AlertDialogApi = {
     <AlertDialogPrimitive.Overlay {...props} class={withBaseClass("ui-dialog-overlay", props.class)} />
   ),
   Content: (props) => {
+    countMountedDialog();
     const exit = useContext(DialogExitContext);
     return (
       <AlertDialogPrimitive.Content

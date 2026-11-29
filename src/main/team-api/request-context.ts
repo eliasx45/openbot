@@ -14,12 +14,14 @@ export interface TeamApiRequestContext {
   readonly token: string;
   readonly sessionId: string;
   readonly sessionExpiresAt: string;
+  readonly fromChrome: boolean;
   readonly agentLevel: (agentId: string) => AgentAccessLevel;
   readonly channelLevel: (channelId: string) => ChannelAccessLevel;
   /** Fork (docs/fork/FEATURES.md #107): the member's level of the thread's channel; null when no channel owns the thread. */
   readonly threadChannelLevel: (threadId: string) => ChannelAccessLevel | null;
   readonly json: (status: number, value: object | null) => RouteOutcome;
   readonly empty: (status: number) => RouteOutcome;
+  readonly syncChanged?: (name: string, keys: readonly string[]) => void;
 }
 
 export interface AgentRouteTarget {

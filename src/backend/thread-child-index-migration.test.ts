@@ -61,8 +61,10 @@ function contents(db: DatabaseSync) {
   };
 }
 
+// `thread_activities_sequence` is upstream's migration 70; the fork's equal `thread_activities_thread` is dropped.
 const INDEXES = {
-  thread_activities_thread: ["thread_id", "last_event_sequence"],
+  thread_activities_thread: [],
+  thread_activities_sequence: ["thread_id", "last_event_sequence"],
   turns_thread: ["thread_id"],
   turns_provider_session: ["provider_session_id"],
   turns_running: ["thread_id", "turn_id"],
@@ -80,7 +82,13 @@ function indexColumns(db: DatabaseSync) {
   );
 }
 
-const NO_INDEXES = { thread_activities_thread: [], turns_thread: [], turns_provider_session: [], turns_running: [] };
+const NO_INDEXES = {
+  thread_activities_thread: [],
+  thread_activities_sequence: [],
+  turns_thread: [],
+  turns_provider_session: [],
+  turns_running: [],
+};
 
 function plan(db: DatabaseSync, sql: string): string {
   return db
@@ -163,7 +171,7 @@ describe("fork thread child indexes", () => {
     );
     expect(
       plan(db, "DELETE FROM projection_thread_activities WHERE thread_id = ? AND last_event_sequence IN (1, 2)"),
-    ).toContain("USING COVERING INDEX thread_activities_thread");
+    ).toContain("USING COVERING INDEX thread_activities_sequence");
     expect(plan(db, "SELECT thread_id, turn_id FROM projection_turns WHERE status = 'running'")).toContain(
       "USING COVERING INDEX turns_running",
     );

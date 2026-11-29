@@ -17,6 +17,14 @@ git merge upstream/main
 
 Before committing the merge: `grep -n 'forkUpdatesAllowed &&' src/main/application-services.ts` must still find the updater gate (upstream's AGENTS.md allows no unit tests, so there is no test for it), then click the launcher.
 
+### Upstream merge 29 Nov 2026 (v0.81.2, 930 commits)
+
+- Why: a database that upstream 0.81.1 migrated (schema 71) was refused by the fork (schema 67). The fork now reads schema 71: upstream's migrations 68 to 71 (workflow paused, messaging sender mode, thread activity sequence index, sync change sequence). The fork has no numbered migration of its own, so the numbers cannot collide.
+- 148 files conflicted (320 hunks); each kept upstream's change plus the fork's.
+- Database: upstream's migration 70 adds `thread_activities_sequence` on the same columns as the fork's `thread_activities_thread`, so `applyForkSchema` now drops the fork's copy (two equal indexes only slow every activity write); `FORK_SCHEMA_INDEX_NAMES` lost it.
+- Fork behaviour re-applied on new upstream code: backup models switch only at a usage limit (FEATURES #81): upstream's move at capacity (#16005) is gated by `forkSwitchesToBackup`, and the e2e checks for a refused request, a model the account cannot use and a dropped connection after work expect no move. Every runtime refresh waits for background work (#46, #92): upstream's `"now"` timing is accepted and ignored. Fork math-in-emphasis (#102) runs upstream's CJK-friendly emphasis (`marked-cjk-friendly`) inside the math mask. Saved apps (#123) run their page although upstream (#18012) loads remote chat content only after a click. The side dock (perf F7) closes the side panel, not upstream's whole-page view transition (#16017). One usage button in the rail (#44, upstream's usage rings and `app.rail.usageUnavailable` not taken). Channel levels (#107) also gate upstream's channel compact availability route. An undelivered messaging note goes to the link's side thread when it has one.
+- Upstream changes Elias sees: remote content in chats (pictures, page scripts, diagrams, link icons) loads only after a click, per server; workflow pause; WhatsApp read-only senders; side panel splits; location requests; NEAR payments; credits pages.
+
 ### Upstream merge 18 Nov 2026 (v0.73.0, 690 commits, up to 0dcec6b44)
 
 - 92 files conflicted; each kept upstream's change plus the fork's. The commit message lists the judgement calls.

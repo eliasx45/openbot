@@ -29,7 +29,7 @@ export function withConversationUiBlocks(
     const normalized = normalizeConversationUiBlock(message.uiBlock);
     if (!normalized) throw new Error("Invalid conversation UI block.");
     if (!uiBlockFitsV1Wire(normalized)) continue;
-    const { vault: _vault, apiKey: _apiKey, ...v1Block } = normalized;
+    const { vault: _vault, apiKey: _apiKey, location: _location, ...v1Block } = normalized;
     const json = JSON.stringify({
       ...v1Block,
       spec: uiBlockSpecWithoutMediaSources(uiBlockSpecWithoutHints(v1Block.spec)),

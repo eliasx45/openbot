@@ -9,6 +9,7 @@ import { startActionSounds } from "./action-sounds";
 import { syncAppearance } from "./appearance-choice";
 import "./dev-worktree";
 import { readSavedAppWindowId, SavedAppWindow } from "./features/saved-apps/fork-saved-app-window";
+import { createRemoteChatContent, RemoteChatContentProvider } from "./features/servers/remote-chat-content";
 import { WindowBackdropBubbles } from "./features/window/backdrop-bubbles";
 import { readChatWindowTarget } from "./features/window/chat-window";
 import { syncGlassContrast } from "./fork-glass-contrast";
@@ -47,13 +48,15 @@ installWindowFailureReports();
 render(
   () => (
     <WindowBoundary>
-      {savedAppWindowId ? (
-        <SavedAppWindow id={savedAppWindowId} />
-      ) : (
-        <WindowBackdropBubbles>
-          <App chatWindow={readChatWindowTarget(window.location.search)} />
-        </WindowBackdropBubbles>
-      )}
+      <RemoteChatContentProvider value={createRemoteChatContent(window.openbot.hostAdmin)}>
+        {savedAppWindowId ? (
+          <SavedAppWindow id={savedAppWindowId} />
+        ) : (
+          <WindowBackdropBubbles>
+            <App chatWindow={readChatWindowTarget(window.location.search)} />
+          </WindowBackdropBubbles>
+        )}
+      </RemoteChatContentProvider>
     </WindowBoundary>
   ),
   root,
