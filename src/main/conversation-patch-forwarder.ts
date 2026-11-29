@@ -12,7 +12,7 @@ import {
 } from "@openbot/contracts/ipc";
 
 /** Chats whose last state the main process keeps for patches and resyncs. The oldest goes first. */
-export const CONVERSATION_STREAM_LIMIT = 128;
+const CONVERSATION_STREAM_LIMIT = 128;
 
 export interface ConversationStreamSend {
   readonly key: string;

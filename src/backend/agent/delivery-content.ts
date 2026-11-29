@@ -60,7 +60,7 @@ export function visualReplyFileName(title: string): string {
 }
 
 /** The hash of one message's JSON, which `conversationContentSignature` builds on. */
-export function conversationMessageHash(message: ConversationMessage): string {
+function conversationMessageHash(message: ConversationMessage): string {
   return createHash("sha256").update(JSON.stringify(message)).digest("base64");
 }
 
