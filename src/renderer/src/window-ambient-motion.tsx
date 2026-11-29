@@ -1,4 +1,4 @@
-import { AMBIENT_MOTION_PAUSED_ATTRIBUTE, AmbientMotion } from "@openbot/ui/ambient-motion";
+import { AMBIENT_MOTION_PAUSED_ATTRIBUTE, AmbientMotion, pauseOffscreenLoops } from "@openbot/ui/ambient-motion";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import { usePlatform } from "./platform";
@@ -22,7 +22,9 @@ export function WindowAmbientMotion(props: { children: JSX.Element }): JSX.Eleme
     document.addEventListener("pointerout", leaveWindow);
     document.addEventListener("visibilitychange", forgetWhenHidden);
     window.addEventListener("blur", forget);
+    const resumeLoops = pauseOffscreenLoops();
     return () => {
+      resumeLoops();
       document.removeEventListener("pointermove", move);
       document.removeEventListener("pointerout", leaveWindow);
       document.removeEventListener("visibilitychange", forgetWhenHidden);

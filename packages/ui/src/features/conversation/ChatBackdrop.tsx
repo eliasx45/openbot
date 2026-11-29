@@ -1,15 +1,23 @@
 import { createEffect } from "solid-js";
 import { documentColorScheme } from "../../document-color-scheme";
 import { REDUCED_MOTION_QUERY } from "../../utils";
+import { useBackdropMotion } from "./backdrop-motion";
 import { CHAT_BACKDROP_BASE, type ChatBackdropScene, paintChatBackdrop } from "./chat-backdrop";
 
 const CELL = 6;
 const FRAME_MS = 50;
 const STILL_TIME = 42;
 
-export function ChatBackdrop(props: { scene: ChatBackdropScene }) {
+export function ChatBackdrop(props: { scene: ChatBackdropScene; onReady?: () => void }) {
   let host: HTMLDivElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
+  const motion = useBackdropMotion();
+  let moving = true;
+  let motionChanged = () => {};
+  createEffect(motion, (on) => {
+    moving = on;
+    motionChanged();
+  });
   createEffect(
     () => ({ scene: props.scene, dark: documentColorScheme() === "dark" }),
     ({ scene, dark }) => {
@@ -23,24 +31,56 @@ export function ChatBackdrop(props: { scene: ChatBackdropScene }) {
       let height = 0;
       let visible = true;
       let request = 0;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       let last = Number.NEGATIVE_INFINITY;
+      // Time the scene rested (scrolling, heavy work, window out of focus): the scene's clock stops
+      // with it, so it moves on from the frame it showed instead of jumping ahead.
+      let rested = 0;
+      let restingSince: number | null = null;
 
+      const sceneTime = (now: number) => {
+        if (reducedMotion.matches) return STILL_TIME;
+        const resting = restingSince === null ? 0 : now - restingSince;
+        return (now - start - rested - resting) / 1000;
+      };
       const paint = (now: number) => {
         if (width === 0 || height === 0) return;
-        const time = reducedMotion.matches ? STILL_TIME : (now - start) / 1000;
-        paintChatBackdrop(context, { scene, width, height, time, dark });
+        paintChatBackdrop(context, { scene, width, height, time: sceneTime(now), dark });
       };
       const tick = (now: number) => {
         request = 0;
-        if (now - last >= FRAME_MS) {
-          last = now;
-          paint(now);
-        }
+        last = now;
+        paint(now);
         schedule();
       };
+      const stop = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+        if (request !== 0) window.cancelAnimationFrame(request);
+        request = 0;
+      };
+      // A timer wakes the loop once per frame of the budget, and the paint waits for the display's
+      // next frame: nothing runs on the display frames in between.
       function schedule(): void {
-        if (request !== 0 || !visible || reducedMotion.matches) return;
-        request = window.requestAnimationFrame(tick);
+        const runs = visible && moving && !reducedMotion.matches;
+        const now = performance.now();
+        if (!runs) {
+          stop();
+          restingSince ??= now;
+          return;
+        }
+        if (restingSince !== null) {
+          rested += now - restingSince;
+          restingSince = null;
+        }
+        if (timer !== undefined || request !== 0) return;
+        timer = setTimeout(
+          () => {
+            timer = undefined;
+            request = window.requestAnimationFrame(tick);
+          },
+          Math.max(0, FRAME_MS - (now - last)),
+        );
       }
       const resize = () => {
         const nextWidth = Math.max(1, Math.ceil(box.clientWidth / CELL));
@@ -54,7 +94,7 @@ export function ChatBackdrop(props: { scene: ChatBackdropScene }) {
         element.style.height = `${height * CELL}px`;
         paint(performance.now());
       };
-      const motionChanged = () => {
+      const reducedMotionChanged = () => {
         paint(performance.now());
         schedule();
       };
@@ -66,14 +106,17 @@ export function ChatBackdrop(props: { scene: ChatBackdropScene }) {
         schedule();
       });
       presence.observe(box);
-      reducedMotion.addEventListener("change", motionChanged);
+      reducedMotion.addEventListener("change", reducedMotionChanged);
+      motionChanged = schedule;
       resize();
       schedule();
+      props.onReady?.();
       return () => {
-        if (request !== 0) window.cancelAnimationFrame(request);
+        motionChanged = () => {};
+        stop();
         sizes.disconnect();
         presence.disconnect();
-        reducedMotion.removeEventListener("change", motionChanged);
+        reducedMotion.removeEventListener("change", reducedMotionChanged);
       };
     },
   );
