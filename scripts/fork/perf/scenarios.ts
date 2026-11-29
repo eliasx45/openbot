@@ -1,6 +1,6 @@
 // Fork perf harness: the scenarios. Each runs on a fresh copy of the seed in a freshly started app.
 // `prepare` runs before measuring (not traced); `act` is the measured part.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { Page } from "playwright-core";
 import { z } from "zod";
 import type { InspectorClient } from "../../dev-automation/inspector-client";
@@ -613,7 +613,12 @@ const SOAK_AGENTS = 4;
 
 interface SoakMemory {
   heapMb: number;
+  /** Live DOM nodes after GC (Chrome's count: in the document or held by script). */
   nodes: number;
+  /** Nodes in the document, of any type (elements, text, comments). */
+  attached: number;
+  /** Chat lists in the document. */
+  chatLists: number;
   listeners: number;
   documents: number;
 }
@@ -628,12 +633,48 @@ async function settledMemory(page: Page): Promise<SoakMemory> {
     }
     const { metrics } = await session.send("Performance.getMetrics");
     const metric = (name: string) => metrics.find((entry) => entry.name === name)?.value ?? 0;
+    const dom = await page.evaluate(() => {
+      let attached = 0;
+      const walker = document.createTreeWalker(document, NodeFilter.SHOW_ALL);
+      while (walker.nextNode()) attached += 1;
+      return { attached: attached + 1, chatLists: document.querySelectorAll(".virtual-chat-list").length };
+    });
     return {
+      ...dom,
       heapMb: Math.round((metric("JSHeapUsedSize") / 1024 / 1024) * 10) / 10,
       nodes: metric("Nodes"),
       listeners: metric("JSEventListeners"),
       documents: metric("Documents"),
     };
+  } finally {
+    await session.detach().catch(() => undefined);
+  }
+}
+
+/**
+ * Opens a chat by its agent's name: a row whose chat waits for the reader (a new reply) has no
+ * `data-chat-id`, and a hidden copy of a row can come first.
+ */
+async function openSoakChat(context: ScenarioContext, agentId: string): Promise<void> {
+  const { page, plan } = context;
+  const name = plan.agents.find((agent) => agent.id === agentId)?.name ?? agentId;
+  const rows = page
+    .locator(".sidebar-agent-item")
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .locator("button")
+    .filter({ visible: true });
+  await rows.first().click();
+}
+
+/** A heap snapshot of the page, for a retainer hunt (OPENBOT_PERF_SOAK_SNAPSHOT=<file>). */
+async function writeHeapSnapshot(page: Page, path: string): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  const chunks: string[] = [];
+  session.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) => chunks.push(chunk));
+  try {
+    await session.send("HeapProfiler.collectGarbage");
+    await session.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+    writeFileSync(path, chunks.join(""));
   } finally {
     await session.detach().catch(() => undefined);
   }
@@ -664,8 +705,8 @@ async function sendAndWait(context: ScenarioContext, agents: string[], ended: nu
 }
 
 /**
- * Perf F5: the crash-hardening soak (x7) without its Auth API. Each round 4 agents work, then 8 chat
- * switches, then the heap after GC. At the end a quiet chat opens: what the rounds added and is still
+ * Perf F5: the crash-hardening soak (x7) without its Auth API, on 4 of the heavy chats (their rows are the
+ * ones the harness can click). Each round 4 agents work, then 8 chat switches, then the heap after GC. At the end a quiet chat opens: what the rounds added and is still
  * held without the open chat on screen is retained, the rest was the open chat's rows.
  */
 const agentsSoak: Scenario = {
@@ -688,26 +729,37 @@ const agentsSoak: Scenario = {
   },
   act: async (context) => {
     const { page, plan, record, log } = context;
-    const quiet = plan.agents.filter((agent) => !agent.heavy);
-    const agents = quiet.slice(0, SOAK_AGENTS).map((agent) => agent.id);
-    const rest = quiet.at(-1)?.id;
-    if (agents.length < SOAK_AGENTS || !rest || agents.includes(rest)) throw new Error("Not enough light agents.");
+    // The chats the switch scenario opens: their sidebar rows are reliably clickable.
+    const pool = plan.heavyAgentIds.filter((id) => id !== plan.streamAgentId);
+    const agents = pool.slice(0, SOAK_AGENTS);
+    const rest = pool[SOAK_AGENTS];
+    if (agents.length < SOAK_AGENTS || !rest) throw new Error("Not enough heavy chats.");
     await openChatQuietly(context, agents[0] ?? "");
     const rounds: SoakMemory[] = [await settledMemory(page)];
     let ended = 0;
     for (let round = 0; round < SOAK_ROUNDS; round += 1) {
       ended = await sendAndWait(context, agents, ended);
       for (let index = 0; index < 8; index += 1) {
-        await openChat(page, agents[index % agents.length] ?? "", false);
-        await wait(250);
+        await openSoakChat(context, agents[index % agents.length] ?? "");
+        await wait(400);
       }
       await wait(1_000);
       rounds.push(await settledMemory(page));
       log(`soak round ${round + 1}: ${JSON.stringify(rounds.at(-1))}`);
     }
-    await openChatQuietly(context, rest);
-    await wait(1_500);
+    await openSoakChat(context, rest);
+    await wait(2_500);
     const away = await settledMemory(page);
+    // Still held 15 s later, and after another switch? Then the left chat's view is retained, not slow to go.
+    await wait(15_000);
+    const awayLater = await settledMemory(page);
+    await openSoakChat(context, agents[0] ?? "");
+    await wait(1_500);
+    await openSoakChat(context, rest);
+    await wait(2_500);
+    const awayAgain = await settledMemory(page);
+    const snapshotPath = process.env.OPENBOT_PERF_SOAK_SNAPSHOT;
+    if (snapshotPath) await writeHeapSnapshot(page, snapshotPath);
     const first = rounds[1] ?? rounds[0];
     const last = rounds.at(-1);
     if (!first || !last) throw new Error("The soak did not measure memory.");
@@ -724,6 +776,14 @@ const agentsSoak: Scenario = {
       "soak.away.nodes": away.nodes,
       "soak.away.listeners": away.listeners,
       "soak.away.nodesAboveRound1": away.nodes - first.nodes,
+      "soak.awayLater.detachedNodes": awayLater.nodes - awayLater.attached,
+      "soak.awayAgain.detachedNodes": awayAgain.nodes - awayAgain.attached,
+      "soak.awayAgain.heapMb": awayAgain.heapMb,
+      "soak.last.detachedNodes": last.nodes - last.attached,
+      "soak.away.detachedNodes": away.nodes - away.attached,
+      "soak.away.attachedAboveRound1": away.attached - first.attached,
+      "soak.attachedGrowthPerRound": per(last.attached - first.attached),
+      "soak.detachedGrowthPerRound": per(last.nodes - last.attached - (first.nodes - first.attached)),
       "soak.away.heapMbAboveRound1": Math.round((away.heapMb - first.heapMb) * 10) / 10,
       "soak.series": JSON.stringify(rounds),
     });
