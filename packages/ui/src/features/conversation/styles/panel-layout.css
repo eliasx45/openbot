@@ -186,10 +186,12 @@
   place-items: center;
   border: 1px dashed color-mix(in srgb, var(--accent) 70%, var(--openbot-text-primary));
   border-radius: var(--openbot-radius-lg);
-  background: color-mix(in srgb, var(--background) 38%, transparent);
+  /* Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): a quick fade, no blur (a full-chat
+     backdrop blur repainted the whole chat on every frame of the drag); a denser fill keeps the label legible. */
+  background: color-mix(in srgb, var(--background) 72%, transparent);
   color: var(--text-primary);
   font-size: var(--openbot-text-lg);
   font-weight: 650;
-  backdrop-filter: blur(3px);
   pointer-events: none;
+  animation: fade-in var(--openbot-duration-fast) var(--motion-ease-enter) both;
 }

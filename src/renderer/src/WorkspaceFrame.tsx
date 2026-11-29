@@ -3,11 +3,12 @@ import { RemoteCompatibilityScreen } from "@openbot/ui/features/remote-desktop/R
 import { type ServerPaywall, ServerPaywallScreen } from "@openbot/ui/features/servers/ServerPaywall";
 import { ServerPlanEndedScreen, serverPlanScreenShown } from "@openbot/ui/features/servers/ServerPlanEnd";
 import type { JSX } from "@solidjs/web";
-import { omit, type ParentProps, Show } from "solid-js";
+import { createEffect, omit, onSettled, type ParentProps, Show, untrack } from "solid-js";
 import { type WindowPage, windowPageKind } from "./features/window/window-page-context";
 import { useLayout } from "./layout";
 import { LEFT_PANEL_COMPACT } from "./layout-constants";
 import { usePlatform } from "./platform";
+import { slideSidebar } from "./sidebar-slide";
 import { WorkspaceLeftPanelResizer } from "./WorkspaceLeftPanelResizer";
 
 type WorkspaceFrameProps = ParentProps<
@@ -64,6 +65,24 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
     return compactWidth() ? LEFT_PANEL_COMPACT : layout.leftPanelWidth();
   };
 
+  // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the sidebar's columns change once and
+  // the chat slides with `transform`. The open width is kept for the next close.
+  let frame: HTMLDivElement | undefined;
+  let openWidth = 0;
+  onSettled(() => {
+    const sidebar = frame?.querySelector(":scope > .sidebar");
+    if (!sidebar) return;
+    const sizes = new ResizeObserver(([entry]) => {
+      if (entry && !untrack(layout.sidebarClosed)) openWidth = entry.borderBoxSize[0]?.inlineSize ?? openWidth;
+    });
+    sizes.observe(sidebar);
+    return () => sizes.disconnect();
+  });
+  createEffect(layout.sidebarClosed, (closed, previous) => {
+    if (previous === undefined || closed === previous || !frame) return;
+    return slideSidebar(frame, closed, openWidth);
+  });
+
   const blockedContent = () => (
     <Show when={props.blockedServer} keyed fallback={props.children}>
       {(server) => (
@@ -85,7 +104,10 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
   return (
     <div
       {...rest}
-      ref={platform.setAppFrameElement}
+      ref={(element) => {
+        frame = element;
+        platform.setAppFrameElement(element);
+      }}
       data-window-page={props.windowPage}
       data-window-page-kind={windowPageKind(props.windowPage)}
       class={[

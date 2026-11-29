@@ -17,8 +17,8 @@
   border-radius: 0;
   background: var(--openbot-bg-canvas);
   box-shadow: none;
-  transition: grid-template-columns var(--panel-resize-duration, var(--openbot-duration-overlay))
-    cubic-bezier(0.32, 0.72, 0, 1);
+  /* Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the columns change once; the chat
+     slides with transform (sidebar-slide.ts) instead of re-laying out the window every frame. */
 }
 
 .app-frame-with-server-rail {

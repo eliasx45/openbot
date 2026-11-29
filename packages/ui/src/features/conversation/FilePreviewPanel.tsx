@@ -52,6 +52,7 @@ import {
   filePreviewCanDim,
   isFilePreviewDimmed,
 } from "./file-preview-brightness";
+import { fadeInSwitchedContent } from "./file-preview-switch";
 import { decodedFileText } from "./file-text";
 import { MediaFilePreview } from "./MediaFilePreview";
 import { keepFrame, moveFrameInto, pdfBytesFingerprint, takeKeptFrame } from "./pdf-frame-keeper";
@@ -174,6 +175,12 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   createEffect(shownFile, () => {
     setRawSource(false);
     showPopup(null);
+  });
+  // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): another file tab fades in.
+  let content: HTMLDivElement | undefined;
+  createEffect(shownFile, (_shown, previous) => {
+    if (previous === undefined || !content) return;
+    return fadeInSwitchedContent(content);
   });
   createEffect(
     () => ({ preview: file(), sourceUrl: props.sourceUrl, frameKey: props.pdfPositionKey }),
@@ -429,6 +436,7 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
         </HeaderButton>
       </header>
       <div
+        ref={(element) => (content = element)}
         class="file-preview-content"
         data-dimmed={canDim() && isFilePreviewDimmed(brightness()) ? "" : undefined}
         style={filePreviewBrightnessStyle(brightness())}

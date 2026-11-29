@@ -177,9 +177,9 @@
   grid-template-columns: 1fr 1fr;
   gap: var(--openbot-space-3);
   border-radius: var(--openbot-radius-lg);
-  background: color-mix(in srgb, var(--background) 70%, transparent);
+  background: color-mix(in srgb, var(--background) 82%, transparent);
   pointer-events: none;
-  backdrop-filter: blur(3px);
+  animation: agent-folders-fade-in var(--openbot-duration-fast) var(--motion-ease-enter) both;
 }
 
 .conversation-panel[data-settings-panel]:where(:not([data-side-dock]), .browser-panel-active) .agent-folders-chat-drop {
