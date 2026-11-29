@@ -431,10 +431,14 @@ export class PlannerStore {
     const where: string[] = [];
     const values: SQLInputValue[] = [];
     if (!query.includeTrashed) where.push("trashed_at IS NULL");
+    if (query.ids !== undefined) {
+      where.push(`task_id IN (${query.ids.map(() => "?").join(", ") || "NULL"})`);
+      values.push(...query.ids);
+    }
     if (query.status?.length) {
       where.push(`status IN (${query.status.map(() => "?").join(", ")})`);
       values.push(...query.status);
-    } else if (!query.includeDone) where.push(`status NOT IN ${DONE}`);
+    } else if (!query.includeDone && query.ids === undefined) where.push(`status NOT IN ${DONE}`);
     if (query.overdueOn !== undefined) {
       where.push("due_date IS NOT NULL AND due_date < ?");
       values.push(query.overdueOn);

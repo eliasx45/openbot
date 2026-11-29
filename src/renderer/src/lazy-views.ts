@@ -16,6 +16,9 @@ export const SavedAppsPage = lazy(() =>
   import("./features/saved-apps/fork-saved-apps-page").then((module) => ({ default: module.SavedAppsPage })),
 );
 export const CrmPage = lazy(() => import("./features/crm/CrmPage").then((module) => ({ default: module.CrmPage })));
+export const PlannerTasksPage = lazy(() =>
+  import("./features/planner/tasks-page").then((module) => ({ default: module.PlannerTasksPage })),
+);
 export const CrmScreen = lazy(() =>
   import("./features/crm/CrmScreen").then((module) => ({ default: module.CrmScreen })),
 );

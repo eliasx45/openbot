@@ -23,6 +23,13 @@ import { z } from "zod";
 import { openBotToolFailure, openBotToolResult } from "../agent/routine-tools";
 import { PlannerError, plannerDueSchema, plannerId } from "./planner-ops";
 import type { PlannerFreeSlot, PlannerStore } from "./planner-store";
+import {
+  PLANNER_TASKS_TOOL_DEFINITIONS,
+  type PlannerTaskGroupsReply,
+  plannerGroupKeySchema,
+  plannerGroupMoveOp,
+  runPlannerTasksTool,
+} from "./planner-tasks-tools";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "Use YYYY-MM-DD.");
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/u, "Use HH:MM.");
@@ -92,8 +99,10 @@ const updateTaskSchema = z.strictObject({
 const completeSchema = z.strictObject({ id: plannerId, done: z.boolean().optional(), reason: reason.optional() });
 const moveSchema = z.strictObject({
   ids,
+  group: plannerGroupKeySchema.optional(),
   due: plannerDueSchema.nullable().optional().describe("null clears the date"),
   status: status.optional(),
+  waitUntil: date.nullable().optional(),
   parentId: plannerId.nullable().optional(),
   reason: reason.optional(),
 });
@@ -173,7 +182,7 @@ export const PLANNER_TOOL_DEFINITIONS = [
   },
   {
     name: "plan_move",
-    description: `Move planner tasks to a date, status or parent, as a board drop does. ${APPROVAL_NOTE}`,
+    description: `Move planner tasks to a Tasks page group (the same change as a board drop), or to a date, status or parent. ${APPROVAL_NOTE}`,
     shape: moveSchema.shape,
   },
   {
@@ -212,6 +221,7 @@ export const PLANNER_TOOL_DEFINITIONS = [
       "Undo your own planner changes: one change, one turn group, or by default your last turn's changes. You cannot undo other people's changes.",
     shape: undoSchema.shape,
   },
+  ...PLANNER_TASKS_TOOL_DEFINITIONS,
 ] as const;
 
 export const PLANNER_TOOL_NAMES: ReadonlySet<string> = new Set(PLANNER_TOOL_DEFINITIONS.map((tool) => tool.name));
@@ -262,7 +272,8 @@ type PlannerToolReply =
   | PlannerToolChangeReply
   | { slots: PlannerFreeSlot[] }
   | { hits: PlannerSearchHit[] }
-  | { changes: PlannerToolHistoryEntry[] };
+  | { changes: PlannerToolHistoryEntry[] }
+  | PlannerTaskGroupsReply;
 
 function applied(result: PlannerApplyResult, item?: PlannerItem | null): PlannerToolChangeReply {
   if (result.status === "pending")
@@ -352,7 +363,11 @@ function runTool(
       return applied(result, result.status === "applied" ? planner.task(input.id) : undefined);
     }
     case "plan_move": {
-      const { ids: taskIds, reason: why, ...to } = parse(moveSchema, args);
+      const { ids: taskIds, reason: why, group, ...to } = parse(moveSchema, args);
+      if (group !== undefined) {
+        if (hasValues(to)) throw new PlannerInputError("Give a group, or a date, status or parent, not both.");
+        return applied(apply(plannerGroupMoveOp(planner, taskIds, group, planner.today(context.timezone)), why));
+      }
       if (!hasValues(to)) throw new PlannerInputError("Say where to move the tasks.");
       return applied(apply({ kind: "move", ids: taskIds, to }, why));
     }
@@ -400,8 +415,17 @@ function runTool(
     }
     case "plan_undo":
       return applied(planner.undo(parse(undoSchema, args), actor));
-    default:
-      throw new PlannerInputError(`Unknown planner tool ${tool}.`);
+    default: {
+      const reply = runPlannerTasksTool(tool, args, {
+        planner,
+        agentId,
+        actor,
+        today: planner.today(context.timezone),
+        apply: (op, why) => applied(apply(op, why)),
+      });
+      if (reply === undefined) throw new PlannerInputError(`Unknown planner tool ${tool}.`);
+      return reply;
+    }
   }
 }
 

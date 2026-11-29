@@ -275,6 +275,7 @@ export type PlannerViewPatch = Clearable<Omit<PlannerView, ItemManaged | "source
 export interface PlannerMoveTarget {
   due?: PlannerDue | null | undefined;
   status?: PlannerTaskStatus | undefined;
+  waitUntil?: string | null | undefined;
   parentId?: string | null | undefined;
   order?: number | undefined;
 }
@@ -397,6 +398,7 @@ export function effectivePlannerAutonomy(
 }
 
 export interface PlannerTaskQuery {
+  ids?: string[] | undefined;
   status?: PlannerTaskStatus[] | undefined;
   includeDone?: boolean | undefined;
   dueFrom?: string | undefined;

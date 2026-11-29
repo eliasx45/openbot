@@ -2,7 +2,14 @@ import { PLANNER_PAGES } from "@openbot/contracts/planner";
 import { isOneOf } from "@openbot/contracts/runtime-values";
 import { useText } from "@openbot/ui/text";
 import { Loading, Match, Show, Switch } from "solid-js";
-import { AgentUsagePanel, CrmPage, LibraryPanel, SavedAppsPage, WorkflowsPage } from "../../lazy-views";
+import {
+  AgentUsagePanel,
+  CrmPage,
+  LibraryPanel,
+  PlannerTasksPage,
+  SavedAppsPage,
+  WorkflowsPage,
+} from "../../lazy-views";
 import { SkillsMarketplace } from "../../WorkspaceOverlays";
 import { PlannerStubPage } from "../planner/PlannerStubPage";
 import { SchedulePanel } from "../schedule/SchedulePanel";
@@ -70,6 +77,12 @@ export function WindowPageView() {
                 {/* Fork (docs/fork/FEATURES.md #123) */}
                 <Loading>
                   <SavedAppsPage />
+                </Loading>
+              </Match>
+              <Match when={usage.state.view === "planner-tasks"}>
+                {/* Fork (docs/fork/FEATURES.md #147) */}
+                <Loading>
+                  <PlannerTasksPage />
                 </Loading>
               </Match>
               <Match when={isOneOf(PLANNER_PAGES, usage.state.view) && usage.state.view}>

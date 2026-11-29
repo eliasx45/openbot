@@ -18,6 +18,7 @@ const dateOrTime = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/u);
 const id = z.string().min(1).max(128);
 
 const taskQuery = z.strictObject({
+  ids: z.array(id).max(PLANNER_LIMITS.page).optional(),
   status: z.array(z.enum(PLANNER_TASK_STATUSES)).max(6).optional(),
   includeDone: z.boolean().optional(),
   dueFrom: date.optional(),

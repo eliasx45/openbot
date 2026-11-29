@@ -89,9 +89,12 @@ try {
     await item.click();
     const heading = page.getByRole("heading", { name, exact: true }).first();
     await heading.waitFor({ timeout: 10_000 });
-    const status = page.getByRole("status").filter({ hasText: "Coming soon" });
-    await status.waitFor({ timeout: 10_000 });
-    pass(`${name} opens from the rail and shows its placeholder`, true);
+    if (name === "Tasks") await page.getByRole("textbox", { name: "New task" }).waitFor({ timeout: 10_000 });
+    else await page.getByRole("status").filter({ hasText: "Coming soon" }).waitFor({ timeout: 10_000 });
+    pass(
+      `${name} opens from the rail${name === "Tasks" ? " (the real Tasks page, fork #147)" : " and shows its placeholder"}`,
+      true,
+    );
     await shot(`${String(index + 3).padStart(2, "0")}-${name.toLowerCase()}`);
   }
 

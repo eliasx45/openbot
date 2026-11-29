@@ -275,6 +275,7 @@ const moveTarget = z
   .strictObject({
     due: plannerDueSchema.nullable().optional(),
     status: z.enum(PLANNER_TASK_STATUSES).optional(),
+    waitUntil: date.nullable().optional(),
     parentId: plannerId.nullable().optional(),
     order: z.number().finite().optional(),
   })
@@ -778,6 +779,8 @@ export class PlannerWrite {
     if (to.due === null) Reflect.deleteProperty(next, "due");
     else if (to.due !== undefined) next.due = to.due;
     if (to.status !== undefined) next.status = to.status;
+    if (to.waitUntil === null) Reflect.deleteProperty(next, "waitUntil");
+    else if (to.waitUntil !== undefined) next.waitUntil = to.waitUntil;
     if (to.parentId === null) Reflect.deleteProperty(next, "parentId");
     else if (to.parentId !== undefined) next.parentId = to.parentId;
     if (to.order !== undefined) next.order = to.order;
