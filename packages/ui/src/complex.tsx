@@ -64,6 +64,66 @@ function focusedElement(): HTMLElement | null {
     : null;
 }
 
+// Fork (ux sweep): a dialog that a menu item opens finds focus on the menu (its content or item), which is gone
+// once the dialog closes. Each menu content maps to the element its menu gives focus back to, so the dialog can
+// give focus back there instead of leaving it on <body>.
+const menuReturnTargets = new WeakMap<Element, () => HTMLElement | null>();
+let lastMenuReturn: (() => HTMLElement | null) | undefined;
+/** A menu that just closed (no exit to wait for, as with reduced motion) has already left focus on <body>. */
+let recentMenuClose: { target: HTMLElement; at: number } | undefined;
+const RECENT_MENU_CLOSE_MS = 300;
+
+/** The element that opened a surface: the menu's own opener when focus is still on a menu. */
+export function openerOutsideMenus(element: Element | null): HTMLElement | null {
+  if (!(element instanceof HTMLElement) || element === document.body) {
+    const recent = recentMenuClose;
+    return recent && performance.now() - recent.at < RECENT_MENU_CLOSE_MS && recent.target.isConnected
+      ? recent.target
+      : null;
+  }
+  const menu = element.closest('[role="menu"]');
+  if (!menu) return element;
+  // A submenu has no entry of its own: its root menu closed last.
+  const target = (menuReturnTargets.get(menu) ?? lastMenuReturn)?.() ?? null;
+  return target?.isConnected && !target.closest('[role="menu"]') ? target : null;
+}
+
+/**
+ * Gives focus back to whatever opened a dialog when the dialog closes and focus would land on <body>: a dialog
+ * opened by state (a menu item, a shortcut) has no Kobalte trigger to go back to.
+ */
+function createDialogFocusReturn() {
+  let opener: HTMLElement | null = null;
+  return {
+    capture() {
+      opener = openerOutsideMenus(document.activeElement);
+    },
+    restore(content: HTMLElement | undefined) {
+      const target = opener;
+      if (!target) return;
+      const lost = () => {
+        const active = document.activeElement;
+        return active === null || active === document.body || !active.isConnected || content?.contains(active) === true;
+      };
+      window.requestAnimationFrame(() =>
+        window.requestAnimationFrame(() => {
+          if (target.isConnected && !target.closest("[inert]") && lost()) target.focus({ preventScroll: true });
+        }),
+      );
+    },
+  };
+}
+
+/** The trigger of an open menu (Kobalte sets `aria-controls` on it only while the menu is open). */
+function menuTrigger(content: HTMLElement | undefined): HTMLElement | null {
+  if (!content?.id) return null;
+  return (
+    Array.from(document.querySelectorAll<HTMLElement>("[aria-haspopup][aria-controls]")).find(
+      (element) => element.getAttribute("aria-controls") === content.id,
+    ) ?? null
+  );
+}
+
 function createMenuFocusRestore(props: { open?: boolean; defaultOpen?: boolean; onOpenChange?: OpenChangeHandler }) {
   let content: HTMLElement | undefined;
   let open = untrack(() => props.open ?? props.defaultOpen ?? false);
@@ -71,6 +131,7 @@ function createMenuFocusRestore(props: { open?: boolean; defaultOpen?: boolean; 
   let epoch = 0;
   let selection: (() => void) | undefined;
   let handedOff = false;
+  let closingTrigger: HTMLElement | null = null;
   const ownsFocus = () => {
     const active = document.activeElement;
     return active === document.body || active === target || (active != null && content?.contains(active) === true);
@@ -88,12 +149,16 @@ function createMenuFocusRestore(props: { open?: boolean; defaultOpen?: boolean; 
         selection = undefined;
         handedOff = false;
         target = focusedElement();
+        // Fork (ux sweep): a controlled menu hears that it opened after the parent's render, when its content
+        // can already hold focus (a click opens on pointerdown). Give focus back to the trigger, not the content.
+        if (!target || content?.contains(target)) target = menuTrigger(content) ?? target;
       } else {
-        target =
-          Array.from(
-            document.querySelectorAll<HTMLElement>('[aria-haspopup][aria-expanded="true"][aria-controls]'),
-          ).find((element) => element.getAttribute("aria-controls") === content?.id) ?? target;
+        // A controlled menu hears that it closed after the parent's render too, when the trigger has already
+        // dropped `aria-controls`: use the trigger seen when the close was asked for.
+        target = menuTrigger(content) ?? closingTrigger ?? target;
+        if (target) recentMenuClose = { target, at: performance.now() };
       }
+      closingTrigger = null;
       if (!next && selection) handedOff = true;
     }
     if (notify) props.onOpenChange?.(next);
@@ -116,6 +181,9 @@ function createMenuFocusRestore(props: { open?: boolean; defaultOpen?: boolean; 
   return {
     setContent: (element: HTMLElement) => {
       content = element;
+      const returnTarget = () => target;
+      menuReturnTargets.set(element, returnTarget);
+      lastMenuReturn = returnTarget;
     },
     canRestoreContent: (element: HTMLElement | undefined) => element === content && !open && !handedOff && ownsFocus(),
     canOpenFocus: () => open && !selection && ownsFocus(),
@@ -134,6 +202,7 @@ function createMenuFocusRestore(props: { open?: boolean; defaultOpen?: boolean; 
       });
     },
     onOpenChange: (next: boolean) => {
+      if (!next && open) closingTrigger = menuTrigger(content);
       if (props.open !== undefined) props.onOpenChange?.(next);
       else changeOpen(next, true);
     },
@@ -270,12 +339,22 @@ export const Dialog: DialogApi = {
   Content: (props) => {
     countMountedDialog();
     const exit = useContext(DialogExitContext);
+    const focusReturn = createDialogFocusReturn();
+    let content: HTMLElement | undefined;
     return (
       <DialogPrimitive.Content
         {...props}
-        ref={[props.ref, exit?.ref]}
+        ref={[props.ref, exit?.ref, (element: HTMLElement) => (content = element)]}
         inert={exit?.closing() || undefined}
         class={withBaseClass("ui-dialog-content", props.class)}
+        onOpenAutoFocus={(event) => {
+          focusReturn.capture();
+          props.onOpenAutoFocus?.(event);
+        }}
+        onCloseAutoFocus={(event) => {
+          props.onCloseAutoFocus?.(event);
+          focusReturn.restore(content);
+        }}
         onInteractOutside={(event) => {
           props.onInteractOutside?.(event);
           const target = event.detail.originalEvent.target;
@@ -317,12 +396,22 @@ export const AlertDialog: AlertDialogApi = {
   Content: (props) => {
     countMountedDialog();
     const exit = useContext(DialogExitContext);
+    const focusReturn = createDialogFocusReturn();
+    let content: HTMLElement | undefined;
     return (
       <AlertDialogPrimitive.Content
         {...props}
-        ref={[props.ref, exit?.ref]}
+        ref={[props.ref, exit?.ref, (element: HTMLElement) => (content = element)]}
         inert={exit?.closing() || undefined}
         class={withBaseClass("ui-dialog-content", props.class)}
+        onOpenAutoFocus={(event) => {
+          focusReturn.capture();
+          props.onOpenAutoFocus?.(event);
+        }}
+        onCloseAutoFocus={(event) => {
+          props.onCloseAutoFocus?.(event);
+          focusReturn.restore(content);
+        }}
       />
     );
   },

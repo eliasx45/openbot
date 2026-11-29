@@ -2,7 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, onSettled, Show } from "solid-js";
 import { Alert, AlertContent, AlertDescription, AlertIcon } from "./alert";
 import { Button } from "./button";
-import { AlertDialog } from "./complex";
+import { AlertDialog, openerOutsideMenus } from "./complex";
 import { ShieldCheck, Trash2, TriangleAlert } from "./icons";
 import { useText } from "./text";
 
@@ -72,8 +72,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
             data-tone={tone()}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
-              const opener = document.activeElement;
-              restoreTarget = opener instanceof HTMLElement && opener !== document.body ? opener : undefined;
+              restoreTarget = openerOutsideMenus(document.activeElement) ?? undefined;
               const field = props.initialFocus === "field" ? body?.querySelector<HTMLElement>("input, textarea") : null;
               const target =
                 field ?? (props.initialFocus === "cancel" && !props.hideCancel ? cancelButton : confirmButton);
