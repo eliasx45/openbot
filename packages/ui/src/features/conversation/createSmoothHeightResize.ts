@@ -1,20 +1,88 @@
 import { prefersReducedMotion } from "@openbot/ui/utils";
-import { onCleanup, onSettled } from "solid-js";
+import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 
-interface SmoothHeightResizeOptions {
+export interface SmoothHeightResizeOptions {
   container: () => HTMLElement | undefined;
   content: () => HTMLElement | undefined;
   enabled?: () => boolean;
   skip?: () => boolean;
+  snapBelow?: number;
+  snapAbove?: number;
+}
+
+const UNCHANGED_HEIGHT = 0.5;
+const FALLBACK_DURATION_MS = 240;
+const FALLBACK_EASING = "cubic-bezier(0.23, 1, 0.32, 1)";
+
+type HeightListener = (height: number) => void;
+
+const listeners = new Map<Element, HeightListener>();
+let sharedObserver: ResizeObserver | undefined;
+let motionTokens: { duration: number; easing: string } | undefined;
+
+function observeHeight(element: Element, listener: HeightListener): () => void {
+  sharedObserver ??= new ResizeObserver((entries) => {
+    const heights: [HeightListener, number][] = [];
+    for (const entry of entries) {
+      const listener = listeners.get(entry.target);
+      if (listener) heights.push([listener, observedHeight(entry)]);
+    }
+    for (const [listener, height] of heights) listener(height);
+  });
+  listeners.set(element, listener);
+  sharedObserver.observe(element, { box: "border-box" });
+  return () => {
+    if (listeners.get(element) !== listener) return;
+    listeners.delete(element);
+    sharedObserver?.unobserve(element);
+  };
+}
+
+function observedHeight(entry: ResizeObserverEntry): number {
+  return entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+}
+
+function smoothHeightMotion(): { duration: number; easing: string } {
+  if (motionTokens) return motionTokens;
+  const style = getComputedStyle(document.documentElement);
+  motionTokens = {
+    duration: cssDuration(style.getPropertyValue("--openbot-duration-overlay").trim()),
+    easing: style.getPropertyValue("--openbot-ease-out").trim() || FALLBACK_EASING,
+  };
+  return motionTokens;
+}
+
+function cssDuration(value: string): number {
+  if (value.endsWith("ms")) return Number.parseFloat(value) || FALLBACK_DURATION_MS;
+  if (value.endsWith("s")) return (Number.parseFloat(value) || FALLBACK_DURATION_MS / 1_000) * 1_000;
+  return FALLBACK_DURATION_MS;
+}
+
+export function smoothHeightStep(input: {
+  previous: number | undefined;
+  next: number;
+  animatedFrom: number | undefined;
+  snapBelow: number;
+  snapAbove: number;
+}): "none" | "snap" | "animate" {
+  const { previous, next, animatedFrom, snapBelow, snapAbove } = input;
+  if (previous === undefined || Math.abs(next - previous) < UNCHANGED_HEIGHT) return "none";
+  const distance = Math.abs(next - (animatedFrom ?? previous));
+  if (distance > snapAbove) return "snap";
+  if (animatedFrom === undefined && distance < snapBelow) return "snap";
+  return "animate";
 }
 
 export function createSmoothHeightResize(options: SmoothHeightResizeOptions): void {
   let animation: Animation | undefined;
+  let animatedRange: { from: number; to: number } | undefined;
   let previousHeight: number | undefined;
+  const [mounted, setMounted] = createSignal(false);
 
   const finishAnimation = (current?: Animation) => {
     if (current && animation !== current) return;
     animation = undefined;
+    animatedRange = undefined;
     options.container()?.removeAttribute("data-resizing");
   };
 
@@ -23,56 +91,61 @@ export function createSmoothHeightResize(options: SmoothHeightResizeOptions): vo
     finishAnimation();
   };
 
-  onSettled(() => {
-    const observer = new ResizeObserver(() => {
-      const container = options.container();
-      const content = options.content();
-      if (!container || !content) return;
-      const nextHeight = content.getBoundingClientRect().height;
-      const previous = previousHeight;
-      previousHeight = nextHeight;
-      if (
-        previous === undefined ||
-        previous === nextHeight ||
-        options.enabled?.() === false ||
-        prefersReducedMotion()
-      ) {
-        return;
-      }
-      if (options.skip?.()) {
-        cancelAnimation();
-        return;
-      }
+  const animatedHeight = (): number | undefined => {
+    if (!animation || !animatedRange) return undefined;
+    const progress = animation.effect?.getComputedTiming().progress;
+    if (progress === null || progress === undefined) return animatedRange.to;
+    return animatedRange.from + (animatedRange.to - animatedRange.from) * progress;
+  };
 
-      const animatedHeight = Number.parseFloat(getComputedStyle(container).height);
-      const startHeight = animation && Number.isFinite(animatedHeight) ? animatedHeight : previous;
-      animation?.cancel();
-      container.setAttribute("data-resizing", "true");
-      const current = container.animate([{ height: `${startHeight}px` }, { height: `${nextHeight}px` }], {
-        duration: resizeDuration(),
-        easing: resizeEasing(),
-      });
-      animation = current;
-      void current.finished.then(() => finishAnimation(current)).catch(() => undefined);
+  const resized = (nextHeight: number) => {
+    const previous = previousHeight;
+    previousHeight = nextHeight;
+    const container = options.container();
+    if (!container || previous === undefined || prefersReducedMotion()) return;
+    if (options.skip?.()) {
+      cancelAnimation();
+      return;
+    }
+    const animatedFrom = animatedHeight();
+    const step = smoothHeightStep({
+      previous,
+      next: nextHeight,
+      animatedFrom,
+      snapBelow: options.snapBelow ?? UNCHANGED_HEIGHT,
+      snapAbove: options.snapAbove ?? Number.POSITIVE_INFINITY,
     });
-    const content = options.content();
-    if (content) observer.observe(content);
-    return () => observer.disconnect();
+    if (step === "none") return;
+    if (step === "snap") {
+      cancelAnimation();
+      return;
+    }
+    const from = animatedFrom ?? previous;
+    const { duration, easing } = smoothHeightMotion();
+    animation?.cancel();
+    if (!animation) container.setAttribute("data-resizing", "true");
+    const current = container.animate([{ height: `${from}px` }, { height: `${nextHeight}px` }], { duration, easing });
+    animation = current;
+    animatedRange = { from, to: nextHeight };
+    void current.finished.then(() => finishAnimation(current)).catch(() => undefined);
+  };
+
+  onSettled(() => {
+    setMounted(true);
   });
 
-  onCleanup(cancelAnimation);
-}
-
-function resizeDuration(): number {
-  const value = getComputedStyle(document.documentElement).getPropertyValue("--openbot-duration-overlay").trim();
-  if (value.endsWith("ms")) return Number.parseFloat(value) || 240;
-  if (value.endsWith("s")) return (Number.parseFloat(value) || 0.24) * 1_000;
-  return 240;
-}
-
-function resizeEasing(): string {
-  return (
-    getComputedStyle(document.documentElement).getPropertyValue("--openbot-ease-out").trim() ||
-    "cubic-bezier(0.23, 1, 0.32, 1)"
+  createEffect(
+    () => mounted() && options.enabled?.() !== false,
+    (observing) => {
+      const content = observing ? options.content() : undefined;
+      if (!content) return;
+      const stop = observeHeight(content, resized);
+      return () => {
+        stop();
+        previousHeight = undefined;
+      };
+    },
   );
+
+  onCleanup(cancelAnimation);
 }

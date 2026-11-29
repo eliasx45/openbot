@@ -76,14 +76,29 @@ import {
 } from "./streamingReveal";
 import { VideoGeneration } from "./VideoGeneration";
 
-let lastContentBlocks: { body: string; streaming: boolean; blocks: MessageContentBlock[] } | undefined;
+const CONTENT_BLOCK_CACHE_LIMIT = 16;
+const contentBlockCache = new Map<string, MessageContentBlock[]>();
 
 function sharedContentBlocks(body: string, streaming: boolean): MessageContentBlock[] {
-  if (lastContentBlocks?.body !== body || lastContentBlocks.streaming !== streaming) {
-    lastContentBlocks = { body, streaming, blocks: messageContentBlocks(body, streaming) };
+  const key = `${streaming ? "1" : "0"}${body}`;
+  const cached = contentBlockCache.get(key);
+  if (cached) {
+    contentBlockCache.delete(key);
+    contentBlockCache.set(key, cached);
+    return cached;
   }
-  return lastContentBlocks.blocks;
+  const blocks = messageContentBlocks(body, streaming);
+  contentBlockCache.set(key, blocks);
+  for (const oldest of contentBlockCache.keys()) {
+    if (contentBlockCache.size <= CONTENT_BLOCK_CACHE_LIMIT) break;
+    contentBlockCache.delete(oldest);
+  }
+  return blocks;
 }
+
+const STREAMING_HEIGHT_SNAP_BELOW = 64;
+const STREAMING_HEIGHT_SNAP_ABOVE = 600;
+const REVEAL_FRAME_SLACK_MS = 4;
 
 const LONG_MESSAGE_CHARACTERS = 20_000;
 const MESSAGE_PREVIEW_CHARACTERS = 3_000;
@@ -142,17 +157,38 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
     return timings;
   };
   let revealBudget = 0;
-  let revealTimer: number | undefined;
+  let revealFrame: number | undefined;
+  let lastRevealAt: number | undefined;
   let smoothHeightTimer: number | undefined;
+  let waitingForVisible = false;
 
   const showBody = (next: string) => {
     shownBody = next;
     setBuffer({ id: shownId, text: next });
   };
   const clearRevealTimer = () => {
-    if (revealTimer === undefined) return;
-    window.clearTimeout(revealTimer);
-    revealTimer = undefined;
+    stopWaitingForVisible();
+    if (revealFrame === undefined) return;
+    window.cancelAnimationFrame(revealFrame);
+    revealFrame = undefined;
+  };
+  const stopWaitingForVisible = () => {
+    if (!waitingForVisible) return;
+    waitingForVisible = false;
+    document.removeEventListener("visibilitychange", revealOnVisible);
+  };
+  const revealOnVisible = () => {
+    if (document.visibilityState === "hidden") return;
+    stopWaitingForVisible();
+    revealBudget = 0;
+    lastRevealAt = undefined;
+    setAnimateTail(false);
+    setTrail([]);
+    showBody(targetBody);
+    if (!targetStreaming) {
+      smoothingActive = false;
+      settleHeightSmoothing();
+    }
   };
   const keepHeightSmoothingActive = () => {
     if (smoothHeightTimer !== undefined) window.clearTimeout(smoothHeightTimer);
@@ -174,14 +210,14 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
       Math.max(timing().stepMs * 2, timing().fadeMs),
     );
   };
-  const revealStep = () => {
+  const revealStep = (elapsedMs: number) => {
     const { stepMs, fadeMs, catchUpMs } = timing();
     const step = nextStreamingReveal({
       shownLength: shownBody.length,
       target: targetBody,
       streaming: targetStreaming,
       budget: revealBudget,
-      stepMs,
+      stepMs: Math.min(Math.max(elapsedMs, stepMs), stepMs * 3),
       catchUpMs,
     });
     revealBudget = step.budget;
@@ -197,17 +233,31 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
     return true;
   };
   const scheduleReveal = () => {
-    if (revealTimer !== undefined) return;
-    revealTimer = window.setTimeout(() => {
-      revealTimer = undefined;
-      const advanced = revealStep();
+    if (revealFrame !== undefined || waitingForVisible) return;
+    if (document.visibilityState === "hidden") {
+      waitingForVisible = true;
+      document.addEventListener("visibilitychange", revealOnVisible);
+      return;
+    }
+    const scheduledAt = performance.now();
+    if (lastRevealAt === undefined || scheduledAt - lastRevealAt > timing().stepMs * 2) lastRevealAt = scheduledAt;
+    const frame = (now: number) => {
+      revealFrame = undefined;
+      const elapsed = now - (lastRevealAt ?? scheduledAt);
+      if (elapsed < timing().stepMs - REVEAL_FRAME_SLACK_MS) {
+        revealFrame = window.requestAnimationFrame(frame);
+        return;
+      }
+      lastRevealAt = now;
+      const advanced = revealStep(elapsed);
       if (shownBody !== targetBody) {
         if (advanced || revealBudget < 0) scheduleReveal();
       } else if (!targetStreaming) {
         smoothingActive = false;
         settleHeightSmoothing();
       }
-    }, timing().stepMs);
+    };
+    revealFrame = window.requestAnimationFrame(frame);
   };
 
   createEffect(
@@ -374,14 +424,15 @@ export function MessageBody(props: {
     const source = props.mediaSource;
     return Boolean(source && attachment.size <= source.mediaLimit);
   });
-  const referencedAttachmentIds = createMemo(
-    () =>
-      new Set(
-        messageFileReferences(props.message.body, props.message.attachments ?? [])
-          .filter((reference) => reference.kind === "attachment")
-          .map((reference) => reference.attachment.id),
-      ),
-  );
+  const referencedAttachmentIds = createMemo(() => {
+    const attachments = props.message.attachments ?? [];
+    if (attachments.length === 0) return new Set<string>();
+    return new Set(
+      messageFileReferences(props.message.body, attachments)
+        .filter((reference) => reference.kind === "attachment")
+        .map((reference) => reference.attachment.id),
+    );
+  });
   const mediaImages = new Map<string, AttachmentSummary>();
   const sentImages = new Map<string, AttachmentSummary>();
   const shownAttachments = createMemo<AttachmentSummary[]>((previous = []) =>
@@ -545,6 +596,8 @@ export function MessageBody(props: {
     container: () => messageContentResize,
     content: () => messageContent,
     enabled: () => props.message.author === "agent" && streamingBody.smoothHeight(),
+    snapBelow: STREAMING_HEIGHT_SNAP_BELOW,
+    snapAbove: STREAMING_HEIGHT_SNAP_ABOVE,
   });
   const namedImageFile = (image: AttachmentSummary) => namedImageFiles().find((file) => fileImageId(file) === image.id);
   const downloadImage = (image: AttachmentSummary) => {
@@ -741,84 +794,84 @@ export function MessageBody(props: {
           <StreamingRevealContext value={streamingBody.trail}>
             <Show when={props.message.author === "agent" ? streamedBody() : props.message.body}>
               <For each={contentBlocks()} keyed={false}>
-                {(block, index) => (
-                  <Switch>
-                    <Match when={comparisonTableContent(block())}>
-                      {(table) => (
-                        // Fork: the id lets the selection actions open for text selected in the cells.
-                        <ComparisonTable
-                          table={table()}
-                          renderCell={renderMarkdownInline}
-                          selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
-                        />
-                      )}
-                    </Match>
-                    <Match when={dataTableContent(block())}>
-                      {(table) => (
-                        <DataTable
-                          table={table()}
-                          renderCell={renderMarkdownInline}
-                          selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
-                        />
-                      )}
-                    </Match>
-                    <Match when={codeContent(block())}>
-                      {(code) => (
-                        <div
-                          data-selection-message-id={props.message.streaming !== true ? props.message.id : undefined}
-                        >
-                          <Show
-                            when={chatPreviewKind(code().language)}
-                            fallback={
-                              <CodeBlock
-                                block={code()}
-                                streaming={streamingBody.revealing() && index === contentBlocks().length - 1}
-                              />
-                            }
-                          >
-                            {(preview) => (
-                              <CodePreview
-                                block={code()}
-                                kind={preview()}
-                                streaming={streamingBody.revealing() && index === contentBlocks().length - 1}
-                                onOpenLink={props.onOpenLink}
-                              />
-                            )}
-                          </Show>
-                        </div>
-                      )}
-                    </Match>
-                    <Match when={textContent(block())}>
-                      {(text) => (
-                        <div
-                          class={`message-copy message-markdown${streamingBody.animateTail() ? " t-stream" : ""}`}
-                          data-selection-message-id={props.message.streaming !== true ? props.message.id : undefined}
-                        >
-                          <MarkdownMessageText
-                            body={text().text}
-                            agents={props.agents}
-                            skills={props.skills}
-                            attachments={props.message.attachments}
-                            citations={props.message.citations}
-                            onSelectAgent={props.onSelectAgent}
-                            onOpenLink={props.onOpenLink}
-                            onOpenAttachment={openAttachment}
-                            onOpenImage={openMarkdownImage}
-                            onOpenSharedFile={props.onOpenSharedFile}
-                            onOpenWorkspaceFile={props.onOpenWorkspaceFile}
-                            onOpenQuote={props.onOpenQuote}
-                            onOpenTag={props.onOpenTag}
-                            checkFileChip={fileChipCheck()}
-                            previewFileChip={props.previewFileChip}
-                            showCitationFooter={index === lastTextBlockIndex()}
-                            streaming={streamingBody.revealing() && index === contentBlocks().length - 1}
-                            streamingTailAfter={textTailAfter()[index]}
+                {(block, index) => {
+                  const blockStreaming = createMemo(
+                    () => streamingBody.revealing() && index === contentBlocks().length - 1,
+                  );
+                  return (
+                    <Switch>
+                      <Match when={comparisonTableContent(block())}>
+                        {(table) => (
+                          // Fork: the id lets the selection actions open for text selected in the cells.
+                          <ComparisonTable
+                            table={table()}
+                            renderCell={renderMarkdownInline}
+                            selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
                           />
-                        </div>
-                      )}
-                    </Match>
-                  </Switch>
-                )}
+                        )}
+                      </Match>
+                      <Match when={dataTableContent(block())}>
+                        {(table) => (
+                          <DataTable
+                            table={table()}
+                            renderCell={renderMarkdownInline}
+                            selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
+                          />
+                        )}
+                      </Match>
+                      <Match when={codeContent(block())}>
+                        {(code) => (
+                          <div
+                            data-selection-message-id={props.message.streaming !== true ? props.message.id : undefined}
+                          >
+                            <Show
+                              when={chatPreviewKind(code().language)}
+                              fallback={<CodeBlock block={code()} streaming={blockStreaming()} />}
+                            >
+                              {(preview) => (
+                                <CodePreview
+                                  block={code()}
+                                  kind={preview()}
+                                  streaming={blockStreaming()}
+                                  onOpenLink={props.onOpenLink}
+                                />
+                              )}
+                            </Show>
+                          </div>
+                        )}
+                      </Match>
+                      <Match when={textContent(block())}>
+                        {(text) => (
+                          <div
+                            class={`message-copy message-markdown${streamingBody.animateTail() ? " t-stream" : ""}`}
+                            data-selection-message-id={props.message.streaming !== true ? props.message.id : undefined}
+                          >
+                            <MarkdownMessageText
+                              body={text().text}
+                              agents={props.agents}
+                              skills={props.skills}
+                              attachments={props.message.attachments}
+                              citations={props.message.citations}
+                              onSelectAgent={props.onSelectAgent}
+                              onOpenLink={props.onOpenLink}
+                              onOpenAttachment={openAttachment}
+                              onOpenImage={openMarkdownImage}
+                              onOpenSharedFile={props.onOpenSharedFile}
+                              onOpenWorkspaceFile={props.onOpenWorkspaceFile}
+                              onOpenQuote={props.onOpenQuote}
+                              onOpenTag={props.onOpenTag}
+                              checkFileChip={fileChipCheck()}
+                              previewFileChip={props.previewFileChip}
+                              showCitationFooter={index === lastTextBlockIndex()}
+                              streaming={blockStreaming()}
+                              streamingTailAfter={textTailAfter()[index]}
+                            />
+                          </div>
+                        )}
+                      </Match>
+                    </Switch>
+                  );
+                }}
               </For>
               <Show when={longMessage() && props.showFull !== true}>
                 <Button

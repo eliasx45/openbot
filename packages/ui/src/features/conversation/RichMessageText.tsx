@@ -62,8 +62,13 @@ export function RichMessageText(props: RichMessageTextProps) {
   const taggedAgents = createMemo(() => props.agents, { equals: sameAgentNames });
   const agentsById = createMemo(() => new Map(props.agents.map((agent) => [agent.id, agent])));
   const liveAgent = (agent: ComposerAgent) => agentsById().get(agent.id) ?? agent;
-  const parts = createMemo(() =>
-    richMessageParts(props.body, taggedAgents(), skillList() ?? [], citationsByNumber(), attachmentsById()),
+  const parts = createMemo<RichMessagePart[]>((previous = []) =>
+    keyRichMessageParts(
+      reuseUnchangedParts(
+        previous,
+        richMessageParts(props.body, taggedAgents(), skillList() ?? [], citationsByNumber(), attachmentsById()),
+      ),
+    ),
   );
   const trail = useStreamingReveal();
   const tailAfter = createMemo(
@@ -105,8 +110,9 @@ export function RichMessageText(props: RichMessageTextProps) {
 
   return (
     <>
-      <For each={parts()}>
-        {(part, index) => {
+      <For each={parts()} keyed={richMessagePartKey}>
+        {(currentPart, index) => {
+          const part = untrack(currentPart);
           const attachment = part.attachment;
           const sharedPath = part.sharedPath;
           if (attachment || sharedPath) {
@@ -242,8 +248,8 @@ export function RichMessageText(props: RichMessageTextProps) {
             );
           }
           return (
-            <Show when={tailAfter()[index()] !== undefined} fallback={part.text}>
-              <StreamingTailText body={part.text} after={tailAfter()[index()] ?? 0} />
+            <Show when={tailAfter()[index()] !== undefined} fallback={currentPart().text}>
+              <StreamingTailText body={currentPart().text} after={tailAfter()[index()] ?? 0} />
             </Show>
           );
         }}
@@ -300,13 +306,13 @@ function StreamingTailText(props: { body: string; after: number }) {
   return (
     <>
       {parts().prefix}
-      <For each={parts().chunks}>
+      <For each={parts().chunks} keyed={(chunk) => chunk.revealedAt}>
         {(chunk) => (
           <span
             class="t-stream-w"
-            style={{ "animation-delay": `${Math.min(0, chunk.revealedAt - performance.now())}ms` }}
+            style={{ "animation-delay": `${untrack(() => Math.min(0, chunk().revealedAt - performance.now()))}ms` }}
           >
-            {chunk.text}
+            {chunk().text}
           </span>
         )}
       </For>
@@ -361,6 +367,45 @@ export function MessageLink(props: {
       {props.children}
     </a>
   );
+}
+
+function reuseUnchangedParts(previous: readonly RichMessagePart[], next: RichMessagePart[]): RichMessagePart[] {
+  return next.map((part, index) => {
+    const earlier = previous[index];
+    return earlier && sameRichMessagePart(earlier, part) ? earlier : part;
+  });
+}
+
+function sameRichMessagePart(left: RichMessagePart, right: RichMessagePart): boolean {
+  return (
+    left.text === right.text &&
+    left.url === right.url &&
+    left.agent === right.agent &&
+    left.skill === right.skill &&
+    left.mcpName === right.mcpName &&
+    left.unavailableKind === right.unavailableKind &&
+    left.citation === right.citation &&
+    left.attachment === right.attachment &&
+    left.sharedPath === right.sharedPath &&
+    left.quote?.messageId === right.quote?.messageId &&
+    left.quote?.text === right.quote?.text &&
+    left.reference?.kind === right.reference?.kind &&
+    left.reference?.id === right.reference?.id
+  );
+}
+
+const richMessagePartKeys = new WeakMap<RichMessagePart, string | RichMessagePart>();
+
+function keyRichMessageParts(parts: RichMessagePart[]): RichMessagePart[] {
+  let textCount = 0;
+  for (const part of parts) {
+    richMessagePartKeys.set(part, plainTextPart(part) && !part.url ? `text:${textCount++}` : part);
+  }
+  return parts;
+}
+
+function richMessagePartKey(part: RichMessagePart): string | RichMessagePart {
+  return richMessagePartKeys.get(part) ?? part;
 }
 
 function plainTextPart(part: RichMessagePart): boolean {

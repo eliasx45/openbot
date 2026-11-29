@@ -98,22 +98,22 @@ export function DataTable(props: {
         >
           <thead>
             <tr>
-              <For each={props.table.headers}>
+              <For each={props.table.headers} keyed={false}>
                 {(header, index) => (
-                  <th scope="col" data-align={props.table.alignments[index()]}>
-                    {props.renderCell?.(header) ?? header}
+                  <th scope="col" data-align={props.table.alignments[index]}>
+                    {props.renderCell?.(header()) ?? header()}
                   </th>
                 )}
               </For>
             </tr>
           </thead>
           <tbody>
-            <For each={props.table.rows}>
+            <For each={props.table.rows} keyed={false}>
               {(row) => (
                 <tr>
-                  <For each={row}>
+                  <For each={row()} keyed={false}>
                     {(cell, index) => (
-                      <td data-align={props.table.alignments[index()]}>{props.renderCell?.(cell) ?? cell}</td>
+                      <td data-align={props.table.alignments[index]}>{props.renderCell?.(cell()) ?? cell()}</td>
                     )}
                   </For>
                 </tr>
@@ -210,8 +210,36 @@ export function reuseUnchangedBlocks(
 ): MessageContentBlock[] {
   return next.map((block, index) => {
     const earlier = previous[index];
-    return earlier && sameContentBlock(earlier, block) ? earlier : block;
+    if (!earlier) return block;
+    if (sameContentBlock(earlier, block)) return earlier;
+    if (earlier.type === "table" && block.type === "table") {
+      return {
+        ...block,
+        headers: sameRow(earlier.headers, block.headers) ? earlier.headers : block.headers,
+        alignments: sameRow(earlier.alignments, block.alignments) ? earlier.alignments : block.alignments,
+        rows: reuseUnchangedRows(earlier.rows, block.rows),
+      };
+    }
+    if (earlier.type === "comparison-table" && block.type === "comparison-table") {
+      return {
+        ...block,
+        headers: sameRow(earlier.headers, block.headers) ? earlier.headers : block.headers,
+        rows: reuseUnchangedRows(earlier.rows, block.rows),
+      };
+    }
+    return block;
   });
+}
+
+function reuseUnchangedRows(earlier: readonly string[][], rows: string[][]): string[][] {
+  return rows.map((row, index) => {
+    const before = earlier[index];
+    return before && sameRow(before, row) ? before : row;
+  });
+}
+
+function sameRow<T>(earlier: readonly T[], row: readonly T[]): boolean {
+  return earlier.length === row.length && earlier.every((cell, index) => cell === row[index]);
 }
 
 function sameContentBlock(earlier: MessageContentBlock, block: MessageContentBlock): boolean {
@@ -246,9 +274,7 @@ function sameRows(earlier: readonly (readonly string[])[], rows: readonly (reado
     earlier.length === rows.length &&
     earlier.every((row, index) => {
       const other = rows[index];
-      return (
-        other !== undefined && row.length === other.length && row.every((cell, cellIndex) => cell === other[cellIndex])
-      );
+      return other !== undefined && sameRow(row, other);
     })
   );
 }
