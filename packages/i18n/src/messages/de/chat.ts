@@ -288,6 +288,7 @@ export const messages = {
   "chat.preview.mermaidTitle": "Mermaid-Diagramm",
   "chat.preview.drawing": "Diagramm wird gezeichnet…",
   "chat.preview.diagramUnavailable": "Das Diagrammwerkzeug kann nicht geladen werden.",
+  "chat.preview.diagramTooSlow": "Das Diagramm braucht zu lange zum Zeichnen.",
   "chat.preview.diagramInvalid": "Das Diagramm kann nicht gezeichnet werden.",
   "chat.preview.canvasLabel":
     "{title}. Ziehen zum Verschieben, Scrollen zum Schwenken, Zwei-Finger-Geste oder Strg und Scrollen zum Zoomen.",

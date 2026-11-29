@@ -5,6 +5,7 @@ import type { AppLanguagePreference, SetAppLanguagePreferenceInput } from "./app
 import type { AppLogoColorPreference, SetAppLogoColorPreferenceInput } from "./app-logo-color";
 import type { BillingPortalRequest, BillingState, BillingStorageRequest } from "./billing";
 import type { BillingDetails, BillingDetailsRequest } from "./billing-details";
+import type { MermaidRenderRequest, MermaidRenderResult } from "./chat-preview";
 import type { CustomServerCheckoutRequest, CustomServerCheckoutResult } from "./custom-server-plans";
 import type { ChannelWebhookChange, ChannelWebhookSettings } from "./fork-channel-webhooks";
 import type {
@@ -884,6 +885,7 @@ export const IPC_ENDPOINTS = {
     forkSavedAppInstallsChanged: event<SavedAppInstallState>()("app:fork-app-installs-changed"),
     // Fork (docs/fork/FEATURES.md #123): openbotPage.data for a page that declared it.
     forkPageData: request<PageDataRequest, PageStateReply>()("app:fork-page-data"),
+    forkRenderMermaid: request<MermaidRenderRequest, MermaidRenderResult>()("app:fork-render-mermaid"),
   },
   maintenance: {
     exportData: request<undefined, ExportResult>()("maintenance:export-data"),

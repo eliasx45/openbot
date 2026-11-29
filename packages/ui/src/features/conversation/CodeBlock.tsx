@@ -134,7 +134,13 @@ export function CodeBlock(props: {
   body?: ((code: JSX.Element) => JSX.Element) | undefined;
 }) {
   const { t } = useText();
-  const [lines, setLines] = createSignal<CodeLine[]>(untrack(() => plainCodeLines(props.block.code)));
+  const [lines, setLines] = createSignal<CodeLine[]>(
+    untrack(
+      () =>
+        (props.streaming ? undefined : cachedHighlight(props.block.code, codeLanguage(props.block.language)))?.lines ??
+        plainCodeLines(props.block.code),
+    ),
+  );
   const [copied, setCopied] = createSignal(false);
   let highlightRun = 0;
   let highlighted: HighlightedCode | undefined;
@@ -143,6 +149,7 @@ export function CodeBlock(props: {
   const language = () => codeLanguage(props.block.language);
   const languageLabel = () => codeLanguageLabel(props.block.language, t);
   const streaming = createMemo(() => props.streaming === true);
+  const caretLine = createMemo(() => (streaming() ? lines().length - 1 : -1));
 
   createEffect(
     () => ({ code: props.block.code, language: language(), streaming: streaming() }),
@@ -155,9 +162,16 @@ export function CodeBlock(props: {
 
       const source = blockStreaming ? code.slice(0, code.lastIndexOf("\n") + 1) : code;
       if (blockStreaming && highlighted?.code === source) return;
+      const cached = blockStreaming ? undefined : cachedHighlight(source, selectedLanguage);
+      if (cached) {
+        highlighted = cached;
+        setLines((current) => reusedCodeLines(code, cached.lines, current));
+        return;
+      }
       void highlightedCode(source, selectedLanguage, blockStreaming ? highlighted : undefined).then((result) => {
         if (run !== highlightRun) return;
         highlighted = result;
+        if (!blockStreaming) rememberHighlight(result);
         setLines((current) => reusedCodeLines(code, result.lines, current));
       });
     },
@@ -191,7 +205,7 @@ export function CodeBlock(props: {
                 </span>
                 <span class="message-code-line-source">
                   <For each={line}>{(token) => <span data-code-token={token.type}>{token.text}</span>}</For>
-                  <Show when={streaming() && lineIndex() === lines().length - 1}>
+                  <Show when={lineIndex() === caretLine()}>
                     <span class="message-code-caret" aria-hidden="true" />
                   </Show>
                 </span>
@@ -308,6 +322,35 @@ function reusedCodeLines(code: string, highlightedLines: CodeLine[], current: Co
           : [{ text }];
     return currentLine && sameCodeLine(currentLine, line) ? currentLine : line;
   });
+}
+
+const HIGHLIGHT_CACHE_LIMIT = 4_000_000;
+const highlightCache = new Map<string, HighlightedCode>();
+let highlightCacheSize = 0;
+
+function highlightKey(code: string, language: ShjLanguage): string {
+  return `${language}\n${code}`;
+}
+
+function cachedHighlight(code: string, language: ShjLanguage): HighlightedCode | undefined {
+  const key = highlightKey(code, language);
+  const cached = highlightCache.get(key);
+  if (!cached) return undefined;
+  highlightCache.delete(key);
+  highlightCache.set(key, cached);
+  return cached;
+}
+
+function rememberHighlight(result: HighlightedCode): void {
+  const key = highlightKey(result.code, result.language);
+  if (highlightCache.has(key) || result.code.length > HIGHLIGHT_CACHE_LIMIT / 4) return;
+  highlightCache.set(key, result);
+  highlightCacheSize += result.code.length;
+  for (const [oldest, entry] of highlightCache) {
+    if (highlightCacheSize <= HIGHLIGHT_CACHE_LIMIT) break;
+    highlightCache.delete(oldest);
+    highlightCacheSize -= entry.code.length;
+  }
 }
 
 const EMBEDDING_LANGUAGES = new Set<ShjLanguage>(["html", "md", "leanpub-md"]);

@@ -278,6 +278,7 @@ export const messages = {
   "chat.preview.mermaidTitle": "Mermaid diyagramı",
   "chat.preview.drawing": "Diyagram çiziliyor…",
   "chat.preview.diagramUnavailable": "Diyagram aracı yüklenemiyor.",
+  "chat.preview.diagramTooSlow": "Diyagramın çizilmesi çok uzun sürüyor.",
   "chat.preview.diagramInvalid": "Diyagram çizilemiyor.",
   "chat.preview.canvasLabel":
     "{title}. Taşımak için sürükleyin, kaydırmak için kaydırın, yakınlaştırmak için kıstırın veya Ctrl ile kaydırın.",

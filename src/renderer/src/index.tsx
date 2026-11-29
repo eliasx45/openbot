@@ -1,3 +1,4 @@
+import { setMermaidRenderHost } from "@openbot/ui/features/conversation/mermaid-diagram";
 import { installHiddenVideoPause } from "@openbot/ui/hidden-video-pause";
 import { installPointerFocusGuard } from "@openbot/ui/pointer-focus";
 import { render } from "@solidjs/web";
@@ -28,6 +29,9 @@ if (__OPENBOT_PERF_PROBES__) {
 }
 installPointerFocusGuard();
 installHiddenVideoPause();
+if (typeof window.openbot?.forkRenderMermaid === "function") {
+  setMermaidRenderHost((request) => window.openbot.forkRenderMermaid(request));
+}
 syncAppearance({ windowGlass: true });
 syncGlassContrast();
 syncLogoColor();

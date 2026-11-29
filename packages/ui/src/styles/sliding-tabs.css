@@ -60,7 +60,6 @@
   transition:
     transform var(--sliding-tabs-duration) var(--sliding-tabs-ease),
     width var(--sliding-tabs-duration) var(--sliding-tabs-ease);
-  will-change: transform, width;
 }
 
 .ui-sliding-tabs-pill:is([data-initializing], [data-resizing]) {
@@ -68,9 +67,9 @@
 }
 
 .ui-sliding-tabs-content-slot {
-  --sliding-tabs-content-duration: 150ms;
-  --sliding-tabs-content-distance: 4px;
-  --sliding-tabs-content-blur: 2px;
+  --sliding-tabs-content-in: var(--motion-in-fast);
+  --sliding-tabs-content-out: var(--motion-out-fast);
+  --sliding-tabs-content-distance: var(--motion-shift-sm);
   min-width: 0;
   display: grid;
 }
@@ -80,27 +79,22 @@
   grid-area: 1 / 1;
   opacity: 0;
   visibility: hidden;
-  filter: blur(var(--sliding-tabs-content-blur));
   transform: translateY(var(--sliding-tabs-content-distance));
   pointer-events: none;
   transition:
-    transform var(--sliding-tabs-content-duration) ease-in-out,
-    filter var(--sliding-tabs-content-duration) ease-in-out,
-    opacity var(--sliding-tabs-content-duration) ease-in-out,
-    visibility 0s linear var(--sliding-tabs-content-duration);
-  will-change: transform, filter, opacity;
+    transform var(--sliding-tabs-content-out) var(--motion-ease-exit),
+    opacity var(--sliding-tabs-content-out) var(--motion-ease-exit),
+    visibility 0s linear var(--sliding-tabs-content-out);
 }
 
 .ui-sliding-tabs-content[data-selected] {
   opacity: 1;
   visibility: visible;
-  filter: blur(0);
-  transform: translateY(0);
+  transform: none;
   pointer-events: auto;
   transition:
-    transform var(--sliding-tabs-content-duration) ease-in-out,
-    filter var(--sliding-tabs-content-duration) ease-in-out,
-    opacity var(--sliding-tabs-content-duration) ease-in-out,
+    transform var(--sliding-tabs-content-in) var(--motion-ease-enter),
+    opacity var(--sliding-tabs-content-in) var(--motion-ease-enter),
     visibility 0s linear;
 }
 

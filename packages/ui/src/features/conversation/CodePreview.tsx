@@ -2,22 +2,22 @@ import { type ChatPreviewKind, chatHtmlPreviewDocument } from "@openbot/contract
 import { Button, Dialog, Maximize2, SlidingTabs } from "@openbot/ui";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, Match, onSettled, Show, Switch } from "solid-js";
-import { documentColorScheme } from "../../document-color-scheme";
+import { createSignal, Match, onSettled, Show, Switch } from "solid-js";
 import { useText } from "../../text";
 import { CodeBlock } from "./CodeBlock";
 import { CloseIcon } from "./ConversationIcons";
+import { createMermaidPreview, type MermaidPreview } from "./createMermaidPreview";
 import { createSmoothHeightResize } from "./createSmoothHeightResize";
 import type { MessageCodeBlock } from "./DataTable";
 import { DiagramCanvas } from "./DiagramCanvas";
 import { BACKDROP_IN, BACKDROP_OUT, IMAGE_FADE_IN, ZOOM_IN, ZOOM_OUT, ZOOM_OUT_DURATION } from "./lightbox-motion";
-import { type MermaidDiagram, mermaidDiagram } from "./mermaid-diagram";
 import { safeBrowserUrl } from "./RichMessageText";
 
-type DiagramState = { status: "drawing" } | MermaidDiagram;
 type PreviewView = "preview" | "code";
 
 const HTML_PREVIEW_DEFAULT_HEIGHT = 160;
+const SWITCH_SETTLE_MS = 400;
+const SWITCH_SNAP_PX = 400;
 
 export function CodePreview(props: {
   block: MessageCodeBlock;
@@ -28,43 +28,40 @@ export function CodePreview(props: {
   const { t } = useText();
   const [view, setView] = createSignal<PreviewView>("preview");
   const [expanded, setExpanded] = createSignal(false);
-  const [diagram, setDiagram] = createSignal<DiagramState>({ status: "drawing" });
-  const [diagramAttempt, setDiagramAttempt] = createSignal(0);
-  let diagramRun = 0;
   let card: HTMLElement | undefined;
   let expandButton: HTMLButtonElement | undefined;
   let resize: HTMLDivElement | undefined;
   let views: HTMLDivElement | undefined;
+  let switchedFrom: number | undefined;
+  let switchTimer: ReturnType<typeof setTimeout> | undefined;
 
-  createEffect(
-    () => {
-      diagramAttempt();
-      return props.kind === "mermaid" && !props.streaming
-        ? { source: props.block.code, scheme: documentColorScheme() }
-        : null;
-    },
-    (drawn) => {
-      const run = ++diagramRun;
-      if (drawn === null) return;
-      setDiagram({ status: "drawing" });
-      void mermaidDiagram(drawn.source, drawn.scheme).then((result) => {
-        if (run === diagramRun) setDiagram(result);
-      });
-    },
-  );
-  onSettled(() => () => {
-    diagramRun += 1;
+  const mermaid = createMermaidPreview({
+    source: () => props.block.code,
+    enabled: () => props.kind === "mermaid" && !props.streaming,
+    watched: () => props.kind === "mermaid",
+    element: () => card,
   });
-  createSmoothHeightResize({ container: () => resize, content: () => views });
+  createSmoothHeightResize({
+    container: () => resize,
+    content: () => views,
+    skip: () =>
+      switchedFrom === undefined ||
+      Math.abs((views?.getBoundingClientRect().height ?? switchedFrom) - switchedFrom) > SWITCH_SNAP_PX,
+  });
+  onSettled(() => () => {
+    if (switchTimer) clearTimeout(switchTimer);
+  });
 
-  const diagramFailure = () => {
-    const state = diagram();
-    return props.kind === "mermaid" &&
-      !props.streaming &&
-      (state.status === "invalid" || state.status === "unavailable")
-      ? state
-      : undefined;
+  const changeView = (value: string) => {
+    switchedFrom = views?.getBoundingClientRect().height;
+    if (switchTimer) clearTimeout(switchTimer);
+    switchTimer = setTimeout(() => {
+      switchedFrom = undefined;
+    }, SWITCH_SETTLE_MS);
+    setView(value === "code" ? "code" : "preview");
   };
+
+  const diagramFailure = () => (props.kind === "mermaid" && !props.streaming ? mermaid.failure() : undefined);
   const invalidDiagramMessage = () => {
     const failure = diagramFailure();
     return failure?.status === "invalid" ? failure.message : "";
@@ -76,19 +73,13 @@ export function CodePreview(props: {
       <Match when={props.kind === "html"}>
         <HtmlPreviewFrame html={props.block.code} title={title()} fill={fill} onOpenLink={props.onOpenLink} />
       </Match>
-      <Match when={diagram().status === "drawing"}>
-        <p class="message-preview-status" role="status">
-          {t("chat.preview.drawing")}
-        </p>
+      <Match when={fill && mermaid.shown()}>
+        {(diagram) => (
+          <DiagramCanvas url={diagram().url} width={diagram().width} height={diagram().height} title={title()} />
+        )}
       </Match>
-      <Match when={diagramUrl(diagram())}>
-        {(url) =>
-          fill ? (
-            <DiagramCanvas url={url()} title={title()} />
-          ) : (
-            <img class="message-preview-diagram" src={url()} alt={title()} />
-          )
-        }
+      <Match when={!fill}>
+        <MermaidImage preview={mermaid} title={title()} drawingLabel={t("chat.preview.drawing")} />
       </Match>
     </Switch>
   );
@@ -110,8 +101,7 @@ export function CodePreview(props: {
   const failedDiagram = (code: JSX.Element) => (
     <>
       <div class="message-preview-failure" role="status">
-        <Show
-          when={diagramFailure()?.status === "unavailable"}
+        <Switch
           fallback={
             <>
               <span>{t("chat.preview.diagramInvalid")}</span>
@@ -125,23 +115,24 @@ export function CodePreview(props: {
             </>
           }
         >
-          <span>{t("chat.preview.diagramUnavailable")}</span>
-          <Button type="button" variant="ghost" size="xs" onClick={() => setDiagramAttempt((attempt) => attempt + 1)}>
-            {t("common.retry")}
-          </Button>
-        </Show>
+          <Match when={diagramFailure()?.status === "unavailable" || diagramFailure()?.status === "timeout"}>
+            <span>
+              {diagramFailure()?.status === "timeout"
+                ? t("chat.preview.diagramTooSlow")
+                : t("chat.preview.diagramUnavailable")}
+            </span>
+            <Button type="button" variant="ghost" size="xs" onClick={mermaid.retry}>
+              {t("common.retry")}
+            </Button>
+          </Match>
+        </Switch>
       </div>
       {code}
     </>
   );
 
   return (
-    <SlidingTabs.Root
-      ref={card}
-      class="message-preview"
-      value={view()}
-      onChange={(value: string) => setView(value === "code" ? "code" : "preview")}
-    >
+    <SlidingTabs.Root ref={card} class="message-preview" value={view()} onChange={changeView}>
       <CodeBlock
         block={props.block}
         streaming={props.streaming}
@@ -171,7 +162,7 @@ export function CodePreview(props: {
         }
         body={previewable() ? previewViews : diagramFailure() ? failedDiagram : undefined}
       />
-      <Show when={expanded() && previewable()}>
+      <Show when={expanded() && previewable() && (props.kind === "html" || mermaid.shown())}>
         <PreviewDialog
           title={title()}
           kind={props.kind}
@@ -188,8 +179,56 @@ export function CodePreview(props: {
   );
 }
 
-function diagramUrl(state: DiagramState): string | undefined {
-  return state.status === "ready" ? state.url : undefined;
+function MermaidImage(props: { preview: MermaidPreview; title: string; drawingLabel: string }) {
+  const placeholderStyle = (): JSX.CSSProperties => {
+    const size = props.preview.reservedSize();
+    return size
+      ? { width: `min(100%, ${size.width}px)`, "aspect-ratio": `${size.width} / ${size.height}` }
+      : { height: `${props.preview.estimatedHeight()}px` };
+  };
+  return (
+    <Show
+      when={props.preview.shown()}
+      fallback={
+        <div class="message-preview-placeholder" style={placeholderStyle()}>
+          <p class="message-preview-status" role="status">
+            {props.drawingLabel}
+          </p>
+        </div>
+      }
+    >
+      {(diagram) => (
+        <div class="message-preview-diagram-stack" style={{ width: `min(100%, ${diagram().width}px)` }}>
+          <Show when={props.preview.leaving()}>
+            {(old) => (
+              <img
+                class="message-preview-diagram"
+                src={old().url}
+                width={old().width}
+                height={old().height}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                draggable={false}
+              />
+            )}
+          </Show>
+          <img
+            class="message-preview-diagram"
+            src={diagram().url}
+            width={diagram().width}
+            height={diagram().height}
+            alt={props.title}
+            decoding="async"
+            data-entering={props.preview.entering() ? "" : undefined}
+            onLoad={() => props.preview.loaded(diagram())}
+            onError={() => props.preview.loaded(diagram())}
+            onTransitionEnd={props.preview.entered}
+          />
+        </div>
+      )}
+    </Show>
+  );
 }
 
 const CONTENT_FADE_IN: KeyframeAnimationOptions = { ...IMAGE_FADE_IN, delay: 90, fill: "backwards" };
@@ -302,7 +341,14 @@ function PreviewDialog(props: {
 function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; onOpenLink: (url: string) => void }) {
   const [height, setHeight] = createSignal<number>();
   let frame: HTMLIFrameElement | undefined;
+  let measureFrame: number | undefined;
+  let frameWidth: number | undefined;
+  let innerObserver: ResizeObserver | undefined;
+  const measureSoon = () => {
+    if (measureFrame === undefined) measureFrame = requestAnimationFrame(measure);
+  };
   const measure = () => {
+    measureFrame = undefined;
     const root = frame?.contentDocument?.documentElement;
     const holder = frame?.parentElement;
     if (props.fill || !frame || !root || !holder) return;
@@ -330,10 +376,27 @@ function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; o
     const url = safeBrowserUrl(href);
     if (url) props.onOpenLink(url);
   };
+  const observeInner = () => {
+    innerObserver?.disconnect();
+    const body = frame?.contentDocument?.body;
+    if (!body) return;
+    const observer = new ResizeObserver(measureSoon);
+    observer.observe(body);
+    innerObserver = observer;
+  };
   onSettled(() => {
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width;
+      if (width === frameWidth) return;
+      frameWidth = width;
+      measureSoon();
+    });
     if (frame) observer.observe(frame);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      innerObserver?.disconnect();
+      if (measureFrame !== undefined) cancelAnimationFrame(measureFrame);
+    };
   });
   return (
     <iframe
@@ -345,7 +408,8 @@ function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; o
       srcdoc={chatHtmlPreviewDocument(props.html)}
       style={props.fill || height() === undefined ? undefined : `--message-preview-height: ${height()}px`}
       onLoad={() => {
-        measure();
+        measureSoon();
+        observeInner();
         frame?.contentDocument?.addEventListener("click", openLink);
       }}
     />

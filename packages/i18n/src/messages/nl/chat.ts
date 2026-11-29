@@ -277,6 +277,7 @@ export const messages = {
   "chat.preview.mermaidTitle": "Mermaid-diagram",
   "chat.preview.drawing": "Diagram tekenen…",
   "chat.preview.diagramUnavailable": "Kan de diagramtool niet laden.",
+  "chat.preview.diagramTooSlow": "Het tekenen van het diagram duurt te lang.",
   "chat.preview.diagramInvalid": "Kan het diagram niet tekenen.",
   "chat.preview.canvasLabel": "{title}. Sleep om te verplaatsen, scrol om te pannen, knijp of Ctrl-scrol om te zoomen.",
   "chat.preview.zoomLabel": "Zoomen",

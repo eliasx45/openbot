@@ -100,6 +100,7 @@ export default defineConfig({
           browserWindow: resolve("src/renderer/browser-window.html"),
           teamWebrtc: resolve("src/renderer/team-webrtc.html"),
           serverSetup: resolve("src/renderer/server-setup.html"),
+          mermaidRender: resolve("src/renderer/mermaid-render.html"),
         },
         ...(benchBuild ? { output: benchRendererOutput } : {}),
       },

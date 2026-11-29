@@ -1432,6 +1432,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     }),
     onForkSavedAppInstallsChanged: () => () => undefined,
     forkPageData: async () => ({ ok: false, error: "Live data is not available here." }),
+    forkRenderMermaid: async () => ({ status: "unavailable" }),
     browserDock: {
       publishPresentation: async () => undefined,
       getPresentation: async () => null,

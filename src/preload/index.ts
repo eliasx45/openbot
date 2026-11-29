@@ -1,3 +1,4 @@
+import { decodeMermaidRenderResult } from "@openbot/contracts/chat-preview";
 import { decodeChannelWebhookSettings } from "@openbot/contracts/fork-channel-webhooks";
 import {
   decodeBooleanReply,
@@ -869,6 +870,7 @@ const openbotApi: OpenBotDesktopApi = {
     forkRemoveSavedAppFromDesktop: decodeSavedAppInstallReply,
     forkSavedAppInstallsChanged: decodeSavedAppInstallState,
     forkPageData: decodePageStateReply,
+    forkRenderMermaid: decodeMermaidRenderResult,
   }),
   ...bridgeGroup(IPC_ENDPOINTS.providers, {
     connectProvider: decodeAgentStatusFromMain,

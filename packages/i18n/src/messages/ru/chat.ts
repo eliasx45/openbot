@@ -369,6 +369,7 @@ export const messages = {
   "chat.preview.mermaidTitle": "Диаграмма Mermaid",
   "chat.preview.drawing": "Рисуем диаграмму…",
   "chat.preview.diagramUnavailable": "Не удалось загрузить инструмент для диаграмм.",
+  "chat.preview.diagramTooSlow": "Диаграмма рисуется слишком долго.",
   "chat.preview.diagramInvalid": "Не удалось нарисовать диаграмму.",
   "chat.preview.canvasLabel":
     "{title}. Перетаскивайте для перемещения, прокручивайте для сдвига, сводите пальцы или прокручивайте с Ctrl для масштаба.",

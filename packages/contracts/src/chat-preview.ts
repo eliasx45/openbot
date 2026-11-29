@@ -1,3 +1,5 @@
+import { isDynamicRecord, isString } from "./runtime-values";
+
 export type ChatPreviewKind = "html" | "mermaid";
 
 const PREVIEW_LANGUAGES = new Map<string, ChatPreviewKind>([
@@ -40,22 +42,77 @@ export function chatHtmlPreviewDocument(html: string): string {
 export const CHAT_MERMAID_FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
-export function sizedMermaidSvg(svg: string): string {
+export interface MermaidSvgSize {
+  width: number;
+  height: number;
+}
+
+export function mermaidSvgSize(svg: string): MermaidSvgSize | null {
   const viewBox = /<svg\b[^>]*\bviewBox="([^"]+)"/u.exec(svg)?.[1];
   const [, , width, height] =
     viewBox
       ?.trim()
       .split(/[\s,]+/u)
       .map(Number) ?? [];
-  if (!width || !height || !Number.isFinite(width) || !Number.isFinite(height)) return svg;
+  if (!width || !height || !Number.isFinite(width) || !Number.isFinite(height)) return null;
+  return { width: Math.ceil(width), height: Math.ceil(height) };
+}
+
+export function sizedMermaidSvg(svg: string): string {
+  const size = mermaidSvgSize(svg);
+  if (!size) return svg;
   return svg.replace(/<svg\b[^>]*>/u, (tag) =>
     tag
       .replace(/\s(?:width|height)="[^"]*"/gu, "")
       .replace(/\sstyle="[^"]*"/u, "")
-      .replace(/^<svg/u, `<svg width="${Math.ceil(width)}" height="${Math.ceil(height)}"`),
+      .replace(/^<svg/u, `<svg width="${size.width}" height="${size.height}"`),
   );
 }
 
 export function mermaidImageUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sizedMermaidSvg(svg))}`;
+}
+
+export type MermaidColorScheme = "light" | "dark";
+
+export const MERMAID_SOURCE_LIMIT = 200_000;
+export const MERMAID_SVG_LIMIT = 16_000_000;
+export const MERMAID_MESSAGE_LIMIT = 2_000;
+
+export interface MermaidRenderRequest {
+  source: string;
+  scheme: MermaidColorScheme;
+}
+
+export type MermaidRenderResult =
+  | { status: "ready"; svg: string }
+  | { status: "invalid"; message: string }
+  | { status: "timeout" }
+  | { status: "unavailable" };
+
+function isMermaidColorScheme(value: unknown): value is MermaidColorScheme {
+  return value === "light" || value === "dark";
+}
+
+export function parseMermaidRenderRequest(value: unknown): MermaidRenderRequest {
+  if (!isDynamicRecord(value)) throw new Error("Invalid diagram request.");
+  const { source, scheme } = value;
+  if (!isString(source) || source.length === 0 || source.length > MERMAID_SOURCE_LIMIT) {
+    throw new Error("Invalid diagram source.");
+  }
+  if (!isMermaidColorScheme(scheme)) throw new Error("Invalid diagram color scheme.");
+  return { source, scheme };
+}
+
+export function decodeMermaidRenderResult(value: unknown): MermaidRenderResult {
+  if (!isDynamicRecord(value)) throw new Error("Invalid diagram result.");
+  const { status, svg, message } = value;
+  if (status === "ready") {
+    if (isString(svg) && svg.length > 0 && svg.length <= MERMAID_SVG_LIMIT) return { status, svg };
+  } else if (status === "invalid") {
+    if (isString(message)) return { status, message: message.slice(0, MERMAID_MESSAGE_LIMIT) };
+  } else if (status === "timeout" || status === "unavailable") {
+    return { status };
+  }
+  throw new Error("Invalid diagram result.");
 }

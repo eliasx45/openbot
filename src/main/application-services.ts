@@ -375,6 +375,7 @@ import {
 import { McpOAuthStore } from "./mcp-oauth-store";
 import { MCP_SERVER_OWNERS_FILE, McpServerOwnersStore } from "./mcp-server-owners-store";
 import { MemoryReviewPreferenceStore } from "./memory-review-preference-store";
+import { MermaidRenderWindow } from "./mermaid-render";
 import { MessagingCredentialStore } from "./messaging-credential-store";
 import { createModelReasoningSupport, MODEL_REASONING_RETRY_WAITS_MS } from "./model-reasoning-probe";
 import { ModelReleaseCatalog, ModelVisibility } from "./model-visibility";
@@ -612,6 +613,7 @@ const TEARDOWN_ORDER = {
   host: 90,
   browserEgress: 99,
   teamWebRtcBridge: 100,
+  mermaidRender: 100.5,
   routineFlows: 103,
   workflows: 103.5,
   crm: 103.75,
@@ -756,6 +758,7 @@ export interface ApplicationServices {
   savedAppsDir: string;
   savedAppInstalls: SavedAppInstalls;
   pageData: PageData;
+  mermaidRender: MermaidRenderWindow;
   host: HostService;
   remoteDesktop: RemoteDesktopManager;
   remoteServers: RemoteServerManager;
@@ -4010,6 +4013,8 @@ export async function createApplicationServices({
   });
   const installs = savedAppInstalls;
   void installs.cleanup(savedApps.ids()).catch(() => undefined);
+  const mermaidRender = new MermaidRenderWindow({ developmentUrl: process.env.ELECTRON_RENDERER_URL });
+  teardown.push(TEARDOWN_ORDER.mermaidRender, "the diagram window", () => mermaidRender.dispose());
   const pageData = createPageData({
     localServerId: LOCAL_SERVER_ID,
     uses: pageUsesStore,
@@ -4462,6 +4467,7 @@ export async function createApplicationServices({
     savedAppsDir,
     savedAppInstalls: installs,
     pageData,
+    mermaidRender,
     workflows: workflowRuntime,
     workflowGitHub,
     crm,

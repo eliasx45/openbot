@@ -282,6 +282,7 @@ export const messages = defineMessages("chat", {
   "chat.preview.mermaidTitle": "Mermaid diagram",
   "chat.preview.drawing": "Drawing diagram…",
   "chat.preview.diagramUnavailable": "Cannot load the diagram tool.",
+  "chat.preview.diagramTooSlow": "The diagram takes too long to draw.",
   "chat.preview.diagramInvalid": "Cannot draw the diagram.",
   "chat.preview.canvasLabel": "{title}. Drag to move, scroll to pan, pinch or Ctrl-scroll to zoom.",
   "chat.preview.zoomLabel": "Zoom",

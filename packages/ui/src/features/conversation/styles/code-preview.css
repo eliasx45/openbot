@@ -38,6 +38,12 @@
 .message-preview-view:not([data-selected]) {
   position: absolute;
   inset: 0 0 auto;
+  content-visibility: hidden;
+  transition:
+    transform var(--sliding-tabs-content-out) var(--motion-ease-exit),
+    opacity var(--sliding-tabs-content-out) var(--motion-ease-exit),
+    visibility 0s linear var(--sliding-tabs-content-out),
+    content-visibility 0s linear var(--sliding-tabs-content-out) allow-discrete;
 }
 
 .message-preview-body {
@@ -62,10 +68,28 @@
   background: var(--openbot-bg-sidebar);
 }
 
-.message-preview-diagram {
+.message-preview-diagram-stack {
   max-width: 100%;
+  display: grid;
+}
+
+.message-preview-diagram {
+  width: 100%;
   height: auto;
   display: block;
+  grid-area: 1 / 1;
+  transition: opacity var(--motion-in) var(--motion-ease-enter);
+}
+
+.message-preview-diagram[data-entering] {
+  opacity: 0;
+  transition: none;
+}
+
+.message-preview-placeholder {
+  max-width: 100%;
+  display: grid;
+  place-items: center;
 }
 
 .message-preview-status {
@@ -96,6 +120,8 @@
 
 .message-preview-backdrop {
   animation: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .message-preview-dialog {
@@ -176,6 +202,7 @@
   height: auto;
   opacity: 0;
   transform-origin: 0 0;
+  will-change: transform;
   -webkit-user-drag: none;
 }
 
@@ -184,9 +211,7 @@
 }
 
 .message-preview-canvas-image[data-settling] {
-  transition:
-    transform var(--openbot-duration-slow) var(--openbot-ease-out),
-    width var(--openbot-duration-slow) var(--openbot-ease-out);
+  transition: transform var(--motion-in) var(--motion-ease-move);
 }
 
 .message-preview-zoom {

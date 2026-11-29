@@ -424,6 +424,7 @@ export const messages = {
   "chat.preview.mermaidTitle": "مخطط Mermaid",
   "chat.preview.drawing": "جارٍ رسم المخطط…",
   "chat.preview.diagramUnavailable": "تعذّر تحميل أداة المخططات.",
+  "chat.preview.diagramTooSlow": "يستغرق رسم المخطط وقتًا طويلًا.",
   "chat.preview.diagramInvalid": "تعذّر رسم المخطط.",
   "chat.preview.canvasLabel": "{title}. اسحب للتحريك، ومرّر للتنقل، واقرص أو مرّر مع Ctrl للتكبير.",
   "chat.preview.zoomLabel": "تكبير/تصغير",

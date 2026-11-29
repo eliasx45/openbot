@@ -27,6 +27,15 @@ describe("buildContentSecurityPolicy", () => {
     expect(frameSource?.split(" ")).not.toContain("data:");
   });
 
+  it("lets a chat diagram show from the blob URL the renderer made, and no other new image source", () => {
+    const imageSource = buildContentSecurityPolicy(true)
+      .split("; ")
+      .find((directive) => directive.startsWith("img-src "));
+    expect(imageSource?.split(" ")).toContain("blob:");
+    expect(imageSource?.split(" ")).not.toContain("filesystem:");
+    expect(imageSource?.split(" ")).not.toContain("*");
+  });
+
   it("lets the renderer play an attachment recording, but only from the attachment schemes", () => {
     const policy = buildContentSecurityPolicy(true);
 

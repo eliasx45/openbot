@@ -286,6 +286,7 @@ export const messages = {
   "chat.preview.mermaidTitle": "Diagrama Mermaid",
   "chat.preview.drawing": "Dibujando diagrama…",
   "chat.preview.diagramUnavailable": "No se puede cargar la herramienta de diagramas.",
+  "chat.preview.diagramTooSlow": "El diagrama tarda demasiado en dibujarse.",
   "chat.preview.diagramInvalid": "No se puede dibujar el diagrama.",
   "chat.preview.canvasLabel":
     "{title}. Arrastra para mover, desplázate para recorrer, pellizca o usa Ctrl y la rueda para ampliar.",

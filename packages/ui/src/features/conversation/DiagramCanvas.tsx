@@ -5,16 +5,26 @@ import { type Camera, DOUBLE_CLICK_ZOOM, MAX_SCALE, WHEEL_ZOOM_RATE, ZOOM_STEP, 
 
 const KEY_STEP = 48;
 const FIT_MARGIN = 24;
+const RASTER_DELAY_MS = 160;
+const RASTER_AFTER_SETTLE_MS = 280;
+const RASTER_PIXEL_LIMIT = 32_000_000;
+const RECT_STALE_MS = 300;
 
-export function DiagramCanvas(props: { url: string; title: string }) {
+export function DiagramCanvas(props: { url: string; width?: number; height?: number; title: string }) {
   const { t } = useText();
   const [zoom, setZoom] = createSignal(1);
   let viewport: HTMLDivElement | undefined;
   let image: HTMLImageElement | undefined;
   let camera: Camera = { x: 0, y: 0, scale: 1 };
-  let natural = { width: 0, height: 0 };
+  let raster = 1;
+  let natural = { width: props.width ?? 0, height: props.height ?? 0 };
+  let viewSize = { width: 0, height: 0 };
+  let viewOrigin = { left: 0, top: 0, at: Number.NEGATIVE_INFINITY };
+  let frame: number | undefined;
+  let animateNext = false;
+  let rasterTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const view = () => ({ width: viewport?.clientWidth ?? 0, height: viewport?.clientHeight ?? 0 });
+  const view = () => viewSize;
   const fitScale = () => {
     const { width, height } = view();
     if (!natural.width || !natural.height) return 1;
@@ -34,19 +44,50 @@ export function DiagramCanvas(props: { url: string; title: string }) {
     y: point.y - ((point.y - camera.y) * scale) / camera.scale,
   });
   const centre = () => ({ x: view().width / 2, y: view().height / 2 });
+  const rasterScale = (scale: number) => {
+    const density = window.devicePixelRatio || 1;
+    const area = natural.width * natural.height * density * density;
+    return area > 0 ? Math.min(scale, Math.sqrt(RASTER_PIXEL_LIMIT / area)) : scale;
+  };
+  const paint = () => {
+    if (!image) return;
+    image.style.width = `${natural.width * raster}px`;
+    image.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale / raster})`;
+  };
+  const rerasterize = () => {
+    rasterTimer = undefined;
+    const next = rasterScale(camera.scale);
+    if (!image || Math.abs(next - raster) < 0.005) return;
+    delete image.dataset.settling;
+    raster = next;
+    paint();
+  };
+  const commit = () => {
+    frame = undefined;
+    if (!image) return;
+    const animate = animateNext && !prefersReducedMotion();
+    animateNext = false;
+    if (animate) image.dataset.settling = "";
+    else delete image.dataset.settling;
+    paint();
+    setZoom(camera.scale);
+    if (rasterTimer !== undefined) clearTimeout(rasterTimer);
+    rasterTimer = setTimeout(rerasterize, animate ? RASTER_AFTER_SETTLE_MS : RASTER_DELAY_MS);
+  };
   const move = (next: Camera, animate: boolean) => {
     camera = settled(next);
-    setZoom(camera.scale);
-    if (!image) return;
-    if (animate && !prefersReducedMotion()) image.dataset.settling = "";
-    else delete image.dataset.settling;
-    image.style.width = `${natural.width * camera.scale}px`;
-    image.style.transform = `translate(${camera.x}px, ${camera.y}px)`;
+    animateNext ||= animate;
+    frame ??= requestAnimationFrame(commit);
   };
   const zoomBy = (factor: number, point = centre()) => move(zoomAround(camera.scale * factor, point), true);
   const local = (event: MouseEvent) => {
-    const rect = viewport?.getBoundingClientRect();
-    return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
+    if (event.timeStamp - viewOrigin.at > RECT_STALE_MS && viewport) {
+      const rect = viewport.getBoundingClientRect();
+      viewOrigin = { left: rect.left, top: rect.top, at: event.timeStamp };
+    } else {
+      viewOrigin.at = event.timeStamp;
+    }
+    return { x: event.clientX - viewOrigin.left, y: event.clientY - viewOrigin.top };
   };
 
   onSettled(() => {
@@ -58,11 +99,14 @@ export function DiagramCanvas(props: { url: string; title: string }) {
     const place = () => {
       if (placed || !natural.width || !view().width) return;
       placed = true;
-      move(fitted(), false);
+      camera = fitted();
+      raster = rasterScale(camera.scale);
+      paint();
+      setZoom(camera.scale);
       picture.dataset.ready = "";
     };
     const onLoad = () => {
-      natural = { width: picture.naturalWidth, height: picture.naturalHeight };
+      if (!natural.width || !natural.height) natural = { width: picture.naturalWidth, height: picture.naturalHeight };
       place();
     };
     const onWheel = (event: WheelEvent) => {
@@ -78,6 +122,7 @@ export function DiagramCanvas(props: { url: string; title: string }) {
     const onDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
       area.setPointerCapture(event.pointerId);
+      viewOrigin.at = Number.NEGATIVE_INFINITY;
       drag = { ...local(event), camera };
       area.dataset.dragging = "";
     };
@@ -90,12 +135,15 @@ export function DiagramCanvas(props: { url: string; title: string }) {
       drag = undefined;
       delete area.dataset.dragging;
     };
-    const onResize = new ResizeObserver(() => {
+    const onResize = new ResizeObserver(([entry]) => {
+      if (entry) viewSize = { width: entry.contentRect.width, height: entry.contentRect.height };
+      viewOrigin.at = Number.NEGATIVE_INFINITY;
       if (placed) move(camera, false);
       else place();
     });
     picture.addEventListener("load", onLoad);
-    if (picture.complete && picture.naturalWidth) onLoad();
+    if (natural.width && natural.height) place();
+    else if (picture.complete && picture.naturalWidth) onLoad();
     area.addEventListener("wheel", onWheel, { passive: false });
     area.addEventListener("pointerdown", onDown);
     area.addEventListener("pointermove", onMove);
@@ -110,6 +158,8 @@ export function DiagramCanvas(props: { url: string; title: string }) {
       area.removeEventListener("pointerup", onUp);
       area.removeEventListener("pointercancel", onUp);
       onResize.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (rasterTimer !== undefined) clearTimeout(rasterTimer);
     };
   });
 
@@ -144,7 +194,10 @@ export function DiagramCanvas(props: { url: string; title: string }) {
           ref={(element) => (image = element)}
           class="message-preview-canvas-image"
           src={props.url}
+          width={props.width}
+          height={props.height}
           alt={props.title}
+          decoding="async"
           draggable={false}
         />
       </div>
