@@ -17,7 +17,6 @@ import {
   parseChannelCommand,
   parseChannelRead,
   settingLinkEvent,
-  type TeamRole,
 } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import {
@@ -104,10 +103,7 @@ export async function routeChannels(
   if (list)
     return json(
       200,
-      channels.store
-        .list(member.id)
-        .filter((channel) => context.channelLevel(channel.id) !== "none")
-        .map(peerChannel),
+      visiblePeerChannels(channels, member.id, (id) => context.channelLevel(id) !== "none"),
     );
   if (read) {
     const input = parseChannelRead(channelRequest(url.pathname, await readJson(request)));
@@ -226,15 +222,15 @@ export function channelReadPage(
   }
 }
 
+// Fork (docs/fork/FEATURES.md #107): the channel list of a member follows their channel levels, as the HTTP list.
 export function visiblePeerChannels(
   channels: Pick<ChannelService, "store">,
-  member: { id: string; role: TeamRole | null },
-  hiddenAgentIds: ReadonlySet<string>,
+  memberId: string,
+  sees: (channelId: string) => boolean,
 ) {
-  const channelHiddenAgentIds: ReadonlySet<string> = canAdministerServer(member.role) ? new Set() : hiddenAgentIds;
   return channels.store
-    .list(member.id)
-    .filter((channel) => seesChannel(channel.members, channelHiddenAgentIds))
+    .list(memberId)
+    .filter((channel) => sees(channel.id))
     .map(peerChannel);
 }
 
@@ -269,15 +265,6 @@ export function requireVisibleChannel(
 export function requireChannelAdmin(context: Pick<TeamApiRequestContext, "member">): void {
   if (!canAdministerServer(context.member.role))
     throw new HttpError(403, sourceText("error.team.channelSettingsAdminOnly"));
-}
-
-export function channelVisible(
-  channels: Pick<ChannelService, "store">,
-  channelId: string,
-  hiddenAgentIds: ReadonlySet<string>,
-): boolean {
-  if (hiddenAgentIds.size === 0 || !channels.store.exists(channelId)) return true;
-  return seesChannel(channels.store.get(channelId).members, hiddenAgentIds);
 }
 
 function hiddenAuthor(message: ChannelMessage, hiddenAgentIds: ReadonlySet<string>): boolean {

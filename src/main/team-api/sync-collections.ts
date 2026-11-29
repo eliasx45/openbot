@@ -53,6 +53,13 @@ export interface TeamSyncViewer {
   readonly protocol: number;
   readonly hiddenAgentIds: ReadonlySet<string>;
   readonly capabilities: ReadonlySet<string>;
+  /** Fork (docs/fork/FEATURES.md #107): the channels this member reaches through their channel levels. */
+  readonly visibleChannelIds: ReadonlySet<string>;
+  /**
+   * Fork (#107): the agents a channel page and its messages leave out. For a member only the agents the client's
+   * protocol cannot show (a member's agent levels do not hide a channel's messages), as the HTTP channel routes.
+   */
+  readonly channelHiddenAgentIds: ReadonlySet<string>;
 }
 
 export interface TeamSyncSources {
@@ -75,6 +82,8 @@ export function teamSyncViewerKey(viewer: TeamSyncViewer): string {
     String(viewer.protocol),
     [...viewer.capabilities].sort().join(","),
     [...viewer.hiddenAgentIds].sort().join(","),
+    [...viewer.visibleChannelIds].sort().join(","),
+    [...viewer.channelHiddenAgentIds].sort().join(","),
   ].join("\n");
 }
 
@@ -128,7 +137,7 @@ export function teamSyncCollections(sources: TeamSyncSources): SyncHostCollectio
           viewer,
           "GET",
           CHANNEL_ROUTES.list,
-          visiblePeerChannels(channels, viewer.member, viewer.hiddenAgentIds),
+          visiblePeerChannels(channels, viewer.member.id, (id) => viewer.visibleChannelIds.has(id)),
         );
         return listRows(CHANNELS_SYNC_COLLECTION, encodedList(body, null));
       },

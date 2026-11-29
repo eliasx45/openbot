@@ -693,19 +693,7 @@ export class TeamApiServer {
         workflows: () => this.#options.workflows,
         crm: () => this.#options.crm,
         response: (viewer, method, path, value) =>
-          JSON.parse(
-            this.#encodeBody(
-              {
-                method,
-                path,
-                protocol: viewer.protocol,
-                capabilities: viewer.capabilities,
-                hiddenAgentIds: viewer.hiddenAgentIds,
-              },
-              200,
-              value,
-            ),
-          ),
+          JSON.parse(this.#encodeBody(this.#syncRoute(viewer, method, path), 200, value)),
       }).concat(teamSyncPageMetas(this.#syncLogSources)),
       logs: teamSyncLogs(this.#syncLogSources),
     },
@@ -3056,14 +3044,49 @@ export class TeamApiServer {
   }
 
   #channelRouteHidden(context: TeamApiRequestContext, hidden: Set<string>): ReadonlySet<string> {
+    if (!forkChannelRoute(context.url.pathname)) return hidden;
+    return this.#channelBodyHidden(context.member, context.protocol, hidden, this.#visibleChannelIds(context.member));
+  }
+
+  #channelBodyHidden(
+    member: Pick<TeamSyncViewer["member"], "role">,
+    protocol: number,
+    hidden: ReadonlySet<string>,
+    visibleChannelIds: Iterable<string>,
+  ): ReadonlySet<string> {
     const channels = this.#options.channels;
-    if (!channels || canAdministerServer(context.member.role) || !forkChannelRoute(context.url.pathname)) return hidden;
+    if (!channels || canAdministerServer(member.role)) return hidden;
     const shown = new Set(hidden);
-    for (const channelId of this.#visibleChannelIds(context.member))
+    for (const channelId of visibleChannelIds)
       for (const item of channels.store.get(channelId).members) shown.delete(item.agentId);
-    for (const agentId of hiddenProviderAgentIds(this.#options.agents.listAgents(), context.protocol))
-      shown.add(agentId);
+    for (const agentId of hiddenProviderAgentIds(this.#options.agents.listAgents(), protocol)) shown.add(agentId);
     return shown;
+  }
+
+  // Fork (docs/fork/FEATURES.md #107, #117): a synced body leaves out what the same HTTP route leaves out for this
+  // member: the agents of a channel body follow the channel levels, a member gets no provider sign-in identity and
+  // only the sidebar chats they see.
+  #syncRoute(viewer: TeamSyncViewer, method: string, path: string) {
+    const hiddenAgentIds = forkChannelRoute(path)
+      ? this.#channelBodyHidden(viewer.member, viewer.protocol, viewer.hiddenAgentIds, viewer.visibleChannelIds)
+      : viewer.hiddenAgentIds;
+    const memberView = !canAdministerServer(viewer.member.role);
+    return {
+      method,
+      path,
+      protocol: viewer.protocol,
+      capabilities: viewer.capabilities,
+      hiddenAgentIds,
+      memberView,
+      ...(memberView
+        ? {
+            sidebarChat: this.#memberSidebarChat(
+              { id: viewer.member.id, role: viewer.member.role ?? "member" },
+              viewer.hiddenAgentIds,
+            ),
+          }
+        : {}),
+    };
   }
 
   // Fork (docs/fork/FEATURES.md #117): the sidebar chats a member may see: agents they see, channels they see.
@@ -3197,19 +3220,7 @@ export class TeamApiServer {
   }
 
   #syncLogResponse(viewer: TeamSyncViewer, method: string, path: string, value: TeamSyncLogBody): unknown {
-    return JSON.parse(
-      this.#encodeBody(
-        {
-          method,
-          path,
-          protocol: viewer.protocol,
-          capabilities: viewer.capabilities,
-          hiddenAgentIds: viewer.hiddenAgentIds,
-        },
-        200,
-        value,
-      ),
-    );
+    return JSON.parse(this.#encodeBody(this.#syncRoute(viewer, method, path), 200, value));
   }
 
   #agentsSyncChanges(agents: readonly Pick<AgentSummary, "id" | "threadId" | "hiddenAt">[]): readonly SyncChange[] {
@@ -3229,11 +3240,17 @@ export class TeamApiServer {
 
   #syncViewer(connection: EventClientState): { key: string; value: TeamSyncViewer } {
     const member = this.#connectionMember(connection);
+    const protocol = eventProtocol(connection.capabilities);
+    const hiddenAgentIds = this.hiddenAgentIds(protocol, connection.capabilities, member);
+    const admin = canAdministerServer(member.role);
+    // Fork (docs/fork/FEATURES.md #107): channels follow the member's channel levels, as the HTTP channel routes.
     const viewer: TeamSyncViewer = {
       member,
-      protocol: eventProtocol(connection.capabilities),
-      hiddenAgentIds: this.hiddenAgentIds(eventProtocol(connection.capabilities), connection.capabilities, member),
+      protocol,
+      hiddenAgentIds,
       capabilities: connection.capabilities,
+      visibleChannelIds: new Set(this.#visibleChannelIds(member)),
+      channelHiddenAgentIds: admin ? hiddenAgentIds : this.hiddenAgentIds(protocol, connection.capabilities),
     };
     return { key: teamSyncViewerKey(viewer), value: viewer };
   }

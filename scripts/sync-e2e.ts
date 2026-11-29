@@ -279,9 +279,23 @@ const teamBrowser: TeamApiBrowser = {
 
 let accessLevels: AgentAccessState = { revision: 0, everyone: {}, roles: [] };
 const accessListeners = new Set<(serverId: string, state: AgentAccessState) => void>();
+// Fork (docs/fork/FEATURES.md #107): agents and channels that no level names are closed to members. These checks
+// are about sync, so the access store opens each agent and channel that the state does not name, as on a host that
+// shares them (upstream's default).
+const sharedLevels = (state: AgentAccessState): AgentAccessState => ({
+  ...state,
+  everyone: {
+    ...Object.fromEntries((agents?.listAgents() ?? []).map((agent) => [agent.id, "manage" as const])),
+    ...state.everyone,
+  },
+  everyoneChannels: {
+    ...Object.fromEntries((agents?.channels.store.ids() ?? []).map((channelId) => [channelId, "chat" as const])),
+    ...state.everyoneChannels,
+  },
+});
 const agentAccess: TeamApiAgentAccess = {
-  get: () => accessLevels,
-  levels: () => accessLevels,
+  get: () => sharedLevels(accessLevels),
+  levels: () => sharedLevels(accessLevels),
   subscribe: (listener) => {
     accessListeners.add(listener);
     return () => accessListeners.delete(listener);
@@ -593,7 +607,7 @@ async function listChannels(token: string): Promise<Map<string, unknown>> {
 
 function setAccess(state: AgentAccessState): void {
   accessLevels = state;
-  for (const listener of accessListeners) listener(team.getIdentity()?.serverId ?? "", accessLevels);
+  for (const listener of accessListeners) listener(team.getIdentity()?.serverId ?? "", sharedLevels(accessLevels));
 }
 
 function addAgentMessage(agentId: string): void {
@@ -804,8 +818,14 @@ try {
     return { previous, version };
   });
 
-  await step("visibility: hiding an agent deletes only its channel from the member's view", async () => {
-    setAccess({ revision: 1, everyone: { [hiddenAgent.id]: "none" }, roles: [] });
+  // Fork (docs/fork/FEATURES.md #107): a member reaches a channel through its channel level, not its agents.
+  await step("visibility: closing a channel deletes only that channel from the member's view", async () => {
+    setAccess({
+      revision: 1,
+      everyone: { [hiddenAgent.id]: "none" },
+      everyoneChannels: { "channel-hidden": "none" },
+      roles: [],
+    });
     const diff = await live.diff();
     assert.deepEqual(diff.deletes, ["channel-hidden"]);
     assert.deepEqual([...diff.upserts.keys()], []);
@@ -1447,7 +1467,12 @@ try {
       await subscribe(scoped, queueOf(spareAgent.id));
       const ownerFrom = owner.received.length;
       const readsFrom = reads.received.length;
-      setAccess({ revision: 2, everyone: { [hiddenAgent.id]: "none", [spareAgent.id]: "none" }, roles: [] });
+      setAccess({
+        revision: 2,
+        everyone: { [hiddenAgent.id]: "none", [spareAgent.id]: "none" },
+        everyoneChannels: { "channel-hidden": "none" },
+        roles: [],
+      });
       assert.deepEqual((await member.settled(AGENTS)).deletes, [spareAgent.id]);
       assert.deepEqual((await member.settled(READS)).deletes, [spareAgent.id]);
       assert.deepEqual((await reads.settled(READS)).deletes, [spareAgent.id]);

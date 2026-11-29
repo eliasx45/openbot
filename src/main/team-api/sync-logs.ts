@@ -37,7 +37,7 @@ import { runCauseEffect } from "../../backend/effect-boundary";
 import type { OpenBotDatabase } from "../../backend/openbot-database";
 import type { TeamApiAgents } from "./dependencies";
 import { markerExclusionsForCapabilities, messageTextCut } from "./request-helpers";
-import { channelReadPage, channelVisible, peerChannel, shownChannelMessage } from "./route-channels";
+import { channelReadPage, peerChannel, shownChannelMessage } from "./route-channels";
 import { type TeamSyncViewer, teamSyncViewerKey } from "./sync-collections";
 import type { SyncEntries, SyncHostCollection, SyncHostLog, SyncLogDiff, SyncLogPage, SyncLogWindow } from "./sync-hub";
 
@@ -141,8 +141,9 @@ function channelPageMeta(sources: TeamSyncLogSources): SyncHostCollection<TeamSy
       if (channelId === null || !channels) return null;
       const page = channelReadPage(channels, channelId, undefined, {
         capabilities: viewer.capabilities,
-        hiddenAgentIds: viewer.hiddenAgentIds,
+        hiddenAgentIds: viewer.channelHiddenAgentIds,
         channelHiddenAgentIds: channelHiddenAgentIds(viewer),
+        seesChannel: (id) => viewer.visibleChannelIds.has(id),
       });
       const body = sources.response(viewer, "POST", CHANNEL_ROUTES.read, page);
       if (!isDynamicRecord(body)) throw new Error("Team sync channel page is not a record.");
@@ -317,7 +318,7 @@ function channelMessagesLog(sources: TeamSyncLogSources): SyncHostLog<TeamSyncVi
   ): SyncLogPage => {
     const page = channels.store.pageWithoutExtent(channelId, before, Math.min(limit, CHANNEL_PAGE_LIMIT));
     const messages = page.messages.filter((item) =>
-      shownChannelMessage(item, viewer.hiddenAgentIds, settingLinks(viewer)),
+      shownChannelMessage(item, viewer.channelHiddenAgentIds, settingLinks(viewer)),
     );
     return {
       rows: channelRows(sources, viewer, { ...page, channel: peerChannel(page.channel), messages }),
@@ -362,7 +363,7 @@ function channelMessagesLog(sources: TeamSyncLogSources): SyncHostLog<TeamSyncVi
         .map((messageId) => channels.store.message(channelId, messageId))
         .filter(
           (item): item is ChannelMessage =>
-            item !== null && shownChannelMessage(item, viewer.hiddenAgentIds, settingLinks(viewer)),
+            item !== null && shownChannelMessage(item, viewer.channelHiddenAgentIds, settingLinks(viewer)),
         );
       const skeleton = channels.store.pageWithoutExtent(channelId, undefined, 1);
       const rows = channelRows(sources, viewer, {
@@ -393,11 +394,12 @@ function readableChannels(
 ): TeamSyncChannels | null {
   const channels = sources.channels();
   if (!channels || !viewer.capabilities.has(CHANNEL_CHATS_CAPABILITY) || !channels.store.exists(channelId)) return null;
-  return channelVisible(channels, channelId, channelHiddenAgentIds(viewer)) ? channels : null;
+  // Fork (docs/fork/FEATURES.md #107): a member reaches a channel through its channel level, not its agents.
+  return viewer.visibleChannelIds.has(channelId) ? channels : null;
 }
 
 function channelHiddenAgentIds(viewer: TeamSyncViewer): ReadonlySet<string> {
-  return canAdministerServer(viewer.member.role) ? new Set() : viewer.hiddenAgentIds;
+  return canAdministerServer(viewer.member.role) ? new Set() : viewer.channelHiddenAgentIds;
 }
 
 function replyTargets(

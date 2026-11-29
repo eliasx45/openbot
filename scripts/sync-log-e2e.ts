@@ -179,9 +179,23 @@ const teamBrowser: TeamApiBrowser = {
 
 let accessLevels: AgentAccessState = { revision: 0, everyone: {}, roles: [] };
 const accessListeners = new Set<(serverId: string, state: AgentAccessState) => void>();
+// Fork (docs/fork/FEATURES.md #107): agents and channels that no level names are closed to members. These checks
+// are about sync, so the access store opens each agent and channel that the state does not name, as on a host that
+// shares them (upstream's default).
+const sharedLevels = (state: AgentAccessState): AgentAccessState => ({
+  ...state,
+  everyone: {
+    ...Object.fromEntries((agents?.listAgents() ?? []).map((agent) => [agent.id, "manage" as const])),
+    ...state.everyone,
+  },
+  everyoneChannels: {
+    ...Object.fromEntries((agents?.channels.store.ids() ?? []).map((channelId) => [channelId, "chat" as const])),
+    ...state.everyoneChannels,
+  },
+});
 const agentAccess: TeamApiAgentAccess = {
-  get: () => accessLevels,
-  levels: () => accessLevels,
+  get: () => sharedLevels(accessLevels),
+  levels: () => sharedLevels(accessLevels),
   subscribe: (listener) => {
     accessListeners.add(listener);
     return () => accessListeners.delete(listener);
@@ -481,7 +495,7 @@ async function saveChannel(token: string, channelId: string, members: string[]):
 
 function setAccess(state: AgentAccessState): void {
   accessLevels = state;
-  for (const listener of accessListeners) listener(team.getIdentity()?.serverId ?? "", accessLevels);
+  for (const listener of accessListeners) listener(team.getIdentity()?.serverId ?? "", sharedLevels(accessLevels));
 }
 
 function at(second: number): string {
@@ -870,7 +884,13 @@ try {
     const spareLog = syncName(AGENT_MESSAGES_SYNC_LOG.name, spareAgent.id);
     const spare = await subscribeLog(watcher, spareLog, 10);
     assert.equal(spare.rows.length, 1);
-    setAccess({ revision: 1, everyone: { [hiddenAgent.id]: "none", [spareAgent.id]: "none" }, roles: [] });
+    // Fork (docs/fork/FEATURES.md #107): the member reaches a channel through its channel level, not its agents.
+    setAccess({
+      revision: 1,
+      everyone: { [hiddenAgent.id]: "none", [spareAgent.id]: "none" },
+      everyoneChannels: { "channel-hidden": "none" },
+      roles: [],
+    });
     await unavailable(watcher, spareLog, false);
     await unavailable(watcher, syncName(AGENT_MESSAGES_SYNC_LOG.name, hiddenAgent.id));
     await unavailable(watcher, syncName(CHANNEL_MESSAGES_SYNC_LOG.name, "channel-hidden"));
