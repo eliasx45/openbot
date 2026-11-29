@@ -1,5 +1,6 @@
 import type { AppTranslate } from "@openbot/i18n";
 import { Menu, type MenuItemConstructorOptions, type NativeImage, Tray } from "electron";
+import { testInvisible } from "./fork-test-invisible";
 
 export interface BackgroundTray {
   sync: (keepRunningInBackground: boolean) => void;
@@ -56,7 +57,8 @@ export function createBackgroundTray(options: {
   }
 
   function update(): void {
-    if (!keepRunningInBackground && !hiddenWhileWorking && remoteControl.length === 0) {
+    // Fork: an invisible test instance has no tray icon (fork-test-invisible.ts).
+    if (testInvisible() || (!keepRunningInBackground && !hiddenWhileWorking && remoteControl.length === 0)) {
       destroy();
       return;
     }
