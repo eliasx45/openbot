@@ -1018,9 +1018,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     forkHub.goals = new ForkGoals({
       databasePath: store.database.path,
       hooks: {
-        line: (agentId, text) => this.#forkLine(agentId, text),
+        line: (agentId, taskId, text) => this.#forkLine(agentId, text, taskId),
         notify: (title, body) => options.forkNotify?.(title, body),
         agentName: (agentId) => this.#store.list().find((agent) => agent.id === agentId)?.name ?? agentId,
+        deliveryTask: (deliveryId) => this.#mailbox.taskIdForDelivery(deliveryId),
+        // A goal saved before goals were per thread: the side thread whose message started it, if any.
+        legacyTask: (agentId, messageId) => {
+          const find = store.database.connection.prepare(
+            "SELECT 1 FROM projection_thread_messages WHERE thread_id = ? AND message_id = ? LIMIT 1",
+          );
+          for (const threadId of this.#tasks.threadIdsForAgent(agentId))
+            if (find.get(threadId, messageId)) return this.#tasks.taskForThread(threadId);
+          return null;
+        },
       },
     });
     forkHub.memory = new ForkMemory({
@@ -4904,7 +4914,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               this.#mailbox.taskIdForDelivery(delivery.id) === null &&
               !executionDelivery(delivery.id),
           ),
-      goalWorking: (agentId) => forkHub.goals?.get(agentId)?.state === "working",
+      goalWorking: (agentId) => forkHub.goals?.get(agentId, null)?.state === "working",
       openWait: ({ agentId, requestId, requestText, note }) => {
         try {
           const wait = waitStore.open({ agentId, requestMessageId: requestId, requestText, note, routineId: null });
@@ -5103,7 +5113,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     );
   }
 
-  #forkLine(agentId: string, text: string): void {
+  /** A fork status line in the agent's own chat, or (`taskId`) in that side thread. */
+  #forkLine(agentId: string, text: string, taskId: string | null = null): void {
     const message: ConversationMessage = {
       id: `fork-goal:${randomUUID()}`,
       author: "system",
@@ -5113,15 +5124,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       itemType: PLAN_CONTINUATION_ITEM_TYPE,
       text,
     };
+    const sideThreadId = () => (taskId === null ? null : this.#tasks.threadId(taskId));
     const append = () => {
       try {
-        this.#appendSystemMessage(agentId, message, "thread.memory-reviewed");
+        if (taskId === null) this.#appendSystemMessage(agentId, message, "thread.memory-reviewed");
+        else {
+          // A closed side thread takes no line; the goal's line never goes to the own chat instead.
+          const threadId = sideThreadId();
+          if (threadId) this.#appendSideThreadSystemMessage(agentId, threadId, message, "thread.memory-reviewed");
+        }
       } catch (error) {
         logger.warn("Could not show a goal line.", { error: toLogValue(error) });
       }
     };
+    const busy = () => {
+      if (taskId === null) return Boolean(this.#conversation.workingSnapshot(agentId)?.activeTurnId);
+      const threadId = sideThreadId();
+      return threadId !== null && Boolean(this.#conversation.loadedExecutionSnapshot(threadId)?.activeTurnId);
+    };
     const wait = (tries: number) => {
-      if (tries > 0 && this.#conversation.workingSnapshot(agentId)?.activeTurnId) {
+      if (tries > 0 && busy()) {
         setTimeout(() => wait(tries - 1), 1_000);
         return;
       }

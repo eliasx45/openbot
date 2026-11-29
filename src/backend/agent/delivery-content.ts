@@ -552,13 +552,14 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
     ]
       .filter(Boolean)
       .join("\n");
-    if (sources.executionText === undefined) text = forkTeammatePrompt(delivery.recipientAgentId, text);
+    if (sources.executionText === undefined) text = forkTeammatePrompt(delivery, text);
   }
   const wokenWaits = sources.wokenWaits ?? [];
   if (delivery.sender.kind === "routine" && delivery.sender.routineId === FORK_RESTART_RESUME_ROUTINE_ID) {
+    // The restart wake runs in the own chat: only the own chat's goal (not a side thread's) gets its footer.
     text =
-      forkHub.goals?.get(delivery.recipientAgentId)?.state === "working"
-        ? forkTeammatePrompt(delivery.recipientAgentId, displayText)
+      forkHub.goals?.get(delivery.recipientAgentId, null)?.state === "working"
+        ? forkTeammatePrompt(delivery, displayText)
         : displayText;
   } else if (
     delivery.sender.kind === "routine" &&

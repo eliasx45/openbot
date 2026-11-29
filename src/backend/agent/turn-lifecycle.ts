@@ -1330,8 +1330,10 @@ export class TurnLifecycle {
           }
         }
         // Fork: lines of the `/goal` command this turn answers go with the turn (docs/fork/FEATURES.md, "/goal").
-        if (laneId === null && !unprompted)
-          for (const [index, text] of (forkHub.goals?.takeStartLines(agentId) ?? []).entries())
+        // A side thread's lane is its task id: its goal lines stay in it.
+        const goalTaskId = laneId === null ? null : this.#taskForThread(agentId, threadId);
+        if ((laneId === null || goalTaskId !== null) && !unprompted)
+          for (const [index, text] of (forkHub.goals?.takeStartLines(agentId, goalTaskId) ?? []).entries())
             snapshot.messages.push({
               id: `${turnId}:goal-start-${index}`,
               author: "system",
@@ -2508,11 +2510,17 @@ export class TurnLifecycle {
           });
         } else if (outcome === "completed") forkHub.networkResume?.turnCompleted(agentId);
       }
+      // Fork: a goal belongs to one thread, the own chat or a side thread (`laneTaskId`); only that
+      // thread's goal counts, reports and continues this turn (docs/fork/FEATURES.md, "/goal").
       const goalTurn =
-        compactionContinuation === null && !channelTurn && !routineSession && !taskTurn && deliveries.length > 0
-          ? (forkHub.goals?.turnEnded(agentId, {
+        compactionContinuation === null &&
+        !channelTurn &&
+        !routineSession &&
+        (!taskTurn || laneTaskId !== null) &&
+        deliveries.length > 0
+          ? (forkHub.goals?.turnEnded(agentId, laneTaskId, {
               outcome,
-              stopped: this.#hooks.turnStopped(agentId, null, turnId),
+              stopped: this.#hooks.turnStopped(agentId, laneTaskId, turnId),
               mayContinue:
                 outcome === "completed" &&
                 reportedFailure === undefined &&
@@ -2523,7 +2531,7 @@ export class TurnLifecycle {
                   deliveries.map(({ delivery }) => delivery.id),
                 ) &&
                 !this.#attention.hasAttentionFor(agentId) &&
-                this.#mailbox.laneQueuedIds(agentId, null).length === 0,
+                this.#mailbox.laneQueuedIds(agentId, laneTaskId).length === 0,
             }) ?? null)
           : null;
       const planMode: FinishCheckMode =
@@ -2596,6 +2604,7 @@ export class TurnLifecycle {
       const continuation = goalTurn
         ? this.#planContinuation.continueGoal(
             agentId,
+            laneTaskId,
             deliveries.map(({ delivery }) => delivery.id),
             goalTurn,
           )
@@ -2748,7 +2757,7 @@ export class TurnLifecycle {
       if (memoryLine) snapshot.messages.push(memoryLine);
       if (instructionsChange) snapshot.messages.push(instructionsChangeMessage(turnId, instructionsChange));
       // Fork: the goal ended or paused with this turn; its line goes with the turn (docs/fork/FEATURES.md, "/goal").
-      const goalLine = continuation ? null : (forkHub.goals?.takeLine(agentId) ?? null);
+      const goalLine = continuation ? null : (forkHub.goals?.takeLine(agentId, laneTaskId) ?? null);
       if (goalLine)
         snapshot.messages.push({
           id: `${turnId}:goal`,

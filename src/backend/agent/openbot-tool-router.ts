@@ -2546,8 +2546,16 @@ export class OpenBotToolRouter {
     if (waitResult) return waitResult;
 
     // Fork: goal mode and the memory journal (docs/fork/FEATURES.md).
+    // A goal belongs to one thread: the caller's side thread (its task id), or the own chat (null).
+    // A channel thread holds none.
     const forkResult =
-      forkHub.goals?.handleTool(params, caller) ?? forkHub.memory?.handleTool(params, senderAgentId) ?? null;
+      forkHub.goals?.handleTool(params, {
+        agentId: senderAgentId,
+        taskId: callerTaskId,
+        inExecutionThread: callerTaskId === null && this.#conversation.isExecutionThread(callerThreadId),
+      }) ??
+      forkHub.memory?.handleTool(params, senderAgentId) ??
+      null;
     if (forkResult) return forkResult;
 
     const taskResult = yield* this.#tasks.handleTool(params, caller);

@@ -274,12 +274,14 @@ export class PlanContinuation {
     return { kind, ...shown };
   }
 
+  /** Fork: the next goal turn, in the lane of the goal's thread (the own chat, or a side thread's task). */
   continueGoal(
     agentId: string,
+    taskId: string | null,
     deliveryIds: readonly string[],
     goal: { note: string; current: number; limit: number },
   ): { kind: ContinuationKind } & ContinuationCount {
-    this.#chains.set(laneKey(agentId, null), {
+    this.#chains.set(laneKey(agentId, taskId), {
       deliveryIds: new Set(deliveryIds),
       count: 0,
       kind: "goal",

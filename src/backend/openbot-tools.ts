@@ -790,7 +790,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   {
     name: GOAL_STATUS_TOOL,
     description:
-      "Only in goal mode in your own chat (/goal). Call it once per turn after the work, then write your update: the chat shows only text after your last tool call. continue (with next; OpenBot starts your next turn), waiting (teammates work), or completed / needs-input / blocked (with detail) to end the goal.",
+      "Only in the thread whose goal runs (/goal). Call it once per turn after the work, then write your update: the chat shows only text after your last tool call. continue (with next; OpenBot starts your next turn), waiting (teammates work), or completed / needs-input / blocked (with detail) to end the goal.",
     shape: goalStatusToolSchema.shape,
   },
   // Fork: the memory journal (docs/fork/FEATURES.md, "Memory").

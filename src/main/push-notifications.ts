@@ -531,7 +531,10 @@ export class PushNotificationService {
    */
   #goalReply(event: AgentEvent): { agentId: string; requestId: string } | null {
     if (event.type !== "turn-completed" || event.status !== "completed") return null;
-    if (!forkHub.goals?.active(event.agentId)) return null;
+    // The own chat's goal only (a side thread's goal is not this chat's); one that just ended with a
+    // question for the member counts too: `goal_status` ends it before the turn completes.
+    const goals = forkHub.goals;
+    if (!goals?.active(event.agentId, null) && !goals?.waitsForUser(event.agentId, null)) return null;
     const own = this.#options.agents.listAgents().find((agent) => agent.id === event.agentId)?.threadId;
     return own === event.threadId ? { agentId: event.agentId, requestId: GOAL_REPLY } : null;
   }
@@ -709,7 +712,7 @@ function mergeEnded(kept: EndedSubagentsEvent, next: EndedSubagentsEvent): Ended
 const GOAL_REPLY = "fork-goal-reply";
 
 function goalWaitsForUser(event: AgentEvent): boolean {
-  return event.type === "turn-completed" && forkHub.goals?.get(event.agentId)?.state === "paused";
+  return event.type === "turn-completed" && forkHub.goals?.waitsForUser(event.agentId, null) === true;
 }
 
 function heldRequest(event: PushNotice): { agentId: string; requestId: string | number } | null {

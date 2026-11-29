@@ -42,24 +42,27 @@ export const FORK_COMMANDS: AgentOwnCommand[] = [
 const COMMAND = /^\/(goal|setup|learn|memory|keepwarm|autoresume|voicenotes)(?=$|\s)\s*([\s\S]*)$/u;
 
 /**
- * The provider text of a user's message in an agent's own chat, with the fork's additions: a fork
- * command rewritten into its prompt, the goal footer while a goal runs, and the memories that match
- * the message. `text` is what upstream built; `typed` is the user's own text.
+ * The provider text of a user's message in an agent's own chat or side thread, with the fork's
+ * additions: a fork command rewritten into its prompt, the goal footer while a goal runs in that
+ * thread, and the memories that match the message. `text` is what upstream built; `typed` is the
+ * user's own text. Goals belong to the delivery's thread (`ForkGoals.deliveryTask`), never the agent.
  */
 export function forkUserPrompt(delivery: QueueDelivery, typed: string, text: string): string {
   const agentId = delivery.recipientAgentId;
+  const goals = forkHub.goals;
+  const taskId = goals?.deliveryTask(delivery.id) ?? null;
   const command = COMMAND.exec(typed.trim());
   // A provider command the user typed (`/compact`, `/clear`, a skill): Claude Code runs it only
   // when the prompt starts with it, so it gets no recalled memories before it and no goal footer
   // after it, and its turn is no missed goal report.
   if (!command && !delivery.replyToMessageId && /^\/[\w:-]+(?=$|\s)/u.test(typed.trim())) {
-    forkHub.goals?.skipTurn(agentId);
+    goals?.skipTurn(agentId, taskId);
     return text;
   }
   let prompt = text;
   if (command && !delivery.replyToMessageId) {
     const [, name, rest = ""] = command;
-    if (name === "goal" && forkHub.goals) return forkHub.goals.command(agentId, delivery.id, rest);
+    if (name === "goal" && goals) return goals.command(agentId, taskId, delivery.id, rest);
     if (name === "setup") prompt = setupPrompt(rest.trim());
     if (name === "learn") prompt = learnPrompt(rest.trim());
     if (name === "memory") prompt = memoryPrompt(rest.trim());
@@ -68,13 +71,15 @@ export function forkUserPrompt(delivery: QueueDelivery, typed: string, text: str
     if (name === "voicenotes") prompt = voiceNotesPrompt(agentId, rest);
   }
   const recalled = command ? null : (forkHub.memory?.recallBlock(agentId, typed) ?? null);
-  const footer = forkHub.goals?.footer(agentId, true) ?? null;
+  goals?.userWrote(agentId, taskId);
+  const footer = goals?.footer(agentId, taskId, true) ?? null;
   return [recalled, prompt, footer].filter(Boolean).join("\n\n");
 }
 
-/** A teammate's message to an agent while its goal runs gets the goal footer too. */
-export function forkTeammatePrompt(agentId: string, text: string): string {
-  const footer = forkHub.goals?.footer(agentId, false) ?? null;
+/** A teammate's message (or a wake) while a goal runs in the delivery's thread gets the goal footer too. */
+export function forkTeammatePrompt(delivery: Pick<QueueDelivery, "id" | "recipientAgentId">, text: string): string {
+  const goals = forkHub.goals;
+  const footer = goals?.footer(delivery.recipientAgentId, goals.deliveryTask(delivery.id), false) ?? null;
   return footer ? `${text}\n\n${footer}` : text;
 }
 

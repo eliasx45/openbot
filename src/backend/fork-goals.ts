@@ -2,19 +2,26 @@
  * Fork (docs/fork/FEATURES.md, "/goal"): an agent keeps working until a goal is done. Idea and
  * prompt wording adapted from OpenMausBot's goal mode (Apache-2.0, `server/group-goal-run.ts`).
  *
- * The user sends `/goal <goal>` in an agent's own chat. Each turn ends with the agent calling
+ * The user sends `/goal <goal>` in an agent's own chat or in one of its side threads. A goal belongs to
+ * that one thread (agent + side thread's task id, null for the own chat): its prompts, footers,
+ * continuation turns, turn count, `goal_status` and waits never reach another thread of the agent
+ * (fixed 2026-11-29: a side thread's goal was keyed by agent only, so the own chat got its footer and
+ * ran it a second time). Each turn ends with the agent calling
  * `openbot.goal_status`: `continue` (with its next step), `waiting` (teammates work for it),
  * `completed`, `needs-input` or `blocked`. On `continue`, the turn goes on the way a plan does
  * (`PlanContinuation.continueGoal`): the same deliveries, the same provider session, so the agent
  * keeps everything it knew, with the goal prompt as the note of the next turn. A turn that ends
  * without a status gets one reminder turn, then the goal stops as blocked.
  *
- * Stops: the user's Stop button, `/goal stop`, a status other than continue/waiting, the turn limit
- * (`/goal continue` gives it the same number of turns again). A goal that needs the user, waits for
- * teammates, or lost its chain (a restart, a queued message) continues at the agent's next turn in
- * its own chat: every prompt there carries a goal footer that asks for `goal_status`.
+ * Stops: the user's Stop button, `/goal stop`, `completed` / `needs-input` / `blocked` (for good, from
+ * the moment the tool records it: a message steered into the same turn gets no footer, and only a
+ * `/goal` command starts it again), the turn limit (`/goal continue` gives it the same number of
+ * turns again). A goal that waits for teammates, or lost its chain (a failed turn, a queued message),
+ * continues at the agent's next turn in the same thread: every prompt there carries a goal footer that
+ * asks for `goal_status`.
  *
- * Goals are kept in a small JSON file beside the database, one per agent.
+ * Goals are kept in a small JSON file beside the database, one per thread. Rows saved before the
+ * thread scope (no `taskId`) are moved to the thread of the `/goal` message that started them.
  */
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -64,10 +71,20 @@ export const goalStatusToolSchema = z.strictObject({
 
 type GoalReport = z.infer<typeof goalStatusToolSchema>;
 
-export type GoalState = "working" | "waiting" | "paused" | "completed" | "blocked" | "limit" | "stopped";
+export type GoalState =
+  | "working"
+  | "waiting"
+  | "paused"
+  | "completed"
+  | "needs-input"
+  | "blocked"
+  | "limit"
+  | "stopped";
 
 export interface Goal {
   agentId: string;
+  /** The side thread's task id; null for the agent's own chat. */
+  taskId: string | null;
   text: string;
   state: GoalState;
   /** Goal turns started so far, the first one included. */
@@ -80,14 +97,28 @@ export interface Goal {
   misses: number;
   next: string | null;
   detail: string | null;
+  /** For needs-input: the user wrote in the thread since, so the question needs no phone push. */
+  answered?: boolean;
 }
 
 export interface ForkGoalsHooks {
-  /** A status line in the agent's own chat, outside any turn. */
-  line(agentId: string, text: string): void;
+  /** A status line in the goal's thread (own chat or side thread), outside any turn. */
+  line(agentId: string, taskId: string | null, text: string): void;
   notify(title: string, body: string): void;
   agentName(agentId: string): string;
+  /** The side thread (task id) of a delivery, or null for the own chat. */
+  deliveryTask(deliveryId: string): string | null;
+  /** For a goal saved before the thread scope: the side thread of the message that started it. */
+  legacyTask?(agentId: string, messageId: string): string | null;
 }
+
+/** The key of a thread: the own chat is the agent id, a side thread adds its task id. */
+function scopeKey(agentId: string, taskId: string | null): string {
+  return taskId === null ? agentId : `${agentId}\u0000${taskId}`;
+}
+
+/** States in which the thread's prompts carry the goal footer. */
+const ACTIVE_STATES: ReadonlySet<GoalState> = new Set(["working", "waiting", "paused"]);
 
 /** What a turn that just ended does next: continue with this note, or end. */
 export interface GoalContinuation {
@@ -100,85 +131,131 @@ export interface GoalContinuation {
 export class ForkGoals {
   readonly #file: string | null;
   readonly #hooks: ForkGoalsHooks;
+  /** One goal per thread, by `scopeKey`. */
   readonly #goals = new Map<string, Goal>();
-  /** The status an agent reported in the turn that runs now. */
+  /** The status that the turn running now in a thread reported, by `scopeKey`. */
   readonly #reports = new Map<string, GoalReport>();
-  /** While `turnEnded` runs: the agent whose ending turn takes the chat line, and that line. */
-  #ending: { agentId: string; line: string | null } | null = null;
-  /** Lines of `/goal` commands, per agent, for the turn that starts next. */
+  /** While `turnEnded` runs: the thread whose ending turn takes the chat line, and that line. */
+  #ending: { key: string; line: string | null } | null = null;
+  /** Lines of `/goal` commands, per thread, for the turn that starts next. */
   readonly #starting = new Map<string, string[]>();
-  /** Agents whose next turn runs a provider command (`/compact`): it neither reports nor misses. */
+  /** Threads whose next turn runs a provider command (`/compact`): it neither reports nor misses. */
   readonly #skipped = new Set<string>();
 
   constructor(options: { databasePath: string; hooks: ForkGoalsHooks }) {
     this.#hooks = options.hooks;
     this.#file = options.databasePath.startsWith("/") ? join(dirname(options.databasePath), FILE) : null;
     if (!this.#file) return;
+    let migrated = false;
     try {
-      const saved = JSON.parse(readFileSync(this.#file, "utf8"));
-      const goals = isDynamicRecord(saved) && Array.isArray(saved.goals) ? saved.goals : [];
-      for (const goal of goals) if (isGoal(goal)) this.#goals.set(goal.agentId, goal);
+      const file = JSON.parse(readFileSync(this.#file, "utf8"));
+      const goals = isDynamicRecord(file) && Array.isArray(file.goals) ? file.goals : [];
+      for (const saved of goals) {
+        if (!isSavedGoal(saved)) continue;
+        const savedTask = saved.taskId;
+        // Saved before the thread scope: one row per agent. It belongs to the thread of the `/goal`
+        // message that started it (2026-11-29: a side thread's goal ran in the own chat too).
+        const goal: Goal = {
+          ...saved,
+          taskId: savedTask === undefined ? this.#legacyTask(saved.agentId, saved.startedBy) : savedTask,
+        };
+        if (savedTask === undefined) migrated = true;
+        const key = scopeKey(goal.agentId, goal.taskId);
+        const kept = this.#goals.get(key);
+        if (!kept || kept.startedAt <= goal.startedAt) this.#goals.set(key, goal);
+      }
     } catch {}
+    if (migrated) this.#save();
   }
 
-  get(agentId: string): Goal | null {
-    return this.#goals.get(agentId) ?? null;
+  #legacyTask(agentId: string, messageId: string): string | null {
+    try {
+      return this.#hooks.legacyTask?.(agentId, messageId) ?? null;
+    } catch {
+      return null;
+    }
   }
 
-  /** Whether the agent's own-chat prompts carry the goal footer. */
-  active(agentId: string): Goal | null {
-    const goal = this.#goals.get(agentId);
-    return goal && (goal.state === "working" || goal.state === "waiting" || goal.state === "paused") ? goal : null;
+  /** The thread's goal, whatever its state. */
+  get(agentId: string, taskId: string | null): Goal | null {
+    return this.#goals.get(scopeKey(agentId, taskId)) ?? null;
+  }
+
+  /** The thread's goal while its prompts carry the goal footer. */
+  active(agentId: string, taskId: string | null): Goal | null {
+    const goal = this.get(agentId, taskId);
+    return goal && ACTIVE_STATES.has(goal.state) ? goal : null;
+  }
+
+  /** The thread's goal ended with a question for the user, and the user has not written since. */
+  waitsForUser(agentId: string, taskId: string | null): boolean {
+    const goal = this.get(agentId, taskId);
+    return goal?.state === "needs-input" && goal.answered !== true;
+  }
+
+  /** The side thread (task id) of a delivery, or null for the own chat. */
+  deliveryTask(deliveryId: string): string | null {
+    try {
+      return this.#hooks.deliveryTask(deliveryId);
+    } catch {
+      return null;
+    }
   }
 
   /**
-   * The prompt for a `/goal …` message. `rest` is what follows `/goal`. Idempotent per message:
-   * the same delivery prompt built again (a retry, a steer) gives the same text.
+   * The prompt for a `/goal …` message in one thread. `rest` is what follows `/goal`. Idempotent per
+   * message: the same delivery prompt built again (a retry, a steer) gives the same text, and never
+   * starts the goal again once it ended.
    */
-  command(agentId: string, messageId: string, rest: string): string {
+  command(agentId: string, taskId: string | null, messageId: string, rest: string): string {
     const words = rest.trim();
-    const current = this.#goals.get(agentId);
+    const current = this.get(agentId, taskId);
     if (/^(?:stop|cancel|off|end)$/iu.test(words)) {
-      if (current && this.active(agentId)) {
+      if (current && this.active(agentId, taskId)) {
         this.#finish(current, "stopped", "");
         return `The user stopped goal mode for the goal "${current.text}". Do not continue working on it. Acknowledge in one short line.`;
       }
-      return "The user asked to stop goal mode, but no goal is running. Say so in one short line.";
+      return "The user asked to stop goal mode, but no goal is running here. Say so in one short line.";
     }
-    if (/^(?:continue|resume|go on)$/iu.test(words) || (words === "" && current && current.state !== "working")) {
+    const resume =
+      /^(?:continue|resume|go on)$/iu.test(words) || (words === "" && current && current.state !== "working");
+    const resumeNote = "The user asked you to continue this goal. Pick up from where the conversation stands.";
+    if (current?.startedBy === messageId) {
+      return ACTIVE_STATES.has(current.state)
+        ? goalPrompt(current, resume ? resumeNote : null)
+        : `The goal "${current.text}" already ended (${current.state}). Do not work on it again; the user starts it again with /goal continue. Say so in one short line.`;
+    }
+    if (resume) {
       if (!current)
-        return "The user asked to continue a goal, but there is none yet. Tell them to start one with /goal <goal>.";
-      if (current.startedBy !== messageId) {
-        current.startedBy = messageId;
-        current.maxTurns = Math.min(MAX_GOAL_TURNS, current.turn + current.maxTurns);
-        current.turn += 1;
-        current.state = "working";
-        current.misses = 0;
-        this.#save();
-        this.#line(
-          agentId,
-          sourceText("status.agent.goalResumed", {
-            current: current.turn,
-            limit: current.maxTurns,
-            goal: current.text,
-          }),
-        );
-      }
-      return goalPrompt(
+        return "The user asked to continue a goal, but there is none here yet. Tell them to start one with /goal <goal>.";
+      current.startedBy = messageId;
+      current.maxTurns = Math.min(MAX_GOAL_TURNS, current.turn + current.maxTurns);
+      current.turn += 1;
+      current.state = "working";
+      current.misses = 0;
+      delete current.answered;
+      this.#reports.delete(scopeKey(agentId, taskId));
+      this.#save();
+      this.#line(
         current,
-        "The user asked you to continue this goal. Pick up from where the conversation stands.",
+        sourceText("status.agent.goalResumed", {
+          current: current.turn,
+          limit: current.maxTurns,
+          goal: current.text,
+        }),
       );
+      return goalPrompt(current, resumeNote);
     }
     if (words === "") {
       return current
         ? `Goal mode runs for "${current.text}" (turn ${current.turn} of ${current.maxTurns}). Call openbot.${GOAL_STATUS_TOOL}, then tell the user where it stands in a few lines (${UPDATE_AFTER_CALL}).`
         : "The user typed /goal without a goal. Explain in two lines: /goal <goal> makes you keep working turn after turn until the goal is done (or /goal --turns N <goal>), and /goal stop ends it.";
     }
-    if (current?.startedBy === messageId) return goalPrompt(current, null);
     const turns = /^--turns\s+(\d{1,3})\s+/u.exec(words);
     const text = (turns ? words.slice(turns[0].length) : words).trim().slice(0, 4000);
     const goal: Goal = {
       agentId,
+      taskId,
       text,
       state: "working",
       turn: 1,
@@ -189,25 +266,33 @@ export class ForkGoals {
       next: null,
       detail: null,
     };
-    if (current && this.active(agentId))
-      this.#line(agentId, sourceText("status.agent.goalReplaced", { goal: current.text }));
-    this.#goals.set(agentId, goal);
-    this.#reports.delete(agentId);
+    if (current && this.active(agentId, taskId))
+      this.#line(goal, sourceText("status.agent.goalReplaced", { goal: current.text }));
+    this.#goals.set(scopeKey(agentId, taskId), goal);
+    this.#reports.delete(scopeKey(agentId, taskId));
     this.#save();
     return goalPrompt(goal, null);
   }
 
-  /** The agent's next own-chat turn runs a provider command, not goal work. */
-  skipTurn(agentId: string): void {
-    if (this.active(agentId)) this.#skipped.add(agentId);
+  /** The thread's next turn runs a provider command, not goal work. */
+  skipTurn(agentId: string, taskId: string | null): void {
+    if (this.active(agentId, taskId)) this.#skipped.add(scopeKey(agentId, taskId));
+  }
+
+  /** The user wrote in the thread: a question the goal ended with is answered. */
+  userWrote(agentId: string, taskId: string | null): void {
+    const goal = this.get(agentId, taskId);
+    if (goal?.state !== "needs-input" || goal.answered) return;
+    goal.answered = true;
+    this.#save();
   }
 
   /**
-   * The footer for any other prompt in the agent's own chat while a goal runs: a teammate's
-   * answer, the user's reply to a question, a message queued during the goal.
+   * The footer for any other prompt in the goal's thread while the goal runs: a teammate's answer,
+   * the user's reply, a message queued during the goal. Prompts of other threads get none.
    */
-  footer(agentId: string, fromUser: boolean): string | null {
-    const goal = this.active(agentId);
+  footer(agentId: string, taskId: string | null, fromUser: boolean): string | null {
+    const goal = this.active(agentId, taskId);
     if (!goal) return null;
     if (goal.state !== "working") {
       goal.state = "working";
@@ -223,24 +308,45 @@ export class ForkGoals {
     ].join(" ");
   }
 
+  /**
+   * `goal_status` from a turn in one thread. `taskId` is the caller's side thread (null: own chat);
+   * `inExecutionThread` is a thread that holds no goal (a channel).
+   */
   handleTool(
     params: DynamicToolCallParams,
-    caller: { agentId: string; inExecutionThread: boolean },
+    caller: { agentId: string; taskId: string | null; inExecutionThread: boolean },
   ): OpenBotToolResponse | null {
     if (params.tool !== GOAL_STATUS_TOOL) return null;
     const parsed = goalStatusToolSchema.safeParse(params.arguments);
     if (!parsed.success) return openBotToolFailure(z.prettifyError(parsed.error));
     const report = parsed.data;
-    if (caller.inExecutionThread) return openBotToolFailure("Goal mode runs only in your own chat.");
-    const goal = this.active(caller.agentId);
-    if (!goal) return openBotToolFailure("No goal runs in your chat. The user starts one with /goal <goal>.");
+    if (caller.inExecutionThread)
+      return openBotToolFailure("Goal mode runs only in your own chat and your side threads.");
+    const goal = this.active(caller.agentId, caller.taskId);
+    if (!goal) {
+      const ended = this.get(caller.agentId, caller.taskId);
+      return openBotToolFailure(
+        ended && this.#reports.has(scopeKey(caller.agentId, caller.taskId))
+          ? `The goal of this thread already ended with this turn (${ended.state}). Write your update for the user.`
+          : "No goal runs in this thread. The user starts one with /goal <goal>.",
+      );
+    }
     if (report.status === "continue" && !report.next) return openBotToolFailure("continue needs next: your next step.");
     if (report.status !== "continue" && !report.detail) return openBotToolFailure(`${report.status} needs detail.`);
     if (report.status === "completed" && !report.proof)
       return openBotToolFailure(
         "completed needs proof: check the result yourself, show it in your update, and give the paths (or 'none: <why>').",
       );
-    this.#reports.set(caller.agentId, report);
+    this.#reports.set(scopeKey(caller.agentId, caller.taskId), report);
+    const ending = endState(report.status);
+    if (ending) {
+      // Ended for good now, not at the turn's end: a message steered into this turn, a retried
+      // delivery or a restart before the turn ends must not see the goal running (2026-11-29).
+      goal.state = ending;
+      goal.detail = report.detail ?? null;
+      goal.misses = 0;
+      this.#save();
+    }
     const left = goal.maxTurns - goal.turn;
     const reply = `Now write your update for the user, with everything they need to read: ${UPDATE_AFTER_CALL}.`;
     return openBotToolResult({
@@ -257,42 +363,51 @@ export class ForkGoals {
   }
 
   /**
-   * The agent's own-chat turn ended. Returns the continuation to run now, or null. `mayContinue` is
-   * false when the turn cannot go on by itself (it failed, was stopped, the agent asked the user
-   * something in the UI, or another message waits in the lane).
+   * A turn of the thread ended. Returns the continuation to run now, or null. `mayContinue` is false
+   * when the turn cannot go on by itself (it failed, was stopped, the agent asked the user something
+   * in the UI, or another message waits in the thread's lane).
    */
   turnEnded(
     agentId: string,
+    taskId: string | null,
     input: { outcome: string; stopped: boolean; mayContinue: boolean },
   ): GoalContinuation | null {
-    this.#ending = { agentId, line: null };
+    const key = scopeKey(agentId, taskId);
+    this.#ending = { key, line: null };
     try {
-      return this.#turnEnded(agentId, input);
+      return this.#turnEnded(key, this.get(agentId, taskId), input);
     } finally {
       if (this.#ending?.line === null) this.#ending = null;
     }
   }
 
   /**
-   * The line that the turn which just ended adds after its answer (the goal ended or paused), or
-   * null. The turn writes it with its own snapshot, so the chat shows it at once.
+   * The line that the thread's turn which just ended adds after its answer (the goal ended or
+   * paused), or null. The turn writes it with its own snapshot, so the chat shows it at once.
    */
-  takeLine(agentId: string): string | null {
+  takeLine(agentId: string, taskId: string | null): string | null {
     const ending = this.#ending;
-    if (ending?.agentId !== agentId) return null;
+    if (ending?.key !== scopeKey(agentId, taskId)) return null;
     this.#ending = null;
     return ending.line;
   }
 
   #turnEnded(
-    agentId: string,
+    key: string,
+    goal: Goal | null,
     input: { outcome: string; stopped: boolean; mayContinue: boolean },
   ): GoalContinuation | null {
-    const goal = this.active(agentId);
-    const report = this.#reports.get(agentId);
-    this.#reports.delete(agentId);
-    if (this.#skipped.delete(agentId)) return null;
-    if (goal?.state !== "working") return null;
+    const report = this.#reports.get(key);
+    this.#reports.delete(key);
+    if (this.#skipped.delete(key)) return null;
+    if (!goal) return null;
+    // Ended by its own report in this turn: whatever the turn's outcome, it stays ended.
+    const ending = report ? endState(report.status) : null;
+    if (ending) {
+      if (goal.state === ending) this.#announce(goal, report?.detail ?? "");
+      return null;
+    }
+    if (goal.state !== "working") return null;
     if (input.stopped) {
       this.#finish(goal, "stopped", "");
       return null;
@@ -302,29 +417,15 @@ export class ForkGoals {
     if (input.outcome === "failed") {
       goal.state = "paused";
       this.#save();
-      this.#line(agentId, sourceText("status.agent.goalFailedTurn"));
+      this.#line(goal, sourceText("status.agent.goalFailedTurn"));
       return null;
     }
-    if (report && report.status !== "continue") {
-      if (report.status === "waiting") {
-        goal.state = "waiting";
-        goal.detail = report.detail ?? null;
-        goal.misses = 0;
-        this.#save();
-        this.#line(agentId, sourceText("status.agent.goalWaits", { detail: report.detail ?? "" }));
-        return null;
-      }
-      const state =
-        report.status === "completed" ? "completed" : report.status === "needs-input" ? "paused" : "blocked";
-      if (state === "paused") {
-        goal.state = "paused";
-        goal.detail = report.detail ?? null;
-        this.#save();
-        this.#line(agentId, sourceText("status.agent.goalNeedsYou", { detail: report.detail ?? "" }));
-        this.#hooks.notify(`${this.#hooks.agentName(agentId)}: goal needs you`, report.detail ?? "");
-        return null;
-      }
-      this.#finish(goal, state, report.detail ?? "");
+    if (report?.status === "waiting") {
+      goal.state = "waiting";
+      goal.detail = report.detail ?? null;
+      goal.misses = 0;
+      this.#save();
+      this.#line(goal, sourceText("status.agent.goalWaits", { detail: report.detail ?? "" }));
       return null;
     }
     let note: string;
@@ -369,6 +470,17 @@ export class ForkGoals {
     goal.state = state;
     goal.detail = detail;
     this.#save();
+    this.#announce(goal, detail);
+  }
+
+  /** The chat line and the notification of a goal that just ended. */
+  #announce(goal: Goal, detail: string): void {
+    const state = goal.state;
+    if (state === "needs-input") {
+      this.#line(goal, sourceText("status.agent.goalNeedsYou", { detail }));
+      this.#hooks.notify(`${this.#hooks.agentName(goal.agentId)}: goal needs you`, detail);
+      return;
+    }
     const line =
       state === "completed"
         ? sourceText("status.agent.goalCompleted", { detail })
@@ -377,36 +489,38 @@ export class ForkGoals {
           : state === "limit"
             ? sourceText("status.agent.goalLimit", { limit: goal.maxTurns })
             : sourceText("status.agent.goalBlocked", { detail });
-    this.#line(goal.agentId, line);
+    this.#line(goal, line);
     if (state !== "stopped") this.#hooks.notify(this.#hooks.agentName(goal.agentId), line);
   }
 
-  /** A chat line: with the ending turn when one ends now, else on its own. */
   /**
    * The lines that a `/goal` command made (resumed, replaced, stopped) for the turn that the command
-   * starts now. That turn writes them with its own snapshot, so the chat shows them at once.
+   * starts now in the thread. That turn writes them with its own snapshot, so the chat shows them at once.
    */
-  takeStartLines(agentId: string): string[] {
-    const lines = this.#starting.get(agentId) ?? [];
-    this.#starting.delete(agentId);
+  takeStartLines(agentId: string, taskId: string | null): string[] {
+    const key = scopeKey(agentId, taskId);
+    const lines = this.#starting.get(key) ?? [];
+    this.#starting.delete(key);
     return lines;
   }
 
-  #line(agentId: string, text: string): void {
-    if (this.#ending?.agentId === agentId) {
+  /** A chat line in the goal's thread: with the ending turn when one ends now, else on its own. */
+  #line(goal: Goal, text: string): void {
+    const key = scopeKey(goal.agentId, goal.taskId);
+    if (this.#ending?.key === key) {
       this.#ending.line = text;
       return;
     }
     // A command line waits for the turn the command starts; with no turn, it is appended later.
-    this.#starting.set(agentId, [...(this.#starting.get(agentId) ?? []), text]);
+    this.#starting.set(key, [...(this.#starting.get(key) ?? []), text]);
     setTimeout(() => {
-      const waiting = this.#starting.get(agentId);
+      const waiting = this.#starting.get(key);
       if (!waiting?.includes(text)) return;
       this.#starting.set(
-        agentId,
+        key,
         waiting.filter((line) => line !== text),
       );
-      this.#hooks.line(agentId, text);
+      this.#hooks.line(goal.agentId, goal.taskId, text);
     }, START_LINE_WAIT_MS).unref?.();
   }
 
@@ -414,10 +528,15 @@ export class ForkGoals {
     if (!this.#file) return;
     try {
       const temporary = `${this.#file}.tmp`;
-      writeFileSync(temporary, JSON.stringify({ goals: [...this.#goals.values()] }, null, 2));
+      writeFileSync(temporary, JSON.stringify({ version: 2, goals: [...this.#goals.values()] }, null, 2));
       renameSync(temporary, this.#file);
     } catch {}
   }
+}
+
+/** The state that a `goal_status` ends the goal in, or null when the goal goes on. */
+function endState(status: GoalReport["status"]): GoalState | null {
+  return status === "completed" || status === "blocked" || status === "needs-input" ? status : null;
 }
 
 /** The prompt of one goal turn. */
@@ -441,7 +560,10 @@ function goalPrompt(goal: Goal, note: string | null): string {
     .join("\n");
 }
 
-function isGoal(value: unknown): value is Goal {
+/** A saved goal row; one saved before goals were per thread has no `taskId`. */
+type SavedGoal = Omit<Goal, "taskId"> & { taskId?: string | null | undefined };
+
+function isSavedGoal(value: unknown): value is SavedGoal {
   return (
     isDynamicRecord(value) &&
     typeof value.agentId === "string" &&
@@ -449,6 +571,7 @@ function isGoal(value: unknown): value is Goal {
     typeof value.state === "string" &&
     typeof value.turn === "number" &&
     typeof value.maxTurns === "number" &&
-    typeof value.startedBy === "string"
+    typeof value.startedBy === "string" &&
+    (value.taskId === undefined || value.taskId === null || typeof value.taskId === "string")
   );
 }
