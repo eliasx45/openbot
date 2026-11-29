@@ -29,6 +29,18 @@ const agent: AgentSummary = {
 };
 
 function instructions(provider: "claude" | "codex"): string {
+  // Fork: the instructions hold a few macOS-only and Windows-only rules, so measure them as CI (Linux) builds them
+  // on every computer; a budget written on a Mac otherwise fails CI.
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+  try {
+    return linuxInstructions(provider);
+  } finally {
+    if (platform) Object.defineProperty(process, "platform", platform);
+  }
+}
+
+function linuxInstructions(provider: "claude" | "codex"): string {
   return developerInstructions({ ...agent, provider }, "/shared", [], "/automation", DEFAULT_AGENT_DEFAULTS, {
     computerUseInOwnChat: false,
     agentCursorDrawn: true,

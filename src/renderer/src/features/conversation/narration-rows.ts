@@ -60,9 +60,18 @@ export function createNarrationRows(
 function writeChangedFields(current: AgentMessage, next: AgentMessage): void {
   if (current.body !== next.body) current.body = next.body;
   if (current.time !== next.time) current.time = next.time;
-  if (current.createdAt !== next.createdAt) current.createdAt = next.createdAt;
-  if (current.streaming !== next.streaming) current.streaming = next.streaming;
-  if (current.animate !== next.animate) current.animate = next.animate;
+  if (current.createdAt !== next.createdAt) {
+    if (next.createdAt === undefined) delete current.createdAt;
+    else current.createdAt = next.createdAt;
+  }
+  if (current.streaming !== next.streaming) {
+    if (next.streaming === undefined) delete current.streaming;
+    else current.streaming = next.streaming;
+  }
+  if (current.animate !== next.animate) {
+    if (next.animate === undefined) delete current.animate;
+    else current.animate = next.animate;
+  }
   if (current.senderAgentId !== next.senderAgentId) current.senderAgentId = next.senderAgentId;
   if (current.turnId !== next.turnId) current.turnId = next.turnId;
 }
