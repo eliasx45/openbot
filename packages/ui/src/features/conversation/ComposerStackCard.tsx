@@ -1,36 +1,28 @@
+import { createPresence } from "@openbot/ui/presence";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, createEffect, createMemo, createSignal, Show } from "solid-js";
+import { type Accessor, Show } from "solid-js";
 
-const CLOSE_FALLBACK_MS = 400;
-
+/**
+ * One card of the stack above the composer (a notice, the replies a chat waits for, quote notes…).
+ * Fork (perf F9 intent, composer spacing): it fades in and rises a few pixels, and fades and sinks out
+ * before it unmounts (Presence); its height changes once, so the chat above does not reflow every frame.
+ * `data-open` says whether it is shown or leaving, for the stack's own styles.
+ */
 export function ComposerStackCard<T>(props: {
   when: T | false | null | undefined;
   children: (value: Accessor<NonNullable<T>>) => JSX.Element;
 }) {
-  const open = () => Boolean(props.when);
-  const last = createMemo<T | false | null | undefined>((previous) => props.when || previous);
-  const [closed, setClosed] = createSignal(true);
-  createEffect(open, (isOpen) => {
-    if (isOpen) {
-      setClosed(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setClosed(true), CLOSE_FALLBACK_MS);
-    return () => window.clearTimeout(timer);
-  });
+  const presence = createPresence(() => props.when);
+  const open = () => presence.phase() === "open";
   return (
-    <Show when={open() || !closed() ? last() : undefined}>
+    <Show when={presence.present() ? presence.value() : undefined}>
       {(value) => (
         <div
+          ref={presence.ref}
           class="composer-stack-card"
           data-open={open() ? "true" : "false"}
           aria-hidden={open() ? undefined : "true"}
           inert={open() ? undefined : true}
-          onTransitionEnd={(event) => {
-            if (event.target === event.currentTarget && event.propertyName === "grid-template-rows" && !open()) {
-              setClosed(true);
-            }
-          }}
         >
           <div class="composer-stack-card-inner">{props.children(value)}</div>
         </div>

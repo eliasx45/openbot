@@ -1311,3 +1311,12 @@
 .composer[data-rows-resizing] > .composer-input-label {
   align-self: start;
 }
+
+/*
+ * Fork (composer spacing): the live-work pills sit right above the composer (or the stack of cards on it).
+ * The pill row pads itself by 4px; this adds 4px so the pills keep an 8px gap from what is below them,
+ * more than the 6px between two rows of pills, and read as their own group.
+ */
+.live-work-dock:has(.live-work-panel) + .composer-wrap {
+  padding-top: var(--openbot-space-1);
+}
