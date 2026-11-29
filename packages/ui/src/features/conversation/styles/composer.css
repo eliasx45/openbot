@@ -836,6 +836,24 @@
   overflow: clip;
 }
 
+/*
+ * Fork (perf F9): while the composer grows or shrinks, the box around it already has its final height
+ * (composer-resize.ts), so the chat above resizes once; the stack and the composer sit at its bottom.
+ */
+.composer-wrap[data-composer-resizing] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.composer-wrap[data-composer-resizing] > * {
+  flex: none;
+}
+
+.composer-wrap[data-composer-resizing] > .composer {
+  width: 100%;
+}
+
 .composer[data-resizing][data-compact] {
   align-content: end;
 }

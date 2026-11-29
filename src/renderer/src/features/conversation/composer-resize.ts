@@ -25,6 +25,10 @@ export function createComposerResize(input: ComposerResizeInput) {
     if (!composer) return;
     composer.style.removeProperty("height");
     delete composer.dataset.resizing;
+    const wrap = composer.closest<HTMLElement>(".composer-wrap");
+    if (wrap?.dataset.composerResizing === undefined) return;
+    wrap.style.removeProperty("height");
+    delete wrap.dataset.composerResizing;
   }
 
   function resize(): void {
@@ -63,6 +67,13 @@ export function createComposerResize(input: ComposerResizeInput) {
     if (Math.abs(to - from) < 1) {
       finishResize();
       return;
+    }
+    // Fork (perf F9): the box around the composer takes its final height at once, so the chat above
+    // resizes once, not on every frame; the composer grows or shrinks inside it, held at its bottom.
+    const wrapFrom = wrap?.getBoundingClientRect().height ?? 0;
+    if (wrap && wrapFrom > 0) {
+      wrap.style.height = `${wrapFrom + to - from}px`;
+      wrap.dataset.composerResizing = "";
     }
     element.getBoundingClientRect();
     element.style.height = `${to}px`;

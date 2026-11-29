@@ -967,11 +967,17 @@
   min-width: 0;
 }
 
+/*
+ * Fork (composer-spacing follow-up, perf F9): the copy buttons carry their own padding under their text, so
+ * a bubble that ends with a table had 21 px under the "Copy as" text against 9 px under a line of text.
+ * The row pulls that padding back (13 px; the hover fill stays inside the bubble).
+ */
 .message-data-table-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--openbot-space-1);
   margin-top: var(--openbot-space-1);
+  margin-bottom: calc(-1 * var(--openbot-space-2));
 }
 
 .message-data-table {
