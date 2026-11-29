@@ -1,19 +1,93 @@
 import type { Lexer, Tokens } from "marked";
 import { inlineChatMath } from "./chat-math";
 
-export function splitTableRow(source: string): string[] {
+const MATH_PIPE = "\uE000";
+
+/**
+ * Splits a table row at its unescaped `|`. A `|` inside a formula (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`)
+ * belongs to the formula, so `$\big|$` or `$|x|$` stay in one cell. `keepMath: false` gives the plain GFM
+ * split, for a header row whose formula-aware split does not match its delimiter row.
+ */
+export function splitTableRow(source: string, keepMath = true): string[] {
   const cells: string[] = [];
   let start = 0;
-  for (let index = 0; index < source.length; index += 1) {
-    if (source[index] === "\\") {
-      index += 1;
-    } else if (source[index] === "|") {
-      cells.push(source.slice(start, index));
-      start = index + 1;
-    }
+  for (const pipe of scanTableRow(source, keepMath).pipes) {
+    cells.push(source.slice(start, pipe));
+    start = pipe + 1;
   }
   cells.push(source.slice(start));
   return cells;
+}
+
+/**
+ * marked's GFM `table` tokenizer with the formula-aware split: the `|` inside formulas are hidden from
+ * marked's own split and put back in the cells, then each `\|` in a formula is kept as written.
+ */
+export function tokenizeTableWithMath(
+  source: string,
+  tableRule: RegExp,
+  tokenize: (source: string) => Tokens.Table | undefined,
+  lexer: Lexer,
+): Tokens.Table | undefined {
+  const region = tableRule.exec(source)?.[0];
+  if (region === undefined) return undefined;
+  const masked = source.includes(MATH_PIPE) ? region : maskMathPipes(region);
+  let table = masked === region ? undefined : tokenize(masked + source.slice(region.length));
+  if (table) {
+    unmaskMathPipes(table, lexer);
+    table.raw = source.slice(0, table.raw.length);
+  } else {
+    table = tokenize(source);
+  }
+  if (table) keepMathInTableCells(table, lexer);
+  return table;
+}
+
+function scanTableRow(source: string, keepMath: boolean): { pipes: number[]; math: [number, number][] } {
+  const pipes: number[] = [];
+  const math: [number, number][] = [];
+  let codeEnd = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    if (keepMath && index >= codeEnd) {
+      const formula = mathAt(source, index);
+      if (formula) {
+        math.push([index, index + formula.length]);
+        index += formula.length - 1;
+        continue;
+      }
+      const code = codeSpanLength(source, index);
+      if (code !== undefined) codeEnd = index + code;
+    }
+    if (source[index] === "\\") {
+      index += 1;
+    } else if (source[index] === "|") {
+      pipes.push(index);
+    }
+  }
+  return { pipes, math };
+}
+
+function maskMathPipes(region: string): string {
+  if (!/[$\\]/u.test(region)) return region;
+  return region
+    .split("\n")
+    .map((line) => {
+      if (!line.includes("|")) return line;
+      let masked = line;
+      for (const [start, end] of scanTableRow(line, true).math) {
+        masked = masked.slice(0, start) + masked.slice(start, end).replaceAll("|", MATH_PIPE) + masked.slice(end);
+      }
+      return masked;
+    })
+    .join("\n");
+}
+
+function unmaskMathPipes(table: Tokens.Table, lexer: Lexer): void {
+  for (const cell of [...table.header, ...table.rows.flat()]) {
+    if (!cell.text.includes(MATH_PIPE)) continue;
+    cell.text = cell.text.replaceAll(MATH_PIPE, "|");
+    cell.tokens = lexer.inline(cell.text);
+  }
 }
 
 export function mapTextOutsideMath(cell: string, mapText: (text: string) => string): string {

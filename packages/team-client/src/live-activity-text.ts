@@ -1,4 +1,5 @@
 import { chatMathStart, inlineChatMath } from "@openbot/contracts/chat-math";
+import { splitTableRow } from "@openbot/contracts/chat-table-math";
 import { texPreviewText } from "@openbot/contracts/tex-preview-text";
 
 export function liveActivityMarkdown(source: string, limit: number): string {
@@ -45,9 +46,7 @@ function blockLine(line: string): string {
   if (task) return `${task[1] === " " ? "☐" : "☑"} ${text.slice(task[0].length)}`;
   text = text.replace(/^[-*+]\s+/u, "• ");
   if (text.startsWith("|")) {
-    return text
-      .replace(/^\||\|$/gu, "")
-      .split("|")
+    return splitTableRow(text)
       .map((cell) => cell.trim())
       .filter(Boolean)
       .join(" · ");

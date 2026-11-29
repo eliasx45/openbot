@@ -338,8 +338,9 @@ function parseTableAt(
   if (startIndex + 2 >= lines.length) return null;
   if (incompleteLastLine && startIndex + 1 === lines.length - 1) return null;
 
-  const headers = parseRow(lines[startIndex] ?? "");
   const separatorCells = parseRow(lines[startIndex + 1] ?? "");
+  let headers = parseRow(lines[startIndex] ?? "");
+  if (headers && headers.length !== separatorCells?.length) headers = parseRow(lines[startIndex] ?? "", false);
   if (!headers || headers.length < 2 || !separatorCells || separatorCells.length !== headers.length) return null;
 
   const alignments: DataTableAlignment[] = [];
@@ -359,7 +360,8 @@ function parseTableAt(
       if (hasUnescapedPipe(line.trim())) return null;
       break;
     }
-    if (row.length !== headers.length) return null;
+    if (row.length > headers.length) return null;
+    while (row.length < headers.length) row.push("");
     rows.push(row);
     nextIndex += 1;
   }
@@ -391,13 +393,13 @@ function isComparisonValue(value: string): boolean {
   return value === "✓" || value === "—";
 }
 
-function parseRow(line: string): string[] | null {
+function parseRow(line: string, keepMath = true): string[] | null {
   let source = line.trim();
   if (!hasUnescapedPipe(source)) return null;
   if (source.startsWith("|")) source = source.slice(1);
   if (endsWithUnescapedPipe(source)) source = source.slice(0, -1);
 
-  const cells = splitTableRow(source).map((cell) => mapTextOutsideMath(cell.trim(), unescapedCellText));
+  const cells = splitTableRow(source, keepMath).map((cell) => mapTextOutsideMath(cell.trim(), unescapedCellText));
   return cells.length >= 2 ? cells : null;
 }
 

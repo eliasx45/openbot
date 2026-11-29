@@ -55,9 +55,20 @@ describe.each([
     expect(plainIn(cell)).toBe("a | b, , `x|y`");
   });
 
-  it("still splits the cell at a bar that is not escaped", () => {
-    const row = bodyRow(parse(tableBody("$|x|$")));
+  it.each([
+    [String.raw`$M=\big(f(e_1)\ \big|\ f(e_2)\big)$`, String.raw`M=\big(f(e_1)\ \big|\ f(e_2)\big)`],
+    ["$|x|$", "|x|"],
+    ["$$a|b$$", "a|b"],
+    [String.raw`\(|x|\)`, "|x|"],
+  ])("keeps the bar of %s in the formula, and it does not split the cell", (cell, tex) => {
+    const row = bodyRow(parse(tableBody(cell)));
     expect(row).toHaveLength(2);
+    expect(mathIn(row[1])).toEqual([tex]);
+  });
+
+  it("splits a row with prices as before", () => {
+    const row = bodyRow(parse(tableBody("costs $5 | $10")));
+    expect(row.map((cell) => cell.text)).toEqual(["case", "costs $5"]);
     expect(row.flatMap(mathIn)).toEqual([]);
   });
 });

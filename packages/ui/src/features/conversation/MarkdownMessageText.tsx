@@ -8,7 +8,7 @@ import {
   inlineChatMath,
 } from "@openbot/contracts/chat-math";
 import { chatPreviewKind } from "@openbot/contracts/chat-preview";
-import { keepMathInTableCells } from "@openbot/contracts/chat-table-math";
+import { tokenizeTableWithMath } from "@openbot/contracts/chat-table-math";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { Button, Checkbox } from "@openbot/ui";
 import { Dynamic } from "@solidjs/web";
@@ -99,9 +99,8 @@ const markdown = new Marked({
       return heading && chatMathBlockInterrupts(source, heading[0].length) ? undefined : false;
     },
     table(source) {
-      const table = Tokenizer.prototype.table.call(this, source);
-      if (table) keepMathInTableCells(table, this.lexer);
-      return table;
+      const tokenize = (text: string) => Tokenizer.prototype.table.call(this, text);
+      return tokenizeTableWithMath(source, this.rules.block.table, tokenize, this.lexer);
     },
     emStrong(source, masked, previous) {
       return Tokenizer.prototype.emStrong.call(this, source, maskEmphasisInMath(source, masked), previous);

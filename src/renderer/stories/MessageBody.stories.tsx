@@ -420,6 +420,27 @@ export const DataTableMath: Story = {
   render: (storyArgs) => <MessageBodySurface args={storyArgs} variant="ghost" width="560px" />,
 };
 
+export const DataTableMathPipes: Story = {
+  args: {
+    message: {
+      ...message,
+      id: "message-data-table-math-pipes",
+      body: [
+        "| Step | General | Here |",
+        "|---|---|---|",
+        String.raw`| Image of brick 1 | $f(e_1)$ | $f(1,0)=(1+0,\ 2\cdot 1)=(1,2)$ |`,
+        String.raw`| Image of brick 2 | $f(e_2)$ | $f(0,1)=(0+1,\ 0)=(1,0)$ |`,
+        String.raw`| Stack as columns | $M=\big(f(e_1)\ \big|\ f(e_2)\big)$ |`,
+        String.raw`| Sets and norms | $\{x \mid x > 0\}$, $|x|$, $\|v\|$ | $$a|b$$ and \(|x|\) |`,
+        String.raw`| Text | costs $5 | $10, a \| b |`,
+      ].join("\n"),
+      status: undefined,
+      attachments: [],
+    },
+  },
+  render: (storyArgs) => <MessageBodySurface args={storyArgs} variant="ghost" width="720px" />,
+};
+
 export const MathInEmphasis: Story = {
   args: {
     message: {

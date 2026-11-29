@@ -6,7 +6,7 @@ import {
   chatMathStart,
   inlineChatMath,
 } from "@openbot/contracts/chat-math";
-import { keepMathInTableCells } from "@openbot/contracts/chat-table-math";
+import { tokenizeTableWithMath } from "@openbot/contracts/chat-table-math";
 import { chatTagReferences } from "@openbot/contracts/chat-tag-references";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { Marked, type Token, Tokenizer, type TokensList } from "marked";
@@ -21,9 +21,8 @@ const markdown = new Marked({
       return heading && chatMathBlockInterrupts(source, heading[0].length) ? undefined : false;
     },
     table(source) {
-      const table = Tokenizer.prototype.table.call(this, source);
-      if (table) keepMathInTableCells(table, this.lexer);
-      return table;
+      const tokenize = (text: string) => Tokenizer.prototype.table.call(this, text);
+      return tokenizeTableWithMath(source, this.rules.block.table, tokenize, this.lexer);
     },
   },
   extensions: [
