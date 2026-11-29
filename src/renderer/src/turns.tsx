@@ -55,7 +55,11 @@ const Turns = createSimpleContext({
       Record<string, { turnId: string; detail: string; running?: boolean; activity?: string } | undefined>
     >({ ...seed?.turnProgress });
     const turnProgress = () => turnProgressStore;
-    const [turnStepLines, setTurnStepLines] = createSignal<TurnStepLines>({});
+    const [turnStepLinesStore, setTurnStepLines] = createStore<Record<string, TurnStepLines[string]>>(
+      {},
+      { shallow: true },
+    );
+    const turnStepLines = (): TurnStepLines => turnStepLinesStore;
     const [failedTurns, setFailedTurns] = createSignal<Record<string, string | undefined>>(seed?.failedTurns ?? {});
     const [contextStates, setContextStates] = createSignal<Record<string, AgentContextState>>({});
     const [threadContextStates, setThreadContextStates] = createSignal<Record<string, AgentContextState>>({});

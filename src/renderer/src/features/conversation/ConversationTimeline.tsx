@@ -111,6 +111,7 @@ import { SettingLinkChatCard } from "./SettingLinkChatCard";
 import { SkillSuggestionChatCard, skillSuggestionOutcome } from "./SkillSuggestionChatCard";
 import { PENDING_SEND_ID_PREFIX, pendingSendRetrySafe } from "./stores/pending-send-store";
 import { createSubagentDock, withLiveWorkCards } from "./subagent-dock";
+import { sameMap, sameSet } from "./timeline-identity";
 import { createTurnSteps, SUBAGENT_SPAN_PREFIX } from "./turn-steps";
 import { useTurnTrace } from "./turn-trace";
 
@@ -299,28 +300,32 @@ export function ConversationTimeline() {
       return;
     return { channels: target.channels, onSend: (channelId: string) => target.onSend(channelId, messageText(message)) };
   };
-  const branchPoints = createMemo(() =>
-    channel ? new Set<string>() : branchPointIds(timelineMessages(), props.activeTurnId),
+  const branchPoints = createMemo(
+    () => (channel ? new Set<string>() : branchPointIds(timelineMessages(), props.activeTurnId)),
+    { equals: sameSet },
   );
   const branchAction = (message: AgentMessage) => {
     if (channel || !props.threads?.onBranch || !branchPoints().has(message.id)) return;
     return () => void branchThread(null, message.id);
   };
-  const replacedPlans = createMemo(() => replacedPlanIds(timelineMessages()));
-  const spokenReplyIds = createMemo(() => {
-    const ids = new Set<string>();
-    let spoken = false;
-    let reply: string | undefined;
-    for (const message of timelineMessages()) {
-      if (message.author === "you") {
-        if (reply) ids.add(reply);
-        spoken = message.voiceRecording !== undefined;
-        reply = undefined;
-      } else if (spoken && (message.kind ?? "text") === "text" && message.body.trim()) reply = message.id;
-    }
-    if (reply) ids.add(reply);
-    return ids;
-  });
+  const replacedPlans = createMemo(() => replacedPlanIds(timelineMessages()), { equals: sameSet });
+  const spokenReplyIds = createMemo(
+    () => {
+      const ids = new Set<string>();
+      let spoken = false;
+      let reply: string | undefined;
+      for (const message of timelineMessages()) {
+        if (message.author === "you") {
+          if (reply) ids.add(reply);
+          spoken = message.voiceRecording !== undefined;
+          reply = undefined;
+        } else if (spoken && (message.kind ?? "text") === "text" && message.body.trim()) reply = message.id;
+      }
+      if (reply) ids.add(reply);
+      return ids;
+    },
+    { equals: sameSet },
+  );
   const voicePlayer = (message: AgentMessage | undefined) => {
     if (!message) return;
     const reading = speechReading();
@@ -464,6 +469,7 @@ export function ConversationTimeline() {
       new Map(
         props.messages.flatMap((message) => (message.exchange ? [[message.exchange.messageId, message] as const] : [])),
       ),
+    { equals: sameMap },
   );
   const exchangeAuthor = (message: AgentMessage): ChatMessageAuthor => {
     const agentId = message.exchange?.senderAgentId;
@@ -599,14 +605,17 @@ export function ConversationTimeline() {
   };
   const routineCardMarker = (message: AgentMessage | undefined, marker: ChatActionMarkerModel | undefined) =>
     message?.turnId && marker?.kind === "routine-lifecycle" ? marker : undefined;
-  const latestRoutineMessageIds = createMemo(() => {
-    const latest = new Map<string, string>();
-    for (const message of timelineMessages()) {
-      const marker = routineCardMarker(message, message.actionMarker);
-      if (marker) latest.set(marker.routineId, message.id);
-    }
-    return latest;
-  });
+  const latestRoutineMessageIds = createMemo(
+    () => {
+      const latest = new Map<string, string>();
+      for (const message of timelineMessages()) {
+        const marker = routineCardMarker(message, message.actionMarker);
+        if (marker) latest.set(marker.routineId, message.id);
+      }
+      return latest;
+    },
+    { equals: sameMap },
+  );
   const routineCard = (message: AgentMessage | undefined, marker: ChatActionMarkerModel) => {
     const agentId = props.agent?.id;
     const cardMarker = routineCardMarker(message, marker);
@@ -978,10 +987,10 @@ export function ConversationTimeline() {
                   const row = current === undefined ? undefined : timelineMessages()[current];
                   return row ? withPendingReaction(row) : undefined;
                 });
-                const previousMessage = () => {
+                const previousMessage = createMemo(() => {
                   const current = index();
                   return current === undefined ? undefined : timelineMessages()[current - 1];
-                };
+                });
                 const initialMessage = untrack(message);
                 if (!initialMessage) return null;
                 // Fork (docs/fork/FEATURES.md #144): rows drawn while the chat opens are there, they do not arrive.

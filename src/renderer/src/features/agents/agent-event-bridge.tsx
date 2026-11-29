@@ -44,7 +44,7 @@ import { useConversationController } from "../conversation/conversation-controll
 import { agentConversationKey, composerDraftKey, promptRequestKey } from "../conversation/conversation-keys";
 import { latestIncomingConversationMessage } from "../conversation/conversation-read-state";
 import { noteSocialFollowReplyCompleted } from "../conversation/social-follow-prompt";
-import { appendTurnStepLine } from "../conversation/turn-step-lines";
+import { writeTurnStepLine } from "../conversation/turn-step-lines";
 import { serverCanManageMcp } from "../servers/server-capabilities";
 import { useServers } from "../servers/servers-context";
 import { useSettings } from "../settings/settings-context";
@@ -299,7 +299,9 @@ export function AgentEventBridge() {
             ...(event.activity ? { activity: event.activity } : {}),
           };
         });
-        setTurnStepLines((current) => appendTurnStepLine(current, event.turnId, detail, event.error));
+        setTurnStepLines((lines) => {
+          writeTurnStepLine(lines, event.turnId, detail, event.error);
+        });
         return;
       }
       case "queue-changed":

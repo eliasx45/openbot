@@ -3,7 +3,8 @@ import type { AgentMessage } from "@openbot/ui/data";
 import type { AgentStep, AgentStepsFacts } from "@openbot/ui/features/conversation/AgentSteps";
 import { silentAgentAnswer } from "@openbot/ui/features/conversation/new-message-tally";
 import type { TraceSpan } from "@openbot/ui/features/conversation/TraceWaterfall";
-import { createMemo } from "solid-js";
+import { createMemo, untrack } from "solid-js";
+import { sameItems, sameMap, sameSet } from "./timeline-identity";
 import type { TurnStepLines } from "./turn-step-lines";
 
 const NO_STEPS: AgentStep[] = [];
@@ -161,6 +162,34 @@ function guessedSpans(timed: readonly TimedStep[], lastEnd: number, labels: Trac
   return spans;
 }
 
+interface TurnSources {
+  thinking: Map<string, AgentMessage>;
+  memory: Map<string, AgentMessage>;
+  subagents: Map<string, AgentMessage>;
+  answers: Map<string, string>;
+  silent: Set<string>;
+  answerTimes: Map<string, string>;
+  startTimes: Map<string, string>;
+  traces: Map<string, ConversationTurnTrace>;
+  sent: Map<string, AgentMessage[]>;
+  replies: Map<string, AgentMessage[]>;
+}
+
+function sameSources(left: TurnSources, right: TurnSources): boolean {
+  return (
+    sameMap(left.thinking, right.thinking) &&
+    sameMap(left.memory, right.memory) &&
+    sameMap(left.subagents, right.subagents) &&
+    sameMap(left.answers, right.answers) &&
+    sameSet(left.silent, right.silent) &&
+    sameMap(left.answerTimes, right.answerTimes) &&
+    sameMap(left.startTimes, right.startTimes) &&
+    sameMap(left.traces, right.traces) &&
+    sameMap(left.sent, right.sent, sameItems) &&
+    sameMap(left.replies, right.replies, sameItems)
+  );
+}
+
 export function isTurnAnswer(message: AgentMessage): boolean {
   return message.author === "agent" && message.kind === "text" && !silentAgentAnswer(message);
 }
@@ -172,41 +201,44 @@ export function createTurnSteps(deps: {
 }) {
   const seenAt = new Map<string, number>();
   const lists = new Map<string, AgentStep[]>();
-  const sources = createMemo(() => {
-    const thinking = new Map<string, AgentMessage>();
-    const memory = new Map<string, AgentMessage>();
-    const subagents = new Map<string, AgentMessage>();
-    const answers = new Map<string, string>();
-    const silent = new Set<string>();
-    const answerTimes = new Map<string, string>();
-    const startTimes = new Map<string, string>();
-    const traces = new Map<string, ConversationTurnTrace>();
-    const sent = new Map<string, AgentMessage[]>();
-    const replies = new Map<string, AgentMessage[]>();
-    for (const message of deps.messages()) {
-      const replyTo = message.exchange?.direction === "incoming" ? message.exchange.replyToMessageId : null;
-      if (replyTo) replies.set(replyTo, [...(replies.get(replyTo) ?? []), message]);
-      const turnId = message.turnId;
-      if (!turnId) continue;
-      if (message.exchange?.direction === "outgoing" && message.exchange.expectsReply !== false)
-        sent.set(turnId, [...(sent.get(turnId) ?? []), message]);
-      if (message.createdAt && !startTimes.has(turnId)) startTimes.set(turnId, message.createdAt);
-      if (message.trace) traces.set(turnId, message.trace);
-      if (message.kind === "thinking") thinking.set(turnId, message);
-      else if (message.kind === "memory-changes") memory.set(turnId, message);
-      else if (message.kind === "subagents") subagents.set(turnId, message);
-      else if (isTurnAnswer(message) && !answers.has(turnId)) {
-        answers.set(turnId, message.id);
-        if (message.createdAt) answerTimes.set(turnId, message.createdAt);
-      } else if (silentAgentAnswer(message)) silent.add(turnId);
-    }
-    const thoughtIds = new Set([...thinking.values()].flatMap((message) => message.itemIds ?? []));
-    for (const id of seenAt.keys()) if (!thoughtIds.has(id)) seenAt.delete(id);
-    const lines = deps.lines() ?? {};
-    for (const turnId of lists.keys())
-      if (!thinking.has(turnId) && !memory.has(turnId) && !lines[turnId] && !traces.has(turnId)) lists.delete(turnId);
-    return { thinking, memory, subagents, answers, silent, answerTimes, startTimes, traces, sent, replies };
-  });
+  const sources = createMemo(
+    () => {
+      const thinking = new Map<string, AgentMessage>();
+      const memory = new Map<string, AgentMessage>();
+      const subagents = new Map<string, AgentMessage>();
+      const answers = new Map<string, string>();
+      const silent = new Set<string>();
+      const answerTimes = new Map<string, string>();
+      const startTimes = new Map<string, string>();
+      const traces = new Map<string, ConversationTurnTrace>();
+      const sent = new Map<string, AgentMessage[]>();
+      const replies = new Map<string, AgentMessage[]>();
+      for (const message of deps.messages()) {
+        const replyTo = message.exchange?.direction === "incoming" ? message.exchange.replyToMessageId : null;
+        if (replyTo) replies.set(replyTo, [...(replies.get(replyTo) ?? []), message]);
+        const turnId = message.turnId;
+        if (!turnId) continue;
+        if (message.exchange?.direction === "outgoing" && message.exchange.expectsReply !== false)
+          sent.set(turnId, [...(sent.get(turnId) ?? []), message]);
+        if (message.createdAt && !startTimes.has(turnId)) startTimes.set(turnId, message.createdAt);
+        if (message.trace) traces.set(turnId, message.trace);
+        if (message.kind === "thinking") thinking.set(turnId, message);
+        else if (message.kind === "memory-changes") memory.set(turnId, message);
+        else if (message.kind === "subagents") subagents.set(turnId, message);
+        else if (isTurnAnswer(message) && !answers.has(turnId)) {
+          answers.set(turnId, message.id);
+          if (message.createdAt) answerTimes.set(turnId, message.createdAt);
+        } else if (silentAgentAnswer(message)) silent.add(turnId);
+      }
+      const thoughtIds = new Set([...thinking.values()].flatMap((message) => message.itemIds ?? []));
+      for (const id of seenAt.keys()) if (!thoughtIds.has(id)) seenAt.delete(id);
+      const lines = untrack(deps.lines) ?? {};
+      for (const turnId of lists.keys())
+        if (!thinking.has(turnId) && !memory.has(turnId) && !lines[turnId] && !traces.has(turnId)) lists.delete(turnId);
+      return { thinking, memory, subagents, answers, silent, answerTimes, startTimes, traces, sent, replies };
+    },
+    { equals: sameSources },
+  );
 
   function timedSteps(turnId: string): TimedStep[] {
     const { thinking } = sources();
@@ -279,15 +311,18 @@ export function createTurnSteps(deps: {
     return { timed, stored, ran, answerAt, turnStart, turnEnd };
   }
 
-  const turnOfAnswer = createMemo(() => {
-    const active = deps.activeTurnId();
-    const { answers, silent, thinking } = sources();
-    const turns = new Map<string, string>();
-    for (const [turnId, messageId] of answers) if (turnId !== active) turns.set(messageId, turnId);
-    for (const [turnId, message] of thinking)
-      if (turnId !== active && !answers.has(turnId) && !silent.has(turnId)) turns.set(message.id, turnId);
-    return turns;
-  });
+  const turnOfAnswer = createMemo(
+    () => {
+      const active = deps.activeTurnId();
+      const { answers, silent, thinking } = sources();
+      const turns = new Map<string, string>();
+      for (const [turnId, messageId] of answers) if (turnId !== active) turns.set(messageId, turnId);
+      for (const [turnId, message] of thinking)
+        if (turnId !== active && !answers.has(turnId) && !silent.has(turnId)) turns.set(message.id, turnId);
+      return turns;
+    },
+    { equals: sameMap },
+  );
 
   return {
     activeSteps: createMemo(() => {

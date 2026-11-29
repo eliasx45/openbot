@@ -1,7 +1,9 @@
 import type { AgentProviderRef } from "@openbot/contracts/agent-providers";
 import { isNarrationItemId, showsNarration } from "@openbot/contracts/conversation-narration";
 import type { AgentMessage } from "@openbot/ui/data";
+import { type Accessor, createMemo, createProjection } from "solid-js";
 import { formatMessageTime } from "../../app-message-projection";
+import { sameItems } from "./timeline-identity";
 
 export function narrationRows(thinking: AgentMessage, provider: AgentProviderRef | undefined): AgentMessage[] {
   const items = thinking.items ?? [];
@@ -26,6 +28,43 @@ export function narrationRows(thinking: AgentMessage, provider: AgentProviderRef
     });
   }
   return rows;
+}
+
+// Fork (docs/fork/FEATURES.md, perf F4): one row object per narration item, whose fields change in place.
+export function createNarrationRows(
+  thinking: AgentMessage,
+  provider: () => AgentProviderRef | undefined,
+): Accessor<readonly AgentMessage[]> {
+  const plain = createMemo(() => narrationRows(thinking, provider()));
+  const byId = createProjection<Record<string, AgentMessage>>((draft) => {
+    for (const row of plain()) {
+      const current = draft[row.id];
+      if (!current) {
+        draft[row.id] = row;
+        continue;
+      }
+      writeChangedFields(current, row);
+    }
+  }, {});
+  const ids = createMemo(() => plain().map((row) => row.id), { equals: sameItems });
+  return createMemo(
+    () =>
+      ids().flatMap((id) => {
+        const row = byId[id];
+        return row ? [row] : [];
+      }),
+    { equals: sameItems },
+  );
+}
+
+function writeChangedFields(current: AgentMessage, next: AgentMessage): void {
+  if (current.body !== next.body) current.body = next.body;
+  if (current.time !== next.time) current.time = next.time;
+  if (current.createdAt !== next.createdAt) current.createdAt = next.createdAt;
+  if (current.streaming !== next.streaming) current.streaming = next.streaming;
+  if (current.animate !== next.animate) current.animate = next.animate;
+  if (current.senderAgentId !== next.senderAgentId) current.senderAgentId = next.senderAgentId;
+  if (current.turnId !== next.turnId) current.turnId = next.turnId;
 }
 
 /**

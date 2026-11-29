@@ -17,14 +17,25 @@ export function appendTurnStepLine(
   error?: string,
   at = Date.now(),
 ): TurnStepLines {
+  const next: Record<string, readonly TurnStepLine[]> = { ...lines };
+  return writeTurnStepLine(next, turnId, text, error, at) ? next : lines;
+}
+
+// Fork (docs/fork/FEATURES.md, perf F4): writes one turn's key, so a reader of another turn does not wake.
+export function writeTurnStepLine(
+  lines: Record<string, readonly TurnStepLine[]>,
+  turnId: string,
+  text: string,
+  error?: string,
+  at = Date.now(),
+): boolean {
   const turn = lines[turnId] ?? [];
   const last = turn.at(-1);
-  if (!text.trim() || (last?.text === text && last.error === error)) return lines;
+  if (!text.trim() || (last?.text === text && last.error === error)) return false;
   const sequence = last ? Number(last.id.slice(last.id.lastIndexOf(":") + 1)) + 1 : 0;
-  const next: Record<string, readonly TurnStepLine[]> = { ...lines };
-  delete next[turnId];
-  next[turnId] = [...turn, { id: `${turnId}:${sequence}`, text, at, ...(error ? { error } : {}) }].slice(-LINE_LIMIT);
-  const turns = Object.keys(next);
-  for (const old of turns.slice(0, Math.max(0, turns.length - TURN_LIMIT))) delete next[old];
-  return next;
+  delete lines[turnId];
+  lines[turnId] = [...turn, { id: `${turnId}:${sequence}`, text, at, ...(error ? { error } : {}) }].slice(-LINE_LIMIT);
+  const turns = Object.keys(lines);
+  for (const old of turns.slice(0, Math.max(0, turns.length - TURN_LIMIT))) delete lines[old];
+  return true;
 }

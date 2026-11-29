@@ -20,11 +20,11 @@ import {
 } from "@openbot/ui/features/conversation/UnreadMessages";
 import { currentText } from "@openbot/ui/text";
 import type { VirtualItem } from "@tanstack/virtual-core";
-import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, mapArray, onCleanup, untrack } from "solid-js";
 import { groupAgentMessageMarkers, markOpenAgentMessages, teammateTurnAnswers } from "../agent-message-timeline";
 import type { ConversationProps, ConversationTarget } from "../conversation-types";
 import { summarizeHostedSiteMessages } from "../hosted-site-timeline";
-import { narrationRows, placeTurnRowsByTime, placeUpdatesAfterSteers } from "../narration-rows";
+import { createNarrationRows, placeTurnRowsByTime, placeUpdatesAfterSteers } from "../narration-rows";
 import {
   expandRoutineRunGroups,
   groupRoutineRunMarkers,
@@ -36,11 +36,19 @@ import {
   summarizeRoutineRunMessages,
 } from "../routine-run-timeline";
 import { groupSkillInstallMarkers } from "../skill-install-timeline";
+import { reuseRows, sameItems, sameMap, sameSet } from "../timeline-identity";
 import { isTurnAnswer } from "../turn-steps";
 import { createTurnStreamHold, heldWhileWritten } from "../turn-stream-hold";
 import { conversationOwnerId } from "./composer-store";
 
 const PROMPT_SEND_HOLD_MS = 2000;
+const NO_ROWS: readonly AgentMessage[] = [];
+
+interface ThinkingPart {
+  narration: Accessor<readonly AgentMessage[]>;
+  rows: Accessor<readonly AgentMessage[]>;
+  hasSteps: Accessor<boolean>;
+}
 
 interface ScrollElements {
   scrollElement: () => HTMLDivElement | undefined;
@@ -84,6 +92,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
   const [openRoutineRuns, setOpenRoutineRuns] = createSignal<RoutineRunOpenState>(new Map());
   const answeredTurns = createMemo(
     () => new Set(deps.props.messages.flatMap((message) => (isTurnAnswer(message) ? [message.turnId] : []))),
+    { equals: sameSet },
   );
   const thinkingRowHiddenTurns = createMemo(
     () =>
@@ -95,53 +104,74 @@ export function createScrollStore(deps: ScrollStoreDeps) {
         deps.props.activeTurnId ?? undefined,
         ...(deps.props.channel?.workingTurns() ?? []),
       ]),
+    { equals: sameSet },
   );
-  const channelAnswerTimes = createMemo(() => {
-    const times = new Map<string, string>();
-    if (!deps.props.channel) return times;
-    for (const message of deps.props.messages)
-      if (
-        message.turnId &&
-        message.createdAt &&
-        message.body.trim() &&
-        isTurnAnswer(message) &&
-        !times.has(message.turnId)
-      )
-        times.set(message.turnId, message.createdAt);
-    return times;
-  });
-  const progressRows = (thinking: AgentMessage): AgentMessage[] => {
-    const channel = deps.props.channel;
-    if (!channel) return narrationRows(thinking, deps.props.agent?.provider);
-    const answeredAt = thinking.turnId ? channelAnswerTimes().get(thinking.turnId) : undefined;
-    return turnNarration(thinking).filter((row) => !answeredAt || !row.createdAt || row.createdAt <= answeredAt);
-  };
-  const turnNarration = (thinking: AgentMessage): AgentMessage[] =>
-    narrationRows(
-      thinking,
-      deps.props.channel ? deps.props.channel.author(thinking).agent?.provider : deps.props.agent?.provider,
+  const channelAnswerTimes = createMemo(
+    () => {
+      const times = new Map<string, string>();
+      if (!deps.props.channel) return times;
+      for (const message of deps.props.messages)
+        if (
+          message.turnId &&
+          message.createdAt &&
+          isTurnAnswer(message) &&
+          !times.has(message.turnId) &&
+          message.body.trim()
+        )
+          times.set(message.turnId, message.createdAt);
+      return times;
+    },
+    { equals: sameMap },
+  );
+  const turnParts = mapArray(
+    () => deps.props.messages,
+    (message): ThinkingPart | undefined => (message.kind === "thinking" ? thinkingPart(message) : undefined),
+  );
+  function thinkingPart(thinking: AgentMessage): ThinkingPart {
+    const provider = () => {
+      const channel = deps.props.channel;
+      return channel ? channel.author(thinking).agent?.provider : deps.props.agent?.provider;
+    };
+    const narration = createNarrationRows(thinking, provider);
+    const rows = createMemo(
+      (): readonly AgentMessage[] => {
+        if (deps.props.responseStyle !== "natural") return NO_ROWS;
+        if (!deps.props.channel) return narration();
+        const answeredAt = thinking.turnId ? channelAnswerTimes().get(thinking.turnId) : undefined;
+        return narration().filter((row) => !answeredAt || !row.createdAt || row.createdAt <= answeredAt);
+      },
+      { equals: sameItems },
     );
-  const channelWriters = createMemo(() => new Set(deps.props.channel?.workers().map((worker) => worker.id) ?? []));
+    const hasSteps = createMemo(
+      () => Boolean(thinking.items?.some((item) => item.trim())) || quietRunStepsRow(thinking),
+    );
+    return { narration, rows, hasSteps };
+  }
+  const channelWriters = createMemo(() => new Set(deps.props.channel?.workers().map((worker) => worker.id) ?? []), {
+    equals: sameSet,
+  });
   const turnHeld = createTurnStreamHold(() => deps.props.activeTurnId);
   const held = (message: AgentMessage): boolean =>
     deps.props.channel
       ? heldWhileWritten(message) && message.senderAgentId !== undefined && channelWriters().has(message.senderAgentId)
       : turnHeld(message);
-  const updateAnswers = createMemo(() => teammateTurnAnswers(deps.props.messages));
+  const updateAnswers = createMemo(() => teammateTurnAnswers(deps.props.messages), {
+    equals: (left, right) => sameMap(left, right, sameItems),
+  });
   const foldedAnswerIds = createMemo(
     () => new Set([...updateAnswers().values()].flatMap((answers) => answers.map((answer) => answer.id))),
+    { equals: sameSet },
   );
-  const shownMessages = createMemo(() => {
+  const shownMessages = createMemo((previous: AgentMessage[] | undefined) => {
     const progressUpdates = deps.props.responseStyle === "natural";
+    const parts = turnParts();
     const turnRowsList: AgentMessage[][] = [];
-    const listed = deps.props.messages.flatMap((message) => {
+    const listed = deps.props.messages.flatMap((message, index) => {
       if (message.kind === "thinking") {
-        const rows = progressUpdates ? progressRows(message) : [];
-        const showsSteps =
-          message.turnId &&
-          !thinkingRowHiddenTurns().has(message.turnId) &&
-          (message.items?.some((item) => item.trim()) || quietRunStepsRow(message));
-        const turnRows = showsSteps ? [...rows, message] : rows;
+        const part = parts[index];
+        const rows = progressUpdates && part ? part.rows() : NO_ROWS;
+        const showsSteps = message.turnId && !thinkingRowHiddenTurns().has(message.turnId) && part?.hasSteps() === true;
+        const turnRows = showsSteps ? [...rows, message] : [...rows];
         turnRowsList.push(turnRows);
         return deps.props.channel ? [] : turnRows;
       }
@@ -152,66 +182,85 @@ export function createScrollStore(deps: ScrollStoreDeps) {
       ? placeTurnRowsByTime(listed, turnRowsList)
       : placeUpdatesAfterSteers(listed, turnRowsList);
     const complete = progressUpdates ? shown.filter((message) => !held(message)) : shown;
-    return summarizeHostedSiteMessages(
-      withQuestionContext(complete, deps.props.messages, deps.props.prompt?.turnId, turnNarration),
+    const narrationOf = new Map<AgentMessage, ThinkingPart>();
+    deps.props.messages.forEach((message, index) => {
+      const part = parts[index];
+      if (part) narrationOf.set(message, part);
+    });
+    const turnNarration = (thinking: AgentMessage): AgentMessage[] => [
+      ...(narrationOf.get(thinking)?.narration() ?? []),
+    ];
+    return reuseRows(
+      previous,
+      summarizeHostedSiteMessages(
+        withQuestionContext(complete, deps.props.messages, deps.props.prompt?.turnId, turnNarration),
+      ),
     );
   });
-  const routineRunTurns = createMemo(() => routineRunTurnMessages(deps.props.messages, shownMessages()));
+  const routineRunTurns = createMemo(() => routineRunTurnMessages(deps.props.messages, shownMessages()), {
+    equals: (left, right) => sameMap(left, right, sameItems),
+  });
   const userRowSeenAt = new Map<string, number>();
   let waitingQuestion:
     | { key: string; owner: string; turnId: string; requestId: string; at: number; closedAt: number | undefined }
     | undefined;
   const [promptHoldClock, setPromptHoldClock] = createSignal(0);
-  const promptHold = createMemo(() => {
-    promptHoldClock();
-    const held = new Set<string>();
-    let revealAt: number | undefined;
-    const now = Date.now();
-    const owner = `${deps.props.server?.id ?? "local"}:${conversationOwnerId(deps.props) ?? ""}`;
-    const prompt = deps.props.channel ? undefined : deps.props.prompt;
-    const closesForMessage = prompt !== undefined && !prompt.detached && prompt.turnId === deps.props.activeTurnId;
-    if (waitingQuestion?.owner !== owner) waitingQuestion = undefined;
-    if (prompt && closesForMessage) {
-      const key = JSON.stringify([prompt.turnId, String(prompt.requestId)]);
-      if (waitingQuestion?.key !== key)
-        waitingQuestion = {
-          key,
-          owner,
-          turnId: prompt.turnId,
-          requestId: String(prompt.requestId),
-          at: now,
-          closedAt: undefined,
-        };
-    } else if (prompt) waitingQuestion = undefined;
-    else if (waitingQuestion) waitingQuestion.closedAt ??= now;
-    const waiting = waitingQuestion;
-    if (!waiting) {
-      userRowSeenAt.clear();
+  const promptHold = createMemo(
+    () => {
+      promptHoldClock();
+      const held = new Set<string>();
+      let revealAt: number | undefined;
+      const now = Date.now();
+      const owner = `${deps.props.server?.id ?? "local"}:${conversationOwnerId(deps.props) ?? ""}`;
+      const prompt = deps.props.channel ? undefined : deps.props.prompt;
+      const closesForMessage = prompt !== undefined && !prompt.detached && prompt.turnId === deps.props.activeTurnId;
+      if (waitingQuestion?.owner !== owner) waitingQuestion = undefined;
+      if (prompt && closesForMessage) {
+        const key = `${prompt.turnId}\u0000${String(prompt.requestId)}`;
+        if (waitingQuestion?.key !== key)
+          waitingQuestion = {
+            key,
+            owner,
+            turnId: prompt.turnId,
+            requestId: String(prompt.requestId),
+            at: now,
+            closedAt: undefined,
+          };
+      } else if (prompt) waitingQuestion = undefined;
+      else if (waitingQuestion) waitingQuestion.closedAt ??= now;
+      const waiting = waitingQuestion;
+      if (!waiting) {
+        userRowSeenAt.clear();
+        return { held, revealAt };
+      }
+      const question = deps.props.messages.find(
+        (message) =>
+          message.turnId === waiting.turnId && String(message.questionPrompt?.requestId) === waiting.requestId,
+      );
+      const rowDone = Boolean(question?.questionPrompt?.resolution);
+      const closedLongAgo = waiting.closedAt !== undefined && now - waiting.closedAt >= PROMPT_SEND_HOLD_MS;
+      if (!prompt && (rowDone || closedLongAgo)) {
+        waitingQuestion = undefined;
+        userRowSeenAt.clear();
+        return { held, revealAt };
+      }
+      const rows = [...shownMessages(), ...deps.pendingMessages()].filter((message) => message.author === "you");
+      for (const message of rows) {
+        if (!userRowSeenAt.has(message.id)) userRowSeenAt.set(message.id, now);
+        const seenAt = userRowSeenAt.get(message.id) ?? now;
+        const until = seenAt + PROMPT_SEND_HOLD_MS;
+        const beforeQuestion =
+          question?.createdAt !== undefined &&
+          message.createdAt !== undefined &&
+          message.createdAt <= question.createdAt;
+        if (beforeQuestion || seenAt <= waiting.at || until <= now) continue;
+        held.add(message.id);
+        revealAt = Math.min(revealAt ?? until, until);
+      }
       return { held, revealAt };
-    }
-    const question = deps.props.messages.find(
-      (message) => message.turnId === waiting.turnId && String(message.questionPrompt?.requestId) === waiting.requestId,
-    );
-    const rowDone = Boolean(question?.questionPrompt?.resolution);
-    const closedLongAgo = waiting.closedAt !== undefined && now - waiting.closedAt >= PROMPT_SEND_HOLD_MS;
-    if (!prompt && (rowDone || closedLongAgo)) {
-      waitingQuestion = undefined;
-      userRowSeenAt.clear();
-      return { held, revealAt };
-    }
-    const rows = [...shownMessages(), ...deps.pendingMessages()].filter((message) => message.author === "you");
-    for (const message of rows) {
-      if (!userRowSeenAt.has(message.id)) userRowSeenAt.set(message.id, now);
-      const seenAt = userRowSeenAt.get(message.id) ?? now;
-      const until = seenAt + PROMPT_SEND_HOLD_MS;
-      const beforeQuestion =
-        question?.createdAt !== undefined && message.createdAt !== undefined && message.createdAt <= question.createdAt;
-      if (beforeQuestion || seenAt <= waiting.at || until <= now) continue;
-      held.add(message.id);
-      revealAt = Math.min(revealAt ?? until, until);
-    }
-    return { held, revealAt };
-  });
+    },
+    { equals: (left, right) => left.revealAt === right.revealAt && sameSet(left.held, right.held) },
+  );
   createEffect(
     () => promptHold().revealAt,
     (revealAt) => {
@@ -220,13 +269,13 @@ export function createScrollStore(deps: ScrollStoreDeps) {
       return () => clearTimeout(timer);
     },
   );
-  const drawnMessages = createMemo(() => {
+  const drawnMessages = createMemo((previous: AgentMessage[] | undefined) => {
     const { held } = promptHold();
     const drawn = [
       ...placeRoutineRunTurns(summarizeRoutineRunMessages(shownMessages()), routineRunTurns(), openRoutineRuns()),
       ...deps.pendingMessages(),
     ];
-    return held.size === 0 ? drawn : drawn.filter((message) => !held.has(message.id));
+    return reuseRows(previous, held.size === 0 ? drawn : drawn.filter((message) => !held.has(message.id)));
   });
   function toggleRoutineRun(marker: RoutineRunToggleMarkerModel): void {
     const key = routineRunToggleKey(marker);
@@ -253,7 +302,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     const drawn = new Set(drawnMessages().map((message) => message.id));
     return deps.props.messages.slice(start).find((message) => drawn.has(message.id))?.id ?? null;
   });
-  const timelineMessages = createMemo(() => {
+  const timelineMessages = createMemo((previous: AgentMessage[] | undefined) => {
     const group = (messages: readonly AgentMessage[]) =>
       groupSkillInstallMarkers(
         groupRoutineRunMarkers(
@@ -274,7 +323,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
         : messages.findIndex((message) => message.createdAt && Date.parse(message.createdAt) > startedAt);
     const rows =
       boundary < 0 ? group(messages) : [...group(messages.slice(0, boundary)), ...group(messages.slice(boundary))];
-    return expandRoutineRunGroups(rows, messages, routineRunTurns(), openRoutineRuns());
+    return reuseRows(previous, expandRoutineRunGroups(rows, messages, routineRunTurns(), openRoutineRuns()));
   });
   const rowKey = (message: AgentMessage): string => deps.handedOverRowKeys().get(message.id) ?? message.id;
   const timelineIndexById = createMemo(() => {
@@ -285,8 +334,13 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     });
     return indexes;
   });
-  const timelineRows = createMemo(() =>
-    deps.props.messages.map((message) => ({ id: message.id, countable: countableTimelineMessage(message) })),
+  const timelineRows = createMemo(
+    () => deps.props.messages.map((message) => ({ id: message.id, countable: countableTimelineMessage(message) })),
+    {
+      equals: (left, right) =>
+        left.length === right.length &&
+        left.every((row, index) => row.id === right[index]?.id && row.countable === right[index]?.countable),
+    },
   );
 
   function clearNewMessages(): void {

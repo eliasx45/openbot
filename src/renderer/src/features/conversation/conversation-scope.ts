@@ -1220,10 +1220,8 @@ export function createConversationViewScope(props: ConversationProps) {
   const openPromptKey = () => promptRequestKey(props.prompt?.turnId, props.prompt?.requestId);
   const openChatKey = () => {
     const open = props.threads?.open;
-    return JSON.stringify([
-      agentConversationKey(props.server?.id ?? "local", conversationOwnerId(props) ?? ""),
-      open === undefined ? null : (open?.id ?? ""),
-    ]);
+    const thread = open === undefined ? "\u0001" : (open?.id ?? "");
+    return `${agentConversationKey(props.server?.id ?? "local", conversationOwnerId(props) ?? "")}\u0000${thread}`;
   };
   const composerHasText = () => Boolean(currentDraft().text.trim() || voiceLiveText().trim());
   const [draftHeldPromptKey, setDraftHeldPromptKey] = createSignal<string | null>(null);
