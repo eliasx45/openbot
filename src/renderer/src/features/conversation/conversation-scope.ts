@@ -928,6 +928,7 @@ export function createConversationViewScope(props: ConversationProps) {
       openAt: () => readingOpenAt(),
       openedAt: () => noteOpenedInTask(),
       placesView: (element) => answerStart.place(element),
+      readerDragging: () => readerDragging,
     },
   });
   const {

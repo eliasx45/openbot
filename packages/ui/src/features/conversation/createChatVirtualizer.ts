@@ -11,6 +11,7 @@ import {
 import { createEffect, createSignal, createStore, flush, onCleanup, onSettled, untrack } from "solid-js";
 import { formerFirstKey, keepsViewOnResize, type RowResize } from "./chat-resize-anchor";
 import { createFrameBudget, type RowBatch, type RowsInView, rowsToDraw } from "./chat-row-batches";
+import { CHAT_ROW_CONTENT_EVENT } from "./chat-row-content";
 import { type ChatRowSizeCache, createChatRowSizeCache } from "./chat-row-size-cache";
 import { keepRecentChatImage } from "./recent-chat-images";
 
@@ -66,6 +67,13 @@ export interface ChatVirtualizer<TItemElement extends Element> {
    * not move the chat back before the scroll event arrives.
    */
   noteScrolledTo: (offset: number) => void;
+  /**
+   * Fork (docs/fork/FEATURES.md, "perf-scroll"): the view is more than `JUMP_FAR_VIEWS` views above the latest
+   * and the chat follows the latest again (the caller set it): places the view at the latest now, with the latest
+   * rows drawn and measured in this task, instead of a smooth scroll that draws every row on the way. False when
+   * the latest is near (the caller scrolls there smoothly).
+   */
+  jumpToLatest: () => boolean;
 }
 
 const INITIAL_VIEW_HEIGHT = 600;
@@ -75,6 +83,8 @@ const OVERSCAN_ROWS = 1;
 const ROW_FRAME_BUDGET_MS = 8;
 const MAX_SKIPPED_FRAMES = 2;
 const MAX_ITEM_SIZE_CACHE = 4096;
+const RESIZE_CAUSE_MS = 400;
+const JUMP_FAR_VIEWS = 2;
 
 export function createChatVirtualizer<TScrollElement extends Element, TItemElement extends Element>(
   options: ChatVirtualizerOptions<TScrollElement, TItemElement>,
@@ -83,6 +93,24 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   const estimateCachedSize = (index: number, width: number): number => {
     const cached = sizeCache?.get(options.getItemKey(index), width);
     return cached ?? options.estimateSize(index);
+  };
+  /**
+   * Fork (docs/fork/FEATURES.md, "perf-scroll"): a measured height goes into the chat's size cache after the
+   * virtualizer took it. `estimateSize` reads that cache, so a height written before the virtualizer compares
+   * it with the row's estimate turned into the estimate itself when a resize earlier in the same
+   * ResizeObserver batch recomputed the measurements: the virtualizer then saw no change and did not keep
+   * the view, and every row after the first that entered at the top in one frame (a fast scroll up) pushed
+   * the chat down by its estimate's error.
+   */
+  const pendingRowSizes: [VirtualItem["key"], number, number][] = [];
+  const rememberRowSize = (key: VirtualItem["key"], width: number, size: number): void => {
+    if (!sizeCache) return;
+    if (pendingRowSizes.length === 0)
+      queueMicrotask(() => {
+        for (const [pendingKey, pendingWidth, pendingSize] of pendingRowSizes.splice(0))
+          sizeCache.set(pendingKey, pendingWidth, pendingSize);
+      });
+    pendingRowSizes.push([key, width, size]);
   };
   const initialCount = untrack(options.count);
   const [virtualItems, setVirtualItems] = createSignal<VirtualItem[]>(
@@ -109,6 +137,10 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   let pendingOpenScroll: number | undefined;
   /** A switched list drew its view: `openedAt` runs once its new rows are measured (`noteOpened`). */
   let pendingOpened = false;
+  /** Fork (perf-scroll): `jumpToLatest` places the view at the latest in the next refresh. */
+  let pendingLatestJump = false;
+  /** Rows mounted now are measured now (a jump to the latest), as in an opening list. */
+  let measuringNow = false;
   const virtualizer: Virtualizer<TScrollElement, TItemElement> = new Virtualizer<TScrollElement, TItemElement>({
     count: 0,
     getScrollElement: options.getScrollElement,
@@ -133,10 +165,11 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
         // Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): a row of an opening
         // list that was never measured is measured now, so the view is placed with its real height before
         // the first frame instead of with an estimate that the resize observer corrects a frame later.
-        const size = untrack(() => options.opening?.() === true) ? element.getBoundingClientRect().height : 0;
+        const size =
+          measuringNow || untrack(() => options.opening?.() === true) ? element.getBoundingClientRect().height : 0;
         if (size > 0) {
           const measured = Math.round(size);
-          sizeCache?.set(key, instance.scrollRect?.width ?? lastMeasuredWidth, measured);
+          rememberRowSize(key, instance.scrollRect?.width ?? lastMeasuredWidth, measured);
           return measured;
         }
         return instance.measurementsCache[index]?.size ?? instance.options.estimateSize(index);
@@ -147,7 +180,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       if (sizeCache && size > 0) {
         const index = instance.indexFromElement(element);
         if (index >= 0 && index < instance.options.count) {
-          sizeCache.set(instance.options.getItemKey(index), width, size);
+          rememberRowSize(instance.options.getItemKey(index), width, size);
         }
       }
       pruneItemSizeCache(instance.itemSizeCache, MAX_ITEM_SIZE_CACHE);
@@ -171,23 +204,26 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     initialRect: { width: 1, height: INITIAL_VIEW_HEIGHT },
   });
   let viewKeptSinceRefresh = false;
+  /**
+   * Fork (docs/fork/FEATURES.md, "perf-scroll"): what a row's next resize is known to come from (the older
+   * page's former first row, a picture or diagram that loaded). Kept for a time, not two frames: at 120 Hz two
+   * frames are 17 ms, and the resize observer of a busy frame often reported the row later, so the view moved.
+   */
   let olderPageBoundary: string | undefined;
-  let boundaryFrame: number | undefined;
+  let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
   const markOlderPageBoundary = (key: string | undefined): void => {
     olderPageBoundary = key;
-    if (boundaryFrame !== undefined) cancelAnimationFrame(boundaryFrame);
-    boundaryFrame =
+    if (boundaryTimer !== undefined) clearTimeout(boundaryTimer);
+    boundaryTimer =
       key === undefined
         ? undefined
-        : requestAnimationFrame(() =>
-            requestAnimationFrame(() => {
-              boundaryFrame = undefined;
-              olderPageBoundary = undefined;
-            }),
-          );
+        : setTimeout(() => {
+            boundaryTimer = undefined;
+            olderPageBoundary = undefined;
+          }, RESIZE_CAUSE_MS);
   };
   const loadedMedia = new Map<number, number>();
-  let loadedMediaFrame: number | undefined;
+  let loadedMediaTimer: ReturnType<typeof setTimeout> | undefined;
   const noteLoadedMedia = (event: Event): void => {
     const media = event.target;
     if (media instanceof HTMLImageElement) keepRecentChatImage(media);
@@ -199,16 +235,17 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     if (!Number.isInteger(index)) return;
     const position = media.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
     loadedMedia.set(index, Math.min(position, loadedMedia.get(index) ?? position));
-    loadedMediaFrame ??= requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        loadedMediaFrame = undefined;
-        loadedMedia.clear();
-      }),
-    );
+    loadedMediaTimer ??= setTimeout(() => {
+      loadedMediaTimer = undefined;
+      loadedMedia.clear();
+    }, RESIZE_CAUSE_MS);
   };
   const rowResize = (item: VirtualItem, firstMeasure: boolean): RowResize => {
     if (firstMeasure) return { kind: "first" };
-    if (String(item.key) === olderPageBoundary) return { kind: "at", position: item.start };
+    if (String(item.key) === olderPageBoundary) {
+      markOlderPageBoundary(undefined);
+      return { kind: "at", position: item.start };
+    }
     const media = loadedMedia.get(item.index);
     return media === undefined ? { kind: "unknown" } : { kind: "at", position: media };
   };
@@ -312,6 +349,17 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
 
   const refresh = (room = 0): void => {
     const count = untrack(options.count);
+    if (pendingLatestJump) {
+      pendingLatestJump = false;
+      pendingBottomSnap = false;
+      pendingOpenScroll = undefined;
+      const viewHeight = virtualizer.scrollRect?.height ?? INITIAL_VIEW_HEIGHT;
+      virtualizer.scrollOffset = Math.max(
+        0,
+        virtualizer.getTotalSize() + virtualizer.options.scrollMargin - viewHeight,
+      );
+      pendingFollowLatest = true;
+    }
     if (pendingBottomSnap) {
       pendingBottomSnap = false;
       const openScroll = openingScroll(count);
@@ -523,9 +571,11 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     document.addEventListener("selectionchange", keepSelectedRows);
     const scrollElement = options.getScrollElement();
     scrollElement?.addEventListener("load", noteLoadedMedia, true);
+    scrollElement?.addEventListener(CHAT_ROW_CONTENT_EVENT, noteLoadedMedia, true);
     return () => {
       scrollElement?.removeEventListener("load", noteLoadedMedia, true);
-      if (loadedMediaFrame !== undefined) cancelAnimationFrame(loadedMediaFrame);
+      scrollElement?.removeEventListener(CHAT_ROW_CONTENT_EVENT, noteLoadedMedia, true);
+      if (loadedMediaTimer !== undefined) clearTimeout(loadedMediaTimer);
       document.removeEventListener("selectionchange", keepSelectedRows);
       cleanup();
     };
@@ -569,20 +619,56 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       viewKeptSinceRefresh = false;
       virtualizer.scrollOffset = offset;
     },
+    jumpToLatest: () => {
+      const element = options.getScrollElement();
+      if (!element || untrack(options.count) === 0 || !untrack(() => options.stickToLatest?.() === true)) return false;
+      const distance = element.scrollHeight - element.clientHeight - element.scrollTop;
+      if (distance <= element.clientHeight * JUMP_FAR_VIEWS) return false;
+      stopDrawingWaitingRows();
+      pendingLatestJump = true;
+      measuringNow = true;
+      try {
+        flush(() => refresh());
+        measureNewRows();
+      } finally {
+        measuringNow = false;
+      }
+      finishKeptView();
+      return true;
+    },
   };
 }
 
 const HISTORY_BOUNDARY_ROWS = 5;
 const HISTORY_BOUNDARY_DISTANCE = 80;
+/**
+ * Fork (docs/fork/FEATURES.md, "perf-scroll"): a reader scrolling back asks for the older page this many views
+ * before the top of the loaded rows (and within this many rows of it), not 80 px before it: a fast scroll up
+ * reached the top, stopped there (a trackpad's momentum ends at the edge) and waited for the page. Not while the
+ * reader drags the scrollbar (`ahead` false).
+ */
+const HISTORY_PREFETCH_VIEWS = 3;
+const HISTORY_PREFETCH_ROWS = 24;
 
 export function chatHistoryBoundaryReached(
   scrollElement: HTMLElement | undefined,
   firstRenderedIndex: number,
   followsLatest = false,
+  ahead = true,
+  /** The scroll position and view height when the caller knows them (the virtualizer's): no layout read then. */
+  view?: { top: number; height: number },
 ): boolean {
-  if (!scrollElement || firstRenderedIndex > HISTORY_BOUNDARY_ROWS) return false;
-  const readerTop = followsLatest ? scrollElement.scrollHeight - scrollElement.clientHeight : scrollElement.scrollTop;
-  return readerTop <= HISTORY_BOUNDARY_DISTANCE;
+  if (!scrollElement) return false;
+  // A reader dragging the scrollbar's thumb: a page added above would move the thumb under the pointer.
+  if (followsLatest || !ahead) {
+    if (firstRenderedIndex > HISTORY_BOUNDARY_ROWS) return false;
+    const readerTop = followsLatest ? scrollElement.scrollHeight - scrollElement.clientHeight : scrollElement.scrollTop;
+    return readerTop <= HISTORY_BOUNDARY_DISTANCE;
+  }
+  if (firstRenderedIndex > HISTORY_PREFETCH_ROWS) return false;
+  const top = view?.top ?? scrollElement.scrollTop;
+  const height = view?.height ?? scrollElement.clientHeight;
+  return top <= Math.max(HISTORY_BOUNDARY_DISTANCE, height * HISTORY_PREFETCH_VIEWS);
 }
 
 export function calculateChatScrollMargin(

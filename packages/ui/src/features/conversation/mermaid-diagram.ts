@@ -73,6 +73,11 @@ const queue: Job[] = [];
 let jobCount = 0;
 let pumping = false;
 
+/** Fork (docs/fork/FEATURES.md, "perf-scroll"): diagrams are drawn off the app's main thread (the hidden render window). */
+export function mermaidDrawsOffThread(): boolean {
+  return host !== undefined;
+}
+
 export function setMermaidRenderHost(next: MermaidRenderHost | undefined): void {
   host = next;
 }

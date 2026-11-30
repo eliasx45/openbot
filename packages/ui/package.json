@@ -204,6 +204,8 @@
     "./features/conversation/OpenWaits": "./src/features/conversation/OpenWaits.tsx",
     "./features/conversation/CodeBlock": "./src/features/conversation/CodeBlock.tsx",
     "./features/conversation/mermaid-diagram": "./src/features/conversation/mermaid-diagram.ts",
+    "./features/conversation/mermaid-prefetch": "./src/features/conversation/mermaid-prefetch.ts",
+    "./features/conversation/chat-row-content": "./src/features/conversation/chat-row-content.ts",
     "./features/conversation/mermaid-render-core": "./src/features/conversation/mermaid-render-core.ts",
     "./features/conversation/ComparisonTable": "./src/features/conversation/ComparisonTable.tsx",
     "./features/conversation/ComposerAddMenu": "./src/features/conversation/ComposerAddMenu.tsx",

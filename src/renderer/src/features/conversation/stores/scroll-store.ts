@@ -8,6 +8,7 @@ import {
   createChatVirtualizer,
 } from "@openbot/ui/features/conversation/createChatVirtualizer";
 import { scrollToLatestMessage } from "@openbot/ui/features/conversation/MessageNavigation";
+import { prefetchMermaidDiagrams } from "@openbot/ui/features/conversation/mermaid-prefetch";
 import {
   anchorNewMessages,
   countableTimelineMessage,
@@ -15,6 +16,7 @@ import {
   silentAgentAnswer,
   tallyNewMessages,
 } from "@openbot/ui/features/conversation/new-message-tally";
+import { warmChatPictures } from "@openbot/ui/features/conversation/recent-chat-images";
 import {
   scrollToUnreadBoundary,
   unreadMessagesDividerIsVisible,
@@ -25,6 +27,7 @@ import { type Accessor, createEffect, createMemo, createSignal, mapArray, onClea
 import { groupAgentMessageMarkers, markOpenAgentMessages, teammateTurnAnswers } from "../agent-message-timeline";
 import type { ConversationProps, ConversationTarget } from "../conversation-types";
 import { summarizeHostedSiteMessages } from "../hosted-site-timeline";
+import { playLatestArrival } from "../latest-arrival";
 import { createNarrationRows, placeTurnRowsByTime, placeUpdatesAfterSteers } from "../narration-rows";
 import {
   expandRoutineRunGroups,
@@ -69,6 +72,8 @@ interface ScrollStickyState {
   openedAt?: () => void;
   /** Fork (hyper-smooth): re-places a new reply at its start instead of a kept-view restore. */
   placesView?: (element: HTMLDivElement) => boolean;
+  /** Fork (perf-scroll): the reader drags the scrollbar's thumb (no older page is asked for ahead then). */
+  readerDragging?: () => boolean;
 }
 
 export interface ScrollStoreDeps {
@@ -483,15 +488,61 @@ export function createScrollStore(deps: ScrollStoreDeps) {
       const first = instance.getVirtualItems()[0];
       if (!first) return;
       firstRenderedIndex = first.index;
-      if (!untrack(deps.opening)) updateHistoryBoundary();
+      // The virtualizer's own scroll position and view height: no layout read in the scroll's task.
+      const top = instance.scrollOffset;
+      const height = instance.scrollRect?.height;
+      if (!untrack(deps.opening))
+        updateHistoryBoundary(undefined, top !== null && height ? { top, height } : undefined);
+      if (instance.range) scheduleDiagramPrefetch(instance.range.startIndex, instance.range.endIndex);
     },
   });
 
-  function updateHistoryBoundary(element = deps.elements.scrollElement()): boolean {
+  // Fork (docs/fork/FEATURES.md, "perf-scroll"): the diagrams and pictures of the rows next to the view (more
+  // above: older rows come into view while reading back) load before those rows are drawn, so a row comes with
+  // its diagram drawn and its picture's size known (mermaid-prefetch.ts, recent-chat-images.ts).
+  let prefetchRange: [number, number] = [0, -1];
+  let prefetchTimer: ReturnType<typeof setTimeout> | undefined;
+  function scheduleDiagramPrefetch(start: number, end: number): void {
+    prefetchRange = [start, end];
+    if (prefetchTimer !== undefined) return;
+    prefetchTimer = setTimeout(() => {
+      prefetchTimer = undefined;
+      const rows = untrack(timelineMessages);
+      const [first, last] = prefetchRange;
+      const near: AgentMessage[] = [];
+      const take = (index: number) => {
+        const message = rows[index];
+        if (message && message.streaming !== true) near.push(message);
+      };
+      for (let step = 1; step <= DIAGRAM_PREFETCH_ROWS_ABOVE; step += 1) {
+        take(first - step);
+        if (step <= DIAGRAM_PREFETCH_ROWS_BELOW) take(last + step);
+      }
+      prefetchMermaidDiagrams(
+        near.flatMap((message) => (message.author === "agent" && message.body ? [message.body] : [])),
+      );
+      // Nearest last: the pictures warm from the end of the list.
+      warmChatPictures(
+        near
+          .slice(0, PICTURE_PREFETCH_ROWS)
+          .reverse()
+          .flatMap((message) => message.attachments ?? []),
+      );
+    }, DIAGRAM_PREFETCH_DELAY_MS);
+  }
+  onCleanup(() => {
+    if (prefetchTimer !== undefined) clearTimeout(prefetchTimer);
+  });
+
+  function updateHistoryBoundary(
+    element = deps.elements.scrollElement(),
+    view?: { top: number; height: number },
+  ): boolean {
     const followsLatest = deps.sticky.getStickToLatest();
     const firstRow = firstRenderedIndex;
     const reached =
-      chatHistoryBoundaryReached(element, firstRow, followsLatest) && (!followsLatest || currentRowsRendered(element));
+      chatHistoryBoundaryReached(element, firstRow, followsLatest, deps.sticky.readerDragging?.() !== true, view) &&
+      (!followsLatest || currentRowsRendered(element));
     setAtHistoryBoundary(reached);
     return reached;
   }
@@ -608,7 +659,10 @@ export function createScrollStore(deps: ScrollStoreDeps) {
       await deps.props.onLoadLatest?.();
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
-    scrollToLatestMessage(scrollElement);
+    // Fork (docs/fork/FEATURES.md, "perf-scroll"): from far above, the latest rows are drawn in place now and rise
+    // into view; a smooth scroll drew every row on the way (1.5 s and 20-50 ms frames through a long chat).
+    if (messageVirtualizer.jumpToLatest()) playLatestArrival(scrollElement);
+    else scrollToLatestMessage(scrollElement);
   }
 
   return {
@@ -638,6 +692,11 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     jumpToLatestMessage,
   };
 }
+
+const DIAGRAM_PREFETCH_ROWS_ABOVE = 24;
+const DIAGRAM_PREFETCH_ROWS_BELOW = 6;
+const DIAGRAM_PREFETCH_DELAY_MS = 60;
+const PICTURE_PREFETCH_ROWS = 12;
 
 /** Fork (perf F3): how many rows from the end `currentRowsRendered` looks at before it queries the whole chat. */
 const LAST_MARK_ROWS = 6;

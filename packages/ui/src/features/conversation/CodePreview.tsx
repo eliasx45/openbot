@@ -12,6 +12,7 @@ import { documentColorScheme } from "../../document-color-scheme";
 import { useText } from "../../text";
 import { CodeBlock } from "./CodeBlock";
 import { CloseIcon } from "./ConversationIcons";
+import { noteChatRowContent } from "./chat-row-content";
 import { createMermaidPreview, type MermaidPreview } from "./createMermaidPreview";
 import { createSmoothHeightResize } from "./createSmoothHeightResize";
 import type { MessageCodeBlock } from "./DataTable";
@@ -293,7 +294,11 @@ function MermaidImage(props: {
       }
     >
       {(diagram) => (
-        <div class="message-preview-diagram-stack" style={{ width: `min(100%, ${diagram().width}px)` }}>
+        <div
+          class="message-preview-diagram-stack"
+          style={{ width: `min(100%, ${diagram().width}px)` }}
+          ref={noteChatRowContent}
+        >
           <Show when={props.preview.leaving()}>
             {(old) => (
               <img
