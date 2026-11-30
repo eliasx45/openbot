@@ -77,6 +77,7 @@ import {
 } from "./custom-acp-agents-client";
 import { isMissingFileError } from "./file-errors";
 import { forkClaudeHomeEnvironment } from "./fork-claude-home";
+import { claudePromptCacheEnvironment } from "./fork-claude-prompt-cache";
 import { GrokAgentClient } from "./grok-client";
 import { hermesSettingsEnvironment } from "./hermes-settings";
 import { isPythonKimiCli, kimiPythonLoginEnv, kimiPythonSavedRegionEnv, type SignInRegion } from "./kimi-region";
@@ -506,9 +507,7 @@ function claudeAgentEnvironment(
   return (inherited) => {
     const compactWindow = context.claudeCompactWindow?.() ?? null;
     return {
-      ...((context.promptCacheTtl?.() ?? DEFAULT_PROMPT_CACHE_TTL.ttl) === "1h"
-        ? { ENABLE_PROMPT_CACHING_1H: "1" }
-        : {}),
+      ...claudePromptCacheEnvironment(context.promptCacheTtl?.() ?? DEFAULT_PROMPT_CACHE_TTL.ttl),
       ...(compactWindow === null ? {} : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(compactWindow) }),
       ...environment?.(inherited, "count"),
       ...context.providerEnvironment?.("claude"),
