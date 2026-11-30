@@ -17,9 +17,17 @@ const MESSAGE_TEXT_SELECTOR = "[data-selection-message-id]";
 const FILE_TEXT_SELECTOR = "[data-selection-file-quote]";
 const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"]';
 const SCOPE_SELECTOR = "[data-selection-scope]";
+const SELECTABLE_REGION_SELECTOR = `${MESSAGE_TEXT_SELECTOR}, ${FILE_TEXT_SELECTOR}, ${SCOPE_SELECTOR}, .conversation-scroll, .file-preview-panel`;
 const HIGHLIGHT_NAME = "openbot-message-selection";
 const VIEWPORT_MARGIN = 12;
 const TOOLBAR_GAP = 8;
+
+function maySelectMessageText(target: EventTarget | null, scope?: HTMLElement): boolean {
+  if (!(target instanceof Element)) return true;
+  if (target === document.body || target === document.documentElement) return true;
+  if (scope) return scope.contains(target);
+  return target.closest(SELECTABLE_REGION_SELECTOR) !== null;
+}
 
 export interface MessageTextSelection {
   messageId: string;
@@ -173,13 +181,21 @@ export function MessageSelectionActions(props: {
   );
 
   onSettled(() => {
+    let pointerMaySelect = true;
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
       if (event.target instanceof Element && event.target.closest(".selection-actions-layer")) return;
+      pointerMaySelect = maySelectMessageText(event.target, props.scope);
       if (selection()) dismiss();
     };
     const onPointerUp = (event: PointerEvent) => {
       if (event.target instanceof Element && event.target.closest(".selection-actions-layer")) return;
+      const shouldCapture = pointerMaySelect || maySelectMessageText(event.target, props.scope);
+      pointerMaySelect = true;
+      if (!shouldCapture) {
+        if (selection()) clearSelection();
+        return;
+      }
       captureSelection(true);
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -189,6 +205,10 @@ export function MessageSelectionActions(props: {
         return;
       }
       if (event.target instanceof Element && event.target.closest(".selection-actions-layer")) return;
+      if (event.target instanceof Element && event.target.closest(EDITABLE_SELECTOR)) {
+        if (selection()) clearSelection();
+        return;
+      }
       captureSelection(false);
     };
     // Fork: a mouse selection moves the focus into the instruction field, which clears the document

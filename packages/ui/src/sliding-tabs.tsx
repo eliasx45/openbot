@@ -1,7 +1,15 @@
+import { useLocale } from "@kobalte/core/i18n";
 import { useTabsContext } from "@kobalte/core/tabs";
 import type { ComponentProps, JSX } from "@solidjs/web";
 import { createEffect, omit, onCleanup } from "solid-js";
 import { Tabs } from "./complex";
+import {
+  cancelFrameBatch,
+  cancelFrameWrite,
+  type FrameBatchJob,
+  queueFrameBatch,
+  queueFrameWrite,
+} from "./frame-batch";
 import { cx } from "./utils";
 
 export type SlidingTabsRootProps = ComponentProps<typeof Tabs.Root>;
@@ -10,34 +18,169 @@ export type SlidingTabsTriggerProps = ComponentProps<typeof Tabs.Trigger>;
 export type SlidingTabsContentProps = ComponentProps<typeof Tabs.Content>;
 export type SlidingTabsContentSlotProps = JSX.HTMLAttributes<HTMLDivElement>;
 
+interface TabResizeHandle {
+  onResize: () => void;
+}
+
+const tabResizeHandles = new WeakMap<Element, TabResizeHandle>();
+let sharedTabResizeObserver: ResizeObserver | undefined;
+
+function handleTabResizes(entries: ResizeObserverEntry[]): void {
+  for (const entry of entries) {
+    tabResizeHandles.get(entry.target)?.onResize();
+  }
+}
+
+function observeTabResize(element: Element, handle: TabResizeHandle): () => void {
+  if (typeof ResizeObserver === "undefined") return () => undefined;
+  sharedTabResizeObserver ??= new ResizeObserver(handleTabResizes);
+  tabResizeHandles.set(element, handle);
+  sharedTabResizeObserver.observe(element);
+  return () => {
+    if (tabResizeHandles.get(element) === handle) tabResizeHandles.delete(element);
+    sharedTabResizeObserver?.unobserve(element);
+  };
+}
+
 function SlidingTabsRoot(props: SlidingTabsRootProps) {
   const others = omit(props, "activationMode", "orientation");
   return <Tabs.Root {...others} activationMode={props.activationMode ?? "automatic"} orientation="horizontal" />;
 }
 
-function SlidingTabsList(props: SlidingTabsListProps) {
-  const others = omit(props, "class", "children");
+/**
+ * Fork (sw2x layout-tabs): replaces Kobalte's `Tabs.Indicator` and the old `void indicator.offsetWidth`
+ * reflow. All mounted tab lists share one 2-phase frame batch (read all selected tabs first, then write
+ * pill styles together) and one shared ResizeObserver. `data-initializing` / `data-resizing` stay set
+ * for the paint of the snapped frame and are cleared on the following frame with zero forced reflow.
+ */
+function SlidingTabsIndicator() {
+  const context = useTabsContext();
+  const { direction } = useLocale();
   let indicator: HTMLDivElement | undefined;
-  let readyFrame: number | undefined;
-  let disposed = false;
+  let activeTab: HTMLElement | undefined;
+  let activeOrientation: "horizontal" | "vertical" = "horizontal";
+  let activeDirection: "ltr" | "rtl" = "ltr";
+  let initializing = true;
+  let resizing = false;
+  let seenInitialResize = false;
+  let lastTransform: string | undefined;
+  let lastSizeProp: "width" | "height" | undefined;
+  let lastSize: number | undefined;
 
-  queueMicrotask(() => {
-    if (disposed) return;
-    readyFrame = window.requestAnimationFrame(() => {
-      if (!indicator) return;
-      void indicator.offsetWidth;
-      indicator.removeAttribute("data-initializing");
-    });
-  });
+  const clearInitializing = () => {
+    indicator?.removeAttribute("data-initializing");
+  };
+
+  const clearResizing = () => {
+    indicator?.removeAttribute("data-resizing");
+  };
+
+  const job: FrameBatchJob = {
+    read() {
+      const tab = activeTab;
+      const pill = indicator;
+      if (!tab || !pill || !tab.isConnected || !pill.isConnected) return undefined;
+      const vertical = activeOrientation === "vertical";
+      const offset = vertical
+        ? tab.offsetTop
+        : activeDirection === "rtl"
+          ? -1 *
+            ((tab.offsetParent instanceof HTMLElement ? tab.offsetParent.offsetWidth : 0) -
+              tab.offsetWidth -
+              tab.offsetLeft)
+          : tab.offsetLeft;
+      const size = vertical ? tab.offsetHeight : tab.offsetWidth;
+      const sizeProp: "width" | "height" = vertical ? "height" : "width";
+      const transform = vertical ? `translateY(${offset}px)` : `translateX(${offset}px)`;
+      const wasInitializing = initializing;
+      const wasResizing = resizing;
+      resizing = false;
+
+      if (
+        !wasInitializing &&
+        !wasResizing &&
+        transform === lastTransform &&
+        sizeProp === lastSizeProp &&
+        size === lastSize
+      ) {
+        return undefined;
+      }
+
+      return () => {
+        if (!pill.isConnected) return;
+        if (wasResizing && !wasInitializing) {
+          pill.setAttribute("data-resizing", "");
+          queueFrameWrite(clearResizing);
+        }
+        if (transform !== lastTransform) {
+          pill.style.transform = transform;
+          lastTransform = transform;
+        }
+        if (sizeProp !== lastSizeProp || size !== lastSize) {
+          if (sizeProp === "width") {
+            pill.style.width = `${size}px`;
+            if (lastSizeProp === "height") pill.style.height = "";
+          } else {
+            pill.style.height = `${size}px`;
+            if (lastSizeProp === "width") pill.style.width = "";
+          }
+          lastSizeProp = sizeProp;
+          lastSize = size;
+        }
+        if (wasInitializing) {
+          initializing = false;
+          queueFrameWrite(clearInitializing);
+        }
+      };
+    },
+  };
+
+  const resizeHandle: TabResizeHandle = {
+    onResize() {
+      if (!seenInitialResize) {
+        seenInitialResize = true;
+        if (lastSize === undefined || lastSize > 0) return;
+      }
+      resizing = true;
+      queueFrameBatch(job);
+    },
+  };
+
+  createEffect(
+    () => [context.selectedTab(), context.orientation(), direction()] as const,
+    ([tab, orientation, dir]) => {
+      activeTab = tab;
+      activeOrientation = orientation;
+      activeDirection = dir;
+      seenInitialResize = false;
+      if (!tab) return;
+      queueFrameBatch(job);
+      return observeTabResize(tab, resizeHandle);
+    },
+  );
 
   onCleanup(() => {
-    disposed = true;
-    if (readyFrame !== undefined) window.cancelAnimationFrame(readyFrame);
+    cancelFrameBatch(job);
+    cancelFrameWrite(clearInitializing);
+    cancelFrameWrite(clearResizing);
   });
 
   return (
+    <div
+      ref={indicator}
+      role="presentation"
+      class="ui-sliding-tabs-pill"
+      data-orientation={context.orientation()}
+      data-initializing=""
+    />
+  );
+}
+
+function SlidingTabsList(props: SlidingTabsListProps) {
+  const others = omit(props, "class", "children");
+  return (
     <Tabs.List {...others} class={cx("ui-sliding-tabs", props.class)}>
-      <Tabs.Indicator ref={indicator} class="ui-sliding-tabs-pill" data-initializing="" />
+      <SlidingTabsIndicator />
       {props.children}
     </Tabs.List>
   );

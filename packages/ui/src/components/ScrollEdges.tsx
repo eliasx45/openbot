@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, IconButton } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
 import { createStore, onCleanup, onSettled, Show, untrack } from "solid-js";
+import { cancelFrameBatch, type FrameBatchJob, queueFrameBatch } from "../frame-batch";
 import { useText } from "../text";
 import { cx } from "../utils";
 
@@ -122,10 +123,16 @@ export function ScrollEdges(props: {
     const element = view;
     if (!element) return;
     const edges: EdgesJob = {
-      read: () => readEdges(element),
+      read() {
+        edges.dirty = false;
+        const write = readEdges(element);
+        return () => {
+          write();
+          scheduleMiddle();
+        };
+      },
       visible: true,
       dirty: true,
-      after: scheduleMiddle,
     };
     const measure = () => queueEdges(edges);
     const observer = new ResizeObserver(measure);
@@ -137,7 +144,7 @@ export function ScrollEdges(props: {
       observer.disconnect();
       stopWatching();
       edges.visible = false;
-      pendingEdges.delete(edges);
+      cancelFrameBatch(edges);
       element.removeEventListener("scroll", measure);
     };
   });
@@ -248,38 +255,19 @@ function visibleMiddle(element: HTMLElement, clips: HTMLElement[]): number {
 }
 
 /**
- * Fork (perf F3): one batch per frame for every scroll-edges block (code, tables, formulas: a long chat has
- * hundreds). Each one used to read layout in its own resize callback and write its state right away, so
- * the next one's read forced another layout of the whole chat. The batch reads all, then writes all. A
- * block far out of view is not measured until it comes near (`watchVisibility`).
+ * Fork (perf F3 / sw2x layout-tabs): one shared 2-phase batch per frame for every scroll-edges block
+ * alongside SlidingTabs, createScrollFades and ChatScrollRail. A block far out of view is not measured
+ * until it comes near (`watchVisibility`).
  */
-interface EdgesJob {
-  read: () => () => void;
+interface EdgesJob extends FrameBatchJob {
   visible: boolean;
   dirty: boolean;
-  after: () => void;
 }
-
-const pendingEdges = new Set<EdgesJob>();
-let edgesFrame = 0;
 
 function queueEdges(job: EdgesJob): void {
   job.dirty = true;
   if (!job.visible) return;
-  pendingEdges.add(job);
-  if (!edgesFrame) edgesFrame = requestAnimationFrame(runEdges);
-}
-
-function runEdges(): void {
-  edgesFrame = 0;
-  const jobs = [...pendingEdges];
-  pendingEdges.clear();
-  const writes = jobs.map((job) => {
-    job.dirty = false;
-    return job.read();
-  });
-  for (const write of writes) write();
-  for (const job of jobs) job.after();
+  queueFrameBatch(job);
 }
 
 const NEAR_MARGIN = "400px";

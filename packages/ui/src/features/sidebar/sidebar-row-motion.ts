@@ -21,6 +21,7 @@
  * move that its section does not.
  */
 
+import { cancelFrameBatch, type FrameBatchJob, queueFrameBatch } from "../../frame-batch";
 import { prefersReducedMotion } from "../../utils";
 
 /**
@@ -29,7 +30,13 @@ import { prefersReducedMotion } from "../../utils";
  * `data-chat-id` (it makes a row a drag target), so a chat that left the Unread group used to teleport
  * to its folder; now it slides there like any other move.
  */
-const ROW_SELECTOR = "[data-sidebar-motion-id], [data-chat-id], [data-section-id]";
+const CHAT_ROW_SELECTOR = "[data-sidebar-motion-id], [data-chat-id]";
+const ROW_SELECTOR = `${CHAT_ROW_SELECTOR}, [data-section-id]`;
+
+function isInsideChatRow(node: Node): boolean {
+  const element = node instanceof Element ? node : node.parentElement;
+  return element?.closest(CHAT_ROW_SELECTOR) !== null;
+}
 
 /** The key of a chat row or a section, unique across both kinds. */
 export function sidebarRowKey(kind: "chat" | "section", id: string): string {
@@ -134,33 +141,38 @@ export function createSidebarRowMotion() {
     return rows().map(rowKey);
   }
 
-  /** Content coordinates do not change when the list scrolls. */
-  function contentTop(row: HTMLElement): number {
-    if (!list) return 0;
-    return row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
-  }
-
   function stopAnimation(row: HTMLElement): void {
     animations.get(row)?.cancel();
     animations.delete(row);
   }
 
-  /** Layout positions: each row's running slide is cancelled first. */
+  /** Layout positions: each row's running slide is cancelled first, then all rects are read in one pass. */
   function measure(): Map<HTMLElement, number> {
     const next = new Map<HTMLElement, number>();
-    for (const row of rows()) {
-      stopAnimation(row);
-      next.set(row, contentTop(row));
-    }
+    if (!list) return next;
+    const current = rows();
+    for (const row of current) stopAnimation(row);
+    const offset = list.scrollTop - list.getBoundingClientRect().top;
+    for (const row of current) next.set(row, row.getBoundingClientRect().top + offset);
     return next;
   }
 
   /** Visual positions: drag offsets and running slides included. */
   function measureVisual(): Map<HTMLElement, number> {
     const next = new Map<HTMLElement, number>();
-    for (const row of rows()) next.set(row, contentTop(row));
+    if (!list) return next;
+    const offset = list.scrollTop - list.getBoundingClientRect().top;
+    for (const row of rows()) next.set(row, row.getBoundingClientRect().top + offset);
     return next;
   }
+
+  const deferredRemeasureJob: FrameBatchJob = {
+    read() {
+      if (!list || settle || animations.size > 0) return undefined;
+      tops = measure();
+      return undefined;
+    },
+  };
 
   function slide(deltas: Map<HTMLElement, number>): void {
     if (prefersReducedMotion()) return;
@@ -239,10 +251,16 @@ export function createSidebarRowMotion() {
     // Fork (docs/fork/FEATURES.md, "Sidebar rows slide between groups"): a change that adds or removes no
     // row (a badge, a time, a preview) must not stop the rows that are sliding. Measuring cancels the
     // slides, and such a change follows nearly every reorder, so the rows used to jump after all.
+    // Fork (sw2x layout-tabs): skip re-measuring on mutations contained inside chat rows (e.g. active
+    // highlight or unread badge changes during a chat switch), and defer non-row structural mutations to
+    // the shared frame batch so MutationObserver never forces a synchronous layout mid-switch.
     if (!rowsChanged) {
-      if (animations.size === 0) tops = measure();
+      if (animations.size === 0 && !records.every((record) => isInsideChatRow(record.target))) {
+        queueFrameBatch(deferredRemeasureJob);
+      }
       return;
     }
+    cancelFrameBatch(deferredRemeasureJob);
     const now = measure();
     slide(ownSlideDeltas(carryOver(tops, now), now));
     tops = now;
@@ -251,6 +269,7 @@ export function createSidebarRowMotion() {
   /** Measures again after something that moves rows without adding or removing one (a folder opening). */
   function remember(): void {
     if (!list || settle || animations.size > 0) return;
+    cancelFrameBatch(deferredRemeasureJob);
     tops = measure();
   }
 
@@ -268,6 +287,7 @@ export function createSidebarRowMotion() {
   }
 
   function detach(): void {
+    cancelFrameBatch(deferredRemeasureJob);
     observer?.disconnect();
     observer = undefined;
     if (settle) clearTimeout(settle.timer);

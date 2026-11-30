@@ -90,6 +90,26 @@ function rememberedGalleryRatio(attachment: AttachmentSummary): number {
   return copyRatios.get(attachment.id) ?? (sent ? galleryRatio(sent.width, sent.height) : 1);
 }
 
+const galleryWidthListeners = new WeakMap<Element, (width: number) => void>();
+let galleryResizeObserver: ResizeObserver | undefined;
+
+function handleGalleryResizes(entries: ResizeObserverEntry[]): void {
+  for (const entry of entries) {
+    const listener = galleryWidthListeners.get(entry.target);
+    if (listener) listener(Math.round(entry.contentRect.width));
+  }
+}
+
+function observeGalleryWidth(element: Element, onWidth: (width: number) => void): () => void {
+  galleryResizeObserver ??= new ResizeObserver(handleGalleryResizes);
+  galleryWidthListeners.set(element, onWidth);
+  galleryResizeObserver.observe(element);
+  return () => {
+    if (galleryWidthListeners.get(element) === onWidth) galleryWidthListeners.delete(element);
+    galleryResizeObserver?.unobserve(element);
+  };
+}
+
 export function ImageGallery(props: {
   images: AttachmentSummary[];
   onOpen: (attachment: AttachmentSummary, origin: HTMLElement) => void;
@@ -120,11 +140,13 @@ export function ImageGallery(props: {
   onSettled(() => {
     if (!gallery) return;
     const element = gallery;
-    setWidth(element.clientWidth);
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setWidth(element.clientWidth));
-    observer.observe(element);
-    return () => observer.disconnect();
+    if (typeof ResizeObserver === "undefined") {
+      setWidth(element.clientWidth);
+      return;
+    }
+    // Fork (sw2x layout-tabs): rely on ResizeObserver's pre-paint delivery of contentRect.width
+    // instead of reading element.clientWidth synchronously during chat mount.
+    return observeGalleryWidth(element, setWidth);
   });
 
   return (

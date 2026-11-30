@@ -4,6 +4,7 @@ import { useText } from "@openbot/ui/text";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import { Portal } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, createStore, For, onSettled, Show, untrack } from "solid-js";
+import { cancelFrameBatch, type FrameBatchJob, queueFrameBatch } from "../../frame-batch";
 import type { DayMarkerOptions } from "./chat-day-markers";
 import type { ChatVirtualizer } from "./createChatVirtualizer";
 
@@ -192,19 +193,39 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
   let nav: HTMLElement | undefined;
   let track: HTMLElement | undefined;
   let list: HTMLOListElement | undefined;
-  let frame = 0;
+  let trackBleed: number | undefined;
   let relayout = true;
   let drawn: number | undefined;
   let jump: { from: number; startedAt: number } | undefined;
-  let update = () => {};
+  let readUpdate: () => (() => void) | undefined = () => undefined;
   let opened: string | undefined;
+  const railJob: FrameBatchJob = {
+    read: () => readUpdate(),
+  };
+  const trackScrollJob: FrameBatchJob = {
+    read() {
+      const shown = untrack(() => rail.shown);
+      const index = untrack(() => rail.active);
+      const item = shown ? list?.children[index] : undefined;
+      const scroller = track;
+      if (!scroller || !(item instanceof HTMLElement)) return undefined;
+      if (scroller.scrollHeight <= scroller.clientHeight) return undefined;
+      // The track's padding is room for the glow past the list's ends, so a section in view stays clear of it.
+      trackBleed ??= Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+      const top = item.offsetTop - trackBleed;
+      const bottom = item.offsetTop + item.offsetHeight + trackBleed;
+      let nextScrollTop: number | undefined;
+      if (top < scroller.scrollTop) nextScrollTop = top;
+      else if (bottom > scroller.scrollTop + scroller.clientHeight) nextScrollTop = bottom - scroller.clientHeight;
+      if (nextScrollTop === undefined) return undefined;
+      return () => {
+        scroller.scrollTop = nextScrollTop;
+      };
+    },
+  };
   const schedule = (layout: boolean) => {
     if (layout) relayout = true;
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      update();
-    });
+    queueFrameBatch(railJob);
   };
 
   createEffect(
@@ -217,27 +238,31 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
       drawn = undefined;
       jump = undefined;
       relayout = true;
-      if (!element) return;
+      trackBleed = undefined;
+      if (!element) {
+        readUpdate = () => undefined;
+        cancelFrameBatch(railJob);
+        return;
+      }
       let inset: number | undefined;
       let scrolledTo: number | undefined;
 
       let nearBox: DOMRect | undefined;
 
       let geometry: { starts: number[]; ends: number[]; lastScroll: number; height: number } | undefined;
-      const layout = () => {
+      const readLayout = (): { shown: false } | { shown: true; height: number; inset: number } => {
         nearBox = undefined;
+        const sections = untrack(props.sections);
+        if (sections.length < MIN_SECTIONS) {
+          geometry = undefined;
+          return { shown: false };
+        }
         const height = element.clientHeight;
         const content = element.scrollHeight;
         const lastScroll = Math.max(0, content - height);
-        const sections = untrack(props.sections);
-        if (lastScroll === 0 || sections.length < MIN_SECTIONS) {
+        if (lastScroll === 0) {
           geometry = undefined;
-          setHeld(false);
-          setCard(undefined);
-          setRail((state) => {
-            state.shown = false;
-          });
-          return;
+          return { shown: false };
         }
         const starts: number[] = [];
         for (const section of sections) {
@@ -247,20 +272,29 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
         const ends = [...starts.slice(1), content];
         geometry = { starts, ends, lastScroll, height };
         inset ??= Number.parseFloat(getComputedStyle(element).paddingInlineEnd) || 0;
-        const railInset = inset;
-        setRail((state) => {
-          state.shown = true;
-          state.height = height;
-          state.inset = railInset;
-        });
+        return { shown: true, height, inset };
       };
 
-      update = () => {
+      readUpdate = () => {
+        let nextLayout: { shown: false } | { shown: true; height: number; inset: number } | undefined;
         if (relayout) {
           relayout = false;
-          layout();
+          nextLayout = readLayout();
         }
-        if (!geometry) return;
+        if (!geometry) {
+          if (nextLayout && !nextLayout.shown) {
+            return () => {
+              setHeld(false);
+              setCard(undefined);
+              if (untrack(() => rail.shown)) {
+                setRail((state) => {
+                  state.shown = false;
+                });
+              }
+            };
+          }
+          return undefined;
+        }
         const { starts, ends, lastScroll, height } = geometry;
         // Fork (perf F3): the scroll position read in the scroll event, where layout is still clean. Read here,
         // in the frame, it forced the layout of every row the virtualizer had just drawn.
@@ -274,23 +308,41 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
             ? Math.min(Math.max(scrollTop, starts[openedIndex] ?? 0), ends[openedIndex] ?? reading)
             : reading;
         let position = target;
+        let continueJump = false;
         if (jump) {
           const progress = Math.min(1, (performance.now() - jump.startedAt) / JUMP_MS);
           if (progress < 1) {
             position = jump.from + (target - jump.from) * easeInOut(progress);
-            schedule(false);
+            continueJump = true;
           } else jump = undefined;
         }
         drawn = position;
-        setRail((state) => {
-          state.active =
-            openedIndex >= 0 && position === target
-              ? openedIndex
-              : Math.max(
-                  0,
-                  starts.findLastIndex((start) => position >= start),
-                );
-        });
+        const nextActive =
+          openedIndex >= 0 && position === target
+            ? openedIndex
+            : Math.max(
+                0,
+                starts.findLastIndex((start) => position >= start),
+              );
+        const layoutWrite = nextLayout?.shown ? nextLayout : undefined;
+        const needsLayoutWrite =
+          layoutWrite !== undefined &&
+          untrack(() => !rail.shown || rail.height !== layoutWrite.height || rail.inset !== layoutWrite.inset);
+        const needsActiveWrite = untrack(() => rail.active !== nextActive);
+        if (!needsLayoutWrite && !needsActiveWrite && !continueJump) return undefined;
+        return () => {
+          if (needsLayoutWrite || needsActiveWrite) {
+            setRail((state) => {
+              if (layoutWrite) {
+                state.shown = true;
+                state.height = layoutWrite.height;
+                state.inset = layoutWrite.inset;
+              }
+              if (needsActiveWrite) state.active = nextActive;
+            });
+          }
+          if (continueJump) schedule(false);
+        };
       };
 
       const onInput = () => {
@@ -329,12 +381,14 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
       const resizes = new ResizeObserver(() => {
         inset = undefined;
         nearBox = undefined;
+        trackBleed = undefined;
         schedule(true);
       });
       resizes.observe(element);
       schedule(true);
 
       return () => {
+        cancelFrameBatch(railJob);
         element.removeEventListener("scroll", onScroll);
         element.ownerDocument.removeEventListener("scroll", noteScroll, { capture: true });
         element.removeEventListener("wheel", onInput);
@@ -354,21 +408,17 @@ export function ChatScrollRail(props: ChatScrollRailProps) {
 
   createEffect(
     () => ({ shown: rail.shown, index: rail.active }),
-    ({ index }) => {
-      const item = list?.children[index];
-      if (!track || !(item instanceof HTMLElement)) return;
-      if (track.scrollHeight <= track.clientHeight) return;
-      // The track's padding is room for the glow past the list's ends, so a section in view stays clear of it.
-      const bleed = Number.parseFloat(getComputedStyle(track).paddingTop) || 0;
-      const top = item.offsetTop - bleed;
-      const bottom = item.offsetTop + item.offsetHeight + bleed;
-      if (top < track.scrollTop) track.scrollTop = top;
-      else if (bottom > track.scrollTop + track.clientHeight) track.scrollTop = bottom - track.clientHeight;
+    ({ shown }) => {
+      if (!shown) return;
+      // Fork (sw2x layout-tabs): defer track scroll-into-view to the next clean frame batch so
+      // mounting/updating the rail does not force a synchronous layout right after `setRail`.
+      queueFrameBatch(trackScrollJob);
     },
   );
 
   onSettled(() => () => {
-    if (frame) cancelAnimationFrame(frame);
+    cancelFrameBatch(railJob);
+    cancelFrameBatch(trackScrollJob);
   });
 
   const placeCard = (key: string) => {

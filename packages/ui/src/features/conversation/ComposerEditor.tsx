@@ -680,11 +680,12 @@ export function ComposerEditor(props: ComposerEditorProps) {
     caretFrame = view.requestAnimationFrame(() => {
       caretFrame = undefined;
       if (!editor || editor.ownerDocument.activeElement !== editor) return;
+      const text = editorText(editor);
+      if (text.length === 0) return;
       const selection = readEditorSelection(editor);
       if (!selection) return;
       const range = rangeFromTextOffsets(editor, selection.focus, selection.focus);
       if (!range) return;
-      const text = editorText(editor);
       const trailingLine =
         selection.focus === text.length && text.endsWith("\n") && editor.lastChild instanceof HTMLBRElement
           ? editor.lastChild

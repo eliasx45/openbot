@@ -109,4 +109,67 @@ describe("sidebar rows that leave the Unread group", () => {
     expect(slide?.cancel).not.toHaveBeenCalled();
     motion.detach();
   });
+
+  it("skips re-measuring rows when only content inside chat rows mutates (e.g. chat switch)", async () => {
+    const list = document.createElement("nav");
+    const listRectSpy = vi.fn(() => new DOMRect(0, 0, 100, 600));
+    list.getBoundingClientRect = listRectSpy;
+    const a = row("a", { dragTarget: true });
+    const b = row("b", { dragTarget: true });
+    const badge = document.createElement("span");
+    badge.className = "unread-badge";
+    badge.textContent = "1";
+    b.append(badge);
+    list.append(a, b);
+    document.body.append(list);
+    layOut(list);
+    const rowRectSpy = vi.spyOn(a, "getBoundingClientRect");
+
+    const motion = createSidebarRowMotion();
+    motion.attach(list);
+    // Attach measures once, hoisting list.getBoundingClientRect() once per pass (not per row).
+    expect(listRectSpy).toHaveBeenCalledTimes(1);
+    listRectSpy.mockClear();
+    rowRectSpy.mockClear();
+
+    // Clicking a chat removes its unread badge inside the row without adding/removing any row.
+    badge.remove();
+    await mutationsSettle();
+    await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+
+    expect(listRectSpy).not.toHaveBeenCalled();
+    expect(rowRectSpy).not.toHaveBeenCalled();
+    motion.detach();
+  });
+
+  it("defers non-row structural mutations outside chat rows to the next animation frame", async () => {
+    const list = document.createElement("nav");
+    const listRectSpy = vi.fn(() => new DOMRect(0, 0, 100, 600));
+    list.getBoundingClientRect = listRectSpy;
+    const section = document.createElement("section");
+    section.dataset.sectionId = "folder-1";
+    const header = document.createElement("header");
+    const a = row("a", { dragTarget: true });
+    section.append(header, a);
+    list.append(section);
+    document.body.append(list);
+    layOut(list);
+
+    const motion = createSidebarRowMotion();
+    motion.attach(list);
+    listRectSpy.mockClear();
+
+    // Mutate folder header (outside any chat row, no rows added/removed).
+    const count = document.createElement("span");
+    count.textContent = "2";
+    header.append(count);
+    await mutationsSettle();
+    // Must not force a synchronous layout in the MutationObserver microtask.
+    expect(listRectSpy).not.toHaveBeenCalled();
+
+    // Deferred remeasure runs cleanly in the next animation frame.
+    await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    expect(listRectSpy).toHaveBeenCalledTimes(1);
+    motion.detach();
+  });
 });
