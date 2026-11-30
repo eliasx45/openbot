@@ -730,6 +730,25 @@ try {
   await pause(800);
   await shot("10-detail-pane");
 
+  await caption("An agent's plan_update_task notes land in the block note, live");
+  const noteArgs = JSON.stringify({ __tool: "plan_update_task", id: liveTask.id, notes: "Agent: the gate is B12" });
+  await page.evaluate(
+    async ({ agentId, text }) => {
+      await window.openbot.agent.sendMessage({ agentId, text, clientMessageId: crypto.randomUUID() }, "local");
+    },
+    { agentId: codexAgent.id, text: `${CALL_MARK} add a note <<ARGS${noteArgs}ARGS>>` },
+  );
+  const paneEditor = page.locator(".ui-cross-blur-layer:not([data-leaving]) .planner-task-note .ProseMirror");
+  await paneEditor.filter({ hasText: "Agent: the gate is B12" }).waitFor({ timeout: 20_000 });
+  const afterAgent = await task(liveTask.id);
+  pass(
+    "An agent's notes on a task with a block note show in the pane's editor, appended, and the notes field stays empty",
+    afterAgent?.notes === undefined && (await paneEditor.innerText()).includes("Book the flight"),
+    await paneEditor.innerText(),
+  );
+  await pause(600);
+  await shot("13-agent-note");
+
   await caption("A plain note from before the block editor loads as text");
   await setSearch("Legacy note task");
   await page.locator(".planner-list-row", { hasText: "Legacy note task" }).locator(".planner-row-open").click();

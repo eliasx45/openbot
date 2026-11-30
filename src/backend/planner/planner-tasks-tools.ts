@@ -5,6 +5,7 @@ import {
   type PlannerOp,
   type PlannerTask,
 } from "@openbot/contracts/planner";
+import { plainTextNoteMarkdown } from "@openbot/contracts/planner-note-markdown";
 import {
   DEFAULT_PLANNER_TASK_FILTER,
   PLANNER_TASK_GROUP_BYS,
@@ -23,6 +24,7 @@ import {
   plannerTaskIndex,
 } from "@openbot/contracts/planner-task-groups";
 import { z } from "zod";
+import { appendToNote, rewriteNote } from "./planner-notes";
 import { plannerFail, plannerId } from "./planner-ops";
 import type { PlannerStore } from "./planner-store";
 
@@ -117,6 +119,38 @@ export function plannerGroupMoveOp(
   const op = plannerDropOp(readTasks(planner, ids), key, { today });
   if (!op) throw plannerFail("invalid", "The tasks are in that group already.");
   return op;
+}
+
+export const PLANNER_TASK_NOTES_MODES = ["append", "replace"] as const;
+
+export function plannerBlockNoteOps(
+  planner: PlannerStore,
+  taskId: string,
+  notes: string | null,
+  mode: (typeof PLANNER_TASK_NOTES_MODES)[number],
+  today: string,
+): { ops: PlannerOp[]; requireApproval: boolean } | null {
+  const noteId = planner.task(taskId)?.noteId;
+  const note = noteId ? planner.note({ id: noteId }) : null;
+  if (!note) return null;
+  const context = { today, taskId, ...(note.date ? { date: note.date } : {}) };
+  if (mode === "append" && notes !== null) {
+    if (notes.trim() === "") return { ops: [], requireApproval: false };
+    const added = appendToNote(note, plainTextNoteMarkdown(notes), context);
+    const patch =
+      added.tags.join("\n") === note.tags.join("\n")
+        ? { bodyMd: added.bodyMd }
+        : { bodyMd: added.bodyMd, tags: added.tags };
+    return { ops: [...added.ops, { kind: "update", entity: "note", id: note.id, patch }], requireApproval: false };
+  }
+  const rewritten = rewriteNote(note, notes === null ? "" : plainTextNoteMarkdown(notes), context);
+  return {
+    ops: [
+      ...rewritten.ops,
+      { kind: "update", entity: "note", id: note.id, patch: { bodyMd: rewritten.bodyMd, tags: rewritten.tags } },
+    ],
+    requireApproval: true,
+  };
 }
 
 function groupLabel(group: PlannerTaskGroup, today: string): string {

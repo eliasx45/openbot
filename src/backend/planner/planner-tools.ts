@@ -26,8 +26,10 @@ import { openBotToolFailure, openBotToolResult } from "../agent/routine-tools";
 import { PlannerError, plannerDueSchema, plannerId } from "./planner-ops";
 import type { PlannerFreeSlot, PlannerStore } from "./planner-store";
 import {
+  PLANNER_TASK_NOTES_MODES,
   PLANNER_TASKS_TOOL_DEFINITIONS,
   type PlannerTaskGroupsReply,
+  plannerBlockNoteOps,
   plannerGroupKeySchema,
   plannerGroupMoveOp,
   runPlannerTasksTool,
@@ -85,7 +87,13 @@ const createTaskSchema = z.strictObject({
 const updateTaskSchema = z.strictObject({
   id: plannerId,
   title: title.optional(),
-  notes: notes.nullable().optional(),
+  notes: notes
+    .nullable()
+    .optional()
+    .describe(
+      "plain text; with a block note it is appended there (free), or rewrites it if null or notesMode replace (asks)",
+    ),
+  notesMode: z.enum(PLANNER_TASK_NOTES_MODES).optional(),
   status: status.optional(),
   priority: priority.optional(),
   due: plannerDueSchema.nullable().optional(),
@@ -355,12 +363,32 @@ function runTool(
       return applied(result, created ? planner.task(created.id) : undefined);
     }
     case "plan_update_task": {
-      const { id, trash, reason: why, assignees, ...fields } = parse(updateTaskSchema, args);
-      const patch: PlannerTaskPatch = { ...fields, assignees: assignees?.map(who) };
+      const {
+        id,
+        trash,
+        reason: why,
+        assignees,
+        notesMode,
+        notes: noteText,
+        ...fields
+      } = parse(updateTaskSchema, args);
+      const routed =
+        noteText === undefined
+          ? null
+          : plannerBlockNoteOps(planner, id, noteText, notesMode ?? "append", planner.today(context.timezone));
+      const patch: PlannerTaskPatch = {
+        ...fields,
+        ...(noteText !== undefined && !routed ? { notes: noteText } : {}),
+        assignees: assignees?.map(who),
+      };
       const ops: PlannerOp[] = [];
       if (hasValues(patch)) ops.push({ kind: "update", entity: "task", id, patch });
       if (trash !== undefined) ops.push({ kind: trash ? "trash" : "restore", entity: "task", ids: [id] });
-      const result = apply(single(ops), why);
+      if (routed) ops.push(...routed.ops);
+      const result = planner.apply(single(ops), actor, {
+        ...(why ? { reason: why } : {}),
+        ...(routed?.requireApproval ? { requireApproval: true } : {}),
+      });
       return applied(result, result.status === "applied" ? planner.task(id) : undefined);
     }
     case "plan_complete_task": {

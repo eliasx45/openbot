@@ -238,3 +238,51 @@ describe("agent tools", () => {
     expect(planner.task(child.id)?.parentId).toBe(parent.id);
   });
 });
+
+describe("plan_update_task notes on a task with a block note", () => {
+  function withBlockNote(owner?: string): { task: PlannerTask; noteId: string } {
+    const task = create(owner ? { title: "Trip", owner: { kind: "agent", agentId: owner } } : { title: "Trip" });
+    const noteId = `note-${task.id}`;
+    apply({
+      kind: "batch",
+      ops: [
+        {
+          kind: "create",
+          entity: "note",
+          item: { id: noteId, title: "Trip", bodyMd: "- [ ] Book the flight", parentId: task.id, source: "note" },
+        },
+        { kind: "update", entity: "task", id: task.id, patch: { noteId } },
+      ],
+    });
+    return { task, noteId };
+  }
+
+  it("appends the agent's text to the block note as plain paragraphs, free, and leaves notes empty", async () => {
+    const { task, noteId } = withBlockNote();
+    const reply = await tool("plan_update_task", { id: task.id, notes: "Gate B12\n- [ ] not a to-do" });
+    expect(reply.json.status).toBe("done");
+    const body = planner.note({ id: noteId })?.bodyMd ?? "";
+    expect(body.startsWith("- [ ] Book the flight")).toBe(true);
+    expect(body).toContain("Gate B12");
+    expect(body).toContain("\\- \\[ \\] not a to-do");
+    expect(planner.task(task.id)?.notes).toBeUndefined();
+    expect(planner.listTasks({ parentId: task.id, includeDone: true }).tasks).toEqual([]);
+  });
+
+  it("replaces the block note only with the user's approval", async () => {
+    const { task, noteId } = withBlockNote();
+    const reply = await tool("plan_update_task", { id: task.id, notes: "Only this", notesMode: "replace" });
+    expect(reply.json.status).toBe("pending");
+    expect(planner.note({ id: noteId })?.bodyMd).toBe("- [ ] Book the flight");
+    const own = withBlockNote("agent-ada");
+    const cleared = await tool("plan_update_task", { id: own.task.id, notes: null });
+    expect(cleared.json.status).toBe("pending");
+  });
+
+  it("still sets the plain notes field when the task has no block note", async () => {
+    const task = create({ title: "Own", owner: { kind: "agent", agentId: "agent-ada" } });
+    const reply = await tool("plan_update_task", { id: task.id, notes: "plain" });
+    expect(reply.json.status).toBe("done");
+    expect(planner.task(task.id)?.notes).toBe("plain");
+  });
+});
