@@ -372,6 +372,16 @@ import {
   decodeDynamicIslandPresentation,
 } from "./dynamic-island-decoding";
 import { decodeHostReleaseStatusFromMain } from "./host-release-decoding";
+import {
+  decodeLauncherAnswer,
+  decodeLauncherAskStarted,
+  decodeLauncherBotPick,
+  decodeLauncherConflicts,
+  decodeLauncherItem,
+  decodeLauncherNotes,
+  decodeLauncherShown,
+  decodeLauncherStatus,
+} from "./launcher-decoding";
 import { decodeMacAutomationResults } from "./mac-automation-decoding";
 import {
   decodeAddOrchestratorReply,
@@ -1181,6 +1191,24 @@ const openbotApi: OpenBotDesktopApi = {
     undoStep: decodeUndoOutcome,
     redoStep: decodeUndoOutcome,
     steps: decodeUndoSteps,
+  }),
+  // Fork (docs/fork/FEATURES.md, "⌥Space launcher").
+  launcher: bridgeGroup(IPC_ENDPOINTS.launcher, {
+    open: decodeVoid,
+    status: decodeLauncherStatus,
+    configure: decodeLauncherStatus,
+    checkHotkey: decodeLauncherConflicts,
+    itemOpened: decodeLauncherItem,
+    dismissed: decodeVoid,
+    requestFocus: decodeVoid,
+    setHeight: decodeVoid,
+    openItem: decodeVoid,
+    pickBot: decodeLauncherBotPick,
+    ask: decodeLauncherAskStarted,
+    recentNotes: decodeLauncherNotes,
+    shown: decodeLauncherShown,
+    hide: decodeVoid,
+    answer: decodeLauncherAnswer,
   }),
   routineResults: bridgeGroup(IPC_ENDPOINTS.routineResults, {
     options: decodeRoutineResultOptions,

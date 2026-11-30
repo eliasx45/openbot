@@ -8,6 +8,7 @@ import { ComputerUseHighlightSurface } from "./features/computer-use/ComputerUse
 import { ComputerUsePermissionHelp, permissionFromQuery } from "./features/computer-use/ComputerUsePermissionHelp";
 import { DynamicIslandSurface } from "./features/dynamic-island/DynamicIslandSurface";
 import { I18nProvider } from "./i18n-context";
+import { LauncherSurface } from "./launcher/LauncherSurface";
 import { syncLogoColor } from "./logo-color";
 import "./styles.css";
 
@@ -41,6 +42,13 @@ render(() => {
     return (
       <I18nProvider waitForLanguage>
         <AgentDockSurface />
+      </I18nProvider>
+    );
+  // Fork (docs/fork/FEATURES.md, "⌥Space launcher").
+  if (surface === "launcher")
+    return (
+      <I18nProvider waitForLanguage>
+        <LauncherSurface />
       </I18nProvider>
     );
   if (surface === "computer-use-highlight")

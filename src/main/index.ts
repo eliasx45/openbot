@@ -106,6 +106,7 @@ import { hostAdminIpcHandlers } from "./ipc/host-admin-handlers";
 import { hostedServerIpcHandlers } from "./ipc/hosted-server-handlers";
 import { hostedSiteIpcHandlers } from "./ipc/hosted-site-handlers";
 import { instanceTransferIpcHandlers } from "./ipc/instance-transfer-handlers";
+import { launcherIpcHandlers } from "./ipc/launcher-handlers";
 import { licenseIpcHandlers } from "./ipc/license-handlers";
 import { linkAccountIpcHandlers } from "./ipc/link-account-handlers";
 import { localServerIpcHandlers } from "./ipc/local-server-handlers";
@@ -596,6 +597,7 @@ const {
     !localServerChild && (services?.notificationPreference.get().desktopNotifications ?? true),
   notificationPreviewEnabled: () => services?.notificationPreference.get().messagePreview ?? true,
   ownAgentNotificationLevels: () => services?.agentNotificationLevels.levels(OWNER_NOTIFICATION_KEY) ?? new Map(),
+  getLauncherWindow: () => services?.launcher?.window ?? null, // Fork ("⌥Space launcher")
 });
 
 function workingAgents(): AgentSummary[] {
@@ -852,6 +854,7 @@ function registerIpcHandlers({
   voiceServer,
   dynamicIsland,
   agentDock,
+  launcher,
   cuaDriver,
   computerUsePermissionHelp,
   storageUsage,
@@ -1068,6 +1071,7 @@ function registerIpcHandlers({
     ...magicLinesIpcHandlers({ magicLines: () => forkHub.magicLines }), // Fork (WP-MAGIC, "Magic Lines ✦")
     ...plannerSyncIpcHandlers({ sync: () => forkHub.plannerSync, openExternal: (url) => shell.openExternal(url) }), // Fork ("Planner calendar sync")
     ...collectionsIpcHandlers({ collections: () => forkHub.collections }), // Fork (docs/fork/FEATURES.md, "Collections")
+    ...launcherIpcHandlers({ launcher, planner: () => forkHub.plannerLauncher }), // Fork ("⌥Space launcher")
     ...routineResultIpcHandlers({ routineResults, remoteServers }),
     ...channelMemoryIpcHandlers({ service, remoteServers }),
     ...channelRoutineIpcHandlers({ service, remoteServers }),
@@ -1951,6 +1955,11 @@ if (!hasSingleInstanceLock) {
           logger.error("Unable to reconcile Dynamic Island displays:", toLogValue(error)),
         );
       reconcileDynamicIsland();
+      // Fork (docs/fork/FEATURES.md, "⌥Space launcher"): the hotkey, and the window made ahead of its first use.
+      void built.launcher
+        ?.initialize()
+        .then(() => setTimeout(() => void built.launcher?.prewarm(), 2_000))
+        .catch((error: unknown) => logger.error("Unable to start the launcher:", toLogValue(error)));
       await windows.loadRenderer(mainWindow);
       performance.mark("openbot:renderer-loaded");
       startAttempts?.finished();
@@ -2209,6 +2218,7 @@ async function prepareForShutdown(deadlineMs = SHUTDOWN_DEADLINE_MS): Promise<vo
     hideWindowsForQuit();
     services?.dynamicIsland.destroy();
     services?.agentDock.destroy();
+    services?.launcher?.destroy(); // Fork ("⌥Space launcher"): gives the hotkey back.
     forkHub.eventKit?.dispose(); // Fork ("Planner calendar sync"): the EventKit helper.
     macHapticFeedback.destroy();
     await teardown.runAll();

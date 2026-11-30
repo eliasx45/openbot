@@ -265,6 +265,7 @@ import { createMockHostTurnLimits } from "./mock-host-turn-limits";
 import { createMockHostUpdate, type MockHostUpdateOptions } from "./mock-host-update";
 import { createMockHostVoiceModel } from "./mock-host-voice-model";
 import { createMockHostedServers } from "./mock-hosted-servers";
+import { mockLauncher } from "./mock-launcher";
 import { createMockLicense } from "./mock-license";
 import { createMockLinkAccount } from "./mock-link-account";
 import { mockMagicLines } from "./mock-magic-lines";
@@ -1773,6 +1774,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     plannerSync: mockPlannerSync(options.plannerSync),
     magicLines: mockMagicLines(), // Fork (WP-MAGIC, "Magic Lines ✦")
     collections: mockCollections(options.collections ?? {}, (event) => emitAgentEvent(event)),
+    launcher: mockLauncher(),
     routineResults: mockRoutineResults(routines, options, (agentId) =>
       emitAgentEvent({ type: "routines-changed", agentId }),
     ),

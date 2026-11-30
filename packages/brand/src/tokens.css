@@ -402,6 +402,8 @@
   --motion-skeleton-fade: 167ms;
   --motion-toast-fade: 133ms;
   --motion-toast-fade-from: 0.45;
+  --motion-launcher-in: 117ms;
+  --motion-launcher-out: 100ms;
   --motion-ease-collapse: cubic-bezier(0.45, 0.25, 0.05, 1);
   --motion-ease-cross-blur: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --motion-ease-popover-large: cubic-bezier(0.215, 0.61, 0.355, 1);

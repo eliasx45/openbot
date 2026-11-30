@@ -825,6 +825,19 @@ import type {
   PlannerMonthStats,
   PlannerStatsQuery,
 } from "./planner-habits";
+import type {
+  LauncherAskAnswer,
+  LauncherAskInput,
+  LauncherAskStarted,
+  LauncherBotPick,
+  LauncherConfigureInput,
+  LauncherHotkey,
+  LauncherHotkeyConflict,
+  LauncherHotkeyStatus,
+  LauncherOpenInput,
+  LauncherOpenItem,
+  LauncherShown,
+} from "./planner-launcher";
 import type { MagicRates } from "./planner-magic-calc";
 import type {
   MagicAskInput,
@@ -2100,6 +2113,26 @@ export const IPC_ENDPOINTS = {
     redoStep: request<UndoStepInput, UndoOutcome>()("collections:redo-step"),
     steps: request<UndoHistoryQuery, UndoStep[]>()("collections:steps"),
   },
+  // Fork (docs/fork/FEATURES.md, "⌥Space launcher", WP-LAUNCHER). This computer only.
+  launcher: {
+    // The main window: Settings › General › Planner, and items opened from the launcher.
+    open: request<LauncherOpenInput, void>()("launcher:open"),
+    status: request<undefined, LauncherHotkeyStatus>()("launcher:status"),
+    configure: request<LauncherConfigureInput, LauncherHotkeyStatus>()("launcher:configure"),
+    checkHotkey: request<LauncherHotkey, LauncherHotkeyConflict[]>()("launcher:check-hotkey"),
+    itemOpened: event<LauncherOpenItem>()("launcher:item-opened"),
+    // The launcher window.
+    dismissed: request<undefined, void>()("launcher:dismissed"),
+    requestFocus: request<undefined, void>()("launcher:request-focus"),
+    setHeight: request<number, void>()("launcher:set-height"),
+    openItem: request<LauncherOpenItem, void>()("launcher:open-item"),
+    pickBot: request<{ question: string }, LauncherBotPick | null>()("launcher:pick-bot"),
+    ask: request<LauncherAskInput, LauncherAskStarted>()("launcher:ask"),
+    recentNotes: request<undefined, PlannerNote[]>()("launcher:recent-notes"),
+    shown: event<LauncherShown>()("launcher:shown"),
+    hide: event<undefined>()("launcher:hide"),
+    answer: event<LauncherAskAnswer>()("launcher:answer"),
+  },
   routineResults: {
     options: scopedQuery<RoutineResultConnectionOption[], "required">()("routine-results:options"),
     destination: scopedRequest<RoutineResultRoutineInput, RoutineResultDestination | null, "required">()(
@@ -2510,6 +2543,7 @@ export const IPC_GROUP_PATHS = {
   plannerSync: "plannerSync",
   magicLines: "magicLines",
   collections: "collections",
+  launcher: "launcher",
   routineResults: "routineResults",
   billing: "billing",
   referral: "referral",

@@ -1,0 +1,516 @@
+/* Fork (docs/fork/FEATURES.md, "⌥Space launcher", WP-LAUNCHER): the floating launcher (lab RE-woday REPORT.md §2a).
+   A row of tab pills with the active one fused to the capture capsule (FusedTabs, 83 ms), and a body card under
+   it whose content cross-blurs between tabs (CrossBlur, 180 ms). The panel's own in and out (117 ms / 100 ms) are
+   Web Animations in launcher-motion.ts. Rows, sections and lists change in one frame (the rule, §3a). */
+
+/* The window is clear: only the panel is drawn. */
+:root[data-surface="launcher"],
+:root[data-surface="launcher"] body,
+:root[data-surface="launcher"] #root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+.launcher-stage {
+  --launcher-fill: var(--openbot-bg-surface-raised);
+  --launcher-red: var(--openbot-file-red);
+  --launcher-red-soft: var(--openbot-file-red-soft);
+  --today-red: var(--openbot-file-red);
+  --today-red-soft: var(--openbot-file-red-soft);
+  --today-orange: var(--openbot-warning);
+  --today-orange-soft: var(--openbot-warning-soft);
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+  background: transparent;
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-md);
+}
+
+.launcher-panel {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  height: max-content;
+  flex-direction: column;
+  gap: 8px;
+  transform-origin: 50% 24px;
+}
+
+/* Hidden until the page has played its enter (the window shows with nothing in it). */
+.launcher-panel[data-state="closed"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Tabs: pills in a row, the active one is the folder tab fused to the capsule below. */
+.launcher-tabs {
+  --ui-fused-tabs-fill: var(--launcher-fill);
+  --ui-fused-tabs-fillet: 10px;
+  filter: drop-shadow(0 10px 28px var(--openbot-shadow-popover-ambient));
+}
+
+.launcher-tabs .ui-fused-tabs-row {
+  gap: 6px;
+  padding-inline: 10px;
+}
+
+.launcher-tabs .ui-fused-tabs-tab {
+  height: var(--openbot-control-md);
+  margin-bottom: 4px;
+  padding-inline: 12px;
+  border-radius: var(--openbot-radius-pill);
+  background: color-mix(in srgb, var(--launcher-fill) 82%, transparent);
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-semibold);
+}
+
+.launcher-tabs .ui-fused-tabs-tab[aria-selected="true"] {
+  margin-bottom: 0;
+  background: transparent;
+  color: var(--openbot-text-primary);
+}
+
+.launcher-tabs .ui-fused-tabs-body {
+  border-radius: var(--openbot-radius-xl);
+}
+
+/* The capture capsule. */
+.launcher-capture {
+  position: relative;
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 16px;
+}
+
+.launcher-capture-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--openbot-text-muted);
+}
+
+.launcher-capture-icon svg {
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
+}
+
+.launcher-capture-field {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+}
+
+.launcher-capture-mirror,
+.launcher-capture-input.ui-input {
+  font: inherit;
+  font-size: var(--openbot-text-lg);
+  letter-spacing: normal;
+  line-height: 28px;
+}
+
+.launcher-capture-mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 0 1px;
+  color: transparent;
+  pointer-events: none;
+  white-space: pre;
+}
+
+/* A date, tag or priority the parser read gets its chip at once (REPORT §3 #13), behind the typed text. */
+.launcher-token {
+  border-radius: var(--openbot-radius-xs);
+  background: var(--openbot-accent-soft);
+  box-shadow: 0 0 0 2px var(--openbot-accent-soft);
+  color: transparent;
+}
+
+.launcher-token[data-kind="date"],
+.launcher-token[data-kind="time"] {
+  background: var(--launcher-red-soft);
+  box-shadow: 0 0 0 2px var(--launcher-red-soft);
+}
+
+.launcher-capture-input.ui-input {
+  position: relative;
+  width: 100%;
+  height: 40px;
+  padding: 0 1px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--openbot-text-primary);
+}
+
+.launcher-capture-input.ui-input:focus,
+.launcher-capture-input.ui-input:focus-visible {
+  border: 0;
+  box-shadow: none;
+  outline: none;
+}
+
+.launcher-capture-input.ui-input::placeholder {
+  color: var(--openbot-text-muted);
+}
+
+.launcher-escape.ui-button {
+  height: 22px;
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--openbot-radius-sm);
+  background: var(--openbot-bg-control);
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+/* The body card. */
+.launcher-body {
+  overflow: hidden;
+  border-radius: var(--openbot-radius-xl);
+  background: var(--launcher-fill);
+  box-shadow: var(--openbot-shadow-raised);
+}
+
+.launcher-body-scroll {
+  max-height: 420px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+}
+
+.launcher-calendar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 232px;
+  gap: 12px;
+}
+
+.launcher-section {
+  margin: 8px 8px 4px;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-semibold);
+}
+
+.launcher-section:first-child {
+  margin-top: 2px;
+}
+
+.launcher-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  gap: 1px;
+  list-style: none;
+}
+
+.launcher-row {
+  position: relative;
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--openbot-radius-lg);
+  gap: 10px;
+}
+
+.launcher-row[data-active] {
+  background: var(--openbot-bg-control-hover);
+}
+
+.launcher-row-open.ui-button {
+  display: flex;
+  height: auto;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: var(--openbot-weight-regular);
+  gap: 1px;
+  text-align: start;
+}
+
+.launcher-row-open.ui-button:hover {
+  background: transparent;
+}
+
+.launcher-row-title {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: var(--openbot-text-md);
+  font-weight: var(--openbot-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.launcher-row[data-done] .launcher-row-title {
+  color: var(--openbot-text-muted);
+  text-decoration: line-through;
+}
+
+.launcher-row-meta {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  gap: 6px;
+}
+
+.launcher-row-meta [data-late] {
+  color: var(--launcher-red);
+}
+
+.launcher-row-check {
+  flex: none;
+}
+
+.launcher-row[data-tone="important"] .ui-check-complete-box {
+  border-color: var(--openbot-warning);
+}
+
+.launcher-row[data-tone="medium"] .ui-check-complete-box {
+  border-color: var(--openbot-accent);
+}
+
+.launcher-row-icon {
+  display: inline-flex;
+  width: 22px;
+  flex: none;
+  justify-content: center;
+  color: var(--openbot-text-muted);
+}
+
+.launcher-row-icon svg {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+}
+
+.launcher-row-kbd {
+  flex: none;
+  opacity: 0;
+}
+
+.launcher-row[data-active] .launcher-row-kbd {
+  opacity: 1;
+}
+
+.launcher-match {
+  border-radius: var(--openbot-radius-xs);
+  background: var(--openbot-accent-soft);
+  color: inherit;
+}
+
+.launcher-empty {
+  margin: 10px 8px;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+/* The Events tab's day strip: 14 days in the body's width. */
+.launcher-strip {
+  margin: 2px 0 6px;
+}
+
+/* The Calendar tab's mini month (Woday: November 2026, a dot under days that have items). */
+.launcher-month {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 4px 2px;
+  gap: 4px;
+}
+
+.launcher-month-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--openbot-text-md);
+  font-weight: var(--openbot-weight-semibold);
+}
+
+.launcher-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 2px;
+}
+
+.launcher-month-weekday {
+  padding: 2px 0;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  text-align: center;
+}
+
+.launcher-month-day.ui-button {
+  position: relative;
+  display: flex;
+  width: 30px;
+  height: 30px;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  padding: 0;
+  border-radius: var(--openbot-radius-pill);
+  background: transparent;
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--openbot-weight-medium);
+}
+
+.launcher-month-day.ui-button:hover {
+  background: var(--openbot-bg-control-hover);
+}
+
+.launcher-month-day[data-today] {
+  color: var(--launcher-red);
+}
+
+.launcher-month-day[aria-pressed="true"].ui-button {
+  background: var(--launcher-red);
+  color: var(--openbot-text-on-accent);
+}
+
+.launcher-month-day[data-marked]::after {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--openbot-radius-pill);
+  margin-left: -2px;
+  background: var(--launcher-red);
+  content: "";
+}
+
+.launcher-month-day[aria-pressed="true"][data-marked]::after {
+  background: var(--openbot-text-on-accent);
+}
+
+/* Ask: the hint capsule on the first keystroke, then "Asking…", then the answer with live item rows. */
+.launcher-ask-hint {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  padding: 0 8px 0 14px;
+  border-radius: var(--openbot-radius-xl);
+  background: var(--launcher-fill);
+  box-shadow: var(--openbot-shadow-raised);
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  gap: 8px;
+}
+
+.launcher-ask-hint svg {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+  flex: none;
+}
+
+.launcher-ask-hint-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.launcher-ask-hint[data-asking] .launcher-ask-hint-text {
+  font-style: italic;
+}
+
+.launcher-ask-bot.ui-button {
+  height: 26px;
+  padding: 0 8px;
+  font-size: var(--openbot-text-sm);
+}
+
+.launcher-answer {
+  padding: 6px 10px 10px;
+  font-size: var(--openbot-text-md);
+  line-height: 1.45;
+}
+
+.launcher-answer .planner-item-cards {
+  margin: 6px 0;
+}
+
+.launcher-answer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  gap: 8px;
+}
+
+/* A capture's result line: ✓ Added · Undo · Open (the planner's FadeToast, 133 ms from 45 %). */
+.launcher-toast {
+  margin: 0 8px;
+}
+
+/* Pickers and actions: WP-MOTION's AnchoredPopover (grows from its tip in 100 ms, closes in one frame). */
+.launcher-menu {
+  display: flex;
+  min-width: 200px;
+  max-height: 280px;
+  flex-direction: column;
+  overflow: auto;
+  padding: 4px;
+  gap: 1px;
+}
+
+.launcher-menu-title {
+  padding: 4px 8px 2px;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-semibold);
+}
+
+.launcher-menu-item.ui-button {
+  height: 30px;
+  justify-content: space-between;
+  padding: 0 8px;
+  border-radius: var(--openbot-radius-md);
+  background: transparent;
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-regular);
+  gap: 16px;
+}
+
+.launcher-menu-item[data-active].ui-button {
+  background: var(--openbot-bg-control-hover);
+}
+
+.launcher-menu-item[data-danger].ui-button {
+  color: var(--openbot-danger-text);
+}
+
+.launcher-menu-detail {
+  color: var(--openbot-text-muted);
+}
+
+.launcher-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

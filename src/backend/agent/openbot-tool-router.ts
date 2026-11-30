@@ -132,6 +132,7 @@ import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
 import { handlePlannerCalendarTool, PLANNER_CALENDAR_TOOL_NAMES } from "../planner/planner-calendar-tools";
 import { handleCollectionTool } from "../planner/planner-collections-tools";
 import { handlePlannerHabitsTool, PLANNER_HABITS_TOOL_NAMES } from "../planner/planner-habits-tools";
+import { handlePlannerLauncherTool, PLANNER_LAUNCHER_TOOL_NAMES } from "../planner/planner-launcher-tools";
 import { handlePlannerMagicTool, PLANNER_MAGIC_TOOL_NAMES } from "../planner/planner-magic-tools";
 import { handlePlannerNotesTool, PLANNER_NOTES_TOOL_NAMES } from "../planner/planner-notes-tools";
 import { PLANNER_ANALYSIS_REFUSAL, plannerAnalysisAllowsTool } from "../planner/planner-slash";
@@ -2667,6 +2668,15 @@ export class OpenBotToolRouter {
         redact: (text) => this.#hooks.redactMcp(text),
       });
       if (magicResult) return magicResult;
+    }
+    // Fork (docs/fork/FEATURES.md, "⌥Space launcher"): open_launcher shows the panel on this computer's screen.
+    if (PLANNER_LAUNCHER_TOOL_NAMES.has(params.tool)) {
+      if (this.#fromRemoteMember(senderAgentId, params.turnId))
+        return openBotToolFailure("A team member's message cannot open the user's launcher.");
+      const launcherResult = yield* handlePlannerLauncherTool(params.tool, params.arguments, {
+        launcher: forkHub.launcher,
+      });
+      if (launcherResult) return launcherResult;
     }
     // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): plan_sync_now, plan_sync_status, plan_add_meet_link.
     if (PLANNER_SYNC_TOOL_NAMES.has(params.tool)) {

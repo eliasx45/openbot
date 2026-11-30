@@ -919,6 +919,62 @@ export function createAgentDockWindow(bounds: Rectangle): BrowserWindow {
   return window;
 }
 
+/**
+ * Fork (docs/fork/FEATURES.md, "⌥Space launcher"): the launcher's floating panel. Like the agent dock: a
+ * non-activating macOS panel (so taking the keyboard does not make OpenBot the active app), on every Space and
+ * over full-screen apps. It starts unfocusable; only the hotkey makes it focusable (launcher-window.ts).
+ */
+export function createLauncherWindow(bounds: Rectangle): BrowserWindow {
+  const mac = process.platform === "darwin";
+  const window = new BrowserWindow({
+    ...bounds,
+    show: false,
+    transparent: true,
+    frame: false,
+    alwaysOnTop: true,
+    focusable: false,
+    hiddenInMissionControl: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    hasShadow: false,
+    skipTaskbar: true,
+    ...(mac ? { type: "panel" as const } : {}),
+    backgroundColor: "#00000000",
+    webPreferences: {
+      preload: join(__dirname, "../preload/index.cjs"),
+      contextIsolation: true,
+      devTools: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      // Kept warm while hidden, so the first frame after the hotkey is not a cold one.
+      backgroundThrottling: false,
+    },
+  });
+  preventPanelActivation(window);
+  hidePanelFromWindowSwitchers(window);
+  window.setAlwaysOnTop(true, mac ? "pop-up-menu" : "normal");
+  if (mac) {
+    window.excludedFromShownWindowsMenu = true;
+    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  }
+  window.webContents.setZoomMode("isolated");
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", (event, targetUrl) => {
+    if (!isTrustedRendererUrl(targetUrl)) event.preventDefault();
+  });
+  return window;
+}
+
+export function loadLauncherRenderer(window: BrowserWindow): Promise<void> {
+  const url = helperRendererUrl(process.env.ELECTRON_RENDERER_URL);
+  url.searchParams.set("surface", "launcher");
+  return window.loadURL(url.toString());
+}
+
 export function createComputerUseHighlightWindow(bounds: Rectangle): BrowserWindow {
   const window = new BrowserWindow({
     ...bounds,

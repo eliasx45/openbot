@@ -86,6 +86,7 @@ import { MESSAGING_TOOL_DEFINITIONS } from "./messaging/messaging-tools";
 import { PLANNER_CALENDAR_TOOL_DEFINITIONS } from "./planner/planner-calendar-tools";
 import { COLLECTION_TOOL_DEFINITIONS } from "./planner/planner-collections-tools";
 import { PLANNER_HABITS_TOOL_DEFINITIONS } from "./planner/planner-habits-tools";
+import { PLANNER_LAUNCHER_TOOL_DEFINITIONS } from "./planner/planner-launcher-tools";
 import { PLANNER_MAGIC_TOOL_DEFINITIONS } from "./planner/planner-magic-tools";
 import { PLANNER_NOTES_TOOL_DEFINITIONS } from "./planner/planner-notes-tools";
 import { PLANNER_SLASH_TOOL_DEFINITIONS } from "./planner/planner-slash-tools";
@@ -591,6 +592,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   ...PLANNER_VIEWS_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, WP-VIEWS)
   ...PLANNER_MAGIC_TOOL_DEFINITIONS, // Fork (WP-MAGIC, "Magic Lines ✦")
   ...PLANNER_HABITS_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, WP-HABITS)
+  ...PLANNER_LAUNCHER_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, "⌥Space launcher")
   {
     name: "list_channels",
     description:

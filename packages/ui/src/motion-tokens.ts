@@ -68,4 +68,17 @@ export const PLANNER_MOTION = {
   toastFadeMs: 133,
   toastFadeFrom: 0.45,
   easeToast: "cubic-bezier(0, 0.4, 0.45, 1)",
+  /**
+   * #1 The ⌥Space launcher (fork "⌥Space launcher"): in 7 frames with opacity 25, 45, 65, 80, 90, 95, 100 % (an
+   * ease-out quad fits it within 3 %), scale 0.975 → 1, blurred for the first 2 frames; out in 6 frames to 0.95
+   * with the blur rising.
+   */
+  launcherInMs: 117,
+  launcherOutMs: 100,
+  launcherScaleFrom: 0.975,
+  launcherScaleOut: 0.95,
+  launcherBlurPx: 6,
+  /** The first 2 of the 7 frames are blurred. */
+  launcherBlurShare: 0.28,
+  easeLauncher: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
 } as const;

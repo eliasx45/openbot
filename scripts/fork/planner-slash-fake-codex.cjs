@@ -43,7 +43,7 @@ const next = (turnId) => {
   const call = turn.calls.shift();
   if (!call) {
     queued.delete(turnId);
-    return finish(turn.threadId, turnId, turn.answer);
+    return finish(turn.threadId, turnId, turn.answerFrom ? turn.answerFrom(turn.lastResult) : turn.answer);
   }
   callCount += 1;
   const id = `tool-${callCount}`;
@@ -65,6 +65,25 @@ const next = (turnId) => {
 const plan = (text) => {
   const marked = [...text.matchAll(/<<ARGS([\s\S]*?)ARGS>>/g)].at(-1);
   if (text.includes("PLANNER-CALL") && marked) return { calls: [JSON.parse(marked[1])], answer: "Done." };
+  // Fork ("⌥Space launcher"): an Ask reads the agenda and answers with the items as live rows.
+  if (text.includes("[Launcher ask]"))
+    return {
+      calls: [{ __tool: "plan_agenda" }],
+      answerFrom: (result) => {
+        let agenda = {};
+        try {
+          agenda = JSON.parse(result?.contentItems?.[0]?.text ?? "{}");
+        } catch {}
+        const items = [
+          ...(agenda.events ?? []).map((event) => ({ entity: "event", id: event.id })),
+          ...(agenda.overdue ?? []),
+          ...(agenda.due ?? []),
+        ]
+          .slice(0, 6)
+          .map((item) => (item.entity ? item : { entity: "task", id: item.id }));
+        return `Here is your day:\n\n\`\`\`openbot-planner\n${JSON.stringify({ title: "Today", items })}\n\`\`\`\n\nStart with the first one.`;
+      },
+    };
   if (text.includes("[Planner analysis"))
     return {
       calls: [
@@ -170,6 +189,8 @@ process.stdin.on("data", (chunk) => {
       else if (!message.method && waiting.has(message.id)) {
         const turn = waiting.get(message.id);
         waiting.delete(message.id);
+        const queuedTurn = queued.get(turn.turnId);
+        if (queuedTurn) queuedTurn.lastResult = message.result ?? null;
         log({
           kind: "tool",
           tool: turn.tool,

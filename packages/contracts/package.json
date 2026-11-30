@@ -26,6 +26,7 @@
     "./planner-magic-lines": "./src/planner-magic-lines.ts",
     "./planner-magic-calc": "./src/planner-magic-calc.ts",
     "./planner-magic-fake": "./src/planner-magic-fake.ts",
+    "./planner-launcher": "./src/planner-launcher.ts",
     "./notification-relay": "./src/notification-relay.ts",
     "./agent-mention-rank": "./src/agent-mention-rank.ts",
     "./agent-providers": "./src/agent-providers.ts",

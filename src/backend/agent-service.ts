@@ -424,6 +424,7 @@ import type { NearWallet } from "./near-wallet";
 import type { CustomProviderConfig } from "./opencode-config";
 import type { PasswordVault } from "./password-vault";
 import { fetchEcbRates, MagicLines } from "./planner/magic-lines";
+import { PlannerLauncher } from "./planner/planner-launcher";
 import { PlannerSlash } from "./planner/planner-slash";
 import { PlannerStore } from "./planner/planner-store";
 import { plannerGoogleCalendar } from "./planner/sync/google-transport";
@@ -853,10 +854,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         emit: (event) => {
           this.#emit(event);
           // Fork (docs/fork/FEATURES.md #150): a planner draft run's turn ended.
-          if (event.type === "thread-turn-completed")
+          if (event.type === "thread-turn-completed") {
             forkHub.plannerSlash?.runTurnEnded(event.taskId, event.turn.status, () =>
               this.#turnAnswer(event.turn.agentId, event.turn.turnId, event.turn.threadId),
             );
+            // Fork (docs/fork/FEATURES.md, "⌥Space launcher"): an Ask's answer goes back to the launcher.
+            forkHub.plannerLauncher?.turnEnded(event.taskId, event.turn.status, () =>
+              this.#turnAnswer(event.turn.agentId, event.turn.turnId, event.turn.threadId),
+            );
+          }
         },
         agent: (agentId) => store.get(agentId),
         defaultTaskLimit: () => this.#defaultTaskLimit(),
@@ -1230,6 +1236,31 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       forkHub.collections = new CollectionsStore(this.#tables);
       this.#tables.onChanged((change) => this.#emit({ type: "shared-tables-changed", ...change }));
     }
+    // Fork (docs/fork/FEATURES.md, "⌥Space launcher"): Ask and the Notes tab.
+    forkHub.plannerLauncher = new PlannerLauncher({
+      db: () => store.database.connection,
+      agents: () =>
+        this.listAgents().map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          title: agent.title,
+          description: agent.description,
+        })),
+      startRun: async ({ agentId, title, brief }) => {
+        const task = this.#tasks.create(agentId, title, "user");
+        this.#tasks.changed(agentId);
+        try {
+          await Effect.runPromise(this.sendMessage({ agentId, taskId: task.taskId, text: brief }));
+        } catch (error) {
+          this.#tasks.discard(task);
+          this.#tasks.changed(agentId);
+          throw error;
+        }
+        return { agentTaskId: task.taskId };
+      },
+      answered: (answer) => forkHub.launcher?.answer(answer),
+      today: () => forkHub.planner?.today() ?? new Date().toISOString().slice(0, 10),
+    });
     // Fork (docs/fork/FEATURES.md, "Voice notes").
     forkHub.voiceNotes = new ForkVoiceNotes({
       databasePath: store.database.path,
@@ -7328,6 +7359,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     forkHub.plannerSlash?.stop(); // Fork (docs/fork/FEATURES.md #150).
     forkHub.plannerSlash = null;
     forkHub.magicLines = null; // Fork (WP-MAGIC).
+    forkHub.plannerLauncher = null; // Fork ("⌥Space launcher").
     forkHub.plannerSync?.dispose(); // Fork ("Planner calendar sync").
     forkHub.plannerSync = null;
     forkHub.collections = null; // Fork (docs/fork/FEATURES.md, "Collections").

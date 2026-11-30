@@ -83,6 +83,7 @@
 @import "@openbot/ui/features/planner/today.css"; /* Fork (docs/fork/FEATURES.md, fork 151) */
 @import "@openbot/ui/features/planner/planner-views.css"; /* Fork (docs/fork/FEATURES.md, WP-VIEWS) */
 @import "@openbot/ui/features/planner/habits.css"; /* Fork (docs/fork/FEATURES.md, WP-HABITS) */
+@import "@openbot/ui/features/planner/launcher/launcher.css"; /* Fork (docs/fork/FEATURES.md, "⌥Space launcher") */
 @import "./features/planner/sync/planner-sync.css"; /* Fork (docs/fork/FEATURES.md, "Planner calendar sync") */
 @import "./features/calendar/calendar-page.css"; /* Fork (docs/fork/FEATURES.md, WP-CALENDAR) */
 @import "./features/collections/collections-page.css"; /* Fork (docs/fork/FEATURES.md, "Collections") */

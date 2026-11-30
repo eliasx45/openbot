@@ -7,9 +7,11 @@
  * - Every window: opacity 0 (kept at 0), mouse ignored, not focusable, shown inactive only, background
  *   throttling off.
  * - No notch pill or screen-edge agent heads (those helper windows stay hidden), no tray, no notifications,
- *   no Dock badge, no sound (all web contents muted). The app registers no global shortcuts.
+ *   no Dock badge, no sound (all web contents muted).
+ * - No global hotkey (fork "⌥Space launcher"): `globalShortcut` refuses every accelerator except the test-only
+ *   one in `OPENBOT_TEST_LAUNCHER_HOTKEY`, so a test copy never takes ⌥Space from the user's apps.
  */
-import { app, BrowserWindow, Notification } from "electron";
+import { app, BrowserWindow, globalShortcut, Notification } from "electron";
 
 const HELPER_SURFACES = ["surface=dynamic-island", "surface=agent-dock"];
 
@@ -70,6 +72,11 @@ export function installTestInvisibility(): void {
   }
   app.setBadgeCount = () => false;
   Notification.prototype.show = () => undefined;
+  const testHotkey = process.env.OPENBOT_TEST_LAUNCHER_HOTKEY ?? null;
+  const register = globalShortcut.register.bind(globalShortcut);
+  globalShortcut.register = (accelerator, callback) =>
+    testHotkey !== null && accelerator === testHotkey ? register(accelerator, callback) : false;
+  globalShortcut.registerAll = () => undefined;
   app.on("browser-window-created", (_event, window) => hideWindow(window));
   void app.whenReady().then(() => {
     for (const window of BrowserWindow.getAllWindows()) hideWindow(window);

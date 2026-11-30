@@ -62,6 +62,7 @@ import {
   BrowserWindow,
   clipboard,
   desktopCapturer,
+  globalShortcut,
   Menu,
   Notification,
   nativeImage,
@@ -284,12 +285,14 @@ import { ForkPhoneVideo, forkPhoneVideo } from "./fork-phone-video";
 import { createSavedApps, type SavedApps } from "./fork-saved-apps";
 import { createForkSectionDefaults } from "./fork-section-defaults";
 import { forkAboveAppsWindowKind, TEST_INSTANCE_ABOVE_APPS_ENV } from "./fork-test-instance-overlays";
+import { testInvisible } from "./fork-test-invisible";
 import { githubAppConfig } from "./github-connector-config";
 import { GitHubConnectorService } from "./github-connector-service";
 import { GitHubConnectorStore } from "./github-connector-store";
 import { GitHubRelay, receiveGitHubDelivery } from "./github-relay";
 import { createGitHubRest, type WorkflowGitHubDirectory, workflowGitHubDirectory } from "./github-rest";
 import { githubSkillSource } from "./github-skill-source";
+import { GlobalHotkeys, macHotkeyReaders } from "./global-hotkeys";
 import { hermesRoot } from "./hermes-import-reader";
 import { HermesImportService } from "./hermes-import-service";
 import { HermesInstaller } from "./hermes-installer";
@@ -328,6 +331,7 @@ import { InterfaceSizeService } from "./interface-size-service";
 import { prepareToolRuntimeForTest } from "./ipc/mcp-server-handlers";
 import { createIphonePhotoService, type IphonePhotoService } from "./iphone-photo";
 import { LanguageService } from "./language-service";
+import { LauncherWindowController } from "./launcher-window";
 import { LibraryFoldersService } from "./library-folders-service";
 import { LicenseDesktopService } from "./license-service";
 import { LinkAccountService } from "./link-account-service";
@@ -372,11 +376,13 @@ import {
   createComputerUseHighlightWindow,
   createComputerUsePermissionHelpWindow,
   createDynamicIslandWindow,
+  createLauncherWindow,
   loadAgentDockRenderer,
   loadBrowserDockRenderer,
   loadComputerUseHighlightRenderer,
   loadComputerUsePermissionHelpRenderer,
   loadDynamicIslandRenderer,
+  loadLauncherRenderer,
   type MainWindowController,
   sendComputerUseHighlightPlacement,
   showMainWindow,
@@ -620,6 +626,7 @@ const BITWARDEN_CONNECTOR_FILE = "openbot-bitwarden-connector-v1.json";
 const PROTONPASS_CONNECTOR_FILE = "openbot-protonpass-connector-v1.json";
 const VAULT_FILE = "openbot-vault-v1.json";
 const HERMES_IMPORT_LINKS_FILE = "openbot-hermes-imports-v1.json";
+const LAUNCHER_PREFERENCE_FILE = "openbot-launcher-v1.json";
 
 const PACKAGED_BUNDLE_IDENTIFIER = "app.openbot.desktop";
 const DEVELOPMENT_BUNDLE_IDENTIFIER = "com.github.Electron";
@@ -641,6 +648,7 @@ const TEARDOWN_ORDER = {
   computerUsePermissionHelp: 19,
   dynamicIsland: 20,
   agentDock: 20.5,
+  launcher: 20.7,
   machineAlerts: 21,
   themePalettes: 22,
   providerAccountsHost: 27,
@@ -862,6 +870,8 @@ export interface ApplicationServices {
   voiceServer: VoiceServerService;
   dynamicIsland: DynamicIslandWindowController;
   agentDock: AgentDockWindowController;
+  /** Fork (docs/fork/FEATURES.md, "⌥Space launcher"): null on a server. */
+  launcher: LauncherWindowController | null;
   cuaDriver: CuaDriverRuntime;
   computerUseHighlight: ComputerUseHighlightController;
   computerUsePermissionHelp: ComputerUsePermissionHelpWindowController;
@@ -1309,6 +1319,40 @@ export async function createApplicationServices({
       }),
   });
   teardown.push(TEARDOWN_ORDER.agentDock, "the agent dock", () => agentDock.destroy());
+  // Fork (docs/fork/FEATURES.md, "⌥Space launcher"): the floating launcher and its global hotkey. A test copy
+  // never takes a real hotkey (global-hotkeys.ts): only OPENBOT_TEST_LAUNCHER_HOTKEY, if set.
+  const globalHotkeys = new GlobalHotkeys({
+    shortcuts: globalShortcut,
+    platform: process.platform,
+    ...macHotkeyReaders(),
+    ...(testInvisible() ? { testAccelerator: process.env.OPENBOT_TEST_LAUNCHER_HOTKEY ?? null } : {}),
+  });
+  const launcher =
+    hostedServer || serverModeEnvironment || localServerChild
+      ? null
+      : new LauncherWindowController({
+          createWindow: createLauncherWindow,
+          loadWindow: loadLauncherRenderer,
+          screen,
+          getMainWindow: windows.getMainWindow,
+          ensureMainWindow: windows.ensureMainWindow,
+          presentMainWindow: showMainWindow,
+          getFocusedWindow: () => BrowserWindow.getFocusedWindow(),
+          hotkeys: globalHotkeys,
+          preferencePath: join(app.getPath("userData"), LAUNCHER_PREFERENCE_FILE),
+          now: () => performance.timeOrigin + performance.now(),
+        });
+  forkHub.launcher = launcher && {
+    open: (input) => launcher.open(input, "agent").then(() => true),
+    answer: (answer) => launcher.answer(answer),
+  };
+  if (launcher && testInvisible())
+    Reflect.set(globalThis, "__openbotTestLauncher", { launcher, hotkeys: globalHotkeys });
+  teardown.push(TEARDOWN_ORDER.launcher, "the launcher", () => {
+    forkHub.launcher = null;
+    launcher?.destroy();
+    globalHotkeys.dispose();
+  });
   const centralAuth = createCentralAuthManager({
     companySignInBrowser: { open: (url) => shell.openExternal(url), language: () => language },
     confirmSessionAtStart: hostedServer !== null && hostedServer !== undefined,
@@ -5003,6 +5047,7 @@ export async function createApplicationServices({
     voiceServer,
     dynamicIsland,
     agentDock,
+    launcher,
     cuaDriver,
     computerUseHighlight,
     computerUsePermissionHelp,

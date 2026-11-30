@@ -8,6 +8,7 @@ import type { TeamBoard } from "@openbot/contracts/fork-team-board";
  */
 
 import type { ChannelMessage } from "@openbot/contracts/ipc";
+import type { LauncherAskAnswer, LauncherOpenInput } from "@openbot/contracts/planner-launcher";
 import type { AgentProvider } from "./agent-client";
 import type { CollectionsStore } from "./agent-data/collections-store";
 import type { ForkCacheCompact } from "./fork-cache-compact";
@@ -22,6 +23,7 @@ import type { ForkTeamGuards } from "./fork-team-guards";
 import type { ForkTeamWatchdog } from "./fork-team-watchdog";
 import type { ForkVoiceNotes } from "./fork-voice-notes";
 import type { MagicLines } from "./planner/magic-lines";
+import type { PlannerLauncher } from "./planner/planner-launcher";
 import type { PlannerSlash } from "./planner/planner-slash";
 import type { PlannerStore } from "./planner/planner-store";
 import type { EventKitPort } from "./planner/sync/eventkit-port";
@@ -79,6 +81,14 @@ export interface ForkSavedAppsHook {
   }): void;
 }
 
+/** Fork (docs/fork/FEATURES.md, "⌥Space launcher"): what the backend may do with the launcher window. */
+export interface ForkLauncherHook {
+  /** Shows the launcher without taking the focus (`open_launcher`, only when the user asks). */
+  open(input: LauncherOpenInput): Promise<boolean>;
+  /** An Ask run answered. */
+  answer(answer: LauncherAskAnswer): void;
+}
+
 export const forkHub: {
   goals: ForkGoals | null;
   memory: ForkMemory | null;
@@ -109,6 +119,10 @@ export const forkHub: {
   /** Fork ("Planner calendar sync"): the macOS EventKit bridge (or a fake in test copies). The main process sets it. */
   eventKit: EventKitPort | null;
   collections: CollectionsStore | null;
+  /** Fork (docs/fork/FEATURES.md, "⌥Space launcher"): the launcher's Ask, by the backend. */
+  plannerLauncher: PlannerLauncher | null;
+  /** Fork ("⌥Space launcher"): the launcher window. The main process sets it (null on a server). */
+  launcher: ForkLauncherHook | null;
 } = {
   goals: null,
   memory: null,
@@ -130,4 +144,6 @@ export const forkHub: {
   magicLines: null,
   eventKit: null,
   collections: null,
+  plannerLauncher: null,
+  launcher: null,
 };

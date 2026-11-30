@@ -100,6 +100,8 @@ export interface RendererForwarderDependencies {
   getFormat: () => AppFormat;
   desktopNotificationsEnabled: () => boolean;
   notificationPreviewEnabled: () => boolean;
+  /** Fork (docs/fork/FEATURES.md, "⌥Space launcher"): the launcher window gets planner changes, for live rows. */
+  getLauncherWindow?: () => BrowserWindow | null;
 }
 
 const ANSWER_LOOKUP_LIMIT = 20;
@@ -119,6 +121,7 @@ export function createRendererForwarders({
   desktopNotificationsEnabled,
   notificationPreviewEnabled,
   ownAgentNotificationLevels,
+  getLauncherWindow,
 }: RendererForwarderDependencies) {
   function appWindows(): BrowserWindow[] {
     const window = getMainWindow();
@@ -169,6 +172,8 @@ export function createRendererForwarders({
 
   function forwardAgentEvent(serverId: string, event: AgentEvent, bufferedLive = false): void {
     if (serverId === LOCAL_SERVER_ID) getHostAnalytics()?.handleAgentEvent(event);
+    if (serverId === LOCAL_SERVER_ID && event.type === "planner-changed")
+      sendToRenderer(getLauncherWindow?.() ?? null, IPC_ENDPOINTS.agent.scopedEvent, { serverId, event });
     const window = getMainWindow();
     if (!window || window.isDestroyed()) return;
     const scoped = bufferedLive ? { serverId, event, bufferedLive } : { serverId, event };

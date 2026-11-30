@@ -47,6 +47,7 @@ import { WhatsNewProvider } from "./features/updates/whats-new-context";
 import { UsageProvider } from "./features/usage/usage-context";
 import { WindowPageProvider } from "./features/window/window-page-context";
 import { I18nProvider } from "./i18n-context";
+import { LauncherBridge } from "./launcher/launcher-bridge";
 import { LayoutProvider } from "./layout";
 import { NavigationProvider } from "./navigation";
 import { PlatformProvider, usePlatform } from "./platform";
@@ -171,6 +172,8 @@ function ScopedProviders(props: ParentProps<ScopedConversationProps>): JSX.Eleme
                                       <ServerBrowserWindowBridge />
                                       {/* Fork (docs/fork/FEATURES.md #123) */}
                                       <SavedAppsBridge />
+                                      {/* Fork (docs/fork/FEATURES.md, "⌥Space launcher") */}
+                                      <LauncherBridge />
                                     </Show>
                                     {props.children}
                                   </ServerScopeProvider>
