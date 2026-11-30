@@ -4,6 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type DiagramModule = typeof import("../../../packages/ui/src/features/conversation/mermaid-diagram");
 
+const CAMERA_DIAGRAM = [
+  "flowchart LR",
+  '  A["Raw 1080p REF vs Clone"] --> B["Bad Contact Sheet (v1)\\n• 6 rows stacked -> 3026px tall\\n• Model downscales -> 0.95x blur\\n• Dark bevel invisible at 1x\\n• Crop slices corner off"]',
+  '  B --> C["Blind Flash Critic\\n4.0 / 7 (misses 2/3 bevels)"]',
+  '  A --> D["Optical Sheet (v2)\\n• Separate <=1600px sheets (>=2x zoom)\\n• Full connected-shape padding\\n• Gamma-0.42 dark-surface lift\\n• Mask out swapped portrait zones"]',
+  '  D --> E["Same Blind Flash Critic\\n6.0 / 7 (3/3 Bevel Alpha, 91.7% prec)"]',
+  "",
+].join("\n");
+
 const svg = (width: number, height: number, padding = 0) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" style="max-width: 100%"><g>${"x".repeat(padding)}</g></svg>`;
 
@@ -120,20 +129,53 @@ describe("chat diagram render queue (fork perf F1)", () => {
     expect(diagrams.cachedMermaidDiagram(sources[5] ?? "", "dark")).toBe(ready[5]);
   });
 
-  it("shows a diagram that took too long as a failure, and draws it again after Retry", async () => {
+  it("shows a diagram that took too long twice as a failure, and draws it again after Retry", async () => {
     const fake = fakeHost();
     diagrams.setMermaidRenderHost(fake.host);
     const ticket = diagrams.requestMermaidDiagram("graph TD; slow", "dark");
     await until(() => fake.waiting() === 1);
     fake.finishNext({ status: "timeout" });
+    await until(() => fake.waiting() === 1);
+    fake.finishNext({ status: "timeout" });
     expect(await ticket.promise).toEqual({ status: "timeout" });
     expect(diagrams.cachedMermaidDiagram("graph TD; slow", "dark")).toEqual({ status: "timeout" });
+    expect(diagrams.isMermaidSourceHung("graph TD; slow")).toBe(true);
     diagrams.forgetMermaidDiagram("graph TD; slow", "dark");
     const retry = diagrams.requestMermaidDiagram("graph TD; slow", "dark");
     await until(() => fake.waiting() === 1);
     fake.finishNext();
     expect((await retry.promise).status).toBe("ready");
-    expect(fake.calls).toEqual(["graph TD; slow", "graph TD; slow"]);
+    expect(fake.calls).toEqual(["graph TD; slow", "graph TD; slow", "graph TD; slow"]);
+  });
+
+  // Fork #174: Vegapunk's 5-node flowchart showed "takes too long" because one draw timed out on a busy Mac.
+  it("draws a diagram whose first draw timed out by trying once more, and doesn't mark it as hung", async () => {
+    const fake = fakeHost();
+    diagrams.setMermaidRenderHost(fake.host);
+    const ticket = diagrams.requestMermaidDiagram(CAMERA_DIAGRAM, "dark");
+    await until(() => fake.waiting() === 1);
+    fake.finishNext({ status: "timeout" });
+    await until(() => fake.waiting() === 1);
+    fake.finishNext({ status: "ready", svg: svg(900, 300) });
+    expect(await ticket.promise).toMatchObject({ status: "ready", width: 900, height: 300 });
+    expect(fake.calls).toEqual([CAMERA_DIAGRAM, CAMERA_DIAGRAM]);
+    expect(diagrams.isMermaidSourceHung(CAMERA_DIAGRAM)).toBe(false);
+  });
+
+  it("forgets diagrams the old list marked as hung, which were timeouts of a background-priority window", async () => {
+    const before = diagrams.mermaidSourceKey(CAMERA_DIAGRAM);
+    localStorage.setItem("openbot.mermaidHung.v1", JSON.stringify([before]));
+    vi.resetModules();
+    const restarted: DiagramModule = await import("../../../packages/ui/src/features/conversation/mermaid-diagram");
+    expect(localStorage.getItem("openbot.mermaidHung.v1")).toBeNull();
+    expect(restarted.isMermaidSourceHung(CAMERA_DIAGRAM)).toBe(false);
+    const fake = fakeHost();
+    restarted.setMermaidRenderHost(fake.host);
+    const ticket = restarted.requestMermaidDiagram(CAMERA_DIAGRAM, "dark");
+    await until(() => fake.waiting() === 1);
+    fake.finishNext();
+    expect((await ticket.promise).status).toBe("ready");
+    restarted.setMermaidRenderHost(undefined);
   });
 
   it("keeps an invalid diagram's message and does not draw it again", async () => {

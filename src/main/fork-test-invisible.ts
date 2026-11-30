@@ -10,6 +10,10 @@
  *   no Dock badge, no sound (all web contents muted).
  * - No global hotkey (fork "⌥Space launcher"): `globalShortcut` refuses every accelerator except the test-only
  *   one in `OPENBOT_TEST_LAUNCHER_HOTKEY`, so a test copy never takes ⌥Space from the user's apps.
+ * - Hidden and covered windows' renderers keep normal priority (`--disable-renderer-backgrounding`,
+ *   `--disable-backgrounding-occluded-windows`), unless `OPENBOT_TEST_RENDERER_BACKGROUNDING=1`: then Chromium
+ *   lowers them as in the real app, so a test sees what a hidden window (such as the diagram window, fork #174)
+ *   does on a busy Mac.
  */
 import { app, BrowserWindow, globalShortcut, Notification } from "electron";
 
@@ -50,8 +54,10 @@ function hideWindow(window: BrowserWindow): void {
 export function installTestInvisibility(): void {
   if (!testInvisible()) return;
   app.commandLine.appendSwitch("mute-audio");
-  app.commandLine.appendSwitch("disable-renderer-backgrounding");
-  app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+  if (process.env.OPENBOT_TEST_RENDERER_BACKGROUNDING !== "1") {
+    app.commandLine.appendSwitch("disable-renderer-backgrounding");
+    app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+  }
   app.commandLine.appendSwitch("disable-background-timer-throttling");
   if (process.platform === "darwin") {
     const setActivationPolicy = app.setActivationPolicy.bind(app);

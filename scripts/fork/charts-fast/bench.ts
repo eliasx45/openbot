@@ -25,7 +25,7 @@ import { ensureBenchAuthApi, signInBenchAccount } from "../../dev-automation/ben
 import { verifyBrowserOwnership } from "../../dev-automation/cdp-client";
 import { InspectorClient } from "../../dev-automation/inspector-client";
 import { withoutElectronRuntimeFlags } from "../../electron-spawn-env";
-import { CHART_KINDS, chartMessage, chartSource, Random } from "./fixtures";
+import { CAMERA_DIAGRAM, CHART_KINDS, chartMessage, chartSource, Random } from "./fixtures";
 
 interface ProbeState {
   longtasks: [number, number][];
@@ -109,6 +109,9 @@ const CHARTS_AGENT = { id: "charts-fast-charts", name: "Charts" } as const;
 const NOTES_AGENT = { id: "charts-fast-notes", name: "Notes" } as const;
 const AGENT_MODEL = { provider: "codex", model: "gpt-5.5", reasoningEffort: "low" } as const;
 const READY_TIMEOUT_MS = 120_000;
+const CAMERA_HEADING = "D. 3-Minute Engineering Mini-Lesson";
+// Fork #174: keep Chromium's renderer priority as in the real app (a hidden window's renderer is lowered).
+const PRODUCTION_PRIORITY = process.env.OPENBOT_CHARTS_FAST_PRODUCTION_PRIORITY === "1";
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -170,6 +173,27 @@ function chartsMessages(): ConversationMessage[] {
       author: "assistant",
       itemType: "agentMessage",
       text: chartMessage(random, kind, index),
+      createdAt: at(),
+      status: "completed",
+    });
+  }
+  if (process.argv.includes("--with-camera")) {
+    messages.push({
+      id: "charts-camera",
+      turnId: "charts-camera-turn",
+      author: "assistant",
+      itemType: "agentMessage",
+      text: [
+        `### ${CAMERA_HEADING}: "Fix the Camera Before Tuning the Prompt"`,
+        "",
+        "When a vision critic misses subtle polish, fix what it sees first:",
+        "",
+        "```mermaid",
+        CAMERA_DIAGRAM.trimEnd(),
+        "```",
+        "",
+        "Why those optical fixes unlocked two more catches.",
+      ].join("\n"),
       createdAt: at(),
       status: "completed",
     });
@@ -347,12 +371,25 @@ async function waitFor<T>(what: string, timeoutMs: number, probe: () => Promise<
   }
 }
 
-async function launch(appRoot: string, authApiUrl: string, logName: string): Promise<App> {
+interface AppProcess {
+  child: ChildProcess;
+  pid: number;
+  inspector: InspectorClient;
+  stop: (browser?: Browser) => Promise<void>;
+}
+
+// `cdpPort` null: no remote debugging at all. A CDP client (Playwright) attached to the app keeps every page,
+// even a hidden one, at normal process priority, so a test that needs the real priority runs without one.
+async function startApp(
+  appRoot: string,
+  authApiUrl: string,
+  logName: string,
+  cdpPort: number | null,
+): Promise<AppProcess> {
   forbidden(USER_DATA);
   const electron = createRequire(join(appRoot, "package.json"))("electron");
   if (!isString(electron)) throw new Error("No Electron binary.");
   if (!existsSync(join(appRoot, "out", "main", "index.js"))) throw new Error(`No built app in ${appRoot}/out.`);
-  const cdpPort = await freePort();
   const inspectPort = await freePort();
   directory(LOGS);
   const log = openSync(join(LOGS, logName), "a", 0o600);
@@ -367,8 +404,7 @@ async function launch(appRoot: string, authApiUrl: string, logName: string): Pro
       `--inspect-brk=127.0.0.1:${inspectPort}`,
       `--user-data-dir=${USER_DATA}`,
       "--use-mock-keychain",
-      "--disable-backgrounding-occluded-windows",
-      "--disable-renderer-backgrounding",
+      ...(PRODUCTION_PRIORITY ? [] : ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"]),
       "--disable-background-timer-throttling",
       appRoot,
     ],
@@ -384,7 +420,7 @@ async function launch(appRoot: string, authApiUrl: string, logName: string): Pro
         OPENBOT_DEV_REGISTRY_DIR: REGISTRY,
         OPENBOT_APP_VARIANT: "preview",
         OPENBOT_DEV_PROFILE: "app",
-        OPENBOT_DEV_REMOTE_DEBUGGING_PORT: String(cdpPort),
+        ...(cdpPort === null ? {} : { OPENBOT_DEV_REMOTE_DEBUGGING_PORT: String(cdpPort) }),
         OPENBOT_AUTH_API_URL: authApiUrl,
         OPENBOT_CLAUDE_PATH: "/usr/bin/false",
         OPENBOT_FORK_RESTART_RESUME: "0",
@@ -393,15 +429,15 @@ async function launch(appRoot: string, authApiUrl: string, logName: string): Pro
         OPENBOT_FORK_TEAM_GUARDS: "0",
         OPENBOT_FORK_SKIP_TOUCH_ID: "1",
         OPENBOT_TEST_INVISIBLE: "1",
+        ...(PRODUCTION_PRIORITY ? { OPENBOT_TEST_RENDERER_BACKGROUNDING: "1" } : {}),
       },
     },
   );
   closeSync(log);
   const pid = child.pid;
   if (pid === undefined) throw new Error("Electron did not start.");
-  let browser: Browser | undefined;
   let inspector: InspectorClient | undefined;
-  const stop = async () => {
+  const stop = async (browser?: Browser) => {
     inspector?.close();
     await browser?.close().catch(() => undefined);
     if (child.exitCode === null && child.signalCode === null) {
@@ -422,6 +458,19 @@ async function launch(appRoot: string, authApiUrl: string, logName: string): Pro
   };
   try {
     inspector = await startHidden(inspectPort);
+    return { child, pid, inspector, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+async function launch(appRoot: string, authApiUrl: string, logName: string): Promise<App> {
+  const cdpPort = await freePort();
+  const { child, pid, inspector, stop: stopApp } = await startApp(appRoot, authApiUrl, logName, cdpPort);
+  let browser: Browser | undefined;
+  const stop = () => stopApp(browser);
+  try {
     await waitFor("the CDP port", READY_TIMEOUT_MS, async () => {
       const response = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
       const targets = response.ok ? await response.json() : null;
@@ -440,7 +489,7 @@ async function launch(appRoot: string, authApiUrl: string, logName: string): Pro
       }
       return null;
     });
-    const windows = await inspector?.evaluate(
+    const windows = await inspector.evaluate(
       'require("electron").BrowserWindow.getAllWindows().map((window) => [window.getOpacity(), window.isFocusable(), window.webContents.getURL().slice(0, 60)])',
     );
     logger.info(`test windows (opacity, focusable, url): ${JSON.stringify(windows)}`);
@@ -1034,6 +1083,229 @@ async function probe(appRoot: string, outDirectory: string): Promise<void> {
   }
 }
 
+const CAMERA_STATE = `(() => {
+  const heading = [...document.querySelectorAll("h1, h2, h3, h4")].find((node) =>
+    (node.textContent ?? "").startsWith(${JSON.stringify(CAMERA_HEADING)}),
+  );
+  let holder = heading?.parentElement ?? null;
+  while (holder && !holder.querySelector(".message-preview")) holder = holder.parentElement;
+  const card = holder?.querySelector(".message-preview");
+  if (!card) return { state: "absent", controls: [] };
+  const image = card.querySelector("img.message-preview-diagram");
+  const failure = card.querySelector(".message-preview-failure, .message-preview-diagram-failure");
+  const status = card.querySelector(".message-preview-status");
+  const controls = [...card.querySelectorAll("button, [role=tab]")]
+    .map((node) => (node.textContent ?? "").trim())
+    .filter(Boolean);
+  const state = image && image.complete && image.naturalWidth > 0
+    ? "drawn"
+    : failure
+      ? "failed: " + (failure.textContent ?? "").trim().slice(0, 60)
+      : status
+        ? "status: " + (status.textContent ?? "").trim().slice(0, 60)
+        : "other";
+  return { state, controls };
+})()`;
+
+interface CameraState {
+  state: string;
+  controls: string[];
+}
+
+interface DiagramPhase {
+  diagramWindowsBefore: number;
+  loadAverage: string;
+  drawnMs: number | null;
+  timeline: (CameraState & { ms: number; priority: string | null })[];
+  metrics: Awaited<ReturnType<InspectorClient["evaluate"]>>;
+  video: string;
+}
+
+interface DiagramPhases {
+  cold?: DiagramPhase;
+  idle?: DiagramPhase;
+  idlePriorities?: { ms: number; priority: string | null }[];
+  timeoutCard?: { failed: CameraState; retryClicked: boolean; retryMs: number; after: CameraState };
+}
+
+function cameraState(value: unknown): CameraState {
+  if (!isDynamicRecord(value) || !isString(value.state)) return { state: "error", controls: [] };
+  const controls = Array.isArray(value.controls) ? value.controls.filter(isString) : [];
+  return { state: value.state, controls };
+}
+
+const APP_WINDOW = `require("electron").BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith("openbot-app://app/index.html") && !window.webContents.getURL().includes("surface="))`;
+const DIAGRAM_WINDOWS = `require("electron").BrowserWindow.getAllWindows().filter((window) => window.webContents.getURL().includes("mermaid-render"))`;
+
+async function diagramWindowPriority(inspector: InspectorClient): Promise<string | null> {
+  const pid = await inspector
+    .evaluate(`${DIAGRAM_WINDOWS}.map((window) => window.webContents.getOSProcessId())[0]`)
+    .catch(() => null);
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    return execFileSync("ps", ["-o", "pri=", "-p", String(pid)])
+      .toString()
+      .trim();
+  } catch {
+    return null;
+  }
+}
+
+// Fork #174: time the camera flowchart in the chart chat (51 diagrams, it is the last one, in view), twice:
+// "cold" with a new diagram window, then "idle" through the same window after it sat unused for --idle ms
+// (default 30 s), as when Elias scrolls to a diagram minutes after the last one. No CDP client: Playwright
+// attached to the app would keep the hidden diagram window at normal priority and hide the bug. The page is
+// driven and captured from the main process (executeJavaScript, capturePage).
+async function diagram(label: string, appRoot: string, outDirectory: string): Promise<void> {
+  restore();
+  const auth = await startAuth();
+  const app = await startApp(appRoot, auth.url, `diagram-${label}.log`, null);
+  const inspector = app.inspector;
+  mkdirSync(outDirectory, { recursive: true });
+  const limitMs = Number(argument("limit") ?? 90_000);
+  const idleMs = Number(argument("idle") ?? 30_000);
+  const phases: DiagramPhases = {};
+  const inPage = (expression: string) =>
+    inspector.evaluate(`${APP_WINDOW}?.webContents.executeJavaScript(${JSON.stringify(expression)})`);
+  const capture = (path: string) =>
+    inspector.evaluate(
+      `(() => { const fs = require("fs"); return ${APP_WINDOW}?.webContents.capturePage().then((image) => { fs.writeFileSync(${JSON.stringify(path)}, image.toPNG()); return true; }); })()`,
+    );
+  const openChat = (name: string) =>
+    inPage(
+      `(() => { const item = [...document.querySelectorAll(".sidebar-agent-item")].find((node) => (node.textContent ?? "").includes(${JSON.stringify(name)})); const button = item?.querySelector("button"); button?.click(); return Boolean(button); })()`,
+    );
+  const ready = async () => {
+    await waitFor("the app window", READY_TIMEOUT_MS, async () =>
+      (await inPage('typeof window.openbot === "object" && Boolean(document.querySelector(".sidebar-agent-item"))')) ===
+      true
+        ? true
+        : null,
+    );
+    await inPage(
+      `(() => { const done = [...document.querySelectorAll('[role="dialog"] button')].find((node) => (node.textContent ?? "").trim() === ${JSON.stringify(english("update.whatsNew.done"))}); done?.click(); return true; })()`,
+    );
+  };
+  const freshChartChat = async () => {
+    if ((await openChat(NOTES_AGENT.name)) !== true) throw new Error("No Notes chat in the sidebar.");
+    await waitFor("the Notes chat", 30_000, async () =>
+      (await inPage(CAMERA_STATE).then(cameraState)).state === "absent" ? true : null,
+    );
+    await wait(1_500);
+    await inspector.evaluate(`${APP_WINDOW}?.webContents.reload()`);
+    await wait(1_000);
+    await ready();
+    await wait(5_000);
+    await inPage(MONITOR);
+  };
+  const measure = async (phase: "cold" | "idle") => {
+    const frames = directory(join(ROOT, "frames", `${label}-${phase}`));
+    // Frames from the main process, 5 a second, while the chat opens and the diagram draws.
+    await inspector.evaluate(
+      `(() => { const fs = require("fs"); const target = ${APP_WINDOW}; let index = 0; globalThis.__diagramFrames = setInterval(() => { target?.webContents.capturePage().then((image) => fs.writeFileSync(${JSON.stringify(frames)} + "/" + String(index++).padStart(5, "0") + ".jpg", image.toJPEG(70))).catch(() => undefined); }, 200); return true; })()`,
+    );
+    await inPage(TAKE);
+    const windowsBefore = Number(await inspector.evaluate(`${DIAGRAM_WINDOWS}.length`));
+    const initial = cameraState(await inPage(CAMERA_STATE));
+    if (initial.state !== "absent") throw new Error(`The chart chat is already open (${initial.state}).`);
+    const opened = Date.now();
+    await openChat(CHARTS_AGENT.name);
+    const timeline: (CameraState & { ms: number; priority: string | null })[] = [];
+    let last = "";
+    let shot = 0;
+    while (Date.now() - opened < limitMs) {
+      const current = cameraState(await inPage(CAMERA_STATE).catch(() => null));
+      const key = `${current.state}|${current.controls.join(",")}`;
+      if (key !== last) {
+        last = key;
+        timeline.push({ ms: Date.now() - opened, priority: await diagramWindowPriority(inspector), ...current });
+        logger.info(`${label} ${phase} +${Date.now() - opened} ms: ${current.state} [${current.controls.join(", ")}]`);
+        if (current.state !== "absent") {
+          shot += 1;
+          await capture(join(outDirectory, `${label}-${phase}-${shot}-${current.state.split(":")[0]}.png`));
+        }
+      }
+      if (current.state === "drawn") break;
+      await wait(100);
+    }
+    await wait(1_000);
+    const metrics = await inPage(TAKE);
+    await inspector.evaluate("clearInterval(globalThis.__diagramFrames)");
+    await wait(500);
+    const video = join(outDirectory, `${label}-${phase}.mp4`);
+    try {
+      execFileSync("ffmpeg", [
+        ...["-y", "-loglevel", "error", "-framerate", "5", "-pattern_type", "glob", "-i", join(frames, "*.jpg")],
+        ...["-vf", "scale=trunc(iw/4)*2:trunc(ih/4)*2", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "26", video],
+      ]);
+    } catch (error) {
+      logger.warn(`no video for ${phase}: ${String(error)}`);
+    }
+    rmSync(frames, { recursive: true, force: true });
+    const drawnMs = timeline.find((entry) => entry.state === "drawn")?.ms ?? null;
+    phases[phase] = {
+      diagramWindowsBefore: windowsBefore,
+      loadAverage: execFileSync("sysctl", ["-n", "vm.loadavg"]).toString().trim(),
+      drawnMs,
+      timeline,
+      metrics,
+      video,
+    };
+    logger.info(`${label} ${phase}: ${JSON.stringify({ drawnMs, metrics })}`);
+  };
+  try {
+    await ready();
+    await wait(5_000);
+    // Start from a chat without diagrams and with no diagram window.
+    await openChat(NOTES_AGENT.name);
+    await wait(1_500);
+    await inspector.evaluate(`${DIAGRAM_WINDOWS}.forEach((window) => window.destroy())`);
+    await freshChartChat();
+    await measure("cold");
+    const priorities: { ms: number; priority: string | null }[] = [];
+    const idleStart = Date.now();
+    while (Date.now() - idleStart < idleMs) {
+      priorities.push({ ms: Date.now() - idleStart, priority: await diagramWindowPriority(inspector) });
+      await wait(Math.min(5_000, idleMs));
+    }
+    phases.idlePriorities = priorities;
+    logger.info(`${label} diagram window priority while idle: ${JSON.stringify(priorities)}`);
+    await freshChartChat();
+    await measure("idle");
+    if (process.argv.includes("--show-timeout")) {
+      // The camera diagram as "hung" (as one timeout left it before #174): how its card looks, then Retry.
+      await inPage(
+        `(() => { let hash = 0x811c9dc5; const source = ${JSON.stringify(CAMERA_DIAGRAM.trimEnd())}; for (let index = 0; index < source.length; index += 1) { hash ^= source.charCodeAt(index); hash = Math.imul(hash, 0x01000193); } const key = JSON.stringify([(hash >>> 0).toString(36) + "." + source.length.toString(36)]); localStorage.setItem("openbot.mermaidHung.v1", key); localStorage.setItem("openbot.mermaidHung.v2", key); return key; })()`,
+      );
+      await freshChartChat();
+      await openChat(CHARTS_AGENT.name);
+      await wait(3_000);
+      const failed = cameraState(await inPage(CAMERA_STATE));
+      logger.info(`${label} timed-out card: ${failed.state} [${failed.controls.join(", ")}]`);
+      await capture(join(outDirectory, `${label}-timeout-card.png`));
+      const retried = await inPage(
+        `(() => { const heading = [...document.querySelectorAll("h1, h2, h3, h4")].find((node) => (node.textContent ?? "").startsWith(${JSON.stringify(CAMERA_HEADING)})); let holder = heading?.parentElement ?? null; while (holder && !holder.querySelector(".message-preview")) holder = holder.parentElement; const retry = [...(holder?.querySelectorAll(".message-preview button") ?? [])].find((node) => (node.textContent ?? "").trim() === "Retry"); retry?.click(); return Boolean(retry); })()`,
+      );
+      const retryStart = Date.now();
+      await waitFor("the retried diagram", 60_000, async () =>
+        cameraState(await inPage(CAMERA_STATE)).state === "drawn" ? true : null,
+      ).catch(() => undefined);
+      const after = cameraState(await inPage(CAMERA_STATE));
+      logger.info(
+        `${label} after Retry (${retried === true ? "clicked" : "no Retry"}, ${Date.now() - retryStart} ms): ${after.state}`,
+      );
+      await capture(join(outDirectory, `${label}-timeout-card-after-retry.png`));
+      phases.timeoutCard = { failed, retryClicked: retried === true, retryMs: Date.now() - retryStart, after };
+    }
+    const report = { label, appRoot, productionPriority: PRODUCTION_PRIORITY, idleMs, phases };
+    writeFileSync(join(outDirectory, `${label}.json`), `${JSON.stringify(report, null, 2)}\n`);
+  } finally {
+    await inspector.evaluate("clearInterval(globalThis.__diagramFrames)").catch(() => undefined);
+    await app.stop();
+    await auth.stop();
+  }
+}
+
 async function isolation(appRoot: string): Promise<void> {
   restore();
   const auth = await startAuth();
@@ -1148,6 +1420,13 @@ if (command === "seed") {
     resolve(argument("app") ?? PROJECT_ROOT),
     resolve(argument("out") ?? join(homedir(), "OpenBot", "Shared", "gotham", "perf", "charts-fast", label)),
   );
+} else if (command === "diagram") {
+  const label = argument("label") ?? "diagram";
+  await diagram(
+    label,
+    resolve(argument("app") ?? PROJECT_ROOT),
+    resolve(argument("out") ?? join(homedir(), "OpenBot", "Shared", "gotham", "perf", "mermaid-timeout", label)),
+  );
 } else if (command === "isolation") {
   await isolation(resolve(argument("app") ?? PROJECT_ROOT));
 } else if (command === "probe") {
@@ -1157,7 +1436,7 @@ if (command === "seed") {
   );
 } else {
   process.stderr.write(
-    "Usage: bun scripts/fork/charts-fast/bench.ts seed | run --label=<name> [--app=<root>] [--out=<dir>]\n",
+    "Usage: bun scripts/fork/charts-fast/bench.ts seed [--with-camera] | run --label=<name> [--app=<root>] [--out=<dir>] | diagram --label=<name> [--app=<root>] [--out=<dir>] [--limit=<ms>]\n",
   );
   process.exitCode = 1;
 }

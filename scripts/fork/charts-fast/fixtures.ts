@@ -193,3 +193,13 @@ export function chartMessage(random: Random, kind: ChartKind, index: number): st
     `Next, I check the ${random.pick(NOUNS)} and tell you what changed.`,
   ].join("\n");
 }
+
+/** Fork #174 (mermaid-timeout): the small flowchart from a live chat that showed "takes too long to draw". */
+export const CAMERA_DIAGRAM = [
+  "flowchart LR",
+  '  A["Raw 1080p REF vs Clone"] --> B["Bad Contact Sheet (v1)\\n• 6 rows stacked -> 3026px tall\\n• Model downscales -> 0.95x blur\\n• Dark bevel invisible at 1x\\n• Crop slices corner off"]',
+  '  B --> C["Blind Flash Critic\\n4.0 / 7 (misses 2/3 bevels)"]',
+  '  A --> D["Optical Sheet (v2)\\n• Separate <=1600px sheets (>=2x zoom)\\n• Full connected-shape padding\\n• Gamma-0.42 dark-surface lift\\n• Mask out swapped portrait zones"]',
+  '  D --> E["Same Blind Flash Critic\\n6.0 / 7 (3/3 Bevel Alpha, 91.7% prec)"]',
+  "",
+].join("\n");

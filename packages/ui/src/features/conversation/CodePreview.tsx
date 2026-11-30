@@ -82,7 +82,18 @@ export function CodePreview(props: {
     const failure = diagramFailure();
     return failure?.status === "invalid" ? failure.message : "";
   };
-  const previewable = () => !props.streaming && !diagramFailure();
+  // Fork #174: a diagram that timed out or found no drawing window keeps Preview, Code and Expand; its preview
+  // says why with Retry. Only a diagram that can't draw at all (invalid, too large) falls back to its code.
+  const retryableFailure = () => {
+    const failure = diagramFailure();
+    return failure?.status === "timeout" || failure?.status === "unavailable" ? failure : undefined;
+  };
+  const retryableFailureLabel = () => {
+    const failure = retryableFailure();
+    if (!failure) return undefined;
+    return failure.status === "timeout" ? t("chat.preview.diagramTooSlow") : t("chat.preview.diagramUnavailable");
+  };
+  const previewable = () => !props.streaming && (!diagramFailure() || retryableFailure() !== undefined);
   // Fork #145: Copy on a drawn diagram also carries the drawing, as the chat shows it (see
   // mermaid-clipboard.ts); a diagram that doesn't draw copies its source only.
   const copyDiagramHtml = async (): Promise<string | undefined> => {
@@ -114,8 +125,14 @@ export function CodePreview(props: {
           <DiagramCanvas url={diagram().url} width={diagram().width} height={diagram().height} title={title()} />
         )}
       </Match>
-      <Match when={!fill}>
-        <MermaidImage preview={mermaid} title={title()} drawingLabel={t("chat.preview.drawing")} />
+      <Match when={props.kind === "mermaid"}>
+        <MermaidImage
+          preview={mermaid}
+          title={title()}
+          drawingLabel={t("chat.preview.drawing")}
+          failureLabel={retryableFailureLabel()}
+          retryLabel={t("common.retry")}
+        />
       </Match>
     </Switch>
   );
@@ -216,7 +233,7 @@ export function CodePreview(props: {
         body={previewable() ? previewViews : diagramFailure() ? failedDiagram : undefined}
         copyHtml={props.kind === "mermaid" ? copyDiagramHtml : undefined}
       />
-      <Show when={expanded() && previewable() && (props.kind === "html" || mermaid.shown())}>
+      <Show when={expanded() && previewable()}>
         <PreviewDialog
           title={title()}
           kind={props.kind}
@@ -233,7 +250,13 @@ export function CodePreview(props: {
   );
 }
 
-function MermaidImage(props: { preview: MermaidPreview; title: string; drawingLabel: string }) {
+function MermaidImage(props: {
+  preview: MermaidPreview;
+  title: string;
+  drawingLabel: string;
+  failureLabel?: string | undefined;
+  retryLabel: string;
+}) {
   const placeholderStyle = (): JSX.CSSProperties => {
     const size = props.preview.reservedSize();
     return size
@@ -249,9 +272,23 @@ function MermaidImage(props: { preview: MermaidPreview; title: string; drawingLa
           style={placeholderStyle()}
           data-reserved-size={props.preview.reservedSize() ? "" : undefined}
         >
-          <p class="message-preview-status" role="status">
-            {props.drawingLabel}
-          </p>
+          <Show
+            when={props.failureLabel}
+            fallback={
+              <p class="message-preview-status" role="status">
+                {props.drawingLabel}
+              </p>
+            }
+          >
+            {(label) => (
+              <div class="message-preview-status message-preview-diagram-failure" role="status">
+                <span>{label()}</span>
+                <Button type="button" variant="ghost" size="xs" onClick={props.preview.retry}>
+                  {props.retryLabel}
+                </Button>
+              </div>
+            )}
+          </Show>
         </div>
       }
     >

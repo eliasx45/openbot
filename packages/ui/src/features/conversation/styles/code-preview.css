@@ -102,6 +102,15 @@
   font-size: var(--openbot-text-sm);
 }
 
+/* Fork (docs/fork/FEATURES.md, fork 174): a diagram that timed out says so in its preview, with Retry, in the box it would fill. */
+.message-preview-diagram-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--openbot-space-2);
+}
+
 .message-preview-failure {
   display: flex;
   flex-wrap: wrap;

@@ -59,7 +59,9 @@ const LOCAL_TIMEOUT_MS = 8_000;
 const SIZE_MEMORY_LIMIT = 2_000;
 const SIZE_STORAGE_KEY = "openbot.mermaidSizes.v1";
 const DRAWING_STORAGE_KEY = "openbot.mermaidDrawing.v1";
-const HUNG_STORAGE_KEY = "openbot.mermaidHung.v1";
+// Fork #174: v1 also holds diagrams that only timed out because the diagram window ran at background priority.
+const HUNG_STORAGE_KEY = "openbot.mermaidHung.v2";
+const OLD_HUNG_STORAGE_KEYS = ["openbot.mermaidHung.v1"];
 const HUNG_LIMIT = 50;
 const FALLBACK_SIZE: MermaidSvgSize = { width: 600, height: 400 };
 
@@ -281,7 +283,9 @@ async function pump(): Promise<void> {
 async function draw(source: string, scheme: DocumentColorScheme): Promise<MermaidRenderResult> {
   if (hungSources().includes(sourceHash(source))) return { status: "timeout" };
   if (host) {
-    const result = await host({ source, scheme }).catch(() => undefined);
+    let result = await host({ source, scheme }).catch(() => undefined);
+    // Fork #174: one timeout can be a busy Mac; the host starts a fresh diagram window, so try once more.
+    if (result?.status === "timeout") result = await host({ source, scheme }).catch(() => undefined);
     if (result?.status === "timeout") rememberHung(sourceHash(source));
     if (result && result.status !== "unavailable") return result;
   }
@@ -331,6 +335,9 @@ function forgetHung(source: string): void {
 
 function rememberUnfinishedDraw(): void {
   const store = storage();
+  try {
+    for (const key of OLD_HUNG_STORAGE_KEYS) store?.removeItem(key);
+  } catch {}
   const unfinished = store?.getItem(DRAWING_STORAGE_KEY);
   if (!store || !unfinished) return;
   store.removeItem(DRAWING_STORAGE_KEY);
