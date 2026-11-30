@@ -426,7 +426,7 @@ export function formatTaskWaitNotice(kind: TaskWaitNoticeKind, detail: string): 
   return `[task-waiting:${kind}]\n${detail}`;
 }
 
-export function parseTaskWaitNotice(text: string): { kind: TaskWaitNoticeKind; detail: string } | null {
+function parseTaskWaitNotice(text: string): { kind: TaskWaitNoticeKind; detail: string } | null {
   const match = TASK_WAIT_NOTICE_PATTERN.exec(text);
   if (!match) return null;
   const kind = match[1];
