@@ -12,6 +12,14 @@ import { createSidebarLayoutActions } from "./stores/layout-actions";
 import { createSidebarPendingStore } from "./stores/pending-store";
 import { createSidebarTabStore } from "./stores/tab-store";
 
+/**
+ * Fork (docs/fork/FEATURES.md, "Sidebar updates cost near zero while bots stream"): set on the agent list
+ * while it scrolls and for a moment after. Rows passing under a still pointer then start no hover work:
+ * no hover face (each one remounted its avatar twice), no chat prefetch.
+ */
+export const SIDEBAR_SCROLLING_ATTRIBUTE = "data-sidebar-scrolling";
+const SIDEBAR_SCROLL_REST_MS = 150;
+
 export function createSidebarScope(props: SidebarProps) {
   const layoutMutable = () => props.layoutMutable !== false;
   const scrollFades = createScrollFades({ stuck: ".sidebar-folder > header" });
@@ -99,6 +107,17 @@ export function createSidebarScope(props: SidebarProps) {
     startCreateSectionEditor(agentId, parentId);
   };
   let agentList: HTMLElement | undefined;
+  let scrollRest: number | undefined;
+  const endListScroll = () => {
+    scrollRest = undefined;
+    agentList?.removeAttribute(SIDEBAR_SCROLLING_ATTRIBUTE);
+  };
+  const noteListScroll = () => {
+    scrollFades.measure();
+    if (scrollRest === undefined) agentList?.setAttribute(SIDEBAR_SCROLLING_ATTRIBUTE, "");
+    else window.clearTimeout(scrollRest);
+    scrollRest = window.setTimeout(endListScroll, SIDEBAR_SCROLL_REST_MS);
+  };
   const rowMotion = createSidebarRowMotion();
   const foldersSupported = () => props.foldersSupported === true && layoutMutable();
   const dragFolders = () =>
@@ -203,6 +222,7 @@ export function createSidebarScope(props: SidebarProps) {
     stopSidebarDragging();
     rowMotion.detach();
     scrollFades.stop();
+    if (scrollRest !== undefined) window.clearTimeout(scrollRest);
   });
 
   createEffect(
@@ -266,6 +286,7 @@ export function createSidebarScope(props: SidebarProps) {
     movePinnedItem,
     moveFolderTo,
     moveSection,
+    noteListScroll,
     openDelete,
     orderedPeople,
     pending,

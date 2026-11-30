@@ -173,3 +173,36 @@ describe("sidebar rows that leave the Unread group", () => {
     motion.detach();
   });
 });
+
+// Fork (docs/fork/FEATURES.md, "Sidebar updates cost near zero while bots stream"): every transition that
+// ended in the list (a row's hover fill, a badge color) measured all rows, a forced layout per hovered row.
+describe("sidebar row positions after a transition", () => {
+  function transitionEnd(list: HTMLElement, propertyName: string) {
+    let reads = 0;
+    for (const element of list.querySelectorAll<HTMLElement>("[data-sidebar-motion-id]")) {
+      const rect = element.getBoundingClientRect;
+      element.getBoundingClientRect = () => {
+        reads += 1;
+        return rect.call(element);
+      };
+    }
+    const event = new Event("transitionend", { bubbles: true });
+    Object.defineProperty(event, "propertyName", { value: propertyName });
+    list.querySelector("[data-sidebar-motion-id]")?.dispatchEvent(event);
+    return reads;
+  }
+
+  it("are measured again only after a transition that can move a row", () => {
+    const list = document.createElement("nav");
+    list.getBoundingClientRect = () => new DOMRect(0, 0, 100, 600);
+    list.append(row("notes", { dragTarget: true }), row("charts", { dragTarget: true }));
+    document.body.append(list);
+    layOut(list);
+    const motion = createSidebarRowMotion();
+    motion.attach(list);
+    expect(transitionEnd(list, "background-color")).toBe(0);
+    expect(transitionEnd(list, "opacity")).toBe(0);
+    expect(transitionEnd(list, "grid-template-rows")).toBe(2);
+    motion.detach();
+  });
+});

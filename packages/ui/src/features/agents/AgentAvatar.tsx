@@ -77,6 +77,8 @@ function frozenPose(state: PlushState): number {
 const STATIC_MOTIONS: ReadonlySet<AvatarMotion> = new Set(["hover", "idle"]);
 
 const HOVER_GROUP = "[data-avatar-hover], button, a, [role='button'], [role='link'], [role='menuitem']";
+/** Fork (perf-sidebar): a list that marks itself while it scrolls (`SIDEBAR_SCROLLING_ATTRIBUTE`). */
+const SCROLLING_LIST = "[data-sidebar-scrolling]";
 
 interface AgentAvatarProps {
   agent?: Pick<AgentProfile, "avatarSeed" | "avatarHue" | "avatarColor" | "avatarUrl"> | undefined;
@@ -284,6 +286,10 @@ function GeneratedAvatar(props: {
     const group = element?.closest<HTMLElement>(`${HOVER_GROUP}, [tabindex]`);
     const interactionTarget = group?.matches(HOVER_GROUP) ? group : element;
     const startInteraction = () => {
+      // Fork (docs/fork/FEATURES.md, "Sidebar updates cost near zero while bots stream"): rows that pass
+      // under a still pointer while their list scrolls show no hover face; each one swapped its frozen
+      // face for a live one and back, two avatar mounts per row per scroll frame.
+      if (interactionTarget?.closest(SCROLLING_LIST)) return;
       if (!interacting()) setHoverFace((previous) => randomHoverFace(previous, restingExpression()));
       setInteracting(true);
     };

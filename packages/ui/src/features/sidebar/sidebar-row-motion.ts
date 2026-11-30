@@ -52,6 +52,20 @@ export const SIDEBAR_ROW_SLIDE_MS = 200;
 /** The longest a drop holds the rows before it settles on whatever order the list has then. */
 export const SIDEBAR_DROP_HOLD_MS = 900;
 const SLIDE_EASING = "cubic-bezier(0.2, 0, 0, 1)";
+/** Transitions that change how a row looks but never where any row is. */
+const PAINT_ONLY_TRANSITIONS: ReadonlySet<string> = new Set([
+  "color",
+  "background-color",
+  "border-color",
+  "outline-color",
+  "text-decoration-color",
+  "fill",
+  "stroke",
+  "box-shadow",
+  "opacity",
+  "filter",
+  "visibility",
+]);
 
 /**
  * The vertical distance each element must be drawn back by so that it shows where it was. Elements
@@ -266,6 +280,15 @@ export function createSidebarRowMotion() {
     tops = now;
   }
 
+  /**
+   * Fork (docs/fork/FEATURES.md, "Sidebar updates cost near zero while bots stream"): only a transition
+   * that can move rows asks for a new measurement. A row's hover fill, a badge's color or a fade ending
+   * measured every row of the list, a forced layout per hovered row and per scroll frame.
+   */
+  function onTransitionEnd(event: TransitionEvent): void {
+    if (!PAINT_ONLY_TRANSITIONS.has(event.propertyName)) remember();
+  }
+
   /** Measures again after something that moves rows without adding or removing one (a folder opening). */
   function remember(): void {
     if (!list || settle || animations.size > 0) return;
@@ -280,7 +303,7 @@ export function createSidebarRowMotion() {
     observer = new MutationObserver(onMutations);
     observe(false);
     tops = measure();
-    element.addEventListener("transitionend", remember);
+    element.addEventListener("transitionend", onTransitionEnd);
     element.addEventListener("pointerdown", remember, true);
     element.addEventListener("contextmenu", remember, true);
     return detach;
@@ -296,7 +319,7 @@ export function createSidebarRowMotion() {
     settleEndTimer = null;
     for (const row of [...animations.keys()]) stopAnimation(row);
     if (list) {
-      list.removeEventListener("transitionend", remember);
+      list.removeEventListener("transitionend", onTransitionEnd);
       list.removeEventListener("pointerdown", remember, true);
       list.removeEventListener("contextmenu", remember, true);
       list.removeAttribute("data-sidebar-settling");

@@ -10,7 +10,7 @@ import { SidebarAgentIndicator, SidebarWaitChip, SidebarWaitTooltip } from "./Si
 import { SidebarAgentThreads } from "./SidebarAgentThreads";
 import { SidebarNameTooltip } from "./SidebarNameTooltip";
 import { sidebarAgentStateLabel, sidebarMessageTime, sidebarUsageResetTime } from "./sidebar-filtering";
-import { useSidebarScope } from "./sidebar-scope";
+import { SIDEBAR_SCROLLING_ATTRIBUTE, useSidebarScope } from "./sidebar-scope";
 
 export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boolean; userHidden?: boolean }) {
   const {
@@ -100,8 +100,9 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
         onPointerDown={(event: PointerEvent) => {
           if (event.button === 0) prefetchRow();
         }}
-        onPointerEnter={() => {
+        onPointerEnter={(event: PointerEvent & { currentTarget: HTMLElement }) => {
           if (props.activeAgentId === rowProps.agent.id || !props.onPrefetchAgent) return;
+          if (event.currentTarget.closest(`[${SIDEBAR_SCROLLING_ATTRIBUTE}]`)) return;
           cancelHoverPrefetch();
           hoverPrefetchTimer = window.setTimeout(prefetchRow, 60);
         }}

@@ -20,6 +20,7 @@ export function SidebarNav() {
     handleListDragLeave,
     layoutMutable,
     listFiltered,
+    noteListScroll,
     pending,
     props,
     reorderAnnouncement,
@@ -50,7 +51,7 @@ export function SidebarNav() {
       onDragOver={updateSidebarNativeDrag}
       onDragLeave={handleListDragLeave}
       onDrop={dropSidebarNativeDrag}
-      onScroll={scrollFades.measure}
+      onScroll={noteListScroll}
     >
       <div ref={scrollFades.watch} class="agent-list-content">
         <Show when={listFiltered() && noChatShows() && (props.showPeople === false || shownPeople().length === 0)}>

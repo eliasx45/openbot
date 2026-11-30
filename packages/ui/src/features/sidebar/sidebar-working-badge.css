@@ -29,47 +29,24 @@
   background-image: url("../../assets/plush/ball-pink.webp");
 }
 
+/* Fork (docs/fork/FEATURES.md, "Sidebar updates cost near zero while bots stream"): the three balls hop
+ * in one looping image (scripts/fork/working-dots.py renders it from the old `agent-row-ball-hop`
+ * keyframes, delays and origin). The compositor plays an animated image; the CSS animation was restyled,
+ * re-layerized and re-intersected on every main-thread frame, a fifth of the main thread with 8 bots
+ * working. The balls stay as the still picture under reduced motion and off screen. */
+.agent-row-agent-status-working .agent-row-thinking-dots {
+  position: relative;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .agent-row-agent-status-working .agent-row-thinking-dots i {
-    animation: agent-row-ball-hop 960ms cubic-bezier(0.5, 0, 0.5, 1) infinite;
+  .agent-row-agent-status-working:not(.agent-row-agent-status-still) .agent-row-thinking-dots::before {
+    position: absolute;
+    inset: -3px -1px 0;
+    background: url("../../assets/plush/working-dots.webp") 0 0 / 100% 100% no-repeat;
+    content: "";
   }
 
-  .agent-row-agent-status-working .agent-row-thinking-dots i:nth-child(2) {
-    animation-delay: 130ms;
-  }
-
-  .agent-row-agent-status-working .agent-row-thinking-dots i:nth-child(3) {
-    animation-delay: 260ms;
-  }
-}
-
-.agent-row-agent-status-working.agent-row-agent-status-still .agent-row-thinking-dots i {
-  animation: none;
-}
-
-@keyframes agent-row-ball-hop {
-  0%,
-  62%,
-  100% {
-    translate: 0 0;
-    scale: 1 1;
-  }
-
-  8% {
-    scale: 1.1 0.9;
-  }
-
-  26% {
-    translate: 0 -1.75px;
-    scale: 0.94 1.06;
-  }
-
-  44% {
-    translate: 0 0;
-    scale: 1.08 0.92;
-  }
-
-  54% {
-    scale: 0.98 1.02;
+  .agent-row-agent-status-working:not(.agent-row-agent-status-still) .agent-row-thinking-dots i {
+    visibility: hidden;
   }
 }
