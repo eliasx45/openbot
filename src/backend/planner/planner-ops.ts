@@ -132,6 +132,7 @@ const draftFields = {
   kind: z.enum(PLANNER_DRAFT_KINDS),
   agentId: plannerId,
   threadId: z.string().max(256).optional(),
+  agentTaskId: z.string().max(256).optional(),
   state: z.enum(PLANNER_DRAFT_STATES),
   summary: z.string().max(4_000).optional(),
   contentMd: text.optional(),

@@ -33,7 +33,26 @@ export interface DynamicIslandText {
   approvalCommand: string;
   approvalFileChange: string;
   approvalPermissions: string;
+  /** Fork (docs/fork/FEATURES.md #150): the title of a planner proposal ("Change to your planner"). */
+  proposalTitle?: string;
+  /** Fork #150: the task line of a bot that drafts a planner task ("Draft: …"). */
+  draftTask?: (title: string) => string;
   errorMessage: (error: unknown, fallback: string) => string;
+}
+
+/** Fork (docs/fork/FEATURES.md #150): a planner change an agent proposed, waiting for the user. */
+export interface DynamicIslandProposalSource {
+  proposalId: string;
+  agentId: string;
+  summary: string;
+  reason: string | null;
+  alwaysAllow: boolean;
+}
+
+/** Fork #150: a planner draft a bot works in a side thread (queued or running). */
+export interface DynamicIslandDraftSource {
+  agentId: string;
+  taskTitle: string;
 }
 
 export interface DynamicIslandPresentationInput {
@@ -47,6 +66,9 @@ export interface DynamicIslandPresentationInput {
   pendingPrompts: Record<string, PromptEvent | BrowserTakeoverEvent | undefined>;
   pendingApprovals: Record<string, AgentApproval | undefined>;
   failedTurns: Record<string, string | undefined>;
+  /** Fork (docs/fork/FEATURES.md #150): this computer's planner proposals and running drafts. */
+  proposals?: readonly DynamicIslandProposalSource[];
+  drafts?: readonly DynamicIslandDraftSource[];
 }
 
 export interface DynamicIslandAgentSource {
@@ -130,7 +152,24 @@ export function createDynamicIslandPresentation(
       task: currentTask(agent.id, input.queues, text),
       turnId: input.activeTurns[agent.id] ?? null,
     }));
-  if (working.length > 0) return { serverId: input.serverId, mode: "working", working };
+  // Fork (docs/fork/FEATURES.md #150): planner drafts run in side threads, which the turns above do not show.
+  const drafts = (input.drafts ?? []).filter((draft) => agentsById.has(draft.agentId));
+  for (const draft of drafts) {
+    const agent = agentsById.get(draft.agentId);
+    if (!agent || working.length >= 3 || working.some((entry) => entry.agent.id === agent.id)) continue;
+    working.push({
+      agent: agentIdentity(agent),
+      task: truncate(text.draftTask?.(draft.taskTitle) ?? draft.taskTitle, 240),
+      turnId: null,
+    });
+  }
+  if (working.length > 0)
+    return {
+      serverId: input.serverId,
+      mode: "working",
+      working,
+      ...(drafts.length > 0 ? { drafts: { running: islandCount(drafts.length) } } : {}),
+    };
 
   const message = latestUnreadMessage(input, visibleAgents);
   if (message) {
@@ -223,6 +262,36 @@ function collectAttention(
                 network: approval.permissions.network,
               }
             : null,
+        },
+      },
+    });
+  }
+  for (const proposal of input.proposals ?? []) {
+    const agent = agentsById.get(proposal.agentId);
+    if (!agent) continue;
+    const summary = truncate(proposal.summary, 600);
+    items.push({
+      mode: "approval",
+      item: {
+        requestId: truncate(`planner:${proposal.proposalId}`, 160),
+        agent: agentIdentity(agent),
+        title: truncate(text.proposalTitle ?? summary, 180),
+        detail: summary,
+        truncated: false,
+        approval: {
+          kind: "permissions",
+          command: null,
+          cwd: null,
+          reason: truncateNullable(proposal.reason),
+          grantRoot: null,
+          permissions: null,
+        },
+        proposal: {
+          source: "planner",
+          proposalId: proposal.proposalId,
+          summary,
+          reason: truncateNullable(proposal.reason),
+          alwaysAllow: proposal.alwaysAllow,
         },
       },
     });

@@ -11,6 +11,7 @@ import {
   isPlannerTaskPage,
   type PlannerApplyResult,
 } from "@openbot/contracts/planner";
+import { isPlannerDraftRunList, isPlannerQuickTaskResult, isPlannerTaskList } from "@openbot/contracts/planner-slash";
 
 export const decodePlannerSnapshot = guardedDecoder(isPlannerSnapshot, "planner snapshot response");
 export const decodePlannerTaskPage = guardedDecoder(isPlannerTaskPage, "planner tasks response");
@@ -25,3 +26,8 @@ export const decodePlannerDecision = guardedDecoder(
   (value: unknown): value is PlannerApplyResult | null => value === null || isPlannerApplyResult(value),
   "planner decision response",
 );
+
+// Fork (docs/fork/FEATURES.md #150).
+export const decodePlannerQuickTask = guardedDecoder(isPlannerQuickTaskResult, "planner quick task response");
+export const decodePlannerTaskList = guardedDecoder(isPlannerTaskList, "planner tasks response");
+export const decodePlannerDraftRuns = guardedDecoder(isPlannerDraftRunList, "planner draft runs response");

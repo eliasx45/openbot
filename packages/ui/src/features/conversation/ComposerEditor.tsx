@@ -7,7 +7,7 @@ import {
   serializeChatTagReference,
 } from "@openbot/contracts/chat-tag-references";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import type { DraftAttachment } from "@openbot/contracts/ipc";
+import { AGENT_COMMAND_ID_PREFIX, type DraftAttachment } from "@openbot/contracts/ipc";
 import { AppWindow, Badge, Blocks, Folder, Listbox, Puzzle, Split, UsersRound } from "@openbot/ui";
 import { usesTouchLayout } from "@openbot/ui/utils";
 import { Dynamic, type JSX, Portal } from "@solidjs/web";
@@ -34,6 +34,7 @@ import type {
 } from "../../data";
 import { useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
+import { TaskComposerBadge } from "../planner/TaskComposerBadge";
 import { AnchoredTooltip } from "./AnchoredTooltip";
 import { AttachmentReferenceVisual } from "./AttachmentReference";
 import {
@@ -157,8 +158,20 @@ interface MentionContext {
   query: string;
   start: number;
   end: number;
-  trigger: "@" | "$";
+  /** Fork (docs/fork/FEATURES.md #150): `/` at the start lists the commands. */
+  trigger: "@" | "$" | "/";
 }
+
+/** Fork (docs/fork/FEATURES.md #150): `/task` is a command even before the skill list loads. */
+const TASK_COMMAND: ComposerSkill = {
+  skillId: `${AGENT_COMMAND_ID_PREFIX}task`,
+  slug: "task",
+  name: "task",
+  state: "installed",
+  enabled: true,
+  origin: "workspace",
+  description: "Add a planner task from this chat, no model call. /task fix pins tmr 3pm #client !high",
+};
 
 const DICTATION_INTERIM_WORDS = 2;
 const EMPTY_TABS: ComposerBrowserTab[] = [];
@@ -345,8 +358,22 @@ export function ComposerEditor(props: ComposerEditorProps) {
     }
     return rows;
   });
+  const matchingCommands = createMemo(() => {
+    if (mention()?.trigger !== "/") return [];
+    const query = mention()?.query.trim().toLocaleLowerCase() ?? "";
+    const commands = usableSkills().filter((skill) => skill.skillId.startsWith(AGENT_COMMAND_ID_PREFIX));
+    // `/task` first: it is the one this list is for; the agent's own commands follow.
+    const all = [TASK_COMMAND, ...commands.filter((skill) => skill.name !== "task")];
+    return all
+      .filter((skill) => !query || skill.name.toLocaleLowerCase().startsWith(query))
+      .map((skill) => ({ type: "skill" as const, skill, showSlug: false }));
+  });
   const pickerSections = createMemo<PickerSection[]>(() => {
     const trigger = mention()?.trigger;
+    if (trigger === "/")
+      return [{ id: "commands", title: null, options: matchingCommands() }].filter(
+        (section) => section.options.length > 0,
+      );
     if (trigger === "$")
       return [
         {
@@ -731,6 +758,8 @@ export function ComposerEditor(props: ComposerEditorProps) {
     const selection = readEditorSelection(editor);
     if (!selection || selection.anchor !== selection.focus) return null;
     const beforeCaret = editorText(editor).slice(0, selection.focus);
+    const command = beforeCaret.match(/^\/([a-z-]{0,24})$/iu);
+    if (command) return { query: command[1] ?? "", start: 0, end: beforeCaret.length, trigger: "/" };
     const match = beforeCaret.match(/(?:^|\s)([@$])([^@$\n\uFFFC]{0,60})$/u);
     if (!match) return null;
     const trigger = match[1] === "$" ? "$" : "@";
@@ -777,26 +806,30 @@ export function ComposerEditor(props: ComposerEditorProps) {
     const range = rangeFromTextOffsets(editor, context.start, context.end);
     if (!range) return;
     range.deleteContents();
+    // Fork (docs/fork/FEATURES.md #150): a command picked after `/` is plain `/name ` text, as if typed.
+    const command = context.trigger === "/" && option.type === "skill" ? option.skill.name : null;
     const token =
-      option.type === "agent"
-        ? createMentionToken(option.agent)
-        : option.type === "everyone"
-          ? document.createTextNode(EVERYONE_MENTION)
-          : option.type === "skill"
-            ? createSkillToken(option.skill)
-            : option.type === "mcp"
-              ? createMcpToken(option.server)
-              : option.type === "tab"
-                ? createTabToken(option.tab)
-                : option.type === "thread"
-                  ? createThreadToken(option.thread)
-                  : option.type === "section"
-                    ? createSectionToken(option.section)
-                    : createAttachmentToken(option.attachment, attachmentTokenActions);
+      command !== null
+        ? document.createTextNode(`/${command}`)
+        : option.type === "agent"
+          ? createMentionToken(option.agent)
+          : option.type === "everyone"
+            ? document.createTextNode(EVERYONE_MENTION)
+            : option.type === "skill"
+              ? createSkillToken(option.skill)
+              : option.type === "mcp"
+                ? createMcpToken(option.server)
+                : option.type === "tab"
+                  ? createTabToken(option.tab)
+                  : option.type === "thread"
+                    ? createThreadToken(option.thread)
+                    : option.type === "section"
+                      ? createSectionToken(option.section)
+                      : createAttachmentToken(option.attachment, attachmentTokenActions);
     const trailingSpace = document.createTextNode(" ");
     range.insertNode(trailingSpace);
     range.insertNode(token);
-    if (option.type === "skill") addressSkillOwner(option.skill);
+    if (option.type === "skill" && command === null) addressSkillOwner(option.skill);
     const selection = window.getSelection();
     range.setStartAfter(trailingSpace);
     range.collapse(true);
@@ -1364,6 +1397,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
           </div>
         </Portal>
       </Show>
+      <TaskComposerBadge value={props.value} />
       <Show when={attachmentTooltip()}>
         {(activeTooltip) => (
           <AnchoredTooltip id={attachmentTooltipId} anchor={activeTooltip().anchor} content={activeTooltip().content} />

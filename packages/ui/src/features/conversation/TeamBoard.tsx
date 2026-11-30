@@ -4,6 +4,7 @@
  * and age. A row opens the teammate's chat; Message opens it with the composer ready.
  */
 import type {
+  TeamBoardDraft,
   TeamBoardReport,
   TeamBoardRow,
   TeamBoardState,
@@ -109,6 +110,49 @@ export interface TeamBoardPaneProps {
   onOpenTeammate: (teammateId: string) => void;
   onMessageTeammate: (teammateId: string) => void;
   onRetry: () => void;
+  /** Fork (docs/fork/FEATURES.md #150): planner drafts bots work in their side threads. */
+  drafts?: readonly TeamBoardDraft[] | undefined;
+}
+
+/** Fork (docs/fork/FEATURES.md #150): one bot drafting (or analyzing) a planner task. A press opens its chat. */
+function TeamBoardDraftView(props: { draft: TeamBoardDraft; agent: AgentProfile | undefined; onOpen: () => void }) {
+  const { t } = useText();
+  return (
+    <li class="team-board-item team-board-draft" data-draft-state={props.draft.state}>
+      <Button variant="ghost" class="team-board-row" onClick={() => props.onOpen()}>
+        <span class="team-board-head">
+          <span class="team-board-avatar">
+            <AgentAvatar agent={props.agent} seed={props.agent ? undefined : props.draft.agentId} />
+            <span
+              class="team-board-live"
+              data-activity={
+                props.draft.state === "running" ? "working" : props.draft.state === "queued" ? "queued" : "idle"
+              }
+              aria-hidden="true"
+            />
+          </span>
+          <span class="team-board-name" dir="auto">
+            {props.draft.agentName}
+          </span>
+          <span class="team-board-live-label">
+            {t(
+              props.draft.state === "ready"
+                ? "app.plannerTask.draftReady"
+                : props.draft.state === "running"
+                  ? "app.plannerTask.draftRunning"
+                  : "app.plannerTask.draftQueued",
+            )}
+          </span>
+        </span>
+        <span class="team-board-request" dir="auto">
+          {t("app.plannerTask.boardDraftFor", {
+            kind: t(props.draft.kind === "analysis" ? "app.plannerTask.boardAnalysis" : "app.plannerTask.boardDraft"),
+            task: props.draft.taskTitle,
+          })}
+        </span>
+      </Button>
+    </li>
+  );
 }
 
 function TeamBoardRowView(props: {
@@ -230,6 +274,24 @@ export function TeamBoardPane(props: TeamBoardPaneProps) {
             </ul>
           </Show>
         </div>
+        <Show when={props.drafts?.length ? props.drafts : undefined}>
+          {(drafts) => (
+            <section class="team-board-drafts" aria-label={t("app.plannerTask.boardDrafts")}>
+              <h3 class="team-board-drafts-title">{t("app.plannerTask.boardDrafts")}</h3>
+              <ul class="team-board-list">
+                <For each={drafts()} keyed={(draft) => draft.draftId}>
+                  {(draft) => (
+                    <TeamBoardDraftView
+                      draft={draft()}
+                      agent={props.agents.find((agent) => agent.id === draft().agentId)}
+                      onOpen={() => props.onOpenTeammate(draft().agentId)}
+                    />
+                  )}
+                </For>
+              </ul>
+            </section>
+          )}
+        </Show>
         <Show when={props.error}>
           <div class="team-board-error" role="alert">
             <span>{t("conversation.team.loadFailed")}</span>
@@ -253,10 +315,12 @@ export function TeamBoardPane(props: TeamBoardPaneProps) {
             <Show
               when={rows().length > 0}
               fallback={
-                <div class="team-board-empty">
-                  <p class="team-board-empty-title">{t("conversation.team.empty", { hours: props.windowHours })}</p>
-                  <p>{t("conversation.team.emptyHint")}</p>
-                </div>
+                <Show when={!props.drafts?.length}>
+                  <div class="team-board-empty">
+                    <p class="team-board-empty-title">{t("conversation.team.empty", { hours: props.windowHours })}</p>
+                    <p>{t("conversation.team.emptyHint")}</p>
+                  </div>
+                </Show>
               }
             >
               <ul class="team-board-list" aria-label={t("conversation.team.list")}>

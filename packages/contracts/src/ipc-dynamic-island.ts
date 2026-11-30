@@ -91,12 +91,26 @@ export interface DynamicIslandPromptItem {
   questions: DynamicIslandQuestionItem[];
 }
 
+/**
+ * Fork (docs/fork/FEATURES.md #150): a change an agent proposed to one of the user's stores (the planner today)
+ * that waits for the user: Apply, Always allow (when the store has it) or Dismiss. Shown in the approval mode.
+ */
+export interface DynamicIslandProposal {
+  source: "planner";
+  proposalId: string;
+  summary: string;
+  reason: string | null;
+  alwaysAllow: boolean;
+}
+
 export interface DynamicIslandApprovalItem {
   requestId: string | number;
   agent: DynamicIslandAgentIdentity;
   title: string;
   detail: string | null;
   truncated: boolean;
+  /** Fork #150: set for a store proposal (then `approval` holds only the reason). */
+  proposal?: DynamicIslandProposal;
   approval: {
     kind: AgentApprovalKind;
     command: string | null;
@@ -127,7 +141,12 @@ interface DynamicIslandPresentationBase {
 
 export type DynamicIslandPresentation =
   | (DynamicIslandPresentationBase & { mode: "idle" })
-  | (DynamicIslandPresentationBase & { mode: "working"; working: DynamicIslandWorkingItem[] })
+  | (DynamicIslandPresentationBase & {
+      mode: "working";
+      working: DynamicIslandWorkingItem[];
+      /** Fork (docs/fork/FEATURES.md #150): planner drafts that bots work in their side threads. */
+      drafts?: { running: number };
+    })
   | (DynamicIslandPresentationBase & { mode: "message"; unreadCount: number; message: DynamicIslandMessageItem })
   | (DynamicIslandPresentationBase & {
       mode: "question";
@@ -165,6 +184,15 @@ export type DynamicIslandAction =
       agentId: string;
       requestId: string | number;
       decision: "accept" | "decline";
+    }
+  /** Fork (docs/fork/FEATURES.md #150): decide a store proposal (`DynamicIslandApprovalItem.proposal`). */
+  | {
+      type: "decide-proposal";
+      serverId: string;
+      agentId: string;
+      source: "planner";
+      proposalId: string;
+      decision: "apply" | "always" | "dismiss";
     };
 
 export interface BrowserTakeoverPage {
@@ -241,7 +269,12 @@ export function isDynamicIslandPresentation(value: unknown): value is DynamicIsl
   if (!isDynamicRecord(value) || !isShortString(value.serverId, 160)) return false;
   if (value.mode === "idle") return true;
   if (value.mode === "working") {
-    return Array.isArray(value.working) && value.working.length <= 3 && value.working.every(isWorkingItem);
+    return (
+      Array.isArray(value.working) &&
+      value.working.length <= 3 &&
+      value.working.every(isWorkingItem) &&
+      (value.drafts === undefined || (isDynamicRecord(value.drafts) && isSafeCount(value.drafts.running)))
+    );
   }
   if (value.mode === "message") return isSafeCount(value.unreadCount) && isMessageItem(value.message);
   if (value.mode === "question") return isPromptItem(value.item) && isSafeCount(value.remainingCount);
@@ -271,6 +304,13 @@ export function isDynamicIslandAction(value: unknown): value is DynamicIslandAct
     return isDynamicIslandRequestId(value.requestId);
   }
   if (value.type === "open-browser-takeover") return isShortString(value.tabId, 160);
+  if (value.type === "decide-proposal") {
+    return (
+      value.source === "planner" &&
+      isShortString(value.proposalId, 160) &&
+      (value.decision === "apply" || value.decision === "always" || value.decision === "dismiss")
+    );
+  }
   if (value.type === "respond-approval") {
     return isDynamicIslandRequestId(value.requestId) && (value.decision === "accept" || value.decision === "decline");
   }
@@ -356,7 +396,19 @@ function isApprovalItem(value: unknown): value is DynamicIslandApprovalItem {
     isShortString(value.title, 180) &&
     isNullableShortString(value.detail, 600) &&
     isBoolean(value.truncated) &&
-    isApproval(value.approval)
+    isApproval(value.approval) &&
+    (value.proposal === undefined || isProposal(value.proposal))
+  );
+}
+
+function isProposal(value: unknown): value is DynamicIslandProposal {
+  return (
+    isDynamicRecord(value) &&
+    value.source === "planner" &&
+    isShortString(value.proposalId, 160) &&
+    isShortString(value.summary, 600) &&
+    isNullableShortString(value.reason, 600) &&
+    isBoolean(value.alwaysAllow)
   );
 }
 

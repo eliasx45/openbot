@@ -27,6 +27,7 @@ import {
   skillConversationEvent,
   skillSuggestionEvent,
 } from "@openbot/contracts/ipc";
+import { plannerTaskCardEvent } from "@openbot/contracts/planner-slash";
 import { sourceText as englishSourceText } from "@openbot/i18n/source";
 import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
 
@@ -528,6 +529,8 @@ function chatActionMarker(
   if (suggestion) return { kind: "marketplace-suggestion", appId: suggestion.appId, timestamp: message.createdAt };
   const settingLink = settingLinkEvent(message);
   if (settingLink) return { kind: "setting-link", settingId: settingLink.settingId, timestamp: message.createdAt };
+  const plannerCard = plannerTaskCardEvent(message); // Fork (docs/fork/FEATURES.md #150)
+  if (plannerCard) return { kind: "planner-task", taskId: plannerCard.taskId, timestamp: message.createdAt };
   const skillSuggestion = skillSuggestionEvent(message);
   if (skillSuggestion) return { ...skillSuggestion, kind: "skill-suggestion", timestamp: message.createdAt };
   const signIn = mcpSignInEvent(message);

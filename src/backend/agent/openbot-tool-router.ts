@@ -129,6 +129,8 @@ import {
   webSearchToolSchema,
 } from "../openbot-tools";
 import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
+import { PLANNER_ANALYSIS_REFUSAL, plannerAnalysisAllowsTool } from "../planner/planner-slash";
+import { handlePlannerSlashTool, PLANNER_SLASH_TOOL_NAMES } from "../planner/planner-slash-tools";
 import { handlePlannerTool, PLANNER_TOOL_NAMES } from "../planner/planner-tools";
 import {
   type AppServerRequest,
@@ -832,6 +834,18 @@ export class OpenBotToolRouter {
                 return;
               }
               params = resolved;
+            }
+          }
+          // Fork (docs/fork/FEATURES.md #150): a planner task's analysis run is read-only until the user clicks.
+          const plannerSlash = forkHub.plannerSlash;
+          if (plannerSlash && !plannerAnalysisAllowsTool(params.tool)) {
+            const runAgentId = this.#conversation.agentForThread(params.threadId);
+            const runTaskId = runAgentId
+              ? this.#tasks.taskForThread(this.#conversation.publicThreadId(runAgentId, params.threadId))
+              : null;
+            if (runTaskId !== null && plannerSlash.readOnlyRun(runTaskId)) {
+              client.respond(request.id, openBotToolFailure(PLANNER_ANALYSIS_REFUSAL));
+              return;
             }
           }
           if (params.namespace === "openbot" && (params.tool === "history_search" || params.tool === "history_read")) {
@@ -2584,6 +2598,21 @@ export class OpenBotToolRouter {
       new Set(this.#hooks.listAgents().map((agent) => agent.id)),
     );
     if (flowResult) return flowResult;
+
+    // Fork (docs/fork/FEATURES.md #150): drafts of planner tasks. A team member's message cannot reach them.
+    if (PLANNER_SLASH_TOOL_NAMES.has(params.tool)) {
+      if (this.#fromRemoteMember(senderAgentId, params.turnId))
+        return openBotToolFailure("A team member's message cannot use the user's planner.");
+      const draftResult = yield* handlePlannerSlashTool(params.tool, params.arguments, {
+        slash: forkHub.plannerSlash,
+        planner: forkHub.planner,
+        agentId: senderAgentId,
+        threadId: this.#conversation.publicThreadId(senderAgentId, params.threadId),
+        turnId: params.turnId,
+        redact: (text) => this.#hooks.redactMcp(text),
+      });
+      if (draftResult) return draftResult;
+    }
 
     // Fork (docs/fork/FEATURES.md #146): the planner tools. A team member's message cannot reach the user's planner.
     if (PLANNER_TOOL_NAMES.has(params.tool)) {

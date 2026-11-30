@@ -14,6 +14,12 @@ import { parseKeepWarm } from "./fork-cache-compact";
 import { forkHub } from "./fork-hub";
 
 export const FORK_COMMANDS: AgentOwnCommand[] = [
+  // Fork (docs/fork/FEATURES.md #150): deterministic, handled before the model (AgentService.sendMessage).
+  {
+    name: "task",
+    description: "Add a planner task from this chat, no model call. /task fix pins tmr 3pm #client !high",
+    builtin: true,
+  },
   {
     name: "goal",
     description: "Keep working turn after turn until a goal is done. /goal <goal>, /goal stop, /goal continue",

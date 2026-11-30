@@ -33,6 +33,7 @@ export function TeamBoardPanel(props: TeamBoardPanelProps) {
     <TeamBoardPane
       leadName={props.leadName}
       rows={board.lead() === undefined ? undefined : (board.lead()?.rows ?? [])}
+      drafts={board.drafts()}
       windowHours={board.windowHours()}
       error={board.error()}
       agents={props.agents}

@@ -8,11 +8,12 @@ import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import { Effect } from "effect";
 import type { PromptResponder } from "../backend/agent/attention-registry";
 import type { AgentLifecycleFailed } from "../backend/agent-service";
+import { forkHub } from "../backend/fork-hub";
 import type { RemoteWorkflowError } from "./remote-service-effects";
 
 export type CriticalAction = Extract<
   DynamicIslandAction,
-  { type: "answer-prompt" | "respond-approval" | "send-message" | "stop-agent" }
+  { type: "answer-prompt" | "respond-approval" | "send-message" | "stop-agent" | "decide-proposal" }
 >;
 
 export interface DynamicIslandActionAgent {
@@ -48,6 +49,22 @@ export const performDynamicIslandCriticalAction = Effect.fn("DynamicIsland.criti
   sender: () => ConversationMessageSender | undefined,
 ) {
   const { decodeVoid, decodeQueuedMessageReceipt } = decoders;
+  // Fork (docs/fork/FEATURES.md #150): a planner proposal, decided on this computer as the user.
+  if (action.type === "decide-proposal") {
+    if (action.serverId !== LOCAL_SERVER_ID) return;
+    const planner = forkHub.planner;
+    if (!planner) return yield* Effect.fail({ cause: new Error("The planner is not ready.") });
+    return yield* Effect.try({
+      try: () => {
+        planner.decide({
+          proposalId: action.proposalId,
+          approve: action.decision !== "dismiss",
+          ...(action.decision === "always" ? { alwaysAllow: true } : {}),
+        });
+      },
+      catch: (cause) => ({ cause }),
+    });
+  }
   if (action.type === "send-message") {
     const input = { agentId: action.agentId, text: action.text, clientMessageId: action.clientMessageId };
     return yield* action.serverId === LOCAL_SERVER_ID

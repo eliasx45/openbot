@@ -272,7 +272,8 @@ export class DynamicIslandWindowController {
         action.type === "answer-prompt" ||
         action.type === "respond-approval" ||
         action.type === "send-message" ||
-        action.type === "stop-agent"
+        action.type === "stop-agent" ||
+        action.type === "decide-proposal"
       ) {
         return this.#performCriticalAction(action);
       }
@@ -535,7 +536,9 @@ function criticalActionKey(action: CriticalAction): string {
       ? action.clientMessageId
       : action.type === "stop-agent"
         ? action.turnId
-        : String(action.requestId);
+        : action.type === "decide-proposal"
+          ? action.proposalId
+          : String(action.requestId);
   return [action.type, action.serverId, action.agentId, id].join("\u0000");
 }
 

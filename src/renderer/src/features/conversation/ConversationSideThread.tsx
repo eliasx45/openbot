@@ -21,6 +21,8 @@ import { useCompactMessageActions } from "../../compact-message-actions-preferen
 import { usePlatform } from "../../platform";
 import { deviceQuoteShortcut } from "../../send-shortcut-preference";
 import { remoteAgentError } from "../agents/agent-error-text";
+import { withSlashTask } from "../planner/planner-slash-actions";
+import { useThreadPlannerTaskCard } from "../planner/TaskChatCard";
 import { useRemoteChatContent } from "../servers/remote-chat-content";
 import { useThreadVisualReplyCard } from "./ChatVisualReply";
 import { latestVisibleAgentMessageId } from "./conversation-read-state";
@@ -196,7 +198,16 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
     if (!key) return Promise.resolve(false);
     return threadQueue.editOf(side.task.id)
       ? threadComposer.importsEnded(key).then(() => threadQueue.save(key))
-      : threadComposer.send(side, text, key);
+      : threadComposer.send(
+          // Fork (docs/fork/FEATURES.md #150): `/task` in a side thread goes to the planner.
+          withSlashTask(side, () => ({
+            agentId: side.task.agentId,
+            serverId: view.server?.id ?? LOCAL_SERVER_ID,
+            agentTaskId: side.task.id,
+          })),
+          text,
+          key,
+        );
   }
   const waitsForAnswer = () => {
     const status = item()?.status;
@@ -209,6 +220,7 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
   const mcpSignInCard = useThreadMcpSignInCard((body) => thread()?.onSend(body, [], null) ?? Promise.resolve(false));
   const marketplaceCard = useThreadMarketplaceSuggestionCard();
   const settingLinkCard = useThreadSettingLinkCard();
+  const plannerTaskCard = useThreadPlannerTaskCard(); // Fork (docs/fork/FEATURES.md #150)
   const paymentRecordCard = useThreadNearPaymentCard();
   const visualReplyCard = useThreadVisualReplyCard(draftKey, undefined, props.threadId);
   const branch = () => {
@@ -360,6 +372,7 @@ export function ConversationSideThread(props: { threadId: string; resizer: JSX.E
               mcpSignInCard(message) ??
               marketplaceCard(message) ??
               settingLinkCard(message) ??
+              plannerTaskCard(message) ??
               paymentRecordCard(message)
             }
             olderMessages={current().thread.olderMessages}

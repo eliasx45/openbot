@@ -71,10 +71,25 @@ export interface TeamBoardLead {
   rows: TeamBoardRow[];
 }
 
+/** Fork (docs/fork/FEATURES.md #150): a bot drafting (or analyzing) a planner task in its own side thread. */
+export interface TeamBoardDraft {
+  agentId: string;
+  agentName: string;
+  taskId: string;
+  taskTitle: string;
+  draftId: string;
+  kind: "analysis" | "draft";
+  state: "queued" | "running" | "ready";
+  agentTaskId: string | null;
+  startedAt: string;
+}
+
 export interface TeamBoard {
   generatedAt: string;
   windowHours: number;
   leads: TeamBoardLead[];
+  /** Fork #150: planner drafts that are queued, running or waiting to be accepted. */
+  drafts?: TeamBoardDraft[];
 }
 
 export interface ReportStatusLine {
@@ -270,6 +285,34 @@ export function decodeTeamBoard(value: unknown): TeamBoard {
         throw new Error("Invalid team board lead.");
       return { leadId: lead.leadId, leadName: lead.leadName, rows: lead.rows.map(decodeRow) };
     }),
+    ...(Array.isArray(value.drafts) ? { drafts: value.drafts.map(decodeDraft) } : {}),
+  };
+}
+
+function decodeDraft(value: unknown): TeamBoardDraft {
+  if (
+    !isDynamicRecord(value) ||
+    !isString(value.agentId) ||
+    !isString(value.agentName) ||
+    !isString(value.taskId) ||
+    !isString(value.taskTitle) ||
+    !isString(value.draftId) ||
+    !isOneOf(["analysis", "draft"], value.kind) ||
+    !isOneOf(["queued", "running", "ready"], value.state) ||
+    !(value.agentTaskId === null || isString(value.agentTaskId)) ||
+    !isString(value.startedAt)
+  )
+    throw new Error("Invalid team board draft.");
+  return {
+    agentId: value.agentId,
+    agentName: value.agentName,
+    taskId: value.taskId,
+    taskTitle: value.taskTitle,
+    draftId: value.draftId,
+    kind: value.kind,
+    state: value.state,
+    agentTaskId: value.agentTaskId,
+    startedAt: value.startedAt,
   };
 }
 

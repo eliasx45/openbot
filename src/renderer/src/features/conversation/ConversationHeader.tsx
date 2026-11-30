@@ -59,11 +59,15 @@ export function ConversationHeader() {
   const teamBoard = useTeamBoard(() => teamBoardLeadId(props, channel));
   const team = () => {
     const rows = teamBoard.lead()?.rows ?? [];
-    if (rows.length === 0) return undefined;
+    // Fork (docs/fork/FEATURES.md #150): bots drafting planner tasks show on the board too.
+    const drafts = teamBoard.drafts();
+    if (rows.length === 0 && drafts.length === 0) return undefined;
     const open = activeRightPanel() === "team";
     return {
-      teammates: rows.length,
-      working: rows.filter((row) => row.activity === "working").length,
+      teammates: new Set([...rows.map((row) => row.teammateId), ...drafts.map((draft) => draft.agentId)]).size,
+      working:
+        rows.filter((row) => row.activity === "working").length +
+        drafts.filter((draft) => draft.state === "running").length,
       attention: rows.filter((row) => TEAM_ATTENTION_STATES.has(row.state)).length,
       open,
       onToggle: () => (open ? closeSidePanelPane("team") : openSidePanelPane("team")),

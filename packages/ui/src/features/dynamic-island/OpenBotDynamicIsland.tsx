@@ -1080,6 +1080,13 @@ function ExpandedContent(props: {
               )}
             </For>
           </div>
+          <Show when={props.presentation.mode === "working" ? props.presentation.drafts?.running : undefined}>
+            {(running) => (
+              <small class="dynamic-island-surface-more" data-island-drafts="">
+                {t("app.plannerTask.islandDrafts", { count: running() })}
+              </small>
+            )}
+          </Show>
           <IslandActionError message={props.actionError} />
         </div>
       </Match>
@@ -1328,25 +1335,59 @@ export function ApprovalContent(props: {
           </Show>
         </div>
       </IslandContentSwap>
-      <div class="dynamic-island-surface-actions" data-island-motion-content>
-        <IslandActionError message={props.actionError} />
-        <Show when={props.allowDesktopReview !== false}>
-          <Button size="sm" variant="ghost" onClick={openInOpenBot}>
-            {t("island.action.reviewInOpenBot")}
-          </Button>
-        </Show>
-        <Show when={props.allowDesktopReview === false && props.item.truncated}>
-          <p>{t("island.approval.openOnDesktop")}</p>
-        </Show>
-        <Button size="sm" variant="ghost" onClick={() => respond("decline")}>
-          {t("island.action.decline")}
-        </Button>
-        <Show when={!props.item.truncated}>
-          <Button size="sm" onClick={() => respond("accept")}>
-            {t("island.action.approve")}
-          </Button>
-        </Show>
-      </div>
+      <Show
+        when={props.item.proposal}
+        fallback={
+          <div class="dynamic-island-surface-actions" data-island-motion-content>
+            <IslandActionError message={props.actionError} />
+            <Show when={props.allowDesktopReview !== false}>
+              <Button size="sm" variant="ghost" onClick={openInOpenBot}>
+                {t("island.action.reviewInOpenBot")}
+              </Button>
+            </Show>
+            <Show when={props.allowDesktopReview === false && props.item.truncated}>
+              <p>{t("island.approval.openOnDesktop")}</p>
+            </Show>
+            <Button size="sm" variant="ghost" onClick={() => respond("decline")}>
+              {t("island.action.decline")}
+            </Button>
+            <Show when={!props.item.truncated}>
+              <Button size="sm" onClick={() => respond("accept")}>
+                {t("island.action.approve")}
+              </Button>
+            </Show>
+          </div>
+        }
+      >
+        {(proposal) => {
+          // Fork (docs/fork/FEATURES.md #150): a planner change an agent proposed: Apply, Always allow, Dismiss.
+          const decide = (decision: "apply" | "always" | "dismiss") =>
+            props.onAction({
+              type: "decide-proposal",
+              serverId: props.serverId,
+              agentId: props.item.agent.id,
+              source: proposal().source,
+              proposalId: proposal().proposalId,
+              decision,
+            });
+          return (
+            <div class="dynamic-island-surface-actions" data-island-motion-content>
+              <IslandActionError message={props.actionError} />
+              <Button size="sm" variant="ghost" onClick={() => decide("dismiss")}>
+                {t("app.plannerApproval.dismiss")}
+              </Button>
+              <Show when={proposal().alwaysAllow}>
+                <Button size="sm" variant="ghost" onClick={() => decide("always")}>
+                  {t("app.plannerApproval.alwaysAllow")}
+                </Button>
+              </Show>
+              <Button size="sm" onClick={() => decide("apply")}>
+                {t("app.plannerApproval.apply")}
+              </Button>
+            </div>
+          );
+        }}
+      </Show>
     </div>
   );
 }

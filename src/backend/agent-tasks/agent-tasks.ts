@@ -37,6 +37,7 @@ import {
   copyBranchMessages,
   type ThreadListPosition,
 } from "../agent-threads/agent-thread-store";
+import { forkHub } from "../fork-hub";
 import type { MailboxStore, TaskWork } from "../mailbox-store";
 import type { DynamicToolCallParams } from "../protocol";
 import { storedSync } from "../stored-state-effects";
@@ -1058,6 +1059,7 @@ export class AgentTasks implements TaskLanes {
       branch: this.#publicBranch(task),
       routineId: task.routineId,
       ...(task.closedAt === null && subagentsRunning(snapshot?.messages) ? { subagentsRunning: true } : {}),
+      ...draftFor(task.taskId),
     };
   }
 
@@ -1182,4 +1184,10 @@ function publicHold(reason: string | null): AgentTaskHold | null {
     default:
       return "agent-busy";
   }
+}
+
+/** Fork (docs/fork/FEATURES.md #150): the planner task a side thread drafts for (or analyzes). */
+function draftFor(taskId: string): Pick<AgentTask, "draftFor"> {
+  const draft = forkHub.plannerSlash?.draftFor(taskId);
+  return draft ? { draftFor: draft } : {};
 }

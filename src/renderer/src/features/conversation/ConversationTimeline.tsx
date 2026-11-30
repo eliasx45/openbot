@@ -7,6 +7,7 @@ import {
   LOCAL_SERVER_ID,
   type MessageReaction,
 } from "@openbot/contracts/ipc";
+import type { TaskDraft } from "@openbot/contracts/planner";
 import { speechTextFromMarkdown } from "@openbot/contracts/speech-text";
 import { FEEDBACK_WITHDRAW_CAPABILITY } from "@openbot/contracts/team-protocol/feedback-withdraw-v1";
 import type { ConversationUiBlock } from "@openbot/contracts/ui-blocks";
@@ -61,6 +62,10 @@ import { useShowAgentSteps } from "../../agent-steps-preference";
 import { planItems, planTitle, replacedPlanIds } from "../../app-message-projection";
 import { useChatBubbleStyle } from "../../chat-bubble-style-preference";
 import { useCompactMessageActions } from "../../compact-message-actions-preference";
+import { PlannerProposalCards, PlannerSelectionTray } from "../planner/PlannerProposalCards";
+import { plannerChatKey, plannerSelected, togglePlannerSelection } from "../planner/planner-selection";
+import { makeTaskFromMessage, type SlashTaskTarget } from "../planner/planner-slash-actions";
+import { TaskChatCard } from "../planner/TaskChatCard";
 import { useRemoteChatContent } from "../servers/remote-chat-content";
 import {
   remoteRoutineRecovery,
@@ -695,6 +700,35 @@ export function ConversationTimeline() {
       ? mcpServers().find((config) => config.id === marker.mcpServerId && config.transport === "http")
       : undefined;
   const settingLinkMarker = (marker: ChatActionMarkerModel) => (marker.kind === "setting-link" ? marker : undefined);
+  // Fork (docs/fork/FEATURES.md #150): Make task and Select for /task in the message menu.
+  const plannerTarget = (): SlashTaskTarget | undefined =>
+    !channel && props.agent && (props.server?.id ?? LOCAL_SERVER_ID) === LOCAL_SERVER_ID
+      ? { agentId: props.agent.id, serverId: LOCAL_SERVER_ID, agentTaskId: null }
+      : undefined;
+  const plannerKey = () => {
+    const target = plannerTarget();
+    return target ? plannerChatKey(target.agentId, null) : null;
+  };
+  const plannerRowSelected = (messageId: string | undefined) => {
+    const key = plannerKey();
+    return key !== null && messageId !== undefined && plannerSelected(key, messageId);
+  };
+  const makeTaskAction = (message: AgentMessage) => {
+    const target = plannerTarget();
+    const key = plannerKey();
+    if (!target || key === null || message.actionMarker) return undefined;
+    return {
+      onMake: () => void makeTaskFromMessage(target, message.id),
+      selected: plannerSelected(key, message.id),
+      onToggleSelected: () => togglePlannerSelection(key, message.id),
+    };
+  };
+  // Fork (docs/fork/FEATURES.md #150): a `/task` card, and its draft threads open beside the chat.
+  const plannerTaskMarker = (marker: ChatActionMarkerModel) =>
+    marker.kind === "planner-task" && !channel ? marker : undefined;
+  const openPlannerRun = (draft: TaskDraft) => {
+    if (draft.agentTaskId) props.threads?.side.onToSide(draft.agentTaskId);
+  };
   const signInAction = (message: AgentMessage | undefined) => {
     const signIn = props.onSignInProvider;
     const marker = message?.actionMarker;
@@ -1191,30 +1225,47 @@ export function ConversationTimeline() {
                                                       <Show
                                                         when={settingLinkMarker(marker())}
                                                         fallback={
-                                                          <ChatActionMarker
-                                                            onOpenSkill={changeMarkerActions.onOpenSkill}
-                                                            marker={marker()}
-                                                            agents={props.agents}
-                                                            announce={arrives}
-                                                            routineAvailable={routineMarkerAvailable(
-                                                              marker(),
-                                                              availableRoutineIds(),
+                                                          <Show
+                                                            when={plannerTaskMarker(marker())}
+                                                            fallback={
+                                                              <ChatActionMarker
+                                                                onOpenSkill={changeMarkerActions.onOpenSkill}
+                                                                marker={marker()}
+                                                                agents={props.agents}
+                                                                announce={arrives}
+                                                                routineAvailable={routineMarkerAvailable(
+                                                                  marker(),
+                                                                  availableRoutineIds(),
+                                                                )}
+                                                                onSelectAgent={props.onSelectAgent}
+                                                                onOpenRoutine={openRoutineSettings}
+                                                                openRoutineThread={openRoutineThread}
+                                                                routineRunFailure={routineRunFailure}
+                                                                onOpenHostedSite={(url) =>
+                                                                  void openExternalMessageUrl(url)
+                                                                }
+                                                                onOpenLink={(url) => void openExternalMessageUrl(url)}
+                                                                onWithdrawFeedback={withdrawFeedback()}
+                                                                onRequestFeedbackChange={requestFeedbackChange()}
+                                                                onToggleRoutineRun={toggleRoutineRun}
+                                                                onToggleAgentMessage={toggleAgentMessage}
+                                                                agentMessageText={agentMessageText}
+                                                                instructions={changeMarkerActions.instructions}
+                                                                onOpenInstructions={
+                                                                  changeMarkerActions.onOpenInstructions
+                                                                }
+                                                                onSignInProvider={signInAction(message())}
+                                                              />
+                                                            }
+                                                          >
+                                                            {(card) => (
+                                                              <TaskChatCard
+                                                                taskId={card().taskId}
+                                                                agents={props.agents}
+                                                                onOpenRun={openPlannerRun}
+                                                              />
                                                             )}
-                                                            onSelectAgent={props.onSelectAgent}
-                                                            onOpenRoutine={openRoutineSettings}
-                                                            openRoutineThread={openRoutineThread}
-                                                            routineRunFailure={routineRunFailure}
-                                                            onOpenHostedSite={(url) => void openExternalMessageUrl(url)}
-                                                            onOpenLink={(url) => void openExternalMessageUrl(url)}
-                                                            onWithdrawFeedback={withdrawFeedback()}
-                                                            onRequestFeedbackChange={requestFeedbackChange()}
-                                                            onToggleRoutineRun={toggleRoutineRun}
-                                                            onToggleAgentMessage={toggleAgentMessage}
-                                                            agentMessageText={agentMessageText}
-                                                            instructions={changeMarkerActions.instructions}
-                                                            onOpenInstructions={changeMarkerActions.onOpenInstructions}
-                                                            onSignInProvider={signInAction(message())}
-                                                          />
+                                                          </Show>
                                                         }
                                                       >
                                                         {(link) => (
@@ -1645,6 +1696,7 @@ export function ConversationTimeline() {
                   onReply: channel ? undefined : messageActions.onReply,
                   onCopy: messageActions.onCopy,
                   pin: pinAction(message() ?? initialMessage),
+                  makeTask: makeTaskAction(message() ?? initialMessage),
                 });
                 const menuItems = (): MessageMenuItemsProps => (turnStep() ? narrationMenuItems() : fullMenuItems());
                 const fullMenuItems = (): MessageMenuItemsProps => ({
@@ -1658,6 +1710,7 @@ export function ConversationTimeline() {
                   branchDisabled: Boolean(props.activeTurnId),
                   pin: pinAction(message() ?? initialMessage),
                   onUseAsBackdrop: backdropAction(message() ?? initialMessage),
+                  makeTask: makeTaskAction(message() ?? initialMessage),
                   onDelete: deleteAction(message() ?? initialMessage),
                 });
                 const rowMenu = () => (compactActions() ? () => <MessageMenuItems {...menuItems()} /> : undefined);
@@ -1674,6 +1727,7 @@ export function ConversationTimeline() {
                 return (
                   <div
                     data-index={virtualRow.index}
+                    data-planner-selected={plannerRowSelected(message()?.id) ? "" : undefined}
                     data-grouped={groupedWithMarker() ? "marker" : continuesRun() ? "sender" : undefined}
                     data-next-grouped={nextGroupedEntry()}
                     ref={rowRef}
@@ -1938,6 +1992,21 @@ export function ConversationTimeline() {
                   registerComposerAnswer={registerPromptComposerAnswer}
                 />
               </div>
+            </Show>
+            <Show
+              when={!channel && (props.server?.id ?? LOCAL_SERVER_ID) === LOCAL_SERVER_ID ? props.agent : undefined}
+            >
+              {(agent) => (
+                <>
+                  <PlannerProposalCards
+                    agentId={agent().id}
+                    agentName={agent().name}
+                    threadId={null}
+                    mainThreadId={agent().threadId}
+                  />
+                  <PlannerSelectionTray chatKey={plannerChatKey(agent().id, null)} />
+                </>
+              )}
             </Show>
             <Show keyed when={props.approval ?? heldFeedback()}>
               {(approval) => (

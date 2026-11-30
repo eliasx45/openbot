@@ -384,11 +384,14 @@ import {
   decodePlannerApplyResult,
   decodePlannerChanges,
   decodePlannerDecision,
+  decodePlannerDraftRuns,
   decodePlannerEvents,
   decodePlannerProposals,
+  decodePlannerQuickTask,
   decodePlannerSearchHits,
   decodePlannerSettings,
   decodePlannerSnapshot,
+  decodePlannerTaskList,
   decodePlannerTaskPage,
 } from "./planner-decoding";
 import { decodeProviderRuntimeSnapshot } from "./provider-runtime";
@@ -1068,6 +1071,14 @@ const openbotApi: OpenBotDesktopApi = {
     decide: decodePlannerDecision,
     settings: decodePlannerSettings,
     setSettings: decodePlannerSettings,
+  }),
+  plannerSlash: bridgeGroup(IPC_ENDPOINTS.plannerSlash, {
+    quickTask: decodePlannerQuickTask,
+    tasks: decodePlannerTaskList,
+    requestDrafts: decodePlannerDecision,
+    acceptDraft: decodePlannerApplyResult,
+    assign: decodePlannerApplyResult,
+    runs: decodePlannerDraftRuns,
   }),
   routineResults: bridgeGroup(IPC_ENDPOINTS.routineResults, {
     options: decodeRoutineResultOptions,

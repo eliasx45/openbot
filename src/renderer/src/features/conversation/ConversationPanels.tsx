@@ -284,7 +284,8 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
   const { t, errorMessage } = useText();
   // Fork (docs/fork/FEATURES.md #134): the team board of a lead agent on this computer.
   const teamBoard = useTeamBoard(() => teamBoardLeadId(props, channel));
-  const leadsTeam = () => (teamBoard.lead()?.rows.length ?? 0) > 0 || activeRightPanel() === "team";
+  const leadsTeam = () =>
+    (teamBoard.lead()?.rows.length ?? 0) > 0 || teamBoard.drafts().length > 0 || activeRightPanel() === "team";
   const sidePanelToggle = useSidePanelToggle();
   const chatAgentKey = () => {
     const ownerId = conversationOwnerId(props);

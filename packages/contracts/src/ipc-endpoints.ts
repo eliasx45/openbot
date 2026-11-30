@@ -781,10 +781,19 @@ import type {
   PlannerSearchQuery,
   PlannerSettings,
   PlannerSnapshot,
+  PlannerTask,
   PlannerTaskPage,
   PlannerTaskQuery,
   PlannerUndoInput,
 } from "./planner";
+import type {
+  PlannerAcceptDraftInput,
+  PlannerAssignInput,
+  PlannerDraftRun,
+  PlannerQuickTaskInput,
+  PlannerQuickTaskResult,
+  PlannerRequestDraftsInput,
+} from "./planner-slash";
 import type { PluginCatalog } from "./plugin-catalog";
 import type { ReferralPageRequest, ReferralState } from "./referral";
 import type { AgentActiveQueues } from "./team-protocol/agent-active-queues-v1";
@@ -1940,6 +1949,15 @@ export const IPC_ENDPOINTS = {
     settings: request<undefined, PlannerSettings>()("planner:settings"),
     setSettings: request<PlannerSettings, PlannerSettings>()("planner:set-settings"),
   },
+  // Fork (docs/fork/FEATURES.md #150): `/task`, its card and the drafts of a task. This computer only.
+  plannerSlash: {
+    quickTask: request<PlannerQuickTaskInput, PlannerQuickTaskResult>()("planner-slash:quick-task"),
+    tasks: request<{ ids: string[] }, PlannerTask[]>()("planner-slash:tasks"),
+    requestDrafts: request<PlannerRequestDraftsInput, PlannerApplyResult | null>()("planner-slash:request-drafts"),
+    acceptDraft: request<PlannerAcceptDraftInput, PlannerApplyResult>()("planner-slash:accept-draft"),
+    assign: request<PlannerAssignInput, PlannerApplyResult>()("planner-slash:assign"),
+    runs: request<undefined, PlannerDraftRun[]>()("planner-slash:runs"),
+  },
   routineResults: {
     options: scopedQuery<RoutineResultConnectionOption[], "required">()("routine-results:options"),
     destination: scopedRequest<RoutineResultRoutineInput, RoutineResultDestination | null, "required">()(
@@ -2346,6 +2364,7 @@ export const IPC_GROUP_PATHS = {
   workflows: "workflows",
   crm: "crm",
   planner: "planner",
+  plannerSlash: "plannerSlash",
   routineResults: "routineResults",
   billing: "billing",
   referral: "referral",

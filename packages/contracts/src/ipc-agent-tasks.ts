@@ -98,6 +98,8 @@ export interface AgentTask {
    * done though no turn runs. Absent otherwise, and only from this computer.
    */
   subagentsRunning?: boolean;
+  /** Fork (docs/fork/FEATURES.md #150): this side thread works a draft (or analysis) of a planner task. */
+  draftFor?: { taskId: string; draftId: string; kind: "analysis" | "draft" };
 }
 
 export interface AgentTaskBranch {
@@ -239,7 +241,12 @@ export function isAgentTask(value: unknown): value is AgentTask {
     (value.closedAt === null || isBoundedString(value.closedAt, 160)) &&
     (value.branch === undefined || value.branch === null || isAgentTaskBranch(value.branch)) &&
     (value.routineId === undefined || value.routineId === null || isIdentifier(value.routineId)) &&
-    (value.subagentsRunning === undefined || typeof value.subagentsRunning === "boolean")
+    (value.subagentsRunning === undefined || typeof value.subagentsRunning === "boolean") &&
+    (value.draftFor === undefined ||
+      (isDynamicRecord(value.draftFor) &&
+        isIdentifier(value.draftFor.taskId) &&
+        isIdentifier(value.draftFor.draftId) &&
+        (value.draftFor.kind === "analysis" || value.draftFor.kind === "draft")))
   );
 }
 

@@ -14,7 +14,7 @@ import { sortConversationMessages } from "@openbot/contracts/conversation-order"
 import { CREDIT_MEDIA_PREFERRED_MODELS } from "@openbot/contracts/credit-media";
 import { developmentStartingModel } from "@openbot/contracts/development-defaults";
 import type { FeedbackFacts } from "@openbot/contracts/feedback";
-import type { TeamBoard, TeamBoardRequest } from "@openbot/contracts/fork-team-board";
+import type { TeamBoard, TeamBoardDraft, TeamBoardRequest } from "@openbot/contracts/fork-team-board";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type {
   AgentAccessLevel,
@@ -201,6 +201,7 @@ import {
   workflowCatalogSource,
   workspaceAccessEnforced,
 } from "@openbot/contracts/ipc";
+import { plannerSlashTaskText } from "@openbot/contracts/planner-quick-add";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { AGENT_THREAD_READS_LIMIT } from "@openbot/contracts/team-protocol/agent-thread-reads-v1";
 import { browserPermissionRequests } from "@openbot/contracts/team-protocol/browser-permissions-v1";
@@ -421,6 +422,7 @@ import { isAnswer, MessagingThreads, toMessagingThreadFailed } from "./messaging
 import type { NearWallet } from "./near-wallet";
 import type { CustomProviderConfig } from "./opencode-config";
 import type { PasswordVault } from "./password-vault";
+import { PlannerSlash } from "./planner/planner-slash";
 import { PlannerStore } from "./planner/planner-store";
 import { canConfineProcesses } from "./process-confinement";
 import {
@@ -844,7 +846,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       mailbox,
       conversation: this.#conversation,
       hooks: {
-        emit: (event) => this.#emit(event),
+        emit: (event) => {
+          this.#emit(event);
+          // Fork (docs/fork/FEATURES.md #150): a planner draft run's turn ended.
+          if (event.type === "thread-turn-completed")
+            forkHub.plannerSlash?.runTurnEnded(event.taskId, event.turn.status, () =>
+              this.#turnAnswer(event.turn.agentId, event.turn.turnId, event.turn.threadId),
+            );
+        },
         agent: (agentId) => store.get(agentId),
         defaultTaskLimit: () => this.#defaultTaskLimit(),
         hold: (agentId, taskId) => this.#drain.taskHold(agentId, taskId),
@@ -1193,8 +1202,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Fork (docs/fork/FEATURES.md #146): the planner. Its store is the only planner write path.
     forkHub.planner = new PlannerStore({
       db: () => store.database.connection,
-      changed: (event) => this.#emit(event),
+      changed: (event) => {
+        this.#emit(event);
+        forkHub.plannerSlash?.changed(event); // Fork #150: queued drafts start their runs.
+      },
     });
+    // Fork (docs/fork/FEATURES.md #150): `/task`, drafts and their runs.
+    forkHub.plannerSlash = new PlannerSlash(this.#plannerSlashHooks(store));
     // Fork (docs/fork/FEATURES.md, "Voice notes").
     forkHub.voiceNotes = new ForkVoiceNotes({
       databasePath: store.database.path,
@@ -2961,7 +2975,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         .map((agent) => [agent.id, agent]),
     );
     const unresolved = new Set(this.#mailbox.unresolvedDeliveries().map(({ delivery }) => delivery.recipientAgentId));
-    return buildTeamBoard({
+    const board = buildTeamBoard({
       messages: this.#mailbox.forkTeamBoardMessages(new Date(now - hours * 60 * 60_000).toISOString()),
       agent: (agentId) => {
         const agent = agents.get(agentId);
@@ -2977,6 +2991,36 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       windowHours: hours,
       leadId,
       overdueMs: teamBoardOverdueMs(),
+    });
+    // Fork (docs/fork/FEATURES.md #150): planner drafts that bots work in their side threads.
+    const drafts = this.#teamBoardDrafts(agents, now - hours * 60 * 60_000);
+    return drafts.length > 0 ? { ...board, drafts } : board;
+  }
+
+  #teamBoardDrafts(agents: ReadonlyMap<string, AgentSummary>, since: number): TeamBoardDraft[] {
+    let runs: ReturnType<PlannerSlash["runs"]>;
+    try {
+      runs = forkHub.plannerSlash?.runs(100) ?? [];
+    } catch {
+      return [];
+    }
+    return runs.flatMap((run) => {
+      const agent = agents.get(run.agentId);
+      if (!agent || run.state === "failed" || run.state === "accepted" || run.state === "discarded") return [];
+      if (run.state === "ready" && Date.parse(run.finishedAt ?? run.startedAt) < since) return [];
+      return [
+        {
+          agentId: run.agentId,
+          agentName: agent.name,
+          taskId: run.taskId,
+          taskTitle: run.taskTitle,
+          draftId: run.draftId,
+          kind: run.kind,
+          state: run.state,
+          agentTaskId: run.agentTaskId ?? null,
+          startedAt: run.startedAt,
+        },
+      ];
     });
   }
 
@@ -5554,6 +5598,60 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     );
   }
 
+  /** Fork (docs/fork/FEATURES.md #150): what `/task` and the draft runs need from the agents and chats. */
+  #plannerSlashHooks(store: AgentStore): ConstructorParameters<typeof PlannerSlash>[0] {
+    return {
+      planner: () => forkHub.planner,
+      db: () => store.database.connection,
+      agents: () =>
+        this.listAgents().map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          title: agent.title,
+          description: agent.description,
+        })),
+      threadOf: (agentId, agentTaskId) =>
+        agentTaskId ? this.#tasks.threadId(agentTaskId) : (store.get(agentId)?.threadId ?? null),
+      messages: (agentId, threadId, messageIds) => {
+        const name = store.get(agentId)?.name ?? "Bot";
+        return store.database.readConversationMessages(agentId, threadId, messageIds).map((message) => ({
+          id: message.id,
+          name: message.author === "user" ? "You" : message.author === "system" ? "OpenBot" : name,
+          text: message.text ?? "",
+          createdAt: message.createdAt,
+        }));
+      },
+      postCard: (agentId, threadId, card) => {
+        const message: ConversationMessage = {
+          id: `planner-task:${randomUUID()}`,
+          author: "system",
+          source: "system",
+          status: "completed",
+          createdAt: new Date().toISOString(),
+          itemType: card.itemType,
+          text: card.text,
+        };
+        if (store.get(agentId)?.threadId === threadId) this.#appendSystemMessage(agentId, message, "planner.task-card");
+        else this.#appendSideThreadSystemMessage(agentId, threadId, message, "planner.task-card");
+        return message.id;
+      },
+      startRun: async ({ agentId, title, brief, created }) => {
+        const task = this.#tasks.create(agentId, title, "user");
+        this.#tasks.changed(agentId);
+        created({ agentTaskId: task.taskId, threadId: task.threadId });
+        try {
+          await Effect.runPromise(this.sendMessage({ agentId, taskId: task.taskId, text: brief }));
+        } catch (error) {
+          this.#tasks.discard(task);
+          this.#tasks.changed(agentId);
+          throw error;
+        }
+        return { agentTaskId: task.taskId, threadId: task.threadId };
+      },
+      log: (message, detail) => logger.warn(message, detail),
+    };
+  }
+
   /** A fork status line in the agent's own chat, or (`taskId`) in that side thread. */
   #forkLine(agentId: string, text: string, taskId: string | null = null): void {
     const message: ConversationMessage = {
@@ -7163,6 +7261,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     forkHub.teamGuards = null;
     forkHub.voiceNotes = null;
     forkHub.planner = null; // Fork (docs/fork/FEATURES.md #146).
+    forkHub.plannerSlash?.stop(); // Fork (docs/fork/FEATURES.md #150).
+    forkHub.plannerSlash = null;
     forkHub.networkResume = null;
     forkHub.goals = null;
     forkHub.composio = null;
@@ -8025,6 +8125,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     timezone?: string,
     fromChrome = false,
   ): Effect.fn.Return<QueuedMessageReceipt, AgentLifecycleFailed> {
+    // Fork (docs/fork/FEATURES.md #150): `/task …` from this computer makes a planner task, with no model call.
+    const slash = forkHub.plannerSlash;
+    const slashText =
+      sender === undefined && slash && !input.voiceRecordingDraftId ? plannerSlashTaskText(input.text) : null;
+    if (slash && slashText !== null) {
+      const made = yield* lifecycleStep("create a /task", () =>
+        slash.quickTask({
+          agentId: input.agentId,
+          agentTaskId: input.taskId ?? null,
+          text: slashText,
+          replyToMessageId: input.replyToMessageId ?? null,
+        }),
+      );
+      return { messageId: made.messageId, deliveries: [] };
+    }
     const receipt = yield* this.#sendMessageOnce(input, sender, timezone);
     if (fromChrome) this.#noteFromChrome(receipt.deliveries.map((delivery) => delivery.id));
     return receipt;

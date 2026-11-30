@@ -28,6 +28,7 @@ import { causeHelpers } from "../effect-boundary";
 import { isForkCacheRoutine } from "../fork-cache-compact";
 // Fork (docs/fork/FEATURES.md #130): the team follow-through wake runs in the lead's own session.
 import { FORK_FOLLOW_THROUGH_ROUTINE_ID } from "../fork-follow-through";
+import { forkHub } from "../fork-hub";
 import { FORK_RESTART_RESUME_ROUTINE_ID } from "../fork-restart-resume";
 // Fork (docs/fork/FEATURES.md #135): the team watchdog's and team check's messages run in the agent's own session.
 import { isForkTeamRoutine } from "../fork-team-routines";
@@ -73,7 +74,13 @@ import type { ThreadLifecycle } from "./thread-lifecycle";
 import type { DeliveryStart } from "./turn-lifecycle";
 import { TurnSlots } from "./turn-slots";
 import type { UsageLimitGate } from "./usage-limit-gate";
-import { agentSessionCwd, checkAgentFolders, codexSandboxPolicy, workspaceWritableRoots } from "./workspace-sandbox";
+import {
+  agentSessionCwd,
+  type CodexSandboxPolicy,
+  checkAgentFolders,
+  codexSandboxPolicy,
+  workspaceWritableRoots,
+} from "./workspace-sandbox";
 
 export const REMOVED_ENDPOINT_MESSAGE = sourceText("error.agent.endpointRemoved");
 
@@ -1105,7 +1112,16 @@ export class DrainScheduler {
       const startTurn = (providerThreadId: string) =>
         Effect.gen({ self: this }, function* () {
           yield* drainStep(requireServedModel(this.#providers.configRevision(client)));
-          const sandboxPolicy = yield* codexSandboxPolicy(agent, this.#store.sharedRoot, this.#threads.writeAreas());
+          const sandboxPolicy: CodexSandboxPolicy = forkHub.plannerSlash?.readOnlyRun(taskId)
+            ? // Fork (docs/fork/FEATURES.md #150): a planner task's analysis run writes nothing.
+              {
+                type: "workspaceWrite",
+                writableRoots: [],
+                networkAccess: true,
+                excludeTmpdirEnvVar: false,
+                excludeSlashTmp: false,
+              }
+            : yield* codexSandboxPolicy(agent, this.#store.sharedRoot, this.#threads.writeAreas());
           return yield* this.#threads
             .requestWithArchivedThreadRecovery(
               agent,

@@ -136,6 +136,8 @@ export interface TaskDraft {
   kind: PlannerDraftKind;
   agentId: string;
   threadId?: string | undefined;
+  /** Fork #150: the AgentTasks side thread (task id) that works this draft. */
+  agentTaskId?: string | undefined;
   state: PlannerDraftState;
   summary?: string | undefined;
   contentMd?: string | undefined;

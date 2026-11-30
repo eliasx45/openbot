@@ -291,6 +291,19 @@ export function teamBoardToolResult(board: TeamBoard, leadId: string, now: numbe
         : {}),
       ...(row.earlierOpen > 0 ? { earlierRequestsWithoutReport: row.earlierOpen } : {}),
     })),
+    // Fork (docs/fork/FEATURES.md #150): bots drafting planner tasks in their side threads.
+    ...(board.drafts?.length
+      ? {
+          plannerDrafts: board.drafts.map((draft) => ({
+            bot: draft.agentName,
+            botId: draft.agentId,
+            task: draft.taskTitle,
+            taskId: draft.taskId,
+            kind: draft.kind,
+            state: draft.state,
+          })),
+        }
+      : {}),
     ...(rows.length === 0
       ? {
           note: `You sent no teammate a request (openbot.send_message with expectsReply true) in the last ${board.windowHours} hours.`,

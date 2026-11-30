@@ -326,18 +326,16 @@ function runTool(
     }
     case "plan_create_task": {
       const { owner, assignees, messageId, context: chatContext, ...fields } = parse(createTaskSchema, args);
-      const links: PlannerLink[] | undefined =
-        messageId !== undefined || chatContext !== undefined
-          ? [
-              {
-                kind: "chat",
-                agentId,
-                ...(context.threadId ? { threadId: context.threadId } : {}),
-                ...(messageId === undefined ? {} : { messageId }),
-                ...(chatContext === undefined ? {} : { contextSnapshot: chatContext }),
-              },
-            ]
-          : undefined;
+      // Fork #150: a task an agent creates always links the chat (and thread) it was made in.
+      const links: PlannerLink[] = [
+        {
+          kind: "chat",
+          agentId,
+          ...(context.threadId ? { threadId: context.threadId } : {}),
+          ...(messageId === undefined ? {} : { messageId }),
+          ...(chatContext === undefined ? {} : { contextSnapshot: chatContext }),
+        },
+      ];
       const item: PlannerTaskInput = {
         ...fields,
         owner: owner === "me" ? { kind: "agent", agentId } : owner === "user" ? { kind: "user" } : undefined,

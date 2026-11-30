@@ -108,6 +108,8 @@ export interface RoutineRunMarkerModel {
 }
 
 export type ChatActionMarkerModel =
+  /** Fork (docs/fork/FEATURES.md #150): a `/task` card. */
+  | { kind: "planner-task"; taskId: string; timestamp: string }
   | (SkillConversationEvent & {
       kind: "skill-lifecycle";
       timestamp: string;

@@ -3,7 +3,7 @@
  * and read again when a queue, a turn or the agent list changes (throttled), and every 20 s while
  * something shows it. The header button and the side panel pane of one chat share one read.
  */
-import type { TeamBoard, TeamBoardLead } from "@openbot/contracts/fork-team-board";
+import type { TeamBoard, TeamBoardDraft, TeamBoardLead } from "@openbot/contracts/fork-team-board";
 import type { OpenBotDesktopApi } from "@openbot/contracts/ipc";
 import { type Accessor, createEffect, createSignal } from "solid-js";
 
@@ -17,12 +17,17 @@ const CHANGE_EVENTS: ReadonlySet<string> = new Set([
   "turn-completed",
   "agents-changed",
   "hidden-agents-changed",
+  // Fork (docs/fork/FEATURES.md #150): planner drafts start, finish and get accepted.
+  "planner-changed",
+  "agent-tasks-changed",
 ]);
+const NO_DRAFTS: TeamBoardDraft[] = [];
 
 export type TeamBoardApi = Pick<OpenBotDesktopApi["agent"], "forkTeamBoard" | "onEvent">;
 
 interface Entry {
   lead: Accessor<TeamBoardLead | null | undefined>;
+  drafts: Accessor<TeamBoardDraft[]>;
   windowHours: Accessor<number>;
   error: Accessor<boolean>;
   refresh: () => void;
@@ -42,6 +47,7 @@ function acquire(leadId: string, api: TeamBoardApi): Entry {
   }
   const [lead, setLead] = createSignal<TeamBoardLead | null | undefined>(undefined);
   const [windowHours, setWindowHours] = createSignal(24);
+  const [drafts, setDrafts] = createSignal<TeamBoardDraft[]>(NO_DRAFTS);
   const [error, setError] = createSignal(false);
   let reads = 0;
   let debounce: ReturnType<typeof setTimeout> | null = null;
@@ -52,6 +58,7 @@ function acquire(leadId: string, api: TeamBoardApi): Entry {
         if (current !== reads) return;
         setLead(board.leads.find((candidate) => candidate.leadId === leadId) ?? null);
         setWindowHours(board.windowHours);
+        setDrafts(board.drafts ?? NO_DRAFTS);
         setError(false);
         setClock(Date.now());
       },
@@ -74,6 +81,7 @@ function acquire(leadId: string, api: TeamBoardApi): Entry {
   const poll = setInterval(read, POLL_MS);
   const entry: Entry = {
     lead,
+    drafts,
     windowHours,
     error,
     refresh: read,
@@ -107,6 +115,8 @@ function release(leadId: string): void {
 export interface TeamBoardView {
   /** Undefined while the first read runs; null when the agent leads nobody. */
   lead: Accessor<TeamBoardLead | null | undefined>;
+  /** Fork (docs/fork/FEATURES.md #150): planner drafts bots work in their side threads. */
+  drafts: Accessor<TeamBoardDraft[]>;
   windowHours: Accessor<number>;
   error: Accessor<boolean>;
   now: Accessor<number>;
@@ -129,6 +139,7 @@ export function useTeamBoard(leadId: Accessor<string | undefined>, api?: TeamBoa
   });
   return {
     lead: () => entry()?.lead(),
+    drafts: () => entry()?.drafts() ?? NO_DRAFTS,
     windowHours: () => entry()?.windowHours() ?? 24,
     error: () => entry()?.error() ?? false,
     now: clock,

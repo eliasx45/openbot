@@ -136,6 +136,9 @@ function islandText(): DynamicIslandText {
     approvalCommand: t("island.approval.title.command"),
     approvalFileChange: t("island.approval.title.fileChange"),
     approvalPermissions: t("island.approval.title.permissions"),
+    // Fork (docs/fork/FEATURES.md #150).
+    proposalTitle: t("app.plannerApproval.islandTitle"),
+    draftTask: (title) => t("app.plannerTask.islandDraftTask", { title }),
     errorMessage,
   };
 }

@@ -27,3 +27,18 @@ export function mockPlanner(): OpenBotDesktopApi["planner"] {
     },
   };
 }
+
+/** Fork (docs/fork/FEATURES.md #150): the preview has no planner, so `/task` reports that. */
+export function mockPlannerSlash(): OpenBotDesktopApi["plannerSlash"] {
+  const refuse = async (): Promise<never> => {
+    throw new Error("The planner preview has no data to change.");
+  };
+  return {
+    quickTask: refuse,
+    tasks: async () => [],
+    requestDrafts: refuse,
+    acceptDraft: refuse,
+    assign: refuse,
+    runs: async () => [],
+  };
+}

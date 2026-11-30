@@ -1,4 +1,4 @@
-import type { DynamicIslandAction } from "@openbot/contracts/ipc";
+import { type DynamicIslandAction, LOCAL_SERVER_ID } from "@openbot/contracts/ipc";
 import { classifyFailure } from "@openbot/telemetry";
 import { useText } from "@openbot/ui/text";
 import { createEffect, onSettled, untrack } from "solid-js";
@@ -12,6 +12,8 @@ import { useAgents } from "../agents/agents-context";
 import { useConversation } from "../conversation/conversation-context";
 import { useConversationController } from "../conversation/conversation-controller-context";
 import { promptRequestKey } from "../conversation/conversation-keys";
+import { plannerProposalShape } from "../planner/PlannerProposalCards";
+import { plannerDraftRuns, plannerProposals } from "../planner/planner-live";
 import { useServerScope } from "../servers/server-scope";
 import { useServerSelection } from "../servers/server-selection";
 import { useServerSwitch } from "../servers/server-switch";
@@ -43,6 +45,8 @@ export function DynamicIslandBridge() {
   const { selectAgent, openAgentMessage } = useNavigation();
   const { setBrowserTakeoverPageRequest } = useConversationController();
   let publishedAction: DynamicIslandAction | null = null;
+  const plannerProposalsLive = plannerProposals();
+  const plannerDraftsLive = plannerDraftRuns();
 
   createEffect(
     () => {
@@ -65,6 +69,29 @@ export function DynamicIslandBridge() {
         pendingPrompts: attentionByAgent(pendingPrompts(), agentList()),
         pendingApprovals: pendingApprovals(),
         failedTurns: failedTurns(),
+        // Fork (docs/fork/FEATURES.md #150): this computer's planner proposals and running drafts.
+        ...(activeServerId() === LOCAL_SERVER_ID
+          ? {
+              proposals: plannerProposalsLive().flatMap((proposal) =>
+                proposal.state === "pending"
+                  ? [
+                      {
+                        proposalId: proposal.id,
+                        agentId: proposal.agentId,
+                        summary: proposal.summary,
+                        reason: proposal.reason,
+                        alwaysAllow: !plannerProposalShape(proposal).bulk,
+                      },
+                    ]
+                  : [],
+              ),
+              drafts: plannerDraftsLive().flatMap((run) =>
+                run.state === "queued" || run.state === "running"
+                  ? [{ agentId: run.agentId, taskTitle: run.taskTitle }]
+                  : [],
+              ),
+            }
+          : {}),
       };
     },
     (input) => {
@@ -104,7 +131,13 @@ export function DynamicIslandBridge() {
   });
 
   async function handleDynamicIslandAction(action: DynamicIslandAction): Promise<void> {
-    if (action.type === "open-app" || action.type === "send-message" || action.type === "stop-agent") return;
+    if (
+      action.type === "open-app" ||
+      action.type === "send-message" ||
+      action.type === "stop-agent" ||
+      action.type === "decide-proposal"
+    )
+      return;
     if (action.type === "answer-prompt") {
       dynamicIslandCoordinator.resolveAction(action);
       const prompt = attentionOfAgent(pendingPrompts(), action.agentId).find(

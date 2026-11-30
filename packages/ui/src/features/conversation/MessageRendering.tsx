@@ -18,6 +18,8 @@ import {
   DropdownMenu,
   Hash,
   Info,
+  ListChecks,
+  ListTodo,
   LoaderCircle,
   Pin,
   PinOff,
@@ -1263,6 +1265,8 @@ export interface MessageMenuItemsProps {
   sendToChannel?: { channels: { id: string; name: string }[]; onSend: (channelId: string) => void } | undefined;
   pin?: { pinned: boolean; onToggle: () => void } | undefined;
   onUseAsBackdrop?: (() => void) | undefined;
+  /** Fork (docs/fork/FEATURES.md #150): Make task, and pick the message as the next `/task`'s context. */
+  makeTask?: { onMake: () => void; selected: boolean; onToggleSelected: () => void } | undefined;
   onDelete?: (() => void) | undefined;
 }
 
@@ -1358,6 +1362,22 @@ export function MessageMenuItems(props: MessageMenuItemsProps) {
             <Wallpaper aria-hidden="true" />
             <span>{t("chat.menu.useAsBackdrop")}</span>
           </ContextMenu.Item>
+        )}
+      </Show>
+      <Show when={props.makeTask}>
+        {(makeTask) => (
+          <>
+            <ContextMenu.Item onSelect={() => makeTask().onMake()}>
+              <ListTodo aria-hidden="true" />
+              <span>{t("app.plannerTask.makeTask")}</span>
+            </ContextMenu.Item>
+            <ContextMenu.Item onSelect={() => makeTask().onToggleSelected()}>
+              <ListChecks aria-hidden="true" />
+              <span>
+                {makeTask().selected ? t("app.plannerTask.unselectForTask") : t("app.plannerTask.selectForTask")}
+              </span>
+            </ContextMenu.Item>
+          </>
         )}
       </Show>
       <Show when={props.onBranch || props.onMarkUnread || props.pin}>

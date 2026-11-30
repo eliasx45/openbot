@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { TeamBoard } from "@openbot/contracts/fork-team-board";
 import {
   type AgentTaskInput,
   analyticsQuery,
@@ -672,7 +673,7 @@ export function agentIpcHandlers({
       // Fork (docs/fork/FEATURES.md #134): a lead's team board. This computer only.
       forkTeamBoard: scopedHandler(parseTeamBoardRequest, {
         local: (request) => service.forkTeamBoard(request),
-        remote: () => ({ generatedAt: new Date().toISOString(), windowHours: 24, leads: [] }),
+        remote: (): TeamBoard => ({ generatedAt: new Date().toISOString(), windowHours: 24, leads: [] }),
       }),
       listAgents: scopedQueryHandler({
         local: () => service.listAgents(),

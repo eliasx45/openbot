@@ -1061,6 +1061,8 @@ function markerLabel(
   sourceText: (text: string) => string,
 ): string {
   if (marker.kind === "unavailable") return marker.label;
+  // Fork (docs/fork/FEATURES.md #150): a `/task` card renders as its own card, not as a marker line.
+  if (marker.kind === "planner-task") return t("app.plannerTask.kind");
   if (
     marker.kind === "model-switch" ||
     marker.kind === "channel-change" ||
@@ -1152,6 +1154,7 @@ function markerAccessibleLabel(
   sourceText: (text: string) => string,
 ): string {
   const label = markerLabel(marker, t, sourceText);
+  if (marker.kind === "planner-task") return label;
   if (
     marker.kind === "unavailable" ||
     marker.kind === "context-reset" ||

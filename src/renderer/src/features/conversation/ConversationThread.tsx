@@ -20,6 +20,8 @@ import { useCompactMessageActions } from "../../compact-message-actions-preferen
 import { usePlatform } from "../../platform";
 import { deviceQuoteShortcut, deviceSendShortcut } from "../../send-shortcut-preference";
 import { remoteAgentError } from "../agents/agent-error-text";
+import { withSlashTask } from "../planner/planner-slash-actions";
+import { useThreadPlannerTaskCard } from "../planner/TaskChatCard";
 import { useRemoteChatContent } from "../servers/remote-chat-content";
 import { useThreadVisualReplyCard } from "./ChatVisualReply";
 import { ConversationBrowserLocation } from "./ConversationBrowserLocation";
@@ -250,6 +252,7 @@ export function ConversationThread() {
   );
   const marketplaceCard = useThreadMarketplaceSuggestionCard();
   const settingLinkCard = useThreadSettingLinkCard();
+  const plannerTaskCard = useThreadPlannerTaskCard(); // Fork (docs/fork/FEATURES.md #150)
   const paymentRecordCard = useThreadNearPaymentCard();
   const visualReplyCard = useThreadVisualReplyCard(threadComposer.openDraftKey, requestThreadFocus);
   const attention = () => {
@@ -330,7 +333,15 @@ export function ConversationThread() {
               const key = threadComposer.openDraftKey();
               return key && threadQueue.editOf(current().threads.open?.id)
                 ? threadComposer.importsEnded(key).then(() => threadQueue.save(key))
-                : threadComposer.send(current().threads, text);
+                : threadComposer.send(
+                    // Fork (docs/fork/FEATURES.md #150): `/task` in a thread goes to the planner.
+                    withSlashTask(current().threads, () => ({
+                      agentId: current().agent.id,
+                      serverId: props.server?.id ?? LOCAL_SERVER_ID,
+                      agentTaskId: current().threads.open?.id ?? null,
+                    })),
+                    text,
+                  );
             }}
             onStop={() => current().threads.onStop()}
             onOpenLink={(url) => void openExternalMessageUrl(url)}
@@ -380,6 +391,7 @@ export function ConversationThread() {
               mcpSignInCard(message) ??
               marketplaceCard(message) ??
               settingLinkCard(message) ??
+              plannerTaskCard(message) ??
               paymentRecordCard(message)
             }
             olderMessages={current().threads.olderMessages}

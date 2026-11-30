@@ -118,6 +118,7 @@ import { notificationIpcHandlers } from "./ipc/notification-handlers";
 import { onePasswordConnectorIpcHandlers } from "./ipc/onepassword-connector-handlers";
 import { passwordManagersIpcHandlers } from "./ipc/password-managers-handlers";
 import { plannerIpcHandlers } from "./ipc/planner-handlers";
+import { plannerSlashIpcHandlers } from "./ipc/planner-slash-handlers";
 import { pluginIpcHandlers } from "./ipc/plugin-handlers";
 import { providerAdminIpcHandlers } from "./ipc/provider-admin-handlers";
 import { providerDetectionIpcHandlers } from "./ipc/provider-detection-handlers";
@@ -1058,6 +1059,7 @@ function registerIpcHandlers({
     }),
     ...crmIpcHandlers({ crm, remoteServers }),
     ...plannerIpcHandlers({ planner: () => forkHub.planner }), // Fork (docs/fork/FEATURES.md #146)
+    ...plannerSlashIpcHandlers({ slash: () => forkHub.plannerSlash }), // Fork (docs/fork/FEATURES.md #150)
     ...routineResultIpcHandlers({ routineResults, remoteServers }),
     ...channelMemoryIpcHandlers({ service, remoteServers }),
     ...channelRoutineIpcHandlers({ service, remoteServers }),

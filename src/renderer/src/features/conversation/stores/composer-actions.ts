@@ -26,6 +26,7 @@ import {
 import { currentText } from "@openbot/ui/text";
 import { playActionSound } from "../../../action-sounds";
 import { runningTurnTakesMessages } from "../../../queue-reconciliation";
+import { runSlashTask, slashTaskApplies } from "../../planner/planner-slash-actions";
 import { claimDictatedSend, forgetDictatedMessage } from "../../speech/speech-replies";
 import { rememberAttachmentKinds } from "../attachment-analytics";
 import { type PastedComposerCopy, rememberComposerFile } from "../composer-clipboard";
@@ -812,6 +813,20 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       return true;
     }
     if (!agentId || !target || deps.submitting() || (!text.trim() && draft.attachments.length === 0)) return false;
+    // Fork (docs/fork/FEATURES.md #150): `/task …` makes a planner task here, with no message and no model call.
+    const slashTarget = { agentId, serverId: target.serverId, agentTaskId: null };
+    if (!deps.props.channel && draft.attachments.length === 0 && !voice && slashTaskApplies(text, slashTarget)) {
+      const run = runSlashTask(slashTarget, text, draft.replyToMessageId);
+      if (run) {
+        stopTeamTyping();
+        deps.setComposerError(null, target);
+        deps.clearSubmittedDraft(target, submittedSnapshot ?? draft);
+        void run.then((made) => {
+          if (!made) deps.setDrafts((drafts) => ({ ...drafts, [composerDraftKey(target)]: draft }));
+        });
+        return true;
+      }
+    }
     const provider =
       deps.props.agent?.id === agentId
         ? deps.props.agent.provider

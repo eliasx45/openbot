@@ -1,0 +1,524 @@
+/*
+ * Fork (docs/fork/FEATURES.md, fork 150): the `/task` card, its drafts, the composer's task badge and the planner
+ * approval card. Motion comes from WP-MOTION (`@openbot/ui/planner-motion`: CheckboxComplete, LineSkeleton); a
+ * card, a draft or a row appears with no animation (REPORT.md §3a, the rule).
+ */
+
+.planner-task-card {
+  display: flex;
+  max-width: min(100%, 640px);
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-lg);
+  background: var(--openbot-bg-surface-raised, var(--openbot-bg-surface));
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-sm);
+  contain: layout paint;
+}
+
+.planner-task-card[data-busy] {
+  cursor: progress;
+}
+
+.planner-task-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+}
+
+.planner-task-check {
+  margin-top: 1px;
+}
+
+.planner-task-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.planner-task-title {
+  font-size: var(--openbot-text-md);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* The badges line up with the title, past the 18 px box of the checkbox. */
+.planner-task-badges {
+  padding-left: calc(18px + var(--openbot-space-2));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.planner-task-badge {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-pill);
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+  white-space: nowrap;
+}
+
+.planner-task-badge > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.planner-task-kind {
+  border-color: transparent;
+  background: var(--openbot-bg-control-active);
+  color: var(--openbot-text-primary);
+}
+
+/* A date chip is danger-tinted, as Woday tints its live date token. */
+.planner-task-due {
+  border-color: transparent;
+  background: var(--openbot-danger-soft);
+  color: var(--openbot-danger);
+}
+
+.planner-task-due[data-overdue] {
+  background: var(--openbot-danger);
+  color: var(--openbot-text-on-accent);
+}
+
+.planner-task-priority[data-priority="3"] {
+  border-color: var(--openbot-danger);
+  color: var(--openbot-danger);
+}
+
+.planner-task-assignee,
+.planner-task-draft-with {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-control);
+  color: var(--openbot-text-primary);
+  font: inherit;
+  font-size: var(--openbot-text-sm);
+  cursor: pointer;
+}
+
+.planner-task-assignee:hover,
+.planner-task-draft-with:hover {
+  background: var(--openbot-bg-control-hover);
+}
+
+.planner-task-assignee:focus-visible,
+.planner-task-draft-with:focus-visible {
+  outline: 2px solid var(--openbot-focus-ring);
+  outline-offset: 1px;
+}
+
+.planner-task-assignee-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planner-task-avatar {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.planner-task-chevron,
+.planner-task-draft-with > svg {
+  width: 12px;
+  height: 12px;
+  color: var(--openbot-text-secondary);
+}
+
+.planner-task-menu {
+  min-width: 240px;
+  max-width: 320px;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.planner-task-menu-note {
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px 8px;
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+  line-height: 1.35;
+}
+
+.planner-task-menu-note > svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  margin-top: 2px;
+}
+
+.planner-task-menu-agent {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.planner-task-menu-agent:not(:has(.planner-task-menu-box)) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.planner-task-menu-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planner-task-menu-title {
+  grid-column: -2;
+  color: var(--openbot-text-tertiary);
+  font-size: var(--openbot-text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planner-task-menu-check {
+  width: 14px;
+  height: 14px;
+}
+
+.planner-task-menu-box {
+  display: inline-grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  border: 1.5px solid var(--openbot-border-strong);
+  border-radius: var(--openbot-radius-xs);
+  color: transparent;
+  transition: background-color var(--motion-check-fill) var(--motion-ease-enter);
+}
+
+.planner-task-menu-box[data-on] {
+  border-color: var(--openbot-text-primary);
+  background: var(--openbot-text-primary);
+  color: var(--openbot-bg-surface);
+}
+
+.planner-task-menu-box > svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 3;
+}
+
+.planner-task-menu-start {
+  justify-content: center;
+  font-weight: 600;
+}
+
+.planner-task-analysis {
+  padding: 8px 10px;
+  border-radius: var(--openbot-radius-md);
+  background: var(--openbot-bg-sheet-inset, var(--openbot-bg-control));
+}
+
+.planner-task-analysis-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.35;
+}
+
+.planner-task-analysis-line > svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--openbot-text-secondary);
+}
+
+.planner-task-analysis-line[data-failed] {
+  color: var(--openbot-danger-text, var(--openbot-danger));
+}
+
+.planner-task-analysis-summary {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.planner-task-estimate {
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+  white-space: nowrap;
+}
+
+.planner-task-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--openbot-accent-text, var(--openbot-text-primary));
+  font: inherit;
+  font-size: var(--openbot-text-sm);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.planner-task-plan,
+.planner-draft-content {
+  max-height: 220px;
+  margin-top: 8px;
+  overflow: auto;
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.planner-task-thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--openbot-text-secondary);
+}
+
+.planner-task-spin {
+  width: 13px;
+  height: 13px;
+  animation: planner-spin 900ms linear infinite;
+}
+
+@keyframes planner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.planner-task-error {
+  color: var(--openbot-danger-text, var(--openbot-danger));
+  font-size: var(--openbot-text-sm);
+}
+
+.planner-task-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.planner-task-actions:empty {
+  display: none;
+}
+
+.planner-task-split {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.planner-task-split .planner-task-draft-with {
+  padding: 0 8px;
+}
+
+.planner-task-do > svg,
+.planner-task-undo > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.planner-drafts-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--planner-draft-columns, 1), minmax(0, 1fr));
+  gap: 8px;
+}
+
+.planner-draft {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-md);
+}
+
+.planner-draft[data-state="accepted"] {
+  border-color: var(--openbot-text-primary);
+}
+
+.planner-draft[data-state="discarded"],
+.planner-draft[data-state="failed"] {
+  opacity: 0.55;
+}
+
+.planner-draft-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.planner-draft-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planner-draft-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+  white-space: nowrap;
+}
+
+.planner-draft-state > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.planner-draft-summary {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.planner-draft-confidence {
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+
+.planner-draft-content {
+  margin-top: 0;
+  max-height: 160px;
+}
+
+.planner-draft-files {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--openbot-text-secondary);
+  font-family: var(--openbot-font-mono);
+  font-size: var(--openbot-text-sm);
+}
+
+.planner-draft-actions {
+  display: flex;
+  margin-top: auto;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.planner-draft-actions:empty {
+  display: none;
+}
+
+/* The composer: the task badge and the parsed tokens under the line (§3b #13, #15). Tokens show at once. */
+.planner-composer-task {
+  flex-basis: 100%;
+  order: 1;
+}
+
+.planner-composer-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px 2px;
+  font-size: var(--openbot-text-sm);
+}
+
+.planner-composer-task .planner-task-badge {
+  height: 20px;
+}
+
+.composer-editor-root:has(> .planner-composer-task) {
+  flex-wrap: wrap;
+}
+
+.composer-editor-root > .planner-composer-hint {
+  color: var(--openbot-text-tertiary);
+}
+
+.planner-selection-tray {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-control-active);
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-sm);
+}
+
+.planner-selection-tray button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--openbot-text-secondary);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+[data-planner-selected] {
+  border-radius: var(--openbot-radius-md);
+  box-shadow: inset 3px 0 0 var(--openbot-danger);
+  background: var(--openbot-danger-soft);
+}
+
+.planner-approval-summary {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.planner-approval-more {
+  padding: 0 6px;
+}
+
+.planner-approval-always {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.planner-approval-outcome {
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planner-task-menu-box {
+    transition: none;
+  }
+
+  .planner-task-spin {
+    animation: none;
+  }
+}
+
+/* The team board's planner drafts (fork 150). */
+.team-board-drafts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.team-board-drafts-title {
+  margin: 0;
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+  font-weight: 600;
+}

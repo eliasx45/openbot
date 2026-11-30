@@ -20,6 +20,7 @@ import type { ForkSectionInheritance } from "./fork-section-inheritance";
 import type { ForkTeamGuards } from "./fork-team-guards";
 import type { ForkTeamWatchdog } from "./fork-team-watchdog";
 import type { ForkVoiceNotes } from "./fork-voice-notes";
+import type { PlannerSlash } from "./planner/planner-slash";
 import type { PlannerStore } from "./planner/planner-store";
 
 /** Fork (docs/fork/FEATURES.md, "Agents ride out a network drop"): what a turn end of an agent's own chat tells it. */
@@ -95,6 +96,8 @@ export const forkHub: {
   teamBoard: ((leadId: string | null, hours: number) => TeamBoard) | null;
   /** Fork (docs/fork/FEATURES.md #146): the planner's store, its one write path. */
   planner: PlannerStore | null;
+  /** Fork (docs/fork/FEATURES.md #150): `/task`, task drafts and their runs. */
+  plannerSlash: PlannerSlash | null;
 } = {
   goals: null,
   memory: null,
@@ -111,4 +114,5 @@ export const forkHub: {
   savedApps: null,
   teamBoard: null,
   planner: null,
+  plannerSlash: null,
 };
