@@ -128,6 +128,12 @@ function mcpServerDescription(server: ComposerMcpServer): string | undefined {
   return source.trim() || undefined;
 }
 
+/** The box the picker is drawn in (no layout read). */
+export function pickerMount(editor: HTMLElement): HTMLElement | undefined {
+  const wrap = editor.closest(".composer-wrap");
+  return wrap instanceof HTMLElement && editor.closest(".composer") ? wrap : undefined;
+}
+
 export function measurePickerFrame(editor: HTMLElement): PickerFrame {
   const wrap = editor.closest(".composer-wrap");
   const composer = editor.closest(".composer");

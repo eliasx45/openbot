@@ -12,6 +12,7 @@ import { AppWindow, Badge, Blocks, Folder, Listbox, Puzzle, Split, UsersRound } 
 import { usesTouchLayout } from "@openbot/ui/utils";
 import { Dynamic, type JSX, Portal } from "@solidjs/web";
 import {
+  type Accessor,
   createEffect,
   createMemo,
   createSignal,
@@ -32,6 +33,7 @@ import type {
   ComposerThread,
   ComposerThreadMessageMatch,
 } from "../../data";
+import { cancelFrameBatch, type FrameBatchJob, queueFrameBatch } from "../../frame-batch";
 import { useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { TaskComposerBadge } from "../planner/TaskComposerBadge";
@@ -55,6 +57,7 @@ import {
   restoreEditorSelection,
   serializedEditorSelection,
   serializeEditor,
+  trackEditorIndex,
 } from "./composer-dom";
 import { shouldRestoreComposerFocus } from "./composer-focus";
 import {
@@ -62,6 +65,7 @@ import {
   type PickerFrame,
   type PickerOption,
   type PickerSection,
+  pickerMount,
   pickerOptionBadge,
   pickerOptionDescription,
   pickerOptionKey,
@@ -425,9 +429,13 @@ export function ComposerEditor(props: ComposerEditorProps) {
   });
   const titledSections = () => (pickerSections().length > 1 ? pickerSections().length : 0);
   const matchingOptions = createMemo(() => pickerSections().flatMap((section) => section.options));
-  const activePickerValue = createMemo(() => {
+  const activePickerKey = createMemo(() => {
     const option = matchingOptions()[activeOption()];
-    return option ? new Set([pickerOptionKey(option)]) : new Set<string>();
+    return option ? pickerOptionKey(option) : undefined;
+  });
+  const activePickerValue = createMemo(() => {
+    const key = activePickerKey();
+    return key === undefined ? new Set<string>() : new Set([key]);
   });
   const pickerStatus = createMemo(() => {
     const context = mention();
@@ -517,6 +525,28 @@ export function ComposerEditor(props: ComposerEditorProps) {
     },
   };
 
+  // Fork (perf-typing): the tag sources' keys change rarely; a key press only changes the value.
+  const attachmentKeyOf = createMemo(() =>
+    (props.attachments ?? []).map((attachment) => `${attachment.id}:${attachment.name}`).join("|"),
+  );
+  const skillKeyOf = createMemo(() =>
+    (props.skills ?? [])
+      .map((skill) => `${skill.skillId}:${skill.name}:${skill.state}:${skill.enabled}:${skill.description ?? ""}`)
+      .join("|"),
+  );
+  const mcpKeyOf = createMemo(() =>
+    (props.mcpServers ?? []).map((server) => `${server.id}:${server.name}:${server.enabled}`).join("|"),
+  );
+  const referenceKeyOf = createMemo(
+    () =>
+      `${browserTabs()
+        .map((tab) => tab.id)
+        .join("|")}/${threads()
+        .map((thread) => thread.id)
+        .join("|")}/${sections()
+        .map((section) => section.id)
+        .join("|")}`,
+  );
   createEffect(
     () => ({
       compositionRevision: compositionRevision(),
@@ -529,6 +559,10 @@ export function ComposerEditor(props: ComposerEditorProps) {
       browserTabs: browserTabs(),
       threads: threads(),
       sections: sections(),
+      attachmentKey: attachmentKeyOf(),
+      skillKey: skillKeyOf(),
+      mcpKey: mcpKeyOf(),
+      referenceKey: referenceKeyOf(),
       focusRequest: props.focusRequest ?? 0,
       skillPickerRequest: props.skillPickerRequest ?? 0,
       quoteRequest: props.quoteRequest,
@@ -544,6 +578,10 @@ export function ComposerEditor(props: ComposerEditorProps) {
       browserTabs,
       threads,
       sections,
+      attachmentKey,
+      skillKey,
+      mcpKey,
+      referenceKey,
       focusRequest,
       skillPickerRequest,
       quoteRequest,
@@ -551,20 +589,16 @@ export function ComposerEditor(props: ComposerEditorProps) {
     }) => {
       if (focusRequest < lastFocusRequest) lastFocusRequest = focusRequest;
       if (!editor || (isComposing && agentId === lastAgentId)) return;
-      const attachmentKey = attachments.map((attachment) => `${attachment.id}:${attachment.name}`).join("|");
-      const skillKey = skills
-        .map((skill) => `${skill.skillId}:${skill.name}:${skill.state}:${skill.enabled}:${skill.description ?? ""}`)
-        .join("|");
-      const mcpKey = mcpServers.map((server) => `${server.id}:${server.name}:${server.enabled}`).join("|");
-      const referenceKey = `${browserTabs.map((tab) => tab.id).join("|")}/${threads.map((thread) => thread.id).join("|")}/${sections.map((section) => section.id).join("|")}`;
       const draftChanged = agentId !== lastAgentId;
       const attachmentsChanged = attachmentKey !== lastAttachmentKey;
-      const renderedAttachments = new Set(
-        Array.from(
-          editor.querySelectorAll<HTMLElement>("[data-attachment-reference-id]"),
-          (token) => token.dataset.attachmentReferenceId,
-        ),
-      );
+      const renderedAttachments = attachmentsChanged
+        ? new Set(
+            Array.from(
+              editor.querySelectorAll<HTMLElement>("[data-attachment-reference-id]"),
+              (token) => token.dataset.attachmentReferenceId,
+            ),
+          )
+        : new Set<string | undefined>();
       const attachmentResolved =
         attachmentsChanged &&
         [...attachmentReferenceIds(value)].some(
@@ -716,7 +750,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
     document.addEventListener("selectionchange", selectionChanged);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleCaretScroll);
     observer?.observe(editor);
+    const releaseIndex = trackEditorIndex(editor);
     return () => {
+      releaseIndex();
       document.removeEventListener("selectionchange", selectionChanged);
       observer?.disconnect();
       if (caretFrame !== undefined) view?.cancelAnimationFrame(caretFrame);
@@ -774,10 +810,30 @@ export function ComposerEditor(props: ComposerEditorProps) {
     return { query, start: beforeCaret.length - query.length - 1, end: beforeCaret.length, trigger };
   }
 
+  /**
+   * Fork (perf-typing): where the picker sits is read in the frame, with the frame's own layout; reading it in
+   * the key laid the whole window out once more on every key typed after `@`, `$` or `/`.
+   */
+  const pickerFrameJob: FrameBatchJob = {
+    read: () => {
+      if (!editor?.isConnected || !untrack(mention)) return undefined;
+      const frame = measurePickerFrame(editor);
+      return () => setPickerFrame(frame);
+    },
+  };
+  onCleanup(() => cancelFrameBatch(pickerFrameJob));
+  function placePicker() {
+    if (!editor) return;
+    const mount = pickerMount(editor);
+    const shown = untrack(pickerFrame);
+    if (mount !== shown.mount) setPickerFrame({ mount, bottom: shown.bottom });
+    queueFrameBatch(pickerFrameJob);
+  }
+
   function updateMention() {
     const next = mentionAtSelection();
     const current = mention();
-    if (next && editor) setPickerFrame(measurePickerFrame(editor));
+    if (next && editor) placePicker();
     if (
       current?.start === next?.start &&
       current?.end === next?.end &&
@@ -1154,6 +1210,115 @@ export function ComposerEditor(props: ComposerEditorProps) {
     props.onCopyAttachments(event.clipboardData, text, attachments, remaining);
   }
 
+  // Fork (perf-typing): a row is drawn once per option and kept while the query changes (Kobalte drew every row
+  // again on each key, avatars included); what changes reads the node.
+  function pickerSectionRow(section: Accessor<PickerSection>): JSX.Element {
+    return (
+      <Show when={titledSections() > 0 ? section().title : null}>
+        {(title) => (
+          <Listbox.Section class="mention-picker-section">
+            <span>{t(title())}</span>
+            <span class="mention-picker-section-count">{section().options.length}</span>
+          </Listbox.Section>
+        )}
+      </Show>
+    );
+  }
+
+  function pickerItemRow(node: Accessor<PickerNodeValue>, option: Accessor<PickerOption>) {
+    // The key, and so the option's type, is the row's for good; its data follows the node.
+    const key = untrack(() => node().key);
+    const kind = untrack(() => option().type);
+    const optionIndex = () => matchingOptions().findIndex((candidate) => pickerOptionKey(candidate) === key);
+    const badge = createMemo(() => pickerOptionBadge(option(), t));
+    let row: HTMLElement | undefined;
+    onCleanup(() => {
+      if (row && pickerOptionElements.get(key) === row) pickerOptionElements.delete(key);
+    });
+    return (
+      <Listbox.Item
+        ref={(element) => {
+          row = element;
+          pickerOptionElements.set(key, element);
+        }}
+        item={node()}
+        id={pickerOptionId(option())}
+        data-option-key={key}
+        data-filtering={pickerQuery() ? "" : undefined}
+        aria-label={pickerOptionText(option(), t)}
+        class={[
+          "mention-picker-option",
+          {
+            "mention-picker-file-option": kind === "attachment",
+            "mention-picker-option-active": activeOption() === optionIndex(),
+          },
+        ]}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        onMouseEnter={() => {
+          keyMove = false;
+          setActiveOption(optionIndex());
+        }}
+      >
+        {kind === "agent" ? (
+          <Show when={optionAgent(option())}>{(agent) => <AgentAvatar agent={agent()} />}</Show>
+        ) : kind === "everyone" ? (
+          <span class="mention-picker-skill-icon" aria-hidden="true">
+            <UsersRound />
+          </span>
+        ) : kind === "skill" ? (
+          <span class="mention-picker-skill-icon" aria-hidden="true">
+            <Puzzle />
+          </span>
+        ) : kind === "mcp" ? (
+          <span class="mention-picker-skill-icon" aria-hidden="true">
+            <Blocks />
+          </span>
+        ) : kind === "tab" ? (
+          <span class="mention-picker-skill-icon" aria-hidden="true">
+            <AppWindow />
+          </span>
+        ) : kind === "thread" ? (
+          <span class="mention-picker-skill-icon" aria-hidden="true">
+            <Split />
+          </span>
+        ) : kind === "section" ? (
+          <span class="mention-picker-skill-icon" aria-hidden="true">
+            <Folder />
+          </span>
+        ) : (
+          <Show when={optionAttachment(option())}>
+            {(attachment) => <AttachmentReferenceVisual name={attachment().name} />}
+          </Show>
+        )}
+        <strong>
+          <MatchedText text={pickerOptionName(option(), t)} query={pickerQuery()} />
+        </strong>
+        <Show when={optionSlug(option())}>{(slug) => <span class="mention-picker-slug">{slug()}</span>}</Show>
+        <Show when={optionSkillOwners(option(), t)}>
+          {(owners) => <span class="mention-picker-slug">{owners()}</span>}
+        </Show>
+        <Show when={pickerOptionDescription(option(), t, format)}>
+          {(description) => (
+            <span class="mention-picker-description">
+              <MatchedText text={description()} query={descriptionMatchQuery(option())} />
+            </span>
+          )}
+        </Show>
+        <Show when={badge()}>
+          {(shown) => (
+            <Badge class="mention-picker-badge" variant="ghost">
+              <Show when={shown().icon}>{(icon) => <Dynamic component={icon()} aria-hidden="true" />}</Show>
+              {shown().label}
+            </Badge>
+          )}
+        </Show>
+      </Listbox.Item>
+    );
+  }
+
   return (
     <div class="composer-editor-root" data-size={props.size ?? "default"} data-dictating={dictating() ? "" : undefined}>
       <Show when={!props.value && !dictating()}>
@@ -1183,6 +1348,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
           editorScrolled = event.currentTarget.scrollTop > 0;
         }}
         onInput={() => {
+          // Fork (perf-typing): an edit the composer makes itself (execCommand inside a key or paste handler)
+          // fires this input in the middle of that handler, which emits the value right after it.
+          if (isEditCommandRunning()) return;
           emitValue();
           updateMention();
         }}
@@ -1277,16 +1445,6 @@ export function ComposerEditor(props: ComposerEditorProps) {
                 )}
                 options={pickerSections()}
                 optionGroupChildren="options"
-                renderSection={(section) => (
-                  <Show when={titledSections() > 0 ? section.rawValue.title : null}>
-                    {(title) => (
-                      <Listbox.Section class="mention-picker-section">
-                        <span>{t(title())}</span>
-                        <span class="mention-picker-section-count">{section.rawValue.options.length}</span>
-                      </Listbox.Section>
-                    )}
-                  </Show>
-                )}
                 optionValue={pickerOptionKey}
                 optionTextValue={(option) => pickerOptionText(option, t)}
                 selectionMode="single"
@@ -1301,94 +1459,17 @@ export function ComposerEditor(props: ComposerEditorProps) {
                   const option = matchingOptions().find((candidate) => pickerOptionKey(candidate) === key);
                   if (option) insertOption(option);
                 }}
-                renderItem={(item) => {
-                  const option = item.rawValue;
-                  const optionIndex = () =>
-                    matchingOptions().findIndex((candidate) => pickerOptionKey(candidate) === item.key);
-                  const badge = pickerOptionBadge(option, t);
-                  return (
-                    <Listbox.Item
-                      ref={(element) => pickerOptionElements.set(pickerOptionKey(option), element)}
-                      item={item}
-                      id={pickerOptionId(option)}
-                      data-option-key={pickerOptionKey(option)}
-                      data-filtering={pickerQuery() ? "" : undefined}
-                      aria-label={pickerOptionText(option, t)}
-                      class={[
-                        "mention-picker-option",
-                        {
-                          "mention-picker-file-option": option.type === "attachment",
-                          "mention-picker-option-active": activeOption() === optionIndex(),
-                        },
-                      ]}
-                      onPointerDown={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                      }}
-                      onMouseEnter={() => {
-                        keyMove = false;
-                        setActiveOption(optionIndex());
-                      }}
-                    >
-                      {option.type === "agent" ? (
-                        <AgentAvatar agent={option.agent} />
-                      ) : option.type === "everyone" ? (
-                        <span class="mention-picker-skill-icon" aria-hidden="true">
-                          <UsersRound />
-                        </span>
-                      ) : option.type === "skill" ? (
-                        <span class="mention-picker-skill-icon" aria-hidden="true">
-                          <Puzzle />
-                        </span>
-                      ) : option.type === "mcp" ? (
-                        <span class="mention-picker-skill-icon" aria-hidden="true">
-                          <Blocks />
-                        </span>
-                      ) : option.type === "tab" ? (
-                        <span class="mention-picker-skill-icon" aria-hidden="true">
-                          <AppWindow />
-                        </span>
-                      ) : option.type === "thread" ? (
-                        <span class="mention-picker-skill-icon" aria-hidden="true">
-                          <Split />
-                        </span>
-                      ) : option.type === "section" ? (
-                        <span class="mention-picker-skill-icon" aria-hidden="true">
-                          <Folder />
-                        </span>
-                      ) : (
-                        <AttachmentReferenceVisual name={option.attachment.name} />
-                      )}
-                      <strong>
-                        <MatchedText text={pickerOptionName(option, t)} query={pickerQuery()} />
-                      </strong>
-                      <Show when={option.type === "skill" && option.showSlug ? option.skill.slug : undefined}>
-                        {(slug) => <span class="mention-picker-slug">{slug()}</span>}
-                      </Show>
-                      <Show when={option.type === "skill" ? skillOwnersText(option.skill, t) : undefined}>
-                        {(owners) => <span class="mention-picker-slug">{owners()}</span>}
-                      </Show>
-                      <Show when={pickerOptionDescription(option, t, format)}>
-                        {(description) => (
-                          <span class="mention-picker-description">
-                            <MatchedText text={description()} query={descriptionMatchQuery(option)} />
-                          </span>
-                        )}
-                      </Show>
-                      <Show when={badge}>
-                        {(shown) => (
-                          <Badge class="mention-picker-badge" variant="ghost">
-                            <Show when={shown().icon}>
-                              {(icon) => <Dynamic component={icon()} aria-hidden="true" />}
-                            </Show>
-                            {shown().label}
-                          </Badge>
-                        )}
-                      </Show>
-                    </Listbox.Item>
-                  );
-                }}
-              />
+                virtualized={true}
+              >
+                {(collection) => (
+                  <PickerRows
+                    nodes={collection()}
+                    activeKey={activePickerKey()}
+                    renderSection={pickerSectionRow}
+                    renderItem={pickerItemRow}
+                  />
+                )}
+              </Listbox.Root>
             </Show>
             <Show when={skillProblems().length > 0}>
               <div class="mention-picker-problems" role="status">
@@ -1414,6 +1495,106 @@ export function ComposerEditor(props: ComposerEditorProps) {
         )}
       </Show>
     </div>
+  );
+}
+
+function optionAgent(option: PickerOption): ComposerAgent | undefined {
+  return option.type === "agent" ? option.agent : undefined;
+}
+
+function optionAttachment(option: PickerOption): DraftAttachment | undefined {
+  return option.type === "attachment" ? option.attachment : undefined;
+}
+
+function optionSlug(option: PickerOption): string | undefined {
+  return option.type === "skill" && option.showSlug ? option.skill.slug : undefined;
+}
+
+function optionSkillOwners(option: PickerOption, t: ReturnType<typeof useText>["t"]): string | undefined {
+  return option.type === "skill" ? skillOwnersText(option.skill, t) : undefined;
+}
+
+/** Rows a picker draws in the key that opens it or adds them; the rest follow once that frame is painted. */
+export const PICKER_FIRST_ROWS = 10;
+
+interface PickerNode {
+  key: string;
+  type: string;
+}
+
+/**
+ * Fork (perf-typing): the rows of a picker list, keyed by option, so a key that filters the list keeps the rows
+ * that still match (Kobalte's own list drew every row again). A key that brings many new rows (`@` opens 40)
+ * draws the first ones at once and the others after the frame is painted, unless the active row is one of them.
+ */
+export function budgetPickerRows<Node extends PickerNode>(
+  nodes: readonly Node[],
+  drawn: ReadonlySet<string>,
+  budget: number,
+  activeKey: string | undefined,
+): readonly Node[] {
+  let added = 0;
+  const shown = nodes.filter((node) => drawn.has(node.key) || added++ < budget);
+  if (activeKey !== undefined && !shown.some((node) => node.key === activeKey)) return nodes;
+  return shown;
+}
+
+function isPickerSection(value: PickerOption | PickerSection): value is PickerSection {
+  return "options" in value;
+}
+
+/** A node of Kobalte's collection: its `rawValue` is a picker section or option. */
+type PickerNodeValue = Parameters<typeof Listbox.Item>[0]["item"];
+
+function PickerRows(props: {
+  nodes: Iterable<PickerNodeValue>;
+  activeKey: string | undefined;
+  renderSection: (section: Accessor<PickerSection>) => JSX.Element;
+  renderItem: (node: Accessor<PickerNodeValue>, option: Accessor<PickerOption>) => JSX.Element;
+}): JSX.Element {
+  const nodes = createMemo(() => [...props.nodes]);
+  const [complete, setComplete] = createSignal<readonly PickerNodeValue[] | undefined>();
+  let drawn: ReadonlySet<string> = new Set();
+  const rows = createMemo(() => {
+    const all = nodes();
+    const shown = complete() === all ? all : budgetPickerRows(all, drawn, PICKER_FIRST_ROWS, props.activeKey);
+    drawn = new Set(shown.map((node) => node.key));
+    return shown;
+  });
+  createEffect(rows, (shown) => {
+    const all = untrack(nodes);
+    if (shown.length >= all.length) return;
+    let timer: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => setComplete(() => all), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  });
+  return (
+    <For each={rows()} keyed={(node) => node.key}>
+      {(node) =>
+        untrack(() => {
+          const first: PickerOption | PickerSection = node().rawValue;
+          if (isPickerSection(first)) {
+            let section = first;
+            return props.renderSection(() => {
+              const value: PickerOption | PickerSection = node().rawValue;
+              if (isPickerSection(value)) section = value;
+              return section;
+            });
+          }
+          let option = first;
+          return props.renderItem(node, () => {
+            const value: PickerOption | PickerSection = node().rawValue;
+            if (!isPickerSection(value)) option = value;
+            return option;
+          });
+        })
+      }
+    </For>
   );
 }
 

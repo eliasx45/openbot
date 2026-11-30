@@ -61,7 +61,11 @@ export function createComposerResize(input: ComposerResizeInput) {
     const wrap = element.closest<HTMLElement>(".composer-wrap");
     if (wrap && paintedWrapHeight > 0) wrap.style.height = `${paintedWrapHeight}px`;
     element.style.removeProperty("height");
+    // Fork (perf-typing): measured as it rests, with its own min-height (`[data-resizing]` drops it): a pill
+    // measured 2 px short ended every shrink with a 2 px jump of the composer and of the chat above it.
+    delete element.dataset.resizing;
     const to = element.getBoundingClientRect().height;
+    element.dataset.resizing = "";
     element.style.height = `${from}px`;
     wrap?.style.removeProperty("height");
     if (Math.abs(to - from) < 1) {

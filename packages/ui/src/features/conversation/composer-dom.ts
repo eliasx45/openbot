@@ -3,7 +3,79 @@ import { serializeChatTagReference } from "@openbot/contracts/chat-tag-reference
 import { markdownListLineBreak } from "@openbot/contracts/markdown-lists";
 
 export function serializeEditor(editor: HTMLDivElement): string {
-  return Array.from(editor.childNodes).map(serializeNode).join("");
+  const index = trackedIndex(editor);
+  if (!index) return serializeChildren(editor);
+  index.serialized ??= serializeChildren(editor);
+  return index.serialized;
+}
+
+function serializeChildren(root: Node): string {
+  return Array.from(root.childNodes).map(serializeNode).join("");
+}
+
+/**
+ * Fork (docs/fork/FEATURES.md, "perf-typing"): what the live editor holds, read once per change. A key press
+ * used to walk the whole draft about fifteen times (offsets, caret, mention check, value, caret scroll); with a
+ * long draft that was most of the key's time. The index is dropped as soon as the editor's DOM changes: the
+ * observer's pending records are checked on every read, so a read right after an edit in the same task
+ * never sees the old index.
+ */
+interface EditorIndex {
+  segments: Node[];
+  /** Visible text offset where each segment starts; one more entry: the total length. */
+  starts: number[];
+  positions: Map<Node, number>;
+  text: string;
+  serialized?: string;
+}
+
+interface TrackedEditor {
+  observer: MutationObserver;
+  index: EditorIndex | null;
+}
+
+const trackedEditors = new WeakMap<Node, TrackedEditor>();
+
+export function trackEditorIndex(editor: HTMLElement): () => void {
+  if (typeof MutationObserver === "undefined") return () => {};
+  const tracked: TrackedEditor = {
+    observer: new MutationObserver(() => {
+      tracked.index = null;
+    }),
+    index: null,
+  };
+  tracked.observer.observe(editor, { childList: true, characterData: true, subtree: true, attributes: true });
+  trackedEditors.set(editor, tracked);
+  return () => {
+    tracked.observer.disconnect();
+    if (trackedEditors.get(editor) === tracked) trackedEditors.delete(editor);
+  };
+}
+
+function trackedIndex(root: Node): EditorIndex | null {
+  const tracked = trackedEditors.get(root);
+  if (!tracked) return null;
+  if (tracked.observer.takeRecords().length > 0) tracked.index = null;
+  if (tracked.index) return tracked.index;
+  const segments = collectSegments(root, []);
+  const starts: number[] = [];
+  const positions = new Map<Node, number>();
+  const parts: string[] = [];
+  let length = 0;
+  for (const [position, segment] of segments.entries()) {
+    starts.push(length);
+    positions.set(segment, position);
+    const part = segmentText(segment);
+    parts.push(part);
+    length += part.length;
+  }
+  starts.push(length);
+  tracked.index = { segments, starts, positions, text: parts.join("") };
+  return tracked.index;
+}
+
+function segmentText(node: Node): string {
+  return node.nodeType === Node.TEXT_NODE ? (node.textContent ?? "") : node.nodeName === "BR" ? "\n" : "\uFFFC";
 }
 
 export interface ComposerSelection {
@@ -335,26 +407,45 @@ function previousNonemptySibling(node: Node | null): Node | null {
 }
 
 function editorSegments(root: Node): Node[] {
-  return Array.from(root.childNodes).flatMap((node) => {
-    if (node.nodeType === Node.TEXT_NODE) return [node];
-    if (!(node instanceof HTMLElement) || isTrailingPlaceholder(node)) return [];
-    if (node.contentEditable === "false" || node.tagName === "BR") return [node];
-    return editorSegments(node);
-  });
+  return trackedIndex(root)?.segments ?? collectSegments(root, []);
+}
+
+function collectSegments(root: Node, into: Node[]): Node[] {
+  for (const node of root.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) into.push(node);
+    else if (!(node instanceof HTMLElement) || isTrailingPlaceholder(node)) continue;
+    else if (node.contentEditable === "false" || node.tagName === "BR") into.push(node);
+    else collectSegments(node, into);
+  }
+  return into;
 }
 
 export function editorText(root: Node): string {
-  return editorSegments(root)
-    .map((node) =>
-      node.nodeType === Node.TEXT_NODE ? (node.textContent ?? "") : node.nodeName === "BR" ? "\n" : "\uFFFC",
-    )
-    .join("");
+  return trackedIndex(root)?.text ?? editorSegments(root).map(segmentText).join("");
 }
 
 export function editorTextOffset(editor: HTMLElement, node: Node, offset: number): number {
+  const index = trackedIndex(editor);
+  const known = index?.positions.get(node);
+  if (index && known !== undefined) {
+    const start = index.starts[known] ?? 0;
+    return start + Math.min(offset, (index.starts[known + 1] ?? start) - start);
+  }
   const prefix = document.createRange();
   prefix.selectNodeContents(editor);
   prefix.setEnd(node, offset);
+  if (index) {
+    // Segments are in document order: the point is after the first `count` of them.
+    let low = 0;
+    let high = index.segments.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const segment = index.segments[middle];
+      if (segment && prefix.comparePoint(segment, 0) > 0) high = middle;
+      else low = middle + 1;
+    }
+    return index.starts[low] ?? 0;
+  }
   let length = 0;
   for (const segment of editorSegments(editor)) {
     if (prefix.comparePoint(segment, 0) > 0) break;
@@ -396,17 +487,33 @@ export function restoreEditorSelection(editor: HTMLElement, saved: EditorSelecti
 
 export function rangeFromTextOffsets(root: HTMLElement, start: number, end: number): Range | null {
   const range = document.createRange();
-  const segments = editorSegments(root);
+  const index = trackedIndex(root);
+  const segments = index?.segments ?? editorSegments(root);
   function pointAt(position: number): { node: Node; offset: number } {
     let remaining = Math.max(0, position);
-    for (const node of segments) {
+    let first = 0;
+    if (index) {
+      // The first segment that ends at or after the position (the loop below starts there).
+      let low = 0;
+      let high = segments.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if ((index.starts[middle + 1] ?? 0) >= remaining) high = middle;
+        else low = middle + 1;
+      }
+      first = low;
+      remaining -= index.starts[low] ?? 0;
+    }
+    for (let position = first; position < segments.length; position += 1) {
+      const node = segments[position];
+      if (!node) break;
       const text = node.nodeType === Node.TEXT_NODE;
       const length = text ? (node.textContent?.length ?? 0) : 1;
       if (remaining <= length) {
         if (text) return { node, offset: remaining };
         const parent = node.parentNode ?? root;
-        const index = Array.from<Node>(parent.childNodes).indexOf(node);
-        return { node: parent, offset: index + (remaining > 0 ? 1 : 0) };
+        const childIndex = Array.from<Node>(parent.childNodes).indexOf(node);
+        return { node: parent, offset: childIndex + (remaining > 0 ? 1 : 0) };
       }
       remaining -= length;
     }
