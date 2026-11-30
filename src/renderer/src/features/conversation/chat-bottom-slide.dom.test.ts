@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createBottomDropTracker, createBottomSlide, createRewrapFrames } from "./chat-bottom-slide";
+import { createBottomDropTracker, createBottomSlide, createRewrapFrames, RISE_SLIDE_MIN_PX } from "./chat-bottom-slide";
 
 interface FakeAnimation {
   keyframes: Keyframe[];
@@ -98,17 +98,100 @@ describe("bottom slide (hyper-smooth pinned shrink)", () => {
     const slide = { slideFrom: (value: number) => from.push(value), offset: () => 0, finish: () => undefined };
     const frames: (() => void)[] = [];
     const drop = createBottomDropTracker(slide, (run) => frames.push(run));
-    // A new row estimated 128 px, then measured 51 px: the pin goes 2692 -> 2820 -> 2743. No drop.
+    // A new row estimated 128 px, then measured 51 px: the pin goes 2692 -> 2820 -> 2743. No drop: the final
+    // position is 51 px past the painted one, so the row slides in by 51 px (perf-streaming), not by 128.
     drop.moved(2692, 2820, 725);
     drop.moved(2820, 2743, 725);
-    expect(from).toEqual([]);
+    expect(from).toEqual([128, 51]);
     frames.shift()?.();
+    from.length = 0;
     // Next frame: a card folds by 108 px.
     drop.moved(2743, 2635, 725);
     expect(from).toEqual([-108]);
-    // ...and a reply grows it back in the same frame: the slide is withdrawn.
+    // ...and a reply grows it back in the same frame: it rises 57 px past what was painted, so it slides up.
     drop.moved(2635, 2800, 725);
-    expect(from).toEqual([-108, 0]);
+    expect(from).toEqual([-108, 57]);
+    // ...and back to exactly where it was painted: the slide is withdrawn.
+    drop.moved(2800, 2743, 725);
+    expect(from).toEqual([-108, 57, 0]);
+  });
+});
+
+describe("growth slide (perf-streaming)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  function tracker(offset = () => 0) {
+    const from: number[] = [];
+    const frames: (() => void)[] = [];
+    const slide = { slideFrom: (value: number) => from.push(value), offset, finish: () => undefined };
+    return { from, frames, drop: createBottomDropTracker(slide, (run) => frames.push(run)) };
+  }
+
+  it("slides a block that appears at the bottom up from below instead of moving every row at once", () => {
+    const { from, drop } = tracker();
+    drop.moved(2000, 2000 + RISE_SLIDE_MIN_PX + 36, 725);
+    expect(from).toEqual([RISE_SLIDE_MIN_PX + 36]);
+  });
+
+  it("draws a streamed line at once, and leaves a rise of a whole view to the pin", () => {
+    const { from, drop, frames } = tracker();
+    drop.moved(2000, 2026, 725);
+    frames.shift()?.();
+    drop.moved(2026, 2026 + 900, 725);
+    expect(from).toEqual([]);
+  });
+
+  it("starts from where the running slide drew the rows, even when the placement ended that slide first", () => {
+    let offset = -30;
+    const { from, drop } = tracker(() => offset);
+    // A subagent card fold slides the rows down (-30 left); a reply arrives and is placed at its start, which
+    // leaves the latest and ends the slide before the placement reports the move.
+    drop.painted(1000);
+    offset = 0;
+    drop.moved(1000, 1600, 725);
+    expect(from).toEqual([570]);
+  });
+
+  it("reads the slide's offset from the animation's eased progress, not from a style recalculation", () => {
+    reducedMotion(false);
+    const element = document.createElement("div");
+    document.body.append(element);
+    const style = vi.spyOn(window, "getComputedStyle");
+    Object.defineProperty(element, "animate", {
+      value: () => ({
+        playState: "running",
+        cancel: () => undefined,
+        effect: { getComputedTiming: () => ({ progress: 0.25 }) },
+        finished: new Promise<void>(() => undefined),
+      }),
+    });
+    const slide = createBottomSlide(() => [element]);
+    slide.slideFrom(200);
+    expect(slide.offset()).toBe(150);
+    expect(style).not.toHaveBeenCalled();
+  });
+
+  it("draws a slide started in this frame at its start (its animation is still pending)", () => {
+    reducedMotion(false);
+    const element = document.createElement("div");
+    document.body.append(element);
+    Object.defineProperty(element, "animate", {
+      value: () => ({
+        playState: "running",
+        pending: true,
+        cancel: () => undefined,
+        effect: { getComputedTiming: () => ({ progress: null }) },
+        finished: new Promise<void>(() => undefined),
+      }),
+    });
+    const style = vi.spyOn(window, "getComputedStyle");
+    const slide = createBottomSlide(() => [element]);
+    slide.slideFrom(84);
+    expect(slide.offset()).toBe(84);
+    expect(style).not.toHaveBeenCalled();
   });
 });
 

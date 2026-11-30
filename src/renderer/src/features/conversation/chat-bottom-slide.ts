@@ -8,22 +8,27 @@ import { prefersReducedMotion } from "@openbot/ui/utils";
  * at once. This slides them down instead: the scroll position is already final, the rows start drawn
  * where they were (a translate) and move to their place on the compositor.
  *
- * Rows only ever move down here, never back up: a later growth (a reply) is drawn at once by the pin
- * while the remaining slide offset keeps easing to zero.
+ * Fork (perf-streaming): growth slides too. When content at the bottom grows by a block at once (a reply that
+ * arrived whole, a table, a code block or a chart that appears mid-stream), the pin used to move every row up in
+ * one frame; the rows now start drawn where they were (below their place) and slide up to it. Growth of a line
+ * or two (streamed text) is still drawn at once.
  */
+
 export interface BottomSlide {
   /**
-   * Draws the rows `-from` px above their place and slides them down to it (`from` <= 0); 0 ends the
+   * Draws the rows `from` px off their place (< 0: above, > 0: below) and slides them to it; 0 ends the
    * slide. The caller works out `from` once per frame from what that frame painted.
    */
   slideFrom: (from: number) => void;
-  /** The translate the rows are drawn with right now (px, <= 0), for layout reads during a slide. */
+  /** The translate the rows are drawn with right now (px), for layout reads during a slide. */
   offset: () => number;
   /** Ends a slide at once (the reader scrolls, the chat changes). */
   finish: () => void;
 }
 
 const SLIDE_MS = MOTION.inMs;
+/** Fork (perf-streaming): growth of at least this much in one frame slides in; less is drawn at once. */
+export const RISE_SLIDE_MIN_PX = 48;
 const LONG_SLIDE_MS = 320;
 const LONG_SLIDE_PX = 400;
 
@@ -33,16 +38,24 @@ function slideMs(distance: number): number {
   return Math.round(SLIDE_MS + (LONG_SLIDE_MS - SLIDE_MS) * t);
 }
 
-export function createBottomSlide(targets: () => readonly (HTMLElement | undefined)[]): BottomSlide {
+export function createBottomSlide(
+  targets: () => readonly (HTMLElement | undefined)[],
+  /** Runs after a slide starts (`from` as given). */
+  onSlide?: (from: number) => void,
+): BottomSlide {
   let animations: Animation[] = [];
+  let slideStart = 0;
 
-  const running = () => animations.filter((animation) => animation.playState === "running");
+  // Fork (perf-streaming): from the animation's own eased progress, not from `getComputedStyle`, which forced a
+  // style recalculation of the whole chat (20 ms when a long reply arrived during a slide) on every pin.
   const offset = (): number => {
-    const effect = running()[0]?.effect;
-    const first = typeof KeyframeEffect !== "undefined" && effect instanceof KeyframeEffect ? effect.target : null;
-    if (!(first instanceof HTMLElement)) return 0;
-    const value = new DOMMatrixReadOnly(getComputedStyle(first).transform).m42;
-    return Number.isFinite(value) ? Math.min(0, value) : 0;
+    const animation = animations.find((candidate) => candidate.playState === "running");
+    if (!animation) return 0;
+    // A slide started in this frame has no start time yet (pending): it draws the rows at its start.
+    if (animation.pending) return slideStart;
+    const progress = animation.effect?.getComputedTiming().progress;
+    if (typeof progress !== "number" || !Number.isFinite(progress)) return 0;
+    return slideStart * (1 - progress);
   };
   const finish = () => {
     for (const animation of animations) animation.cancel();
@@ -54,13 +67,15 @@ export function createBottomSlide(targets: () => readonly (HTMLElement | undefin
     finish,
     slideFrom(from) {
       finish();
-      if (!(from < -0.5) || prefersReducedMotion()) return;
+      if (!(Math.abs(from) > 0.5) || prefersReducedMotion()) return;
       const elements = targets().filter((element): element is HTMLElement => element?.isConnected === true);
       if (elements.length === 0 || typeof elements[0]?.animate !== "function") return;
       const keyframes = [{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }];
+      slideStart = from;
       animations = elements.map((element) =>
-        element.animate(keyframes, { duration: slideMs(-from), easing: MOTION.easeMove, fill: "none" }),
+        element.animate(keyframes, { duration: slideMs(Math.abs(from)), easing: MOTION.easeMove, fill: "none" }),
       );
+      onSlide?.(from);
       const own = animations;
       void Promise.all(own.map((animation) => animation.finished.catch(() => undefined))).then(() => {
         if (animations === own) animations = [];
@@ -80,17 +95,31 @@ export function createBottomDropTracker(
   requestFrame: (run: () => void) => void = (run) => requestAnimationFrame(run),
 ) {
   let frame: { painted: number; offset: number; sliding: boolean } | undefined;
+  const start = (before: number) => {
+    if (frame) return frame;
+    const started = { painted: before, offset: slide.offset(), sliding: false };
+    frame = started;
+    requestFrame(() => {
+      frame = undefined;
+    });
+    return started;
+  };
   return {
-    /** The pin moved the view from `before` to `after` (scrollTop) in this frame. */
+    /**
+     * Fork (perf-streaming): notes what this frame painted before something may end the running slide (a reply
+     * placed at its start leaves the latest, which ends it): the next slide starts from where the rows are drawn.
+     */
+    painted(before: number): void {
+      start(before);
+    },
+    /**
+     * The pin (or a reply placed at its start) moved the view from `before` to `after` (scrollTop) in this
+     * frame: a drop, or a rise of a block or more, slides.
+     */
     moved(before: number, after: number, viewHeight: number): void {
-      if (!frame) {
-        frame = { painted: before, offset: slide.offset(), sliding: false };
-        requestFrame(() => {
-          frame = undefined;
-        });
-      }
+      const frame = start(before);
       const drop = frame.painted - after;
-      if (drop > 0.5 && drop < viewHeight) {
+      if ((drop > 0.5 || -drop >= RISE_SLIDE_MIN_PX) && Math.abs(drop) < viewHeight) {
         slide.slideFrom(frame.offset - drop);
         frame.sliding = true;
       } else if (frame.sliding) {

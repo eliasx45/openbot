@@ -77,6 +77,7 @@ import {
 import { MessageBlockBoundary } from "./MessageBlockBoundary";
 import { messageFence } from "./message-fences";
 import { ReplyQuote } from "./ReplyQuote";
+import { createStagedBlocks, estimateBlock } from "./staged-blocks";
 import {
   nextStreamingReveal,
   type StreamingRevealChunk,
@@ -116,6 +117,15 @@ function contentBlockRaw(block: MessageContentBlock): string | undefined {
 }
 
 const LONG_MESSAGE_CHARACTERS = 20_000;
+/**
+ * Fork (perf-streaming): inline text with nothing the Markdown, link, file, tag, citation, math or term parsers act
+ * on: letters, digits, marks, emoji, spaces and a few punctuation marks. No `. : / @ # [ ] ( ) * _ ~ \ $ < > & | =`.
+ */
+const PLAIN_INLINE_TEXT = /^(?:[\p{L}\p{N}\p{M}\p{Extended_Pictographic} ,;%+\-\u2013\u2014'"?!]|\u200d)*$/u;
+
+export function isPlainInlineText(text: string): boolean {
+  return PLAIN_INLINE_TEXT.test(text);
+}
 const HUGE_MESSAGE_CHARACTERS = 200_000;
 const MESSAGE_PREVIEW_CHARACTERS = 3_000;
 const EXPANDED_MESSAGES_LIMIT = 500;
@@ -382,6 +392,8 @@ function fileImage(file: MessageImageFile, url: string): AttachmentSummary {
 
 export function MessageBody(props: {
   animate?: boolean | undefined;
+  /** Fork (perf-streaming): the reply just arrived whole in the open chat: build a long one over a few frames. */
+  stageMount?: boolean | undefined;
   message: AgentMessage;
   referencedMessage?: AgentMessage | undefined;
   referencedAuthorName?: string | undefined;
@@ -421,6 +433,16 @@ export function MessageBody(props: {
     untrack(() => props.animate),
   );
   const streamedBody = streamingBody.body;
+  // Fork (perf-streaming): a long reply that arrived whole builds over a few frames (staged-blocks.ts); the scan
+  // for pictures named in its text (a second full parse) waits until then.
+  const stageRequested = untrack(
+    () =>
+      props.stageMount === true &&
+      props.message.author === "agent" &&
+      props.message.streaming !== true &&
+      !streamingBody.revealing(),
+  );
+  const [stagingDone, setStagingDone] = createSignal(!stageRequested);
   const referenceOpens = () => Boolean(props.onOpenReference);
   const referenceTextId = `message-reply-${createUniqueId()}`;
   const selectionInstruction = createMemo(() =>
@@ -508,7 +530,8 @@ export function MessageBody(props: {
   );
   const namedImageFiles = createMemo(
     () => {
-      if (props.message.author !== "agent" || props.message.streaming || !props.loadImageFile) return [];
+      if (props.message.author !== "agent" || props.message.streaming || !props.loadImageFile || !stagingDone())
+        return [];
       const referencedIds = referencedAttachmentIds();
       const attached = new Set(
         (props.message.attachments ?? [])
@@ -644,6 +667,20 @@ export function MessageBody(props: {
           : sharedContentBlocks(text, streamingBody.revealing()),
     );
   });
+  const stagedBlocks = createStagedBlocks(contentBlocks, {
+    enabled: stageRequested,
+    estimate: estimateBlock,
+    viewHeight: () => window.innerHeight,
+    // The chat slides a reply that arrived whole in from below (chat-bottom-slide.ts), so its first frame does not
+    // show it; with reduced motion it shows at once, so that frame builds what fills the view.
+    firstViews: prefersReducedMotion() ? 1 : 0,
+    onDone: () => setStagingDone(true),
+  });
+  const shownBlocks = createMemo(() => {
+    const all = contentBlocks();
+    const count = stagedBlocks.count();
+    return count >= all.length ? all : all.slice(0, count);
+  });
   const textTailAfter = createMemo(
     () =>
       streamingBody.animateTail()
@@ -725,27 +762,32 @@ export function MessageBody(props: {
     ) ??
     mediaBefore?.querySelector<HTMLElement>(`[data-attachment-id="${CSS.escape(attachment.id)}"]`) ??
     undefined;
-  const renderMarkdownInline = (body: string) => (
-    <MarkdownInlineText
-      body={body}
-      agents={props.agents}
-      skills={props.skills}
-      attachments={props.message.attachments}
-      citations={props.message.citations}
-      onSelectAgent={props.onSelectAgent}
-      onOpenLink={props.onOpenLink}
-      onOpenAttachment={openAttachment}
-      onOpenImage={openMarkdownImage}
-      onOpenSharedFile={props.onOpenSharedFile}
-      onOpenWorkspaceFile={props.onOpenWorkspaceFile}
-      onOpenQuote={props.onOpenQuote}
-      onOpenTag={props.onOpenTag}
-      checkFileChip={fileChipCheck()}
-      previewFileChip={props.previewFileChip}
-      remoteContent={props.remoteContent}
-      terms={chatTerms}
-    />
-  );
+  // Fork (perf-streaming): a table cell of plain words and numbers renders as its text, as the Markdown path
+  // would, without a lexer, a terms context and the rich-text scan per cell (two 17-row tables took ~15 ms).
+  const renderMarkdownInline = (body: string) =>
+    isPlainInlineText(body) ? (
+      body
+    ) : (
+      <MarkdownInlineText
+        body={body}
+        agents={props.agents}
+        skills={props.skills}
+        attachments={props.message.attachments}
+        citations={props.message.citations}
+        onSelectAgent={props.onSelectAgent}
+        onOpenLink={props.onOpenLink}
+        onOpenAttachment={openAttachment}
+        onOpenImage={openMarkdownImage}
+        onOpenSharedFile={props.onOpenSharedFile}
+        onOpenWorkspaceFile={props.onOpenWorkspaceFile}
+        onOpenQuote={props.onOpenQuote}
+        onOpenTag={props.onOpenTag}
+        checkFileChip={fileChipCheck()}
+        previewFileChip={props.previewFileChip}
+        remoteContent={props.remoteContent}
+        terms={chatTerms}
+      />
+    );
 
   // Fork (docs/fork/FEATURES.md #128, #129): quote a file or picture of an agent's message as an
   // attached-file quote: the agent reads "From the attached file `name`", the sent chip opens it.
@@ -869,7 +911,7 @@ export function MessageBody(props: {
         <div class="message-content-blocks" ref={(element) => (messageContent = element)}>
           <StreamingRevealContext value={streamingBody.trail}>
             <Show when={props.message.author === "agent" ? streamedBody() : props.message.body}>
-              <For each={contentBlocks()} keyed={false}>
+              <For each={shownBlocks()} keyed={false}>
                 {(block, index) => {
                   const blockStreaming = createMemo(
                     () => streamingBody.revealing() && index === contentBlocks().length - 1,
@@ -969,6 +1011,13 @@ export function MessageBody(props: {
                   );
                 }}
               </For>
+              <Show when={stagedBlocks.restHeight() > 0}>
+                <div
+                  class="message-staged-rest"
+                  aria-hidden="true"
+                  style={{ height: `${stagedBlocks.restHeight()}px` }}
+                />
+              </Show>
               <Show when={longMessage() && props.showFull !== true}>
                 <Button
                   variant="ghost"

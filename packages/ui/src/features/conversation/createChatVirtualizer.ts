@@ -50,6 +50,11 @@ interface ChatVirtualizerOptions<TScrollElement extends Element, TItemElement ex
    * rows of its view (at `openAt`, or at the latest) and measured them, in the switch's task.
    */
   openedAt?: (() => void) | undefined;
+  /**
+   * Fork (perf-streaming): the rows are drawn this many px below their place (a growth slide, chat-bottom-slide.ts).
+   * The rows that this shows above the view stay drawn, so the slide does not open a blank gap at the top.
+   */
+  drawnBelowBy?: (() => number) | undefined;
 }
 
 export interface ChatVirtualizer<TItemElement extends Element> {
@@ -74,6 +79,8 @@ export interface ChatVirtualizer<TItemElement extends Element> {
    * the latest is near (the caller scrolls there smoothly).
    */
   jumpToLatest: () => boolean;
+  /** Fork (perf-streaming): works out the drawn rows again (a growth slide started: see `drawnBelowBy`). */
+  redrawRows: () => void;
 }
 
 const INITIAL_VIEW_HEIGHT = 600;
@@ -445,10 +452,21 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     untrack(() => options.drawsAllRows?.() === true)
       ? Array.from({ length: range.count }, (_, index) => index)
       : withKeptIndexes(
-          keptRows ? withSelectedRows(range, keptRows) : defaultRangeExtractor(range),
+          withRowsAbove(keptRows ? withSelectedRows(range, keptRows) : defaultRangeExtractor(range)),
           keptPageIndexes,
           range.count,
         );
+  const withRowsAbove = (drawn: number[]): number[] => {
+    const below = untrack(() => options.drawnBelowBy?.() ?? 0);
+    const first = drawn[0];
+    if (!(below > 0.5) || first === undefined) return drawn;
+    const top = (virtualizer.scrollOffset ?? 0) - below;
+    const rows = virtualizer.measurementsCache;
+    let start = first;
+    while (start > 0 && (rows[start - 1]?.end ?? Number.NEGATIVE_INFINITY) > top) start -= 1;
+    if (start === first) return drawn;
+    return [...Array.from({ length: first - start }, (_, offset) => start + offset), ...drawn];
+  };
 
   const keepRows = (rows: SelectedRows | undefined): void => {
     if (rows?.[0] === keptRows?.[0] && rows?.[1] === keptRows?.[1]) return;
@@ -635,6 +653,10 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       }
       finishKeptView();
       return true;
+    },
+    redrawRows: () => {
+      virtualizer.setOptions({ ...virtualizer.options, rangeExtractor: (range) => drawnIndexes(range) });
+      scheduleRefresh();
     },
   };
 }

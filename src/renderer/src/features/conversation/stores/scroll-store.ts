@@ -74,6 +74,8 @@ interface ScrollStickyState {
   placesView?: (element: HTMLDivElement) => boolean;
   /** Fork (perf-scroll): the reader drags the scrollbar's thumb (no older page is asked for ahead then). */
   readerDragging?: () => boolean;
+  /** Fork (perf-streaming): how far below their place a growth slide draws the rows (px). */
+  drawnBelowBy?: () => number;
 }
 
 export interface ScrollStoreDeps {
@@ -482,6 +484,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     openAt: deps.sticky.openAt,
     openedAt: deps.sticky.openedAt,
     ...(deps.sticky.placesView ? { placesView: deps.sticky.placesView } : {}),
+    ...(deps.sticky.drawnBelowBy ? { drawnBelowBy: deps.sticky.drawnBelowBy } : {}),
     drawsAllRows: deps.drawsAllRows,
     opening: deps.opening,
     onChange: (instance) => {

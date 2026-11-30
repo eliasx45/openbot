@@ -565,6 +565,7 @@
     "./features/conversation/chat-row-batches": "./src/features/conversation/chat-row-batches.ts",
     "./features/conversation/chat-resize-anchor": "./src/features/conversation/chat-resize-anchor.ts",
     "./features/conversation/createChatVirtualizer": "./src/features/conversation/createChatVirtualizer.ts",
+    "./features/conversation/staged-blocks": "./src/features/conversation/staged-blocks.ts",
     "./features/conversation/media-size-memory": "./src/features/conversation/media-size-memory.ts",
     "./features/conversation/recent-chat-images": "./src/features/conversation/recent-chat-images.ts",
     "./features/conversation/ChatScrollRail": "./src/features/conversation/ChatScrollRail.tsx",

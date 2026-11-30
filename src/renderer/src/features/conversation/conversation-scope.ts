@@ -902,6 +902,8 @@ export function createConversationViewScope(props: ConversationProps) {
   // Fork (docs/fork/FEATURES.md #144): the chat is hidden while it opens (`beginOpening`).
   // Keep a synchronous mirror alongside the Solid 2 signal so effects in the same batch see opening immediately.
   let isChatOpening = false;
+  /** Fork (perf-streaming): set once the bottom slide exists (below); read by the virtualizer's row range. */
+  let rowsDrawnBelowBy = (): number => 0;
   const [chatOpening, setChatOpening] = createSignal(false);
   // Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): the chat came into view in
   // the click's own task, so the frame after the click shows it at once, without the fade-in.
@@ -929,6 +931,7 @@ export function createConversationViewScope(props: ConversationProps) {
       openedAt: () => noteOpenedInTask(),
       placesView: (element) => answerStart.place(element),
       readerDragging: () => readerDragging,
+      drawnBelowBy: () => rowsDrawnBelowBy(),
     },
   });
   const {
@@ -1748,12 +1751,29 @@ export function createConversationViewScope(props: ConversationProps) {
   let openingStartedAt = 0;
   let lastConversationIdentity: string | undefined;
   let sentMessagePinUntil = 0;
-  const bottomSlide = createBottomSlide(() => [
-    virtualRoot,
-    scrollElement?.querySelector<HTMLElement>(":scope > .conversation-live") ?? undefined,
-  ]);
+  const bottomSlide = createBottomSlide(
+    () => [virtualRoot, scrollElement?.querySelector<HTMLElement>(":scope > .conversation-live") ?? undefined],
+    // Fork (perf-streaming): rows drawn below their place show rows above the view: keep those drawn.
+    (from) => {
+      if (from > 0) messageVirtualizer.redrawRows();
+    },
+  );
   const bottomDrop = createBottomDropTracker(bottomSlide);
   const chatRewrap = createRewrapFrames();
+  rowsDrawnBelowBy = () => Math.max(0, bottomSlide.offset());
+  /**
+   * Fork (perf-streaming): the latest scroll position. A growth slide draws the rows below their place, and that
+   * translate adds to `scrollHeight`; the content itself ends at the live row (status line), so the pin does
+   * not chase the slide (each pin scrolled further and started a bigger slide).
+   */
+  function maxScrollTopOf(element: HTMLElement): number {
+    const raw = Math.max(0, element.scrollHeight - element.clientHeight);
+    if (bottomSlide.offset() <= 0.5) return raw;
+    const live = element.querySelector<HTMLElement>(":scope > .conversation-live");
+    if (!live || live.offsetParent !== element) return raw;
+    const end = live.offsetTop + live.offsetHeight + (Number.parseFloat(getComputedStyle(element).paddingBottom) || 0);
+    return Math.max(0, Math.min(raw, end - element.clientHeight));
+  }
   const answerStart = createAnswerStartPlacement<HTMLDivElement>({
     scrollElement: () => scrollElement,
     offset: (element, messageId) => answerStartOffset(element, messageId, bottomSlide.offset()),
@@ -1767,9 +1787,14 @@ export function createConversationViewScope(props: ConversationProps) {
     follow: (element) => followConversationBottom(element),
     placed: (element) => {
       if (element !== scrollElement) return;
+      // Fork (perf-streaming): a reply placed at its start moved every row up at once: slide them instead. The
+      // slide starts first, so the virtualizer keeps the rows it still shows above the view drawn. Not while the
+      // chat's width changes (the side panel slides, "The side panel and the chat move as one").
+      if (chatRewrap.changed(element.clientWidth)) bottomSlide.finish();
+      else if (!isChatOpening) bottomDrop.moved(lastScrollTop, element.scrollTop, element.clientHeight);
       if (!stickToLatest) messageVirtualizer.noteScrolledTo(element.scrollTop);
       lastScrollTop = element.scrollTop;
-      lastMaxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+      lastMaxScrollTop = maxScrollTopOf(element);
       updateScrollFade(element);
       updateUnreadDividerVisibility();
     },
@@ -1787,7 +1812,7 @@ export function createConversationViewScope(props: ConversationProps) {
     return Math.max(0, Math.round(element.scrollTop + cardTop - Number.parseFloat(style.scrollMarginTop)));
   }
   function latestScrollTop(element: HTMLDivElement): number {
-    const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
+    const bottom = maxScrollTopOf(element);
     const cardTop = requiredInteractionScrollTop(element);
     if (cardTop === undefined || element.scrollTop > cardTop + 1) return bottom;
     return Math.min(bottom, cardTop);
@@ -1803,7 +1828,7 @@ export function createConversationViewScope(props: ConversationProps) {
       else if (stickToLatest && !isChatOpening)
         bottomDrop.moved(lastScrollTop, element.scrollTop, element.clientHeight);
       lastScrollTop = element.scrollTop;
-      lastMaxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+      lastMaxScrollTop = maxScrollTopOf(element);
       followAnchorScroll(scrollAnchor, element);
     }
   }
@@ -1817,6 +1842,7 @@ export function createConversationViewScope(props: ConversationProps) {
     // virtualizer), not one frame later: a frame with the reply drawn but not yet placed showed the
     // reply and the status line pushed down, then a jump.
     if (element === scrollElement) noteNewAnswerBeforePin();
+    if (element === scrollElement && answerStart.pending() && !isChatOpening) bottomDrop.painted(lastScrollTop);
     if (answerStart.place(element)) return;
     if (!stickToLatest || unreadOpening.holding || readerDragging) return;
     followConversationBottom(element);
@@ -2964,7 +2990,7 @@ export function createConversationViewScope(props: ConversationProps) {
     } else if (scrollElement.scrollTop > lastScrollTop) unreadOpening.holding = false;
   }
   function readerAboveShrinkingContent(element: HTMLDivElement): boolean {
-    const maxScrollTop = element.scrollHeight - element.clientHeight;
+    const maxScrollTop = maxScrollTopOf(element);
     const previousMaxScrollTop = lastMaxScrollTop;
     lastMaxScrollTop = maxScrollTop;
     return (
@@ -2977,7 +3003,7 @@ export function createConversationViewScope(props: ConversationProps) {
     const moved = element.scrollTop - lastScrollTop;
     const previousMaxScrollTop = lastMaxScrollTop;
     lastScrollTop = element.scrollTop;
-    lastMaxScrollTop = element.scrollHeight - element.clientHeight;
+    lastMaxScrollTop = maxScrollTopOf(element);
     const intent = readerIntent.current();
     // Fork (docs/fork/FEATURES.md #109, #115): a move up that the reader did not make, by more than a
     // screen, or by more than the latest's margin while the chat follows the latest (it then pulls the
@@ -2996,7 +3022,7 @@ export function createConversationViewScope(props: ConversationProps) {
       readerLeftLatest = false;
       unreadOpening.holding = false;
     }
-    if (!readerLeftLatest && element.scrollHeight - element.scrollTop - element.clientHeight <= LATEST_MARGIN_PX) {
+    if (!readerLeftLatest && maxScrollTopOf(element) - element.scrollTop <= LATEST_MARGIN_PX) {
       stickToLatest = true;
     }
     if (element === scrollElement && !untrack(chatOpening)) {
