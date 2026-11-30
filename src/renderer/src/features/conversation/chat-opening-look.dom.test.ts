@@ -26,7 +26,7 @@ describe("chatOpeningLook", () => {
     const { scroller, rows } = chatWith(
       '<div class="message-preview-remote"><p class="message-preview-status">This diagram was not drawn.</p><button type="button">Load diagram</button></div>',
     );
-    expect(chatOpeningLook(scroller, rows)).toBe("0,20:120");
+    expect(chatOpeningLook(scroller, rows)).toBe("0,20:120,h0");
   });
 
   it("waits for an incomplete image in view, but ignores placeholders outside the viewport", () => {
@@ -41,6 +41,6 @@ describe("chatOpeningLook", () => {
     offscreen.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: -200, width: 400, height: 120 });
     const visible = document.createElement("div");
     visible.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 20, width: 400, height: 120 });
-    expect(chatOpeningLook(scroller, [offscreen, visible])).toBe("0,20:120");
+    expect(chatOpeningLook(scroller, [offscreen, visible])).toBe("0,20:120,h0");
   });
 });

@@ -159,6 +159,8 @@ export interface ConversationProps {
   unreadCount: number;
   firstUnreadMessageId: string | null;
   loaded: boolean;
+  /** Fork (docs/fork/FEATURES.md #165): the chat's queue or waits still load after it was opened. */
+  extrasLoading?: boolean | undefined;
   hasOlder?: boolean | undefined;
   unloadedHistory?: UnloadedHistory | undefined;
   /** Fork (docs/fork/FEATURES.md, thread-bugs B3): the chat's live cards, also when not loaded. */

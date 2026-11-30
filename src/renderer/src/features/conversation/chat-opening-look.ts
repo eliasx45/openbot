@@ -16,5 +16,8 @@ export function chatOpeningLook(element: HTMLElement, rows: Iterable<Element> | 
     // also uses `.message-preview-status` and kept every chat that shows one hidden for the full hold (500 ms).
     if (row.getElementsByClassName("message-preview-placeholder").length > 0) return undefined;
   }
+  // Fork (docs/fork/FEATURES.md #165): the height of the view too: a queue panel, live work or a waiting line
+  // that comes above the composer makes the chat shorter, and the latest rows then move up.
+  parts.push(`h${element.clientHeight}`);
   return parts.join(",");
 }

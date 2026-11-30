@@ -41,6 +41,11 @@ export interface ChatScrollNote extends Partial<ChatScrollState> {
   inputAge?: number | undefined;
   /** Fork #115: how far the end of the chat moved up with the move (content that shrank). */
   maxShrunk?: number;
+  /** Fork #165: the remembered row (a message id) of a reading position, and how far into it the view began. */
+  rowKey?: string | undefined;
+  offset?: number | undefined;
+  /** Fork #165: why a remembered reading position was not used ("row-missing"). */
+  why?: string;
 }
 
 export function noteChatScroll(reason: string, detail: ChatScrollNote): void {

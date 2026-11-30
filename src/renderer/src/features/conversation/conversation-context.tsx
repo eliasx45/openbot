@@ -45,6 +45,7 @@ import { useServers } from "../servers/servers-context";
 import { notifyTeamTyping } from "../team/team-typing";
 import { useWindowPage } from "../window/window-page-context";
 import { takeAttachmentKinds } from "./attachment-analytics";
+import { chatScrollMemory, chatScrollMemoryKey, keptMessageCount } from "./chat-scroll-memory";
 import {
   agentConversationKey,
   agentMessageKey,
@@ -103,10 +104,11 @@ function latestRealMessageId(messages: readonly AgentMessage[] | undefined): str
   return null;
 }
 
-function trimToLatestPage(conversation: ConversationState): void {
-  if (conversation.messages.length <= LATEST_PAGE_SIZE) return;
-  const tail = conversation.messages.slice(-LATEST_PAGE_SIZE);
-  const removed = conversation.messages.slice(0, -LATEST_PAGE_SIZE);
+function trimToLatestPage(conversation: ConversationState, readingRowId?: string): void {
+  const keep = keptMessageCount(conversation.messages, LATEST_PAGE_SIZE, readingRowId);
+  if (conversation.messages.length <= keep) return;
+  const tail = conversation.messages.slice(-keep);
+  const removed = conversation.messages.slice(0, -keep);
   // Fork (docs/fork/FEATURES.md, "Replies stay in a long turn"): a kept message keeps the steps row of
   // its turn, which holds the turn's replies and stands where the turn's first step is.
   const keptTurns = new Set(tail.flatMap((message) => (message.turnId ? [message.turnId] : [])));
@@ -161,6 +163,9 @@ const Conversation = createSimpleContext({
     const windowPage = useWindowPage();
     const { appFocused, chatWindow } = usePlatform();
     const { activeServerId, activeServer } = useServers();
+    // Fork (docs/fork/FEATURES.md #165): a chat left higher up keeps its rows from there when it is closed.
+    const readingRowOf = (agentId: string): string | undefined =>
+      chatScrollMemory.get(chatScrollMemoryKey(untrack(activeServerId), agentId))?.rowKey;
     const { agentChatsToMarkRead, agentChatsToRetryRead, autoReadAgentMessages } = useAgentReadTracking();
     const scopeIsCurrent = createScopeGuard();
     const agentTasks = useAgentTasks();
@@ -658,7 +663,7 @@ const Conversation = createSimpleContext({
         for (const agentId of agentIds) {
           current[agentId] ??= { messages: [] };
           current[agentId].messages = next[agentId] ?? [];
-          if (agentId !== activeAgentId()) trimToLatestPage(current[agentId]);
+          if (agentId !== activeAgentId()) trimToLatestPage(current[agentId], readingRowOf(agentId));
           const prefetched = prefetchedConversationPages.get(agentId);
           if (prefetched) {
             const ids = new Set(prefetched.page.messages.map((message) => message.id));
@@ -936,7 +941,7 @@ const Conversation = createSimpleContext({
         });
         appended = true;
         conversation.messages = [...messages, message];
-        if (event.agentId !== activeAgentId()) trimToLatestPage(conversation);
+        if (event.agentId !== activeAgentId()) trimToLatestPage(conversation, readingRowOf(event.agentId));
       });
       if (appended) {
         const readState = conversations[event.agentId]?.read;
@@ -1016,7 +1021,7 @@ const Conversation = createSimpleContext({
         }
         conversation.messages = next;
         if (!inactive) return;
-        trimToLatestPage(conversation);
+        trimToLatestPage(conversation, readingRowOf(snapshot.agentId));
         if (sourceMessages !== snapshot.messages) conversation.page = { hasOlder: true, olderCursor: null };
       });
       const presentedRequestKey = presentedPromptResolutions()[agentId];
@@ -1271,7 +1276,7 @@ const Conversation = createSimpleContext({
       flushConversationDeltas();
       const messages = conversations[agentId]?.messages;
       if (!messages || messages.length <= INACTIVE_PRUNE_THRESHOLD) return;
-      updateConversation(agentId, trimToLatestPage);
+      updateConversation(agentId, (conversation) => trimToLatestPage(conversation, readingRowOf(agentId)));
     }
 
     async function loadLatestAgentMessages(agentId: string): Promise<void> {

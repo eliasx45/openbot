@@ -55,6 +55,13 @@ import { onlyLastMessageChanged } from "./chat-follow-inputs";
 import { chatOpeningLook } from "./chat-opening-look";
 import { captureScrollAnchor, followAnchorScroll, type ScrollAnchor, scrollAnchorShift } from "./chat-scroll-anchor";
 import { type ChatScrollNote, chatScrollState, noteChatScroll } from "./chat-scroll-log";
+import {
+  type ChatReadingPosition,
+  chatScrollMemory,
+  chatScrollMemoryKey,
+  readingPositionAt,
+  readingPositionPlace,
+} from "./chat-scroll-memory";
 import type { ChatSearchMatch } from "./chat-search";
 import { appendDraftText, EMPTY_DRAFT } from "./composer-draft";
 import { useConversationController } from "./conversation-controller-context";
@@ -141,6 +148,14 @@ const SENT_MESSAGE_PIN_MS = 400;
 const OPENING_STILL_FRAMES = 1;
 const OPENING_HOLD_MS = 500;
 const OPENING_LOAD_HOLD_MS = 1_200;
+/** Fork (docs/fork/FEATURES.md #165): older pages an opening chat may load to find where the reader stopped. */
+const READING_POSITION_OLDER_PAGES = 6;
+/** Fork (docs/fork/FEATURES.md #165): how long a chat that opens where the reader stopped may stay hidden. */
+const READING_POSITION_HOLD_MS = 1_000;
+/** Fork (docs/fork/FEATURES.md #165): how long after it shows the remembered row keeps its place by itself. */
+const READING_POSITION_SETTLE_MS = 4_000;
+/** Fork (docs/fork/FEATURES.md #165): how long an opening working chat may wait for its queue and waits. */
+const OPENING_EXTRAS_HOLD_MS = 250;
 /** Within this distance of the end the chat counts as at the latest message. */
 const LATEST_MARGIN_PX = 80;
 const NEW_ROWS_LIMIT = 8;
@@ -1473,6 +1488,137 @@ export function createConversationViewScope(props: ConversationProps) {
     }
     noteScrollAnchor();
   }
+  // Fork (docs/fork/FEATURES.md #165): where the reader stopped in each chat (chat-scroll-memory.ts).
+  let restoringReading: { chat: string; position: ChatReadingPosition; olderPages: number } | undefined;
+  let settlingReading: { position: ChatReadingPosition; since: number; until: number } | undefined;
+  const readingChat = (): string | undefined =>
+    untrack(() => {
+      const owner = conversationOwnerId(props);
+      return owner ? chatScrollMemoryKey(props.server?.id ?? "local", owner, props.threads?.open?.id) : undefined;
+    });
+  /** The row at the top edge of the view and how far into it the view begins, or none at the latest. */
+  function rememberReadingPosition(): void {
+    if (restoringReading || untrack(chatOpening) || !scrollElement) return;
+    const chat = readingChat();
+    if (!chat) return;
+    if (stickToLatest) {
+      chatScrollMemory.forget(chat);
+      return;
+    }
+    const anchor = scrollAnchor;
+    const row = anchor?.element;
+    if (!anchor || !(row instanceof HTMLElement) || !row.isConnected) return;
+    const index = Number(row.dataset.index);
+    const rows = untrack(timelineMessages);
+    const message = Number.isInteger(index) ? rows[index] : undefined;
+    if (!message) return;
+    const next = rows.slice(index + 1, index + 4).map((entry) => entry.id);
+    chatScrollMemory.remember(chat, readingPositionAt(message.id, anchor.scrollTop - anchor.top, next, Date.now()));
+  }
+  function startReadingPositionRestore(): void {
+    const chat = readingChat();
+    const position = chat ? chatScrollMemory.get(chat) : undefined;
+    restoringReading = chat && position ? { chat, position, olderPages: 0 } : undefined;
+    settlingReading = undefined;
+    if (restoringReading)
+      noteScroll("reading-position-restore", { rowKey: position?.rowKey, offset: position?.offset });
+  }
+  /**
+   * Puts the remembered row at the top edge of the view, as far into it as before, while the chat is still
+   * hidden. False until the row is drawn there; an older page is loaded first when the row is not loaded.
+   */
+  function placeReadingPosition(element: HTMLDivElement, last = false): boolean {
+    const restore = restoringReading;
+    const list = virtualRoot;
+    if (!restore || !list) return !restore;
+    const indexes = untrack(timelineIndexById);
+    const place = readingPositionPlace(
+      restore.position,
+      (key) => indexes.get(key),
+      (index) => {
+        const row = list.querySelector<HTMLElement>(`:scope > [data-index="${index}"]`);
+        if (row) return { top: rowContentTop(row), drawn: true };
+        const start = messageVirtualizer.itemStart(index);
+        return {
+          top: start === undefined ? undefined : list.offsetTop + start - messageVirtualizer.scrollMargin(),
+          drawn: false,
+        };
+      },
+    );
+    if (place.kind === "wait") return false;
+    if (place.kind === "missing") {
+      if (props.loadingOlder && !last) return false;
+      if (!last && props.hasOlder && props.onLoadOlder && restore.olderPages < READING_POSITION_OLDER_PAGES) {
+        restore.olderPages += 1;
+        props.onLoadOlder();
+        return false;
+      }
+      giveUpReadingPosition(element, "row-missing");
+      return true;
+    }
+    if (Math.abs(element.scrollTop - place.scrollTop) >= 0.5) element.scrollTop = place.scrollTop;
+    return place.drawn && Math.abs(element.scrollTop - place.scrollTop) < 1;
+  }
+  function giveUpReadingPosition(element: HTMLDivElement | undefined, why: string): void {
+    const restore = restoringReading;
+    restoringReading = undefined;
+    if (!restore) return;
+    noteScroll("reading-position-lost", { why, rowKey: restore.position.rowKey });
+    chatScrollMemory.forget(restore.chat);
+    setStickToLatest(true);
+    if (element) followConversationBottom(element);
+  }
+  /**
+   * The chat comes into view: at the remembered place, also when its row is not drawn yet (rows that are
+   * measured later above it keep the view where it is), or at the latest when that row is not loaded.
+   */
+  function finishReadingPositionRestore(): void {
+    const element = scrollElement;
+    const restore = restoringReading;
+    if (restore && element) placeReadingPosition(element, true);
+    const kept = restore !== undefined && restoringReading === restore;
+    restoringReading = undefined;
+    const now = performance.now();
+    settlingReading = kept
+      ? { position: restore.position, since: now, until: now + READING_POSITION_SETTLE_MS }
+      : undefined;
+  }
+  /**
+   * For a moment after it comes into view, rows that draw or load (images, diagrams) around the remembered
+   * row keep that row where it is, in the same frame, until the reader scrolls.
+   */
+  function holdReadingPosition(element: HTMLDivElement): void {
+    const settling = settlingReading;
+    const list = virtualRoot;
+    if (!settling || !list) return;
+    if (
+      stickToLatest ||
+      readerDragging ||
+      (readerIntent.at() ?? 0) >= settling.since ||
+      performance.now() > settling.until
+    ) {
+      settlingReading = undefined;
+      return;
+    }
+    const indexes = untrack(timelineIndexById);
+    const place = readingPositionPlace(
+      settling.position,
+      (key) => indexes.get(key),
+      (index) => {
+        const row = list.querySelector<HTMLElement>(`:scope > [data-index="${index}"]`);
+        return row ? { top: rowContentTop(row), drawn: true } : { top: undefined, drawn: false };
+      },
+    );
+    if (place.kind === "place" && Math.abs(element.scrollTop - place.scrollTop) >= 0.5) {
+      element.scrollTop = place.scrollTop;
+      noteScrollAnchor();
+    }
+  }
+  /** Fork (docs/fork/FEATURES.md #165): a working chat's queue and waits still load after the click. */
+  const waitsForChatExtras = (): boolean =>
+    untrack(
+      () => props.extrasLoading === true && (Boolean(props.activeTurnId) || (props.queue?.deliveries.length ?? 0) > 0),
+    );
   let unreadMessagesDivider: HTMLDivElement | undefined;
   let latestScrollFrame: number | undefined;
   let lastScrollTop = 0;
@@ -1808,6 +1954,8 @@ export function createConversationViewScope(props: ConversationProps) {
         // without fighting composer growth/shrink (which only changes the bottom viewport edge).
         if (viewportGrowth === 0 && !viewportWidthChanged) holdScrollAnchor(scrollElement);
         else noteScrollAnchor();
+        // Fork (docs/fork/FEATURES.md #165): nor does a row that draws around where the reader stopped.
+        holdReadingPosition(scrollElement);
         const maxScrollTop = Math.max(0, scrollElement.scrollHeight - scrollElement.clientHeight);
         const contentGrew = maxScrollTop > lastMaxScrollTop;
         lastMaxScrollTop = maxScrollTop;
@@ -2089,7 +2237,10 @@ export function createConversationViewScope(props: ConversationProps) {
       if (conversationIdentity !== lastConversationIdentity) {
         if (lastConversationIdentity !== undefined) closeChatSearch(false);
         lastConversationIdentity = conversationIdentity;
-        setStickToLatest(true);
+        // Fork (docs/fork/FEATURES.md #165): a chat left higher up opens where the reader stopped.
+        startReadingPositionRestore();
+        if (restoringReading) leaveLatest();
+        else setStickToLatest(true);
         beginOpening(conversationIdentity);
       }
       if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
@@ -2176,12 +2327,18 @@ export function createConversationViewScope(props: ConversationProps) {
       if (lastConversationIdentity !== identity) return;
       const now = performance.now();
       const element = scrollElement;
-      const justLoaded = loadedAt === undefined && props.loaded;
+      // Fork (docs/fork/FEATURES.md #165): a working chat also waits for its queue and waits, which load
+      // after the click: a queue panel that came after the fade-in pushed the latest rows up.
+      const justLoaded =
+        loadedAt === undefined && props.loaded && !(waitsForChatExtras() && now - started < OPENING_EXTRAS_HOLD_MS);
       if (justLoaded) loadedAt = now;
       if (element && loadedAt !== undefined) {
         if (justLoaded) updateVirtualScrollMargin();
+        let placed = true;
         if (stickToLatest) followConversationBottom(element);
+        else if (restoringReading) placed = placeReadingPosition(element);
         const rowsReady =
+          placed &&
           !messageVirtualizer.hasWaitingRowsInView() &&
           (untrack(timelineMessages).length === 0 || (virtualRoot?.children.length ?? 0) > 0) &&
           (!unreadOpening.holding || unreadOpening.settled);
@@ -2190,7 +2347,8 @@ export function createConversationViewScope(props: ConversationProps) {
         lastLook = look ?? "";
       }
       const settled = loadedAt !== undefined && still >= OPENING_STILL_FRAMES;
-      const waited = loadedAt === undefined ? now - started > OPENING_LOAD_HOLD_MS : now - loadedAt > OPENING_HOLD_MS;
+      const holdMs = restoringReading ? READING_POSITION_HOLD_MS : OPENING_HOLD_MS;
+      const waited = loadedAt === undefined ? now - started > OPENING_LOAD_HOLD_MS : now - loadedAt > holdMs;
       if (settled || waited) {
         endOpening(settled ? "settled" : "waited", Math.round(now - started));
         return;
@@ -2202,11 +2360,13 @@ export function createConversationViewScope(props: ConversationProps) {
   function endOpening(how: string, ms: number): void {
     isChatOpening = false;
     setChatOpening(false);
+    finishReadingPositionRestore();
     if (scrollElement) {
       updateScrollFade(scrollElement);
       updateUnreadDividerVisibility();
     }
     noteScrollAnchor();
+    rememberReadingPosition();
     noteScroll("opened", { how, ms });
     settleStartup(); // Fork (docs/fork/FEATURES.md #164): the first chat is in; deferred start-up work may run.
   }
@@ -2241,6 +2401,11 @@ export function createConversationViewScope(props: ConversationProps) {
       }
       if (boundaryId !== unreadOpening.boundaryId) unreadOpening.holding = false;
       if (!unreadOpening.pending || !loaded) return;
+      // Fork (docs/fork/FEATURES.md #165): the place where the reader stopped comes before the NEW line.
+      if (restoringReading) {
+        unreadOpening.pending = false;
+        return;
+      }
       unreadOpening.boundaryId ??= boundaryId;
       if (!boundaryId || boundaryId !== unreadOpening.boundaryId || readerLeftLatest) {
         unreadOpening.pending = false;
@@ -2704,7 +2869,10 @@ export function createConversationViewScope(props: ConversationProps) {
     if (!readerLeftLatest && element.scrollHeight - element.scrollTop - element.clientHeight <= LATEST_MARGIN_PX) {
       stickToLatest = true;
     }
-    if (element === scrollElement && !untrack(chatOpening)) noteScrollAnchor();
+    if (element === scrollElement && !untrack(chatOpening)) {
+      noteScrollAnchor();
+      rememberReadingPosition();
+    }
   };
   function noteReaderIntent(up: boolean) {
     readerIntent.note(up);

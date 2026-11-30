@@ -144,6 +144,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     contextStates,
     threadContextStates,
     activeQueue,
+    activeExtrasLoading,
     activeWaits,
     activeRoutineIds,
     activeRoutines,
@@ -574,6 +575,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         loadingOlder={activeAgent() ? conversations[activeAgent()?.id ?? ""]?.olderLoading === true : false}
         olderError={activeAgent() ? (conversations[activeAgent()?.id ?? ""]?.olderError ?? null) : null}
         queue={mainQueue()}
+        extrasLoading={activeExtrasLoading()}
         browserTabs={browserTabs()}
         noticedBrowserTabIds={browserTabNoticeShown() ? (noticedBrowserTabIds() ?? undefined) : undefined}
         onNoticeBrowserTabs={noticeBrowserTabs}

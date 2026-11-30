@@ -71,6 +71,26 @@ const Turns = createSimpleContext({
     const [waitedUsageLimits, setWaitedUsageLimits] = createSignal<Record<string, number | null>>({});
     const [queues, setQueues] = createSignal<Record<string, QueueSnapshot>>(seed?.queues ?? {});
     const [waits, setWaits] = createSignal<Record<string, AgentWaitsSnapshot>>({});
+    // Fork (docs/fork/FEATURES.md #165): the queue and waits reads still running, so an opening chat waits for them.
+    const [extrasLoading, setExtrasLoading] = createSignal<ReadonlySet<string>>(new Set());
+    // A queue-changed or waits-changed event also outdates a read, so each read has its own count here.
+    const extrasLoads = new Map<string, number>();
+    const startExtrasLoad = (key: string): (() => void) => {
+      const load = (extrasLoads.get(key) ?? 0) + 1;
+      extrasLoads.set(key, load);
+      markExtrasLoading(key, true);
+      return () => {
+        if (extrasLoads.get(key) === load) markExtrasLoading(key, false);
+      };
+    };
+    const markExtrasLoading = (key: string, loading: boolean) =>
+      setExtrasLoading((current) => {
+        if (current.has(key) === loading) return current;
+        const next = new Set(current);
+        if (loading) next.add(key);
+        else next.delete(key);
+        return next;
+      });
     const [routinesByConversation, setRoutinesByConversation] = createSignal<
       Record<string, RoutineSnapshot | undefined>
     >({});
@@ -155,25 +175,29 @@ const Turns = createSimpleContext({
     function loadQueue(agentId: string): void {
       const queueRequest = (queueSnapshotRequests.get(agentId) ?? 0) + 1;
       queueSnapshotRequests.set(agentId, queueRequest);
+      const loaded = startExtrasLoad(`queue:${agentId}`);
       void turnsPort()
         .agent.listQueue(agentId)
         .then((queue) => {
           if (!scopeIsCurrent() || queueSnapshotRequests.get(agentId) !== queueRequest) return;
           setQueues((current) => ({ ...current, [agentId]: queue }));
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(loaded);
     }
 
     function loadWaits(agentId: string): void {
       const request = (waitSnapshotRequests.get(agentId) ?? 0) + 1;
       waitSnapshotRequests.set(agentId, request);
+      const loaded = startExtrasLoad(`waits:${agentId}`);
       void turnsPort()
         .agent.listWaits(agentId)
         .then((snapshot) => {
           if (!scopeIsCurrent() || waitSnapshotRequests.get(agentId) !== request) return;
           setWaits((current) => ({ ...current, [agentId]: snapshot }));
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(loaded);
     }
 
     createEffect(
@@ -656,6 +680,11 @@ const Turns = createSimpleContext({
       const agent = activeAgent();
       return agent ? queues()[agent.id] : undefined;
     });
+    const activeExtrasLoading = createMemo(() => {
+      const agent = activeAgent();
+      const loading = extrasLoading();
+      return agent ? loading.has(`queue:${agent.id}`) || loading.has(`waits:${agent.id}`) : false;
+    });
     const activeWaits = createMemo(() => {
       const agent = activeAgent();
       return agent ? (waits()[agent.id]?.waits ?? []) : [];
@@ -714,6 +743,7 @@ const Turns = createSimpleContext({
       completedTurnByAgent,
       queueSnapshotRequests,
       activeQueue,
+      activeExtrasLoading,
       activeWaits,
       activeRoutineIds,
       activeRoutines,
