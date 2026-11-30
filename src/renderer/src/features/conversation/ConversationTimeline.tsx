@@ -2095,6 +2095,7 @@ export function ConversationTimeline() {
         onOpenSubagent={toggleSubagentPanel}
         onReveal={(cardId) => void revealCard(cardId)}
         modelNames={subagentModels()}
+        chatKey={`${props.agent?.id ?? ""}:${props.agent?.threadId ?? ""}`}
       />
       <DeleteMessageDialog
         messageId={deleteTargetId()}

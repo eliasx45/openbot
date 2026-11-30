@@ -78,7 +78,12 @@ export interface LiveWorkDockProps {
   onReveal: (cardId: string) => void;
   /** Fork (docs/fork/FEATURES.md #78): the names of the app's models, for each subagent's model. */
   modelNames?: SubagentModelNames | undefined;
+  /** Fork (docs/fork/FEATURES.md #171): the chat it shows; the tree closes again when this changes. */
+  chatKey?: string | undefined;
 }
+
+/** Fork #171: a name click older than this no longer opens a dock (it only opens the dock that was on screen). */
+const FOCUS_FRESH_MS = 1000;
 
 export function LiveWorkDock(props: LiveWorkDockProps) {
   const { t, format } = useText();
@@ -117,9 +122,18 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
   const pills = createPillRow(subagents);
   // Fork (perf F9): the tree rises and fades in above the pills, and plays its exit before it unmounts.
   const tree = createPresence(open);
+  // Fork #171: closed by default. One dock serves every chat, so close it when the chat changes and when the
+  // chat's work ends; otherwise one open click kept it open in every chat and for every later run.
+  createEffect(
+    () => `${props.chatKey ?? ""}\u0000${props.items.length > 0 ? "busy" : "idle"}`,
+    () => {
+      setOpen(false);
+    },
+  );
 
   createEffect(focus, (request) => {
-    if (!request || !groups().some((entry) => entry.agentId === request.agentId)) return;
+    if (!request || Date.now() - request.at > FOCUS_FRESH_MS) return;
+    if (!groups().some((entry) => entry.agentId === request.agentId)) return;
     setOpen(true);
     setFocused(request.agentId);
     requestAnimationFrame(() => {
