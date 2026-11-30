@@ -20,16 +20,16 @@ export interface AnchoredPopoverProps {
   anchor?: HTMLElement | undefined;
   /** Or a rectangle, such as the caret for `/`, `@` and `#` pickers (width 0). */
   getAnchorRect?: (() => AnchorRect | undefined) | undefined;
-  placement?: Placement;
+  placement?: Placement | undefined;
   /** "large" is the correction card: it grows from 0.1 in 10 frames instead of 0.5 in 6. */
-  size?: "normal" | "large";
+  size?: "normal" | "large" | undefined;
   /** Show the tail that points at the anchor (default on). */
-  tail?: boolean;
+  tail?: boolean | undefined;
   /** Keep the focus where it is (a caret picker types on in its editor). */
-  keepFocus?: boolean;
-  gutter?: number;
+  keepFocus?: boolean | undefined;
+  gutter?: number | undefined;
   label: string;
-  class?: string;
+  class?: string | undefined;
   children: JSX.Element;
 }
 
