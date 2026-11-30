@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TeamMetaStore, type TeamRequestMeta, type TeamRequestRecord } from "./fork-team-guards";
 import {
   ForkTeamWatchdog,
@@ -229,6 +229,10 @@ describe("ForkTeamWatchdog", () => {
   });
 
   beforeEach(() => {
+    // The store prunes flags and requests by the real clock (3 and 7 days), so the clock sits at T0:
+    // otherwise these tests fail once T0 is more than 3 days old.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
     dir = mkdtempSync(join(tmpdir(), "team-watchdog-"));
     store = new TeamMetaStore(join(dir, "openbot.sqlite"));
     process.env.OPENBOT_FORK_TEAM_OPEN_WINDOW_MS = String(365 * 24 * 60 * MIN);
@@ -239,6 +243,7 @@ describe("ForkTeamWatchdog", () => {
     mate = teammate();
   });
   afterEach(() => {
+    vi.useRealTimers();
     rmSync(dir, { recursive: true, force: true });
     process.env = { ...savedEnv };
   });
