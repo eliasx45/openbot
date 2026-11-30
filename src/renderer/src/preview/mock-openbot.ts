@@ -253,6 +253,7 @@ import { createMockBilling, previewBillingServers } from "./mock-billing";
 import { createMockBitwardenConnector } from "./mock-bitwarden-connector";
 import { createMockBrowser, type MockBrowserOptions } from "./mock-browser";
 import { createMockChannels, type MockChannelSeed } from "./mock-channels";
+import { type MockCollectionsOptions, mockCollections } from "./mock-collections";
 import { createMockCredits } from "./mock-credits";
 import { type MockCrmSeed, mockCrm } from "./mock-crm";
 import { createMockEvents } from "./mock-events";
@@ -296,6 +297,7 @@ export interface MockOpenBotOptions
     MockHostUpdateOptions,
     MockRoutineResultsOptions {
   appInfo?: AppInfo;
+  collections?: MockCollectionsOptions;
   analyticsPreference?: AnalyticsPreference;
   analyticsDefault?: boolean;
   languagePreference?: AppLanguagePreference;
@@ -1767,6 +1769,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     planner: mockPlanner(),
     plannerSlash: mockPlannerSlash(),
     plannerSync: mockPlannerSync(options.plannerSync),
+    collections: mockCollections(options.collections ?? {}, (event) => emitAgentEvent(event)),
     routineResults: mockRoutineResults(routines, options, (agentId) =>
       emitAgentEvent({ type: "routines-changed", agentId }),
     ),

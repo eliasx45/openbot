@@ -311,6 +311,15 @@ import {
 } from "./browser-dock-decoding";
 import { clipboardFiles } from "./clipboard-files";
 import {
+  decodeCollectionCalendar,
+  decodeCollectionDescription,
+  decodeCollectionEntryNote,
+  decodeCollectionInsert,
+  decodeCollectionList,
+  decodeCollectionRows,
+  decodeCollectionVersion,
+} from "./collections-decoding";
+import {
   decodeComputerUseChromeProfile,
   decodeComputerUseHighlightPlacement,
   decodeComputerUsePermissionApp,
@@ -1102,6 +1111,24 @@ const openbotApi: OpenBotDesktopApi = {
     requestAccess: decodePlannerSyncPermission,
     connectGoogle: decodePlannerSyncGoogleConnect,
     removeSource: decodePlannerSyncStatus,
+  }),
+  collections: bridgeGroup(IPC_ENDPOINTS.collections, {
+    list: decodeCollectionList,
+    describe: decodeCollectionDescription,
+    rows: decodeCollectionRows,
+    version: decodeCollectionVersion,
+    update: decodeVoid,
+    insert: decodeCollectionInsert,
+    remove: decodeVoid,
+    create: decodeCollectionDescription,
+    removeTable: decodeVoid,
+    addColumn: decodeCollectionDescription,
+    setColumnMeta: decodeCollectionDescription,
+    setViews: decodeVoid,
+    setIcon: decodeVoid,
+    entryNote: decodeCollectionEntryNote,
+    setEntryNote: decodeCollectionEntryNote,
+    calendar: decodeCollectionCalendar,
   }),
   routineResults: bridgeGroup(IPC_ENDPOINTS.routineResults, {
     options: decodeRoutineResultOptions,

@@ -1,5 +1,6 @@
 import { access, chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { COLLECTION_USER_OWNER } from "@openbot/contracts/collections";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { SharedTable } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
@@ -7,12 +8,19 @@ import { Effect, Schema, Semaphore } from "effect";
 import {
   AGENT_DATABASE_LIMITS,
   AGENT_DATABASE_METADATA_TABLE,
+  type AgentDatabaseLimits,
   type AgentDatabaseParameter,
   type AgentDatabaseRows,
   type AgentDatabaseStatement,
   type AgentDatabaseValue,
 } from "./agent-database-protocol";
-import { type AgentDatabaseCheck, type AgentSchemaChange, checkAgentSql, schemaChange } from "./agent-database-rules";
+import {
+  type AgentDatabaseCheck,
+  type AgentSchemaChange,
+  checkAgentParameters,
+  checkAgentSql,
+  schemaChange,
+} from "./agent-database-rules";
 import type { AgentDatabaseSupervisor } from "./agent-database-supervisor";
 
 export interface AgentTablesOptions {
@@ -38,10 +46,33 @@ export interface AgentDatabaseWriteResult {
   lastInsertRowid: number | null;
 }
 
+export interface AgentTablesChange {
+  tables: string[] | null;
+  source: "agent" | "user";
+  agentId?: string;
+}
+
+export const SIDECAR_SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS _openbot_columns (table_name TEXT NOT NULL, column_name TEXT NOT NULL, meta TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY (table_name, column_name))",
+  "CREATE TABLE IF NOT EXISTS _openbot_collections (table_name TEXT PRIMARY KEY, icon TEXT, title_column TEXT, views TEXT, updated_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS _openbot_entry_notes (table_name TEXT NOT NULL, row_key INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY (table_name, row_key))",
+] as const;
+
+const TOUCHED_TABLE =
+  /^\s*(?:insert(?:\s+or\s+\w+)?\s+into|replace\s+into|update(?:\s+or\s+\w+)?|delete\s+from|create\s+(?:temp\w*\s+)?(?:virtual\s+)?table(?:\s+if\s+not\s+exists)?|alter\s+table|drop\s+table(?:\s+if\s+exists)?)\s+("(?:[^"]|"")+"|`[^`]+`|\[[^\]]+\]|[\w$\u0080-\uffff]+)/iu;
+
+export function touchedTables(sql: string): string[] | null {
+  const name = TOUCHED_TABLE.exec(sql)?.[1];
+  if (!name) return null;
+  if (name.startsWith('"')) return [name.slice(1, -1).replaceAll('""', '"')];
+  if (name.startsWith("`") || name.startsWith("[")) return [name.slice(1, -1)];
+  return [name];
+}
+
 const DIRECTORY = "Data";
 const FILE_NAME = "agent-data.db";
 
-const HIDDEN_TABLES = `name NOT LIKE 'sqlite~_%' ESCAPE '~' AND name <> '${AGENT_DATABASE_METADATA_TABLE}'`;
+const HIDDEN_TABLES = `name NOT LIKE 'sqlite~_%' ESCAPE '~' AND name NOT LIKE '~_openbot~_%' ESCAPE '~' AND name <> '${AGENT_DATABASE_METADATA_TABLE}'`;
 
 export class AgentTables {
   readonly #directory: string;
@@ -49,6 +80,7 @@ export class AgentTables {
   readonly #supervisor: AgentDatabaseSupervisor;
   readonly #schemaLock = Semaphore.makeUnsafe(1);
   #ready: Effect.Effect<AgentDatabaseCheck<true>, AgentTablesError> | null = null;
+  readonly #listeners = new Set<(change: AgentTablesChange) => void>();
 
   constructor(options: AgentTablesOptions) {
     this.#directory = join(options.sharedRoot, DIRECTORY);
@@ -127,9 +159,101 @@ export class AgentTables {
       const checked = yield* this.#prepare(sql, "write");
       if (!checked.ok) return checked;
       const change = schemaChange(checked.value);
-      if (change === null) return yield* this.#write(checked.value, parameters, []);
-      return yield* this.#schemaLock.withPermit(this.#changeSchema(agentId, change, checked.value, parameters));
+      const result =
+        change === null
+          ? yield* this.#write(checked.value, parameters, [])
+          : yield* this.#schemaLock.withPermit(this.#changeSchema(agentId, change, checked.value, parameters));
+      if (result.ok && (change !== null || result.value.changes > 0))
+        this.#notify({ tables: touchedTables(checked.value), source: "agent", agentId });
+      return result;
     });
+  }
+
+  executeAsUser(
+    sql: string,
+    parameters: AgentDatabaseParameter[],
+  ): Effect.Effect<AgentDatabaseCheck<AgentDatabaseWriteResult>, AgentTablesError> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<
+      AgentDatabaseCheck<AgentDatabaseWriteResult>,
+      AgentTablesError
+    > {
+      const checked = yield* this.#prepare(sql, "write");
+      if (!checked.ok) return checked;
+      const placeholders = checkAgentParameters(parameters, checked.value);
+      if (!placeholders.ok) return placeholders;
+      const change = schemaChange(checked.value);
+      const result =
+        change === null
+          ? yield* this.#write(checked.value, placeholders.value, [])
+          : yield* this.#schemaLock.withPermit(this.#changeSchemaAsUser(change, checked.value, placeholders.value));
+      if (result.ok && (change !== null || result.value.changes > 0))
+        this.#notify({ tables: touchedTables(checked.value), source: "user" });
+      return result;
+    });
+  }
+
+  read(
+    sql: string,
+    parameters: AgentDatabaseParameter[],
+    limits: Partial<AgentDatabaseLimits> = {},
+  ): Effect.Effect<AgentDatabaseCheck<AgentDatabaseQueryResult>, AgentTablesError> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<
+      AgentDatabaseCheck<AgentDatabaseQueryResult>,
+      AgentTablesError
+    > {
+      const checked = yield* this.#prepare(sql, "read");
+      if (!checked.ok) return checked;
+      const result = yield* this.#send({ mode: "read", sql: checked.value, parameters, limits });
+      if (!result.ok) return { ok: false, message: result.message };
+      const { columns, rows, truncated } = result.value;
+      return { ok: true, value: { columns, rows, truncated } };
+    });
+  }
+
+  writeSidecar(
+    sql: string,
+    parameters: AgentDatabaseParameter[],
+    change: AgentTablesChange,
+  ): Effect.Effect<AgentDatabaseCheck<AgentDatabaseWriteResult>, AgentTablesError> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<
+      AgentDatabaseCheck<AgentDatabaseWriteResult>,
+      AgentTablesError
+    > {
+      const ready = yield* this.#ensure();
+      if (!ready.ok) return ready;
+      const result = yield* this.#send({ mode: "write", sql, parameters, provision: true });
+      if (!result.ok) return { ok: false, message: result.message };
+      this.#notify(change);
+      return { ok: true, value: { changes: result.value.changes, lastInsertRowid: result.value.lastInsertRowid } };
+    });
+  }
+
+  dataVersion(): Effect.Effect<number, AgentTablesError> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<number, AgentTablesError> {
+      const ready = yield* this.#ensure();
+      if (!ready.ok) return 0;
+      const result = yield* this.#send({ mode: "read", sql: "PRAGMA data_version" });
+      if (!result.ok) return 0;
+      const value = result.value.rows[0]?.[0];
+      return typeof value === "number" ? value : 0;
+    });
+  }
+
+  owners(): Effect.Effect<Map<string, string>, AgentTablesError> {
+    return this.#owners();
+  }
+
+  onChanged(listener: (change: AgentTablesChange) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #notify(change: AgentTablesChange): void {
+    for (const listener of this.#listeners) {
+      try {
+        listener(change);
+      } catch {}
+    }
   }
 
   remove(agentId: string, name: string): Effect.Effect<AgentDatabaseCheck<string>, AgentTablesError> {
@@ -147,7 +271,9 @@ export class AgentTables {
           message: `${table.value.name} was created by another agent. Ask that agent to remove it, or the user can remove it in agent settings.`,
         };
       }
-      return yield* this.#drop(table.value.name);
+      const dropped = yield* this.#drop(table.value.name);
+      if (dropped.ok) this.#notify({ tables: [table.value.name], source: "agent", agentId });
+      return dropped;
     });
     return this.#schemaLock.withPermit(remove);
   }
@@ -158,6 +284,7 @@ export class AgentTables {
       if (!table.ok) return yield* new AgentTablesError({ message: table.message });
       const dropped = yield* this.#drop(table.value.name);
       if (!dropped.ok) return yield* new AgentTablesError({ message: dropped.message });
+      this.#notify({ tables: [table.value.name], source: "user" });
     });
     return this.#schemaLock.withPermit(remove);
   }
@@ -201,6 +328,38 @@ export class AgentTables {
           if (!result.ok) return result;
           yield* this.#forgetRemovedTables();
           yield* this.#claimNewTables(agentId, existing.value);
+          return result;
+        }),
+      );
+    });
+  }
+
+  #changeSchemaAsUser(
+    change: AgentSchemaChange,
+    sql: string,
+    parameters: AgentDatabaseParameter[],
+  ): Effect.Effect<AgentDatabaseCheck<AgentDatabaseWriteResult>, AgentTablesError> {
+    return Effect.gen({ self: this }, function* (): Effect.fn.Return<
+      AgentDatabaseCheck<AgentDatabaseWriteResult>,
+      AgentTablesError
+    > {
+      const existing = yield* this.#tableNames();
+      if (!existing.ok) return existing;
+      if (change === "create" && existing.value.length >= INPUT_LIMITS.sharedTables) {
+        return {
+          ok: false,
+          message: `There are already ${INPUT_LIMITS.sharedTables} tables. Remove one before you make another.`,
+        };
+      }
+      return yield* Effect.uninterruptible(
+        Effect.gen({ self: this }, function* (): Effect.fn.Return<
+          AgentDatabaseCheck<AgentDatabaseWriteResult>,
+          AgentTablesError
+        > {
+          const result = yield* this.#write(sql, parameters, []);
+          if (!result.ok) return result;
+          yield* this.#forgetRemovedTables();
+          yield* this.#claimNewTables(COLLECTION_USER_OWNER, existing.value);
           return result;
         }),
       );
@@ -273,19 +432,32 @@ export class AgentTables {
         this.#ready = null;
         return { ok: false, message: created.message };
       }
+      for (const statement of SIDECAR_SCHEMA) {
+        const sidecar = yield* this.#send({ mode: "write", provision: true, sql: statement });
+        if (!sidecar.ok) {
+          this.#ready = null;
+          return { ok: false, message: sidecar.message };
+        }
+      }
       yield* tableIO(() => chmod(this.#path, 0o600)).pipe(Effect.catch(() => Effect.void));
       return { ok: true, value: true };
     });
   }
 
   #forgetRemovedTables(): Effect.Effect<void, AgentTablesError> {
-    return Effect.asVoid(
-      this.#send({
-        mode: "write",
-        provision: true,
-        sql: `DELETE FROM ${AGENT_DATABASE_METADATA_TABLE} WHERE table_name NOT IN (SELECT name FROM sqlite_master WHERE type = 'table')`,
-      }),
-    );
+    return Effect.gen({ self: this }, function* () {
+      for (const table of [
+        AGENT_DATABASE_METADATA_TABLE,
+        "_openbot_columns",
+        "_openbot_collections",
+        "_openbot_entry_notes",
+      ])
+        yield* this.#send({
+          mode: "write",
+          provision: true,
+          sql: `DELETE FROM ${table} WHERE table_name NOT IN (SELECT name FROM sqlite_master WHERE type = 'table')`,
+        });
+    });
   }
 
   #claimNewTables(agentId: string, existing: string[]): Effect.Effect<void, AgentTablesError> {
@@ -354,6 +526,7 @@ export class AgentTables {
     parameters?: AgentDatabaseParameter[];
     protectedTables?: string[];
     provision?: boolean;
+    limits?: Partial<AgentDatabaseLimits>;
   }): Effect.Effect<AgentDatabaseCheck<AgentDatabaseRows>, AgentTablesError> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<
       AgentDatabaseCheck<AgentDatabaseRows>,
@@ -367,7 +540,7 @@ export class AgentTables {
         protectedTables: request.protectedTables ?? [],
         sql: request.sql,
         parameters: request.parameters ?? [],
-        limits: AGENT_DATABASE_LIMITS,
+        limits: { ...AGENT_DATABASE_LIMITS, ...request.limits },
       };
       let outcome = yield* this.#supervisor.send(statement);
       if (!outcome.ok && outcome.failure.kind === "missing" && !statement.provision) {

@@ -640,6 +640,9 @@
     "./features/crm/crm-model": "./src/features/crm/crm-model.ts",
     "./features/crm/crm-state": "./src/features/crm/crm-state.ts",
     "./features/crm/crm.css": "./src/features/crm/crm.css",
+    "./features/collections/CollectionsView": "./src/features/collections/CollectionsView.tsx",
+    "./features/collections/collection-model": "./src/features/collections/collection-model.ts",
+    "./features/collections/collections.css": "./src/features/collections/collections.css",
     "./features/conversation/ConversationHeader": "./src/features/conversation/ConversationHeader.tsx"
   },
   "dependencies": {

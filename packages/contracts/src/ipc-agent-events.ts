@@ -1,4 +1,5 @@
 import { type AgentProviderId, isAgentProvider } from "./agent-providers";
+import { isSharedTablesChangedEvent, type SharedTablesChangedEvent } from "./collections";
 import { INPUT_LIMITS } from "./input-limits";
 import { type AgentColorEntry, isAgentColors } from "./ipc-agent-colors";
 import { type AgentNotificationLevelEntry, isAgentNotificationLevelsSnapshot } from "./ipc-agent-notification-levels";
@@ -80,6 +81,7 @@ export type AgentEvent =
   | WorkflowSpotEvent
   | { type: "crm-changed" }
   | PlannerChangedEvent
+  | SharedTablesChangedEvent
   | { type: "vault-changed" }
   | { type: "browser-profiles-changed" }
   | { type: "host-turn-limits-changed" }
@@ -259,6 +261,8 @@ export function isAgentEvent(value: unknown): value is AgentEvent {
       return isWorkflowSpotEvent(value);
     case "planner-changed":
       return isPlannerChangedEvent(value);
+    case "shared-tables-changed":
+      return isSharedTablesChangedEvent(value);
     case "crm-changed":
     case "vault-changed":
     case "browser-profiles-changed":

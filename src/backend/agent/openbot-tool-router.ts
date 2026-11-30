@@ -130,6 +130,7 @@ import {
 } from "../openbot-tools";
 import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
 import { handlePlannerCalendarTool, PLANNER_CALENDAR_TOOL_NAMES } from "../planner/planner-calendar-tools";
+import { handleCollectionTool } from "../planner/planner-collections-tools";
 import { PLANNER_ANALYSIS_REFUSAL, plannerAnalysisAllowsTool } from "../planner/planner-slash";
 import { handlePlannerSlashTool, PLANNER_SLASH_TOOL_NAMES } from "../planner/planner-slash-tools";
 import { handlePlannerSyncTool, PLANNER_SYNC_TOOL_NAMES } from "../planner/planner-sync-tools";
@@ -2810,6 +2811,14 @@ export class OpenBotToolRouter {
 
     const tableResult = yield* handleDataTool(params.tool, params.arguments, senderAgentId, this.#tables);
     if (tableResult) return tableResult;
+    // Fork (docs/fork/FEATURES.md, "Collections"): column types, layouts and entry notes of the shared tables.
+    const collectionResult = yield* handleCollectionTool(
+      params.tool,
+      params.arguments,
+      senderAgentId,
+      forkHub.collections,
+    );
+    if (collectionResult) return collectionResult;
 
     if (params.tool === "suggest_marketplace_app") {
       const args = params.arguments;

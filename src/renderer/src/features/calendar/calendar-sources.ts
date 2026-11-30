@@ -11,6 +11,9 @@ import { desktopScheduleSource } from "../schedule/schedule-port";
 /** How long a routine run is drawn; runs have no planned length. */
 const RUN_MINUTES = 30;
 
+/** How long a collection date with a time is drawn. */
+const RECORD_MINUTES = 30;
+
 /** Planner events and dated tasks: the only source the grid can move, check and drop onto. */
 export function plannerCalendarSource(): CalendarSource {
   const cache = createPlannerItemCache();
@@ -115,18 +118,35 @@ export function routineRunCalendarSource(
 }
 
 /**
- * Collection date columns (WP-COLLECTIONS): rows of a shared table whose date column is marked for the
- * calendar, as read-only items `{ kind: "record", id: "<table>/<rowId>", meta: <table name> }`.
- *
- * A stub until WP-COLLECTIONS lands its `_openbot_columns` calendar flag: it shows nothing. WP-COLLECTIONS
- * replaces the body of `load` (and `subscribe`, with its `shared-tables-changed` event); the page already lists
- * this source and its funnel switch.
+ * Collection date columns (WP-COLLECTIONS, FEATURES #154): every entry of a date property with "Show in Calendar"
+ * on, each occurrence of a repeating date included, as read-only items `{ kind: "record", id: "<table>/<rowId>",
+ * meta: <table name> }`. The title carries the entry's price or select value, as Woday's chip does.
  */
 export function collectionCalendarSource(): CalendarSource {
   return {
     id: "collections",
     filterKeys: ["record"],
-    load: async () => [],
-    subscribe: () => () => undefined,
+    async load(range: CalendarSourceRange) {
+      const items = await window.openbot.collections.calendar({ from: range.from, to: range.to });
+      return items.map((item): CalendarItem => {
+        const start = item.time ? `${item.date}T${item.time}` : item.date;
+        return {
+          key: `record:${item.id}`,
+          kind: "record",
+          id: `${item.table}/${item.key}`,
+          title: item.label ? `${item.title} · ${item.label}` : item.title,
+          start,
+          end: item.time ? addWallMinutes(start, RECORD_MINUTES) : item.date,
+          allDay: item.time === null,
+          readOnly: true,
+          meta: item.icon ? `${item.icon} ${item.table}` : item.table,
+        };
+      });
+    },
+    subscribe(stale) {
+      return onScopedAgentEvent(window.openbot.agent, (scoped) => {
+        if (scoped.event.type === "shared-tables-changed") stale();
+      });
+    },
   };
 }

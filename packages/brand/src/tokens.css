@@ -168,6 +168,24 @@
   --openbot-felt-amber-bottom: rgb(203 104 12);
   --openbot-felt-cream: #f6efe2;
   --openbot-felt-cream-stroke: #efe4d2;
+  --openbot-tag-gray-text: #b4b4b8;
+  --openbot-tag-gray-soft: rgba(180, 180, 184, 0.16);
+  --openbot-tag-red-text: #ff7a82;
+  --openbot-tag-red-soft: rgba(253, 47, 59, 0.18);
+  --openbot-tag-orange-text: #ff9d5c;
+  --openbot-tag-orange-soft: rgba(255, 122, 26, 0.18);
+  --openbot-tag-amber-text: #f5c04a;
+  --openbot-tag-amber-soft: rgba(245, 180, 30, 0.18);
+  --openbot-tag-green-text: #5fd896;
+  --openbot-tag-green-soft: rgba(49, 207, 118, 0.16);
+  --openbot-tag-teal-text: #5fd0d9;
+  --openbot-tag-teal-soft: rgba(56, 196, 209, 0.16);
+  --openbot-tag-blue-text: #6fb2ff;
+  --openbot-tag-blue-soft: rgba(0, 124, 247, 0.2);
+  --openbot-tag-purple-text: #b89bff;
+  --openbot-tag-purple-soft: rgba(143, 102, 255, 0.2);
+  --openbot-tag-pink-text: #ff8fc4;
+  --openbot-tag-pink-soft: rgba(255, 74, 160, 0.18);
   --openbot-logo-production: #d6adf2;
   --openbot-logo-eye: #040007;
 

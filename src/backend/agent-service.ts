@@ -350,6 +350,7 @@ import { agentSessionCwd, confinedWritesAllowed, effectiveAgentFolders } from ".
 import type { AgentApiKeys } from "./agent-api-keys";
 import { type AgentProvider, fixedContextCompaction } from "./agent-client";
 import type { AgentTables } from "./agent-data/agent-tables";
+import { CollectionsStore } from "./agent-data/collections-store";
 import {
   AgentHistoryTransfer,
   AgentHistoryTransferFailed,
@@ -1221,6 +1222,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     });
     // Fork (docs/fork/FEATURES.md #150): `/task`, drafts and their runs.
     forkHub.plannerSlash = new PlannerSlash(this.#plannerSlashHooks(store));
+    // Fork (docs/fork/FEATURES.md, "Collections"): typed views over the shared tables, and their change event.
+    if (this.#tables) {
+      forkHub.collections = new CollectionsStore(this.#tables);
+      this.#tables.onChanged((change) => this.#emit({ type: "shared-tables-changed", ...change }));
+    }
     // Fork (docs/fork/FEATURES.md, "Voice notes").
     forkHub.voiceNotes = new ForkVoiceNotes({
       databasePath: store.database.path,
@@ -7278,6 +7284,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     forkHub.plannerSlash = null;
     forkHub.plannerSync?.dispose(); // Fork ("Planner calendar sync").
     forkHub.plannerSync = null;
+    forkHub.collections = null; // Fork (docs/fork/FEATURES.md, "Collections").
     forkHub.networkResume = null;
     forkHub.goals = null;
     forkHub.composio = null;

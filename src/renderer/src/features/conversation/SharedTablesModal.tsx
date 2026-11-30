@@ -1,3 +1,4 @@
+import { COLLECTION_USER_OWNER } from "@openbot/contracts/collections";
 import type { SharedTable } from "@openbot/contracts/ipc";
 import type { AppTranslate } from "@openbot/i18n";
 import { Button, Dialog, IconButton, Trash2, X } from "@openbot/ui";
@@ -67,6 +68,7 @@ export function SharedTablesModal(props: SharedTablesModalProps) {
 
   function ownerLine(table: SharedTable): string {
     if (!table.ownerAgentId) return t("sharedTable.madeOutside");
+    if (table.ownerAgentId === COLLECTION_USER_OWNER) return t("app.collections.owner.you");
     const owner = props.agents.find((agent) => agent.id === table.ownerAgentId);
     return owner ? t("sharedTable.keptBy", { name: owner.name }) : t("sharedTable.keptByDeleted");
   }

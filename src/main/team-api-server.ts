@@ -2100,6 +2100,7 @@ export class TeamApiServer {
       const { member, blocked, key: blockedKey } = accessFor(connection);
       if (event.type === "crm-changed" && !canAdministerServer(member.role)) continue;
       if (event.type === "planner-changed") continue; // Fork (docs/fork/FEATURES.md #146): this computer only.
+      if (event.type === "shared-tables-changed") continue; // Fork (docs/fork/FEATURES.md, "Collections"): this computer only.
       const eventChannelId = forkChannelEventId(event);
       if (eventChannelId !== null && this.channelLevel(member, eventChannelId) === "none") continue;
       const protocol = eventProtocol(connection.capabilities);

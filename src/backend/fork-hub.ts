@@ -9,6 +9,7 @@ import type { TeamBoard } from "@openbot/contracts/fork-team-board";
 
 import type { ChannelMessage } from "@openbot/contracts/ipc";
 import type { AgentProvider } from "./agent-client";
+import type { CollectionsStore } from "./agent-data/collections-store";
 import type { ForkCacheCompact } from "./fork-cache-compact";
 import type { ForkComposio } from "./fork-composio";
 import type { ForkFollowThrough } from "./fork-follow-through";
@@ -104,6 +105,7 @@ export const forkHub: {
   plannerSync: PlannerSync | null;
   /** Fork ("Planner calendar sync"): the macOS EventKit bridge (or a fake in test copies). The main process sets it. */
   eventKit: EventKitPort | null;
+  collections: CollectionsStore | null;
 } = {
   goals: null,
   memory: null,
@@ -123,4 +125,5 @@ export const forkHub: {
   plannerSlash: null,
   plannerSync: null,
   eventKit: null,
+  collections: null,
 };

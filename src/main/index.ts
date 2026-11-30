@@ -92,6 +92,7 @@ import { browserIpcHandlers } from "./ipc/browser-handlers";
 import { channelFolderIpcHandlers } from "./ipc/channel-folder-handlers";
 import { channelMemoryIpcHandlers } from "./ipc/channel-memory-handlers";
 import { channelRoutineIpcHandlers } from "./ipc/channel-routine-handlers";
+import { collectionsIpcHandlers } from "./ipc/collections-handlers";
 import { computerUseIpcHandlers } from "./ipc/computer-use-handlers";
 import { creditsIpcHandlers } from "./ipc/credits-handlers";
 import { crmIpcHandlers } from "./ipc/crm-handlers";
@@ -1063,6 +1064,7 @@ function registerIpcHandlers({
     ...plannerIpcHandlers({ planner: () => forkHub.planner }), // Fork (docs/fork/FEATURES.md #146)
     ...plannerSlashIpcHandlers({ slash: () => forkHub.plannerSlash }), // Fork (docs/fork/FEATURES.md #150)
     ...plannerSyncIpcHandlers({ sync: () => forkHub.plannerSync, openExternal: (url) => shell.openExternal(url) }), // Fork ("Planner calendar sync")
+    ...collectionsIpcHandlers({ collections: () => forkHub.collections }), // Fork (docs/fork/FEATURES.md, "Collections")
     ...routineResultIpcHandlers({ routineResults, remoteServers }),
     ...channelMemoryIpcHandlers({ service, remoteServers }),
     ...channelRoutineIpcHandlers({ service, remoteServers }),

@@ -18,6 +18,14 @@ import type {
 
 const METADATA_TABLE = "openbot_metadata";
 
+const SIDECAR_TABLES = new Set(["_openbot_columns", "_openbot_collections", "_openbot_entry_notes"]);
+
+function isReservedTable(table: string | null): boolean {
+  if (table === null) return false;
+  const name = table.toLowerCase();
+  return name === METADATA_TABLE || SIDECAR_TABLES.has(name);
+}
+
 const SCHEMA_VERSION = 1;
 
 const MAX_OPEN_DATABASES = 8;
@@ -25,6 +33,8 @@ const MAX_OPEN_DATABASES = 8;
 const ALLOWED_VTABLE_MODULES = new Set(["fts5", "fts5vocab", "rtree", "rtreecheck"]);
 
 const MODULE_PRAGMAS = new Set(["data_version", "page_size"]);
+
+const SCHEMA_READ_PRAGMAS = new Set(["table_info", "table_xinfo"]);
 
 const SQLITE_BUSY = 5;
 const SQLITE_FULL = 13;
@@ -56,6 +66,7 @@ function authorize(
     case constants.SQLITE_DETACH:
       return constants.SQLITE_DENY;
     case constants.SQLITE_PRAGMA:
+      if (first !== null && SCHEMA_READ_PRAGMAS.has(first.toLowerCase())) return constants.SQLITE_OK;
       return second === null && first !== null && MODULE_PRAGMAS.has(first.toLowerCase())
         ? constants.SQLITE_OK
         : constants.SQLITE_DENY;
@@ -70,7 +81,7 @@ function authorize(
     case constants.SQLITE_INSERT:
     case constants.SQLITE_UPDATE:
     case constants.SQLITE_DELETE:
-      return first === METADATA_TABLE && !(provisioning && triggerOrView === null)
+      return isReservedTable(first) && !(provisioning && triggerOrView === null)
         ? constants.SQLITE_DENY
         : constants.SQLITE_OK;
     case constants.SQLITE_DROP_TABLE:
@@ -93,7 +104,7 @@ function tableOwnedByAnother(table: string | null): number {
   if (provisioning) return constants.SQLITE_OK;
   if (table === null) return constants.SQLITE_OK;
   const name = table.toLowerCase();
-  return name === METADATA_TABLE || protectedTables.has(name) ? constants.SQLITE_DENY : constants.SQLITE_OK;
+  return isReservedTable(name) || protectedTables.has(name) ? constants.SQLITE_DENY : constants.SQLITE_OK;
 }
 
 function openDatabase(request: AgentDatabaseStatement): DatabaseSync {

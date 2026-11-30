@@ -6,6 +6,26 @@ import type { AppLogoColorPreference, SetAppLogoColorPreferenceInput } from "./a
 import type { BillingPortalRequest, BillingState, BillingStorageRequest } from "./billing";
 import type { BillingDetails, BillingDetailsRequest } from "./billing-details";
 import type { MermaidRenderRequest, MermaidRenderResult } from "./chat-preview";
+import type {
+  CollectionAddColumnInput,
+  CollectionCalendarItem,
+  CollectionCalendarQuery,
+  CollectionColumnMetaInput,
+  CollectionCreateInput,
+  CollectionDeleteInput,
+  CollectionDescription,
+  CollectionEntryInput,
+  CollectionEntryNote,
+  CollectionEntryNoteInput,
+  CollectionIconInput,
+  CollectionInfo,
+  CollectionInsertInput,
+  CollectionInsertResult,
+  CollectionRowsPage,
+  CollectionTableInput,
+  CollectionUpdateInput,
+  CollectionViewsInput,
+} from "./collections";
 import type { CreditMediaCatalog } from "./credit-media";
 import type {
   CreditActivity,
@@ -1994,6 +2014,25 @@ export const IPC_ENDPOINTS = {
     connectGoogle: request<undefined, PlannerSyncGoogleConnect>()("planner-sync:connect-google"),
     removeSource: request<{ source: string }, PlannerSyncStatus>()("planner-sync:remove-source"),
   },
+  // Fork (docs/fork/FEATURES.md, "Collections"): typed views over the shared tables. This computer only.
+  collections: {
+    list: request<undefined, CollectionInfo[]>()("collections:list"),
+    describe: request<CollectionTableInput, CollectionDescription>()("collections:describe"),
+    rows: request<CollectionTableInput, CollectionRowsPage>()("collections:rows"),
+    version: request<undefined, number>()("collections:version"),
+    update: request<CollectionUpdateInput, void>()("collections:update"),
+    insert: request<CollectionInsertInput, CollectionInsertResult>()("collections:insert"),
+    remove: request<CollectionDeleteInput, void>()("collections:remove"),
+    create: request<CollectionCreateInput, CollectionDescription>()("collections:create"),
+    removeTable: request<CollectionTableInput, void>()("collections:remove-table"),
+    addColumn: request<CollectionAddColumnInput, CollectionDescription>()("collections:add-column"),
+    setColumnMeta: request<CollectionColumnMetaInput, CollectionDescription>()("collections:set-column-meta"),
+    setViews: request<CollectionViewsInput, void>()("collections:set-views"),
+    setIcon: request<CollectionIconInput, void>()("collections:set-icon"),
+    entryNote: request<CollectionEntryInput, CollectionEntryNote>()("collections:entry-note"),
+    setEntryNote: request<CollectionEntryNoteInput, CollectionEntryNote>()("collections:set-entry-note"),
+    calendar: request<CollectionCalendarQuery, CollectionCalendarItem[]>()("collections:calendar"),
+  },
   routineResults: {
     options: scopedQuery<RoutineResultConnectionOption[], "required">()("routine-results:options"),
     destination: scopedRequest<RoutineResultRoutineInput, RoutineResultDestination | null, "required">()(
@@ -2402,6 +2441,7 @@ export const IPC_GROUP_PATHS = {
   planner: "planner",
   plannerSlash: "plannerSlash",
   plannerSync: "plannerSync",
+  collections: "collections",
   routineResults: "routineResults",
   billing: "billing",
   referral: "referral",
