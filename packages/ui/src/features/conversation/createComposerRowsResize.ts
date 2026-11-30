@@ -40,6 +40,8 @@ export function createComposerRowsResize(key?: () => string) {
   onCleanup(() => {
     rows.disconnect();
     animation?.cancel();
+    animation = undefined;
+    form?.removeAttribute("data-rows-resizing");
   });
 
   return {

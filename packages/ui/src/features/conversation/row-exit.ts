@@ -24,12 +24,14 @@ const ROW_EXIT_LAYER_CLASS = "chat-row-exit-layer";
 
 const MAX_MOVED_ROWS = 40;
 const MIN_MOVE_PX = 0.5;
+const activeRowSlides = new WeakMap<HTMLElement, Animation>();
 
 export function playRowExit(row: HTMLElement, scroller: HTMLElement, list: Element): boolean {
   if (prefersReducedMotion() || typeof row.animate !== "function" || !row.isConnected) return false;
   const view = scroller.getBoundingClientRect();
   const from = row.getBoundingClientRect();
   if (from.height <= 0 || from.bottom <= view.top || from.top >= view.bottom) return false;
+  const scrollTopBefore = scroller.scrollTop;
 
   const known = new Set<Element>(list.children);
   const before: { element: HTMLElement; top: number }[] = [];
@@ -87,11 +89,15 @@ export function playRowExit(row: HTMLElement, scroller: HTMLElement, list: Eleme
   };
   setTimeout(remove, MOTION.outMs + 300);
   requestAnimationFrame(() => {
+    const scrollDelta = scroller.scrollTop - scrollTopBefore;
+    const expectedTop = from.top - scrollDelta;
+    const expectedBottom = from.bottom - scrollDelta;
     for (const candidate of list.children) {
       if (known.has(candidate) || !(candidate instanceof HTMLElement)) continue;
       const rect = candidate.getBoundingClientRect();
-      const overlap = Math.min(rect.bottom, from.bottom) - Math.max(rect.top, from.top);
-      if (overlap > Math.min(from.height, rect.height) / 2) {
+      const directOverlap = Math.min(rect.bottom, from.bottom) - Math.max(rect.top, from.top);
+      const scrolledOverlap = Math.min(rect.bottom, expectedBottom) - Math.max(rect.top, expectedTop);
+      if (Math.max(directOverlap, scrolledOverlap) > Math.min(from.height, rect.height) / 2) {
         remove();
         return;
       }
@@ -106,13 +112,24 @@ export function playRowExit(row: HTMLElement, scroller: HTMLElement, list: Eleme
     fade.finished.then(remove, remove);
     for (const { element, top } of before) {
       if (!element.isConnected) continue;
+      // Cancel any prior exit-slide on this row before measuring so rapid removals never stack or bounce.
+      const previous = activeRowSlides.get(element);
+      if (previous) {
+        previous.cancel?.();
+        activeRowSlides.delete(element);
+      }
       const moved = top - element.getBoundingClientRect().top;
-      if (Math.abs(moved) < MIN_MOVE_PX) continue;
-      element.animate([{ transform: `translateY(${moved}px)` }, { transform: "translateY(0)" }], {
+      if (Math.abs(moved) < MIN_MOVE_PX || Math.abs(moved) > view.height) continue;
+      const slide = element.animate([{ transform: `translateY(${moved}px)` }, { transform: "translateY(0)" }], {
         duration: MOTION.inMs,
         easing: MOTION.easeMove,
         composite: "add",
       });
+      activeRowSlides.set(element, slide);
+      const clear = () => {
+        if (activeRowSlides.get(element) === slide) activeRowSlides.delete(element);
+      };
+      slide.finished.then(clear, clear);
     }
   });
   return true;

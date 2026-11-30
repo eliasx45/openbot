@@ -36,6 +36,7 @@ export interface ChatVirtualizer<TItemElement extends Element> {
   measureElement: (element: TItemElement | null) => void;
   scrollMargin: () => number;
   itemStart: (index: number) => number | undefined;
+  itemOffset: (index: number) => number | undefined;
   hasWaitingRowsInView: () => boolean;
   scrollToIndex: (index: number, options?: { smooth?: boolean }) => void;
   scrollToOffset: (offset: number) => void;
@@ -68,6 +69,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   const [totalSize, setTotalSize] = createSignal(
     untrack(() => estimatedTotalSize(initialCount, (index) => estimateCachedSize(index, 0))),
   );
+  const [appliedScrollMargin, setAppliedScrollMargin] = createSignal(untrack(options.scrollMargin));
   const stableItems = new Map<VirtualItem["key"], { item: VirtualItem; update: (next: VirtualItem) => void }>();
   const syncScrollEndThreshold = (instance: Virtualizer<TScrollElement, TItemElement>): void => {
     instance.options.scrollEndThreshold = options.stickToLatest?.() === false ? -1 : SCROLL_END_THRESHOLD;
@@ -78,6 +80,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   let itemKey = options.getItemKey;
   let lastMeasuredWidth = 0;
   let pendingBottomSnap = false;
+  let pendingFollowLatest = false;
   const virtualizer: Virtualizer<TScrollElement, TItemElement> = new Virtualizer<TScrollElement, TItemElement>({
     count: 0,
     getScrollElement: options.getScrollElement,
@@ -117,11 +120,10 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     scrollToFn: (offset, scroll, instance) => {
       const element = instance.scrollElement;
       if (element && scroll.adjustments !== undefined && options.stickToLatest?.()) {
-        if (options.followLatest) {
-          options.followLatest(element);
-          return;
-        }
-        elementScroll(element.scrollHeight - element.clientHeight, { ...scroll, adjustments: 0 }, instance);
+        // Wait for `flush(() => refresh())` to update the DOM height and row transforms before
+        // pinning `scrollTop` atomically in the same microtask, avoiding stale-height bounces.
+        pendingFollowLatest = true;
+        scheduleRefresh();
         return;
       }
       elementScroll(offset, scroll, instance);
@@ -183,9 +185,22 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     return keep;
   };
   const finishKeptView = (): void => {
+    const shouldFollow = pendingFollowLatest;
+    pendingFollowLatest = false;
+    const element = options.getScrollElement();
+    if (shouldFollow && element && options.stickToLatest?.()) {
+      viewKeptSinceRefresh = false;
+      if (options.followLatest) {
+        options.followLatest(element);
+      } else {
+        const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
+        if (Math.abs(element.scrollTop - bottom) >= 0.5) element.scrollTop = bottom;
+      }
+      virtualizer.scrollOffset = element.scrollTop;
+      return;
+    }
     if (!viewKeptSinceRefresh) return;
     viewKeptSinceRefresh = false;
-    const element = options.getScrollElement();
     const target = virtualizer.scrollOffset;
     if (!element || target === null || options.stickToLatest?.()) return;
     if (Math.abs(element.scrollTop - target) > 1) element.scrollTop = target;
@@ -279,6 +294,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     for (const key of stableItems.keys()) {
       if (!activeKeys.has(key)) stableItems.delete(key);
     }
+    setAppliedScrollMargin(virtualizer.options.scrollMargin);
     setVirtualItems((current) =>
       current.length === nextItems.length && current.every((item, index) => item === nextItems[index])
         ? current
@@ -469,15 +485,21 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       measureQueued = true;
       queueMicrotask(measureNewRows);
     },
-    scrollMargin: options.scrollMargin,
+    scrollMargin: appliedScrollMargin,
     itemStart: (index) => virtualizer.measurementsCache[index]?.start,
+    itemOffset: (index) => {
+      const start = virtualizer.measurementsCache[index]?.start;
+      return start === undefined ? undefined : start - virtualizer.options.scrollMargin;
+    },
     hasWaitingRowsInView: () => waitingRowsInView > 0,
     scrollToIndex: (index, scroll) => {
       pendingBottomSnap = false;
+      pendingFollowLatest = false;
       virtualizer.scrollToIndex(index, { align: "start", behavior: scroll?.smooth ? "smooth" : "auto" });
     },
     scrollToOffset: (offset) => {
       pendingBottomSnap = false;
+      pendingFollowLatest = false;
       virtualizer.scrollToOffset(offset, { align: "start", behavior: "auto" });
     },
   };

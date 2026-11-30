@@ -26,7 +26,7 @@ import type { AgentThreadVoice } from "@openbot/ui/features/conversation/threads
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { settleStartup } from "@openbot/ui/startup-settled";
 import { currentText } from "@openbot/ui/text";
-import { prefersReducedMotion, usesTouchLayout } from "@openbot/ui/utils";
+import { usesTouchLayout } from "@openbot/ui/utils";
 import { appendVoiceTranscript } from "@openbot/ui/voice-recording";
 import { errorReference } from "@openbot/user-errors";
 import type { VirtualItem } from "@tanstack/virtual-core";
@@ -136,13 +136,6 @@ function answerStartOffset(element: HTMLDivElement, messageId: string): number |
   return Math.max(0, top - ANSWER_START_GAP_PX);
 }
 
-const CHAT_GLIDE_TIME_CONSTANT_MS = 70;
-const CHAT_GLIDE_MAX_STEP_MS = 34;
-const CHAT_PUSH_DURATION_MS = 280;
-const CHAT_PUSH_EASING = "cubic-bezier(0.2, 0.9, 0.3, 1)";
-const CHAT_GLIDE_OPEN_DELAY_MS = 600;
-const MEDIA_SETTLE_MS = 150;
-const MEDIA_LAYOUT_EVENTS = ["load", "error", "loadedmetadata"] as const;
 const SENT_MESSAGE_PIN_MS = 400;
 /** Fork (docs/fork/FEATURES.md #144): how long an opening chat may stay hidden while its rows settle. */
 const OPENING_STILL_FRAMES = 1;
@@ -907,7 +900,7 @@ export function createConversationViewScope(props: ConversationProps) {
       getStickToLatest: () => stickToLatest,
       setStickToLatest,
       getCurrentUnreadCount: () => currentUnreadCount,
-      followLatest: (element) => glideConversationBottom(element),
+      followLatest: (element) => pinConversationBottom(element),
     },
   });
   const {
@@ -1453,10 +1446,8 @@ export function createConversationViewScope(props: ConversationProps) {
   const rowContentTop = (row: HTMLElement): number => {
     const list = virtualRoot;
     if (!list) return row.offsetTop;
-    const start = messageVirtualizer.itemStart(Number(row.dataset.index));
-    return start === undefined
-      ? list.offsetTop + row.offsetTop
-      : list.offsetTop + start - messageVirtualizer.scrollMargin();
+    const offset = messageVirtualizer.itemOffset(Number(row.dataset.index));
+    return offset === undefined ? list.offsetTop + row.offsetTop : list.offsetTop + offset;
   };
   function scrollNearRow(index: number): boolean {
     const start = messageVirtualizer.itemStart(index);
@@ -1467,20 +1458,23 @@ export function createConversationViewScope(props: ConversationProps) {
   function noteScrollAnchor(): void {
     scrollAnchor = scrollElement ? captureScrollAnchor(scrollElement, virtualRoot?.children, rowContentTop) : undefined;
   }
-  /** Rows above the view that changed size since the anchor was noted: scroll by as much, at once. */
+  /**
+   * When the reader is scrolled up (`!stickToLatest`), keep the anchored row in place if content above
+   * the viewport changed size without the virtualizer or reader already adjusting `scrollTop`.
+   * When `stickToLatest` is true, bottom-follow (`pinConversationBottom`) is the single scroll owner.
+   */
   function holdScrollAnchor(element: HTMLDivElement): void {
-    if (element !== scrollElement || unreadOpening.holding || readerDragging) return;
-    if (!stickToLatest) {
-      noteScrollAnchor();
-      return;
+    if (element !== scrollElement || unreadOpening.holding || readerDragging || stickToLatest) return;
+    const shift = scrollAnchorShift(element, scrollAnchor, rowContentTop, "content");
+    if (shift !== 0) {
+      element.scrollTop += shift;
+      lastScrollTop = element.scrollTop;
+      lastMaxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
     }
-    const shift = scrollAnchorShift(element, scrollAnchor, rowContentTop, "view");
-    if (shift !== 0) element.scrollTop += shift;
     noteScrollAnchor();
   }
   let unreadMessagesDivider: HTMLDivElement | undefined;
   let latestScrollFrame: number | undefined;
-  let latestScrollSettleFrame: number | undefined;
   let lastScrollTop = 0;
   let lastMaxScrollTop = 0;
   let readerLeftLatest = false;
@@ -1531,14 +1525,10 @@ export function createConversationViewScope(props: ConversationProps) {
   let stickToLatest = true;
   let openingFrame: number | undefined;
   let lastConversationIdentity: string | undefined;
-  let lastLoaded: boolean | undefined;
-  let chatGlideFrame: number | undefined;
-  let chatGlideAfter = Number.POSITIVE_INFINITY;
   let sentMessagePinUntil = 0;
   let answerStartFrame: number | undefined;
   function followSentMessage(): void {
     setStickToLatest(true);
-    stopChatGlides();
     sentMessagePinUntil = performance.now() + SENT_MESSAGE_PIN_MS;
   }
   function requiredInteractionScrollTop(element: HTMLDivElement): number | undefined {
@@ -1550,103 +1540,27 @@ export function createConversationViewScope(props: ConversationProps) {
     return Math.max(0, Math.round(element.scrollTop + cardTop - Number.parseFloat(style.scrollMarginTop)));
   }
   function latestScrollTop(element: HTMLDivElement): number {
-    const bottom = element.scrollHeight - element.clientHeight;
+    const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
     const cardTop = requiredInteractionScrollTop(element);
     if (cardTop === undefined || element.scrollTop > cardTop + 1) return bottom;
     return Math.min(bottom, cardTop);
   }
   function followConversationBottom(element: HTMLDivElement, target = latestScrollTop(element)): void {
     if (Math.abs(element.scrollTop - target) >= 0.5) element.scrollTop = target;
-    if (element === scrollElement) followAnchorScroll(scrollAnchor, element);
-  }
-  function glideConversationBottom(element: HTMLDivElement): void {
-    // Fork (docs/fork/FEATURES.md #144): growth above the view is not new output: no glide or push for it.
-    holdScrollAnchor(element);
-    if (answerStartFrame !== undefined) return;
-    if (performance.now() < sentMessagePinUntil) {
-      stopChatGlides();
-      followConversationBottom(element);
-      return;
+    if (element === scrollElement) {
+      lastScrollTop = element.scrollTop;
+      lastMaxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+      followAnchorScroll(scrollAnchor, element);
     }
-    if (pushConversationBottom(element)) return;
-    if (chatGlideFrame !== undefined && !followAtOnce()) return;
-    const target = latestScrollTop(element);
-    const distance = target - element.scrollTop;
-    if (distance <= 1 || distance > element.clientHeight || followAtOnce() || prefersReducedMotion()) {
-      stopChatGlides();
-      followConversationBottom(element, target);
-      return;
-    }
-    let last = performance.now();
-    const step = (now: number) => {
-      const elapsed = Math.min(CHAT_GLIDE_MAX_STEP_MS, Math.max(0, now - last));
-      last = now;
-      const current = element.scrollTop;
-      const stepTarget = latestScrollTop(element);
-      const left = stepTarget - current;
-      if (left <= 0.5) {
-        if (left > 0) followConversationBottom(element, stepTarget);
-        chatGlideFrame = undefined;
-        return;
-      }
-      element.scrollTop = current + left * (1 - Math.exp(-elapsed / CHAT_GLIDE_TIME_CONSTANT_MS));
-      if (element === scrollElement) followAnchorScroll(scrollAnchor, element);
-      chatGlideFrame = requestAnimationFrame(step);
-    };
-    chatGlideFrame = requestAnimationFrame(step);
   }
-  let chatPush: Animation | undefined;
-  function pushConversationBottom(element: HTMLDivElement): boolean {
-    const list = virtualRoot;
-    if (props.responseStyle !== "natural" || !list) return false;
-    if (!agentActivitySlot?.querySelector(".agent-activity-entry")) return false;
-    const target = latestScrollTop(element);
-    const distance = target - element.scrollTop;
-    if (distance <= 1 || distance > element.clientHeight || followAtOnce() || prefersReducedMotion()) return false;
-    stopChatGlides();
-    const before = element.scrollTop;
-    followConversationBottom(element, target);
-    const moved = element.scrollTop - before;
-    if (moved <= 0) return true;
-    list.dataset.pushing = "";
-    let push: Animation | undefined;
-    for (const row of list.children) {
-      push = row.animate([{ transform: `translateY(${moved}px)` }, { transform: "translateY(0)" }], {
-        duration: CHAT_PUSH_DURATION_MS,
-        easing: CHAT_PUSH_EASING,
-        composite: "add",
-      });
-    }
-    chatPush = push;
-    const finish = () => {
-      if (chatPush !== push) return;
-      chatPush = undefined;
-      delete list.dataset.pushing;
-    };
-    push?.finished.then(finish, finish);
-    if (!push) finish();
-    return true;
+  /**
+   * Single authoritative bottom-pin when `stickToLatest` is true: pins `scrollTop` synchronously so
+   * `virtualRoot` and `agentActivitySlot` stay locked together with zero lag, glide, or bounce.
+   */
+  function pinConversationBottom(element: HTMLDivElement): void {
+    if (answerStartFrame !== undefined || !stickToLatest || unreadOpening.holding || readerDragging) return;
+    followConversationBottom(element);
   }
-  function followAtOnce(): boolean {
-    const now = performance.now();
-    return now < chatGlideAfter || now < mediaSettleUntil;
-  }
-  function followJumps(element: HTMLDivElement): boolean {
-    return followAtOnce() || latestScrollTop(element) - element.scrollTop > element.clientHeight;
-  }
-  let mediaSettleUntil = 0;
-  function mediaLoaded(): void {
-    mediaSettleUntil = performance.now() + MEDIA_SETTLE_MS;
-  }
-  function stopChatGlides(): void {
-    if (chatGlideFrame !== undefined) cancelAnimationFrame(chatGlideFrame);
-    chatGlideFrame = undefined;
-  }
-  function holdChatGlides(): void {
-    stopChatGlides();
-    chatGlideAfter = performance.now() + CHAT_GLIDE_OPEN_DELAY_MS;
-  }
-  onCleanup(stopChatGlides);
   let lastPanelAgentId: string | undefined;
   const [quoteRequest, setQuoteRequest] = createSignal<QuoteRequest | undefined>(undefined);
   let lastRuntimeSettingsSignature: string | undefined;
@@ -1868,7 +1782,6 @@ export function createConversationViewScope(props: ConversationProps) {
     readerInput?.addEventListener("touchcancel", readerTouchEnd);
     readerInput?.addEventListener("pointerdown", readerPointerDown);
     readerInput?.addEventListener("focusin", readerFocusIn);
-    for (const type of MEDIA_LAYOUT_EVENTS) readerInput?.addEventListener(type, mediaLoaded, true);
     const stopWatchingMedia = readerInput ? watchReaderMediaPlay(readerInput, readerMediaPlay) : undefined;
     keyboardTarget.addEventListener("keydown", readerKeyDown);
     keyboardWindow.addEventListener("pointerup", endReaderDrag);
@@ -1882,29 +1795,28 @@ export function createConversationViewScope(props: ConversationProps) {
         return;
       }
       updateVirtualScrollMargin();
-      // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): a new chat width (a side panel or
-      // the sidebar opening) re-wraps every row; the latest message stays put instead of gliding back.
       const viewportWidthChanged = scrollElement !== undefined && scrollElement.clientWidth !== viewportWidth;
       viewportWidth = scrollElement?.clientWidth ?? 0;
-      if (viewportWidthChanged) mediaLoaded();
       const viewportGrowth = scrollElement ? scrollElement.clientHeight - viewportHeight : 0;
       viewportHeight = scrollElement?.clientHeight ?? 0;
-      if (scrollElement && stickToLatest && viewportGrowth < 0) {
-        scrollElement.scrollTop -= viewportGrowth;
-        followAnchorScroll(scrollAnchor, scrollElement);
-      }
-      // Fork (docs/fork/FEATURES.md #144): a row above the view that changed size moves nothing in view.
-      if (scrollElement) holdScrollAnchor(scrollElement);
-      const contentGrew =
-        scrollElement !== undefined && scrollElement.scrollHeight - scrollElement.clientHeight > lastMaxScrollTop;
-      const readerAbove = scrollElement !== undefined && readerAboveShrinkingContent(scrollElement);
-      if (scrollElement && stickToLatest) {
-        if (!readerAbove) glideConversationBottom(scrollElement);
-      } else if (scrollElement && unreadOpening.holding) {
-        if (unreadOpening.settled && contentGrew && props.activeTurnId) {
-          setStickToLatest(true);
-          glideConversationBottom(scrollElement);
-        } else scrollToUnreadDivider(scrollElement);
+      if (!scrollElement) return;
+      if (stickToLatest) {
+        const readerAbove = readerAboveShrinkingContent(scrollElement);
+        if (!readerAbove) pinConversationBottom(scrollElement);
+      } else {
+        // Scrolled up: hold the top row steady when content above the viewport changes height,
+        // without fighting composer growth/shrink (which only changes the bottom viewport edge).
+        if (viewportGrowth === 0 && !viewportWidthChanged) holdScrollAnchor(scrollElement);
+        else noteScrollAnchor();
+        const maxScrollTop = Math.max(0, scrollElement.scrollHeight - scrollElement.clientHeight);
+        const contentGrew = maxScrollTop > lastMaxScrollTop;
+        lastMaxScrollTop = maxScrollTop;
+        if (unreadOpening.holding) {
+          if (unreadOpening.settled && contentGrew && props.activeTurnId) {
+            setStickToLatest(true);
+            pinConversationBottom(scrollElement);
+          } else scrollToUnreadDivider(scrollElement);
+        }
       }
       updateScrollFade();
       updateUnreadDividerVisibility();
@@ -1937,7 +1849,6 @@ export function createConversationViewScope(props: ConversationProps) {
       readerInput?.removeEventListener("touchcancel", readerTouchEnd);
       readerInput?.removeEventListener("pointerdown", readerPointerDown);
       readerInput?.removeEventListener("focusin", readerFocusIn);
-      for (const type of MEDIA_LAYOUT_EVENTS) readerInput?.removeEventListener(type, mediaLoaded, true);
       stopWatchingMedia?.();
       keyboardTarget.removeEventListener("keydown", readerKeyDown);
       keyboardWindow.removeEventListener("pointerup", endReaderDrag);
@@ -1973,10 +1884,7 @@ export function createConversationViewScope(props: ConversationProps) {
           noteScroll("message-focus", { messageId: request.messageId });
           stickToLatest = false;
           if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
-          if (latestScrollSettleFrame !== undefined) cancelAnimationFrame(latestScrollSettleFrame);
           latestScrollFrame = undefined;
-          latestScrollSettleFrame = undefined;
-          stopChatGlides();
           updateVirtualScrollMargin();
           target.scrollIntoView({ behavior: "auto", block: "center", inline: "nearest" });
           updateScrollFade();
@@ -2157,22 +2065,22 @@ export function createConversationViewScope(props: ConversationProps) {
       };
     },
     (next, previous) => {
-      const { agentId, serverId, unreadCount, loaded } = next;
+      const { agentId, serverId, unreadCount } = next;
       currentUnreadCount = unreadCount;
       const conversationIdentity = `${serverId}:${agentId ?? ""}`;
       // Fork (perf F3): a streamed delta changes only the last message (its text, status or deliveries).
-      // The resize observer already follows the latest when that changes the height, so a delta only
-      // asks for one frame of follow-up, instead of a forced layout here and two more frames each time.
+      // The resize observer already pins synchronously when that changes height, so a delta only
+      // schedules one coalesced frame to refresh scroll fades and unread divider state.
       if (
         previous !== undefined &&
         conversationIdentity === lastConversationIdentity &&
         onlyLastMessageChanged(previous, next)
       ) {
-        if (latestScrollFrame !== undefined || latestScrollSettleFrame !== undefined) return;
+        if (latestScrollFrame !== undefined) return;
         latestScrollFrame = requestAnimationFrame(() => {
           latestScrollFrame = undefined;
           if (!scrollElement) return;
-          if (stickToLatest) glideConversationBottom(scrollElement);
+          if (stickToLatest) pinConversationBottom(scrollElement);
           updateScrollFade(scrollElement);
           updateUnreadDividerVisibility();
         });
@@ -2182,41 +2090,26 @@ export function createConversationViewScope(props: ConversationProps) {
         if (lastConversationIdentity !== undefined) closeChatSearch(false);
         lastConversationIdentity = conversationIdentity;
         setStickToLatest(true);
-        holdChatGlides();
         beginOpening(conversationIdentity);
       }
-      if (loaded !== lastLoaded) {
-        lastLoaded = loaded;
-        holdChatGlides();
-      }
       if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
-      if (latestScrollSettleFrame !== undefined) cancelAnimationFrame(latestScrollSettleFrame);
       latestScrollFrame = undefined;
-      latestScrollSettleFrame = undefined;
       // While the chat opens, `beginOpening` snaps to the latest once loaded and `endOpening` refreshes
       // fades and unread state; skipping synchronous layout reads here avoids forcing layout during click.
       if (isChatOpening) return;
-      const followLatest = stickToLatest;
       // Fork (docs/fork/FEATURES.md #144): unread messages open at the NEW line, unless the agent works.
       const opensAtLatest = unreadCount === 0 || Boolean(untrack(() => props.activeTurnId));
-      if (followLatest && opensAtLatest && scrollElement && followJumps(scrollElement)) {
+      if (stickToLatest && opensAtLatest && scrollElement) {
         updateVirtualScrollMargin();
-        followConversationBottom(scrollElement);
+        pinConversationBottom(scrollElement);
       }
       latestScrollFrame = requestAnimationFrame(() => {
         latestScrollFrame = undefined;
         if (!scrollElement) return;
         updateVirtualScrollMargin();
-        if (followLatest) glideConversationBottom(scrollElement);
+        if (stickToLatest) pinConversationBottom(scrollElement);
         updateScrollFade(scrollElement);
         updateUnreadDividerVisibility();
-        latestScrollSettleFrame = requestAnimationFrame(() => {
-          latestScrollSettleFrame = undefined;
-          if (!scrollElement) return;
-          if (followLatest && stickToLatest) glideConversationBottom(scrollElement);
-          updateScrollFade(scrollElement);
-          updateUnreadDividerVisibility();
-        });
       });
     },
   );
@@ -2257,7 +2150,7 @@ export function createConversationViewScope(props: ConversationProps) {
           leaveLatest();
           element.scrollTop = start;
           place(true);
-        } else if (stickToLatest) glideConversationBottom(element);
+        } else if (stickToLatest) pinConversationBottom(element);
         updateScrollFade(element);
         updateUnreadDividerVisibility();
       });
@@ -2366,9 +2259,7 @@ export function createConversationViewScope(props: ConversationProps) {
       noteScroll("unread-opening", { boundaryId, boundaryIndex });
       stickToLatest = false;
       if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
-      if (latestScrollSettleFrame !== undefined) cancelAnimationFrame(latestScrollSettleFrame);
       latestScrollFrame = undefined;
-      latestScrollSettleFrame = undefined;
       if (!unreadMessagesDivider?.isConnected) messageVirtualizer.scrollToIndex(boundaryIndex);
       const opening = unreadOpening;
       const openAtDivider = (settle: boolean) =>
@@ -2389,7 +2280,6 @@ export function createConversationViewScope(props: ConversationProps) {
     stopRevealingFileQuote();
     clearQuotedTextHighlight();
     if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
-    if (latestScrollSettleFrame !== undefined) cancelAnimationFrame(latestScrollSettleFrame);
   });
 
   createEffect(
@@ -2768,10 +2658,7 @@ export function createConversationViewScope(props: ConversationProps) {
     stickToLatest = false;
     unreadOpening.holding = false;
     if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
-    if (latestScrollSettleFrame !== undefined) cancelAnimationFrame(latestScrollSettleFrame);
     latestScrollFrame = undefined;
-    latestScrollSettleFrame = undefined;
-    stopChatGlides();
   }
   function readerFocusIn() {
     if (readerDragging || !scrollElement) return;
@@ -2821,7 +2708,6 @@ export function createConversationViewScope(props: ConversationProps) {
   };
   function noteReaderIntent(up: boolean) {
     readerIntent.note(up);
-    stopChatGlides();
   }
   function readerWheel(event: WheelEvent) {
     if (event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -2857,7 +2743,6 @@ export function createConversationViewScope(props: ConversationProps) {
   function readerPointerDown(event: PointerEvent) {
     if (event.button === 0) {
       readerDragging = true;
-      stopChatGlides();
     }
   }
   const setVirtualRootElement = (element: HTMLDivElement) => {
