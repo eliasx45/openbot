@@ -4,6 +4,7 @@ import type { RoutineRunToggleMarkerModel } from "@openbot/ui/features/conversat
 import {
   calculateChatScrollMargin,
   chatHistoryBoundaryReached,
+  createChatRowSizeCache,
   createChatVirtualizer,
 } from "@openbot/ui/features/conversation/createChatVirtualizer";
 import { scrollToLatestMessage } from "@openbot/ui/features/conversation/MessageNavigation";
@@ -43,6 +44,7 @@ import { conversationOwnerId } from "./composer-store";
 
 const PROMPT_SEND_HOLD_MS = 2000;
 const NO_ROWS: readonly AgentMessage[] = [];
+const chatRowSizeCache = createChatRowSizeCache();
 
 interface ThinkingPart {
   narration: Accessor<readonly AgentMessage[]>;
@@ -407,6 +409,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
       return message ? rowKey(message) : index;
     },
     scrollMargin: virtualScrollMargin,
+    sizeCache: chatRowSizeCache,
     keptIndexes: usedPageIndexes,
     stickToLatest: deps.sticky.getStickToLatest,
     followLatest: deps.sticky.followLatest,
@@ -416,7 +419,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
       const first = instance.getVirtualItems()[0];
       if (!first) return;
       firstRenderedIndex = first.index;
-      updateHistoryBoundary();
+      if (!untrack(deps.drawsRowsInViewGradually)) updateHistoryBoundary();
     },
   });
 

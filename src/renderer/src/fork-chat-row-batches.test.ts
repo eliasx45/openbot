@@ -1,4 +1,5 @@
 import { createFrameBudget, rowsToDraw } from "@openbot/ui/features/conversation/chat-row-batches";
+import { createChatRowSizeCache } from "@openbot/ui/features/conversation/createChatVirtualizer";
 import { describe, expect, it } from "vitest";
 
 const rows = (first: number, last: number) =>
@@ -36,6 +37,15 @@ describe("the rows a long chat draws in one frame", () => {
     const batch = rowsToDraw(rows(95, 99), new Set(), { first: 96, last: 99 }, 1, { viewWaits: true });
     expect(keys(batch.rows)).toEqual(["row-99"]);
     expect(keys(batch.waiting)).toEqual(["row-98", "row-97", "row-96", "row-95"]);
+    expect(batch.waitingInView).toBe(3);
+  });
+
+  it("reports zero waitingInView once all rows in view are drawn, even while overscan waits", () => {
+    const drawn = new Map(keys(rows(96, 99)).map((key) => [key, true]));
+    const batch = rowsToDraw(rows(94, 99), drawn, { first: 96, last: 99 }, 0, { viewWaits: true });
+    expect(keys(batch.rows)).toEqual(keys(rows(96, 99)));
+    expect(keys(batch.waiting)).toEqual(["row-95", "row-94"]);
+    expect(batch.waitingInView).toBe(0);
   });
 
   it("draws the rows above first while the reader scrolls up into an older page", () => {
@@ -44,6 +54,38 @@ describe("the rows a long chat draws in one frame", () => {
     expect(keys(batch.rows)).toEqual(keys(rows(60, 63)));
     expect(batch.waiting[0]?.key).toBe("row-59");
     expect(batch.waiting[1]?.key).toBe("row-64");
+    expect(batch.waitingInView).toBe(0);
+  });
+});
+
+describe("the bounded LRU row-size cache", () => {
+  it("remembers heights for the same width (within 1px) and invalidates on resize", () => {
+    const cache = createChatRowSizeCache(4);
+    cache.set("row-1", 600, 184);
+    expect(cache.get("row-1", 600)).toBe(184);
+    expect(cache.get("row-1", 601)).toBe(184);
+    expect(cache.get("row-1", 0)).toBe(184);
+    expect(cache.get("row-1", 420)).toBeUndefined();
+  });
+
+  it("evicts the least-recently-used entry when over capacity", () => {
+    const cache = createChatRowSizeCache(2);
+    cache.set("row-1", 600, 100);
+    cache.set("row-2", 600, 200);
+    expect(cache.get("row-1", 600)).toBe(100);
+    cache.set("row-3", 600, 300);
+    expect(cache.size).toBe(2);
+    expect(cache.get("row-1", 600)).toBe(100);
+    expect(cache.get("row-2", 600)).toBeUndefined();
+    expect(cache.get("row-3", 600)).toBe(300);
+  });
+
+  it("ignores invalid widths and non-positive sizes", () => {
+    const cache = createChatRowSizeCache(4);
+    cache.set("row-1", 1, 100);
+    cache.set("row-2", 600, 0);
+    cache.set("row-3", 600, Number.NaN);
+    expect(cache.size).toBe(0);
   });
 });
 

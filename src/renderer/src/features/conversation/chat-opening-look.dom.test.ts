@@ -28,4 +28,19 @@ describe("chatOpeningLook", () => {
     );
     expect(chatOpeningLook(scroller, rows)).toBe("0,20:120");
   });
+
+  it("waits for an incomplete image in view, but ignores placeholders outside the viewport", () => {
+    const { scroller, rows } = chatWith("");
+    const img = document.createElement("img");
+    Object.defineProperty(img, "complete", { value: false });
+    rows[0]?.append(img);
+    expect(chatOpeningLook(scroller, rows)).toBeUndefined();
+
+    const offscreen = document.createElement("div");
+    offscreen.innerHTML = '<div class="message-preview-placeholder"></div>';
+    offscreen.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: -200, width: 400, height: 120 });
+    const visible = document.createElement("div");
+    visible.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 20, width: 400, height: 120 });
+    expect(chatOpeningLook(scroller, [offscreen, visible])).toBe("0,20:120");
+  });
 });

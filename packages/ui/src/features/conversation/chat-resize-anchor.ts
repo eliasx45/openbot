@@ -17,9 +17,19 @@ export function keepsViewOnResize(row: ResizedRow, view: ChatViewport, resize: R
   return row.start + row.size <= anchor;
 }
 
-export function formerFirstKey(previousKeys: string, nextKeys: string): string | undefined {
-  const end = previousKeys.indexOf("\n");
-  const first = end < 0 ? previousKeys : previousKeys.slice(0, end);
-  if (!first || nextKeys.startsWith(`${first}\n`) || nextKeys === first) return undefined;
-  return nextKeys.split("\n").includes(first) ? first : undefined;
+export function formerFirstKey(
+  previousKeys: string | readonly (string | number | bigint)[],
+  nextKeys: string | readonly (string | number | bigint)[],
+): string | undefined {
+  if (typeof previousKeys !== "string" && typeof nextKeys !== "string") {
+    const first = previousKeys[0];
+    if (first === undefined || nextKeys[0] === first) return undefined;
+    return nextKeys.includes(first) ? String(first) : undefined;
+  }
+  const prev = typeof previousKeys === "string" ? previousKeys : previousKeys.join("\n");
+  const next = typeof nextKeys === "string" ? nextKeys : nextKeys.join("\n");
+  const end = prev.indexOf("\n");
+  const first = end < 0 ? prev : prev.slice(0, end);
+  if (!first || next.startsWith(`${first}\n`) || next === first) return undefined;
+  return next.split("\n").includes(first) ? first : undefined;
 }

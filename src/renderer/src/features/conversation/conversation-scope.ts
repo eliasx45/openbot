@@ -144,7 +144,7 @@ const MEDIA_SETTLE_MS = 150;
 const MEDIA_LAYOUT_EVENTS = ["load", "error", "loadedmetadata"] as const;
 const SENT_MESSAGE_PIN_MS = 400;
 /** Fork (docs/fork/FEATURES.md #144): how long an opening chat may stay hidden while its rows settle. */
-const OPENING_STILL_FRAMES = 2;
+const OPENING_STILL_FRAMES = 1;
 const OPENING_HOLD_MS = 500;
 const OPENING_LOAD_HOLD_MS = 1_200;
 /** Within this distance of the end the chat counts as at the latest message. */
@@ -1552,8 +1552,8 @@ export function createConversationViewScope(props: ConversationProps) {
     if (cardTop === undefined || element.scrollTop > cardTop + 1) return bottom;
     return Math.min(bottom, cardTop);
   }
-  function followConversationBottom(element: HTMLDivElement): void {
-    element.scrollTop = latestScrollTop(element);
+  function followConversationBottom(element: HTMLDivElement, target = latestScrollTop(element)): void {
+    if (Math.abs(element.scrollTop - target) >= 0.5) element.scrollTop = target;
     if (element === scrollElement) followAnchorScroll(scrollAnchor, element);
   }
   function glideConversationBottom(element: HTMLDivElement): void {
@@ -1567,10 +1567,11 @@ export function createConversationViewScope(props: ConversationProps) {
     }
     if (pushConversationBottom(element)) return;
     if (chatGlideFrame !== undefined && !followAtOnce()) return;
-    const distance = latestScrollTop(element) - element.scrollTop;
+    const target = latestScrollTop(element);
+    const distance = target - element.scrollTop;
     if (distance <= 1 || distance > element.clientHeight || followAtOnce() || prefersReducedMotion()) {
       stopChatGlides();
-      followConversationBottom(element);
+      followConversationBottom(element, target);
       return;
     }
     let last = performance.now();
@@ -1578,9 +1579,10 @@ export function createConversationViewScope(props: ConversationProps) {
       const elapsed = Math.min(CHAT_GLIDE_MAX_STEP_MS, Math.max(0, now - last));
       last = now;
       const current = element.scrollTop;
-      const left = latestScrollTop(element) - current;
+      const stepTarget = latestScrollTop(element);
+      const left = stepTarget - current;
       if (left <= 0.5) {
-        if (left > 0) followConversationBottom(element);
+        if (left > 0) followConversationBottom(element, stepTarget);
         chatGlideFrame = undefined;
         return;
       }
@@ -1595,11 +1597,12 @@ export function createConversationViewScope(props: ConversationProps) {
     const list = virtualRoot;
     if (props.responseStyle !== "natural" || !list) return false;
     if (!agentActivitySlot?.querySelector(".agent-activity-entry")) return false;
-    const distance = latestScrollTop(element) - element.scrollTop;
+    const target = latestScrollTop(element);
+    const distance = target - element.scrollTop;
     if (distance <= 1 || distance > element.clientHeight || followAtOnce() || prefersReducedMotion()) return false;
     stopChatGlides();
     const before = element.scrollTop;
-    followConversationBottom(element);
+    followConversationBottom(element, target);
     const moved = element.scrollTop - before;
     if (moved <= 0) return true;
     list.dataset.pushing = "";
@@ -1878,6 +1881,11 @@ export function createConversationViewScope(props: ConversationProps) {
       if (viewportWidthChanged) mediaLoaded();
       const viewportGrowth = scrollElement ? scrollElement.clientHeight - viewportHeight : 0;
       viewportHeight = scrollElement?.clientHeight ?? 0;
+      if (untrack(chatOpening)) {
+        if (scrollElement && stickToLatest) followConversationBottom(scrollElement);
+        else if (scrollElement && unreadOpening.holding) scrollToUnreadDivider(scrollElement);
+        return;
+      }
       if (scrollElement && stickToLatest && viewportGrowth < 0) {
         scrollElement.scrollTop -= viewportGrowth;
         followAnchorScroll(scrollAnchor, scrollElement);
@@ -2180,6 +2188,11 @@ export function createConversationViewScope(props: ConversationProps) {
       }
       if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
       if (latestScrollSettleFrame !== undefined) cancelAnimationFrame(latestScrollSettleFrame);
+      latestScrollFrame = undefined;
+      latestScrollSettleFrame = undefined;
+      // While the chat opens, `beginOpening` snaps to the latest once loaded and `endOpening` refreshes
+      // fades and unread state; skipping synchronous layout reads here avoids forcing layout during click.
+      if (untrack(chatOpening)) return;
       const followLatest = stickToLatest;
       // Fork (docs/fork/FEATURES.md #144): unread messages open at the NEW line, unless the agent works.
       const opensAtLatest = unreadCount === 0 || Boolean(untrack(() => props.activeTurnId));
@@ -2266,10 +2279,16 @@ export function createConversationViewScope(props: ConversationProps) {
       if (lastConversationIdentity !== identity) return;
       const now = performance.now();
       const element = scrollElement;
-      if (props.loaded) loadedAt ??= now;
+      const justLoaded = loadedAt === undefined && props.loaded;
+      if (justLoaded) loadedAt = now;
       if (element && loadedAt !== undefined) {
+        if (justLoaded) updateVirtualScrollMargin();
         if (stickToLatest) followConversationBottom(element);
-        const look = chatOpeningLook(element, virtualRoot?.children);
+        const rowsReady =
+          !messageVirtualizer.hasWaitingRowsInView() &&
+          (untrack(timelineMessages).length === 0 || (virtualRoot?.children.length ?? 0) > 0) &&
+          (!unreadOpening.holding || unreadOpening.settled);
+        const look = rowsReady ? chatOpeningLook(element, virtualRoot?.children) : undefined;
         still = look !== undefined && look === lastLook ? still + 1 : 0;
         lastLook = look ?? "";
       }
@@ -2285,6 +2304,10 @@ export function createConversationViewScope(props: ConversationProps) {
   }
   function endOpening(how: string, ms: number): void {
     setChatOpening(false);
+    if (scrollElement) {
+      updateScrollFade(scrollElement);
+      updateUnreadDividerVisibility();
+    }
     noteScrollAnchor();
     noteScroll("opened", { how, ms });
   }
@@ -2788,7 +2811,7 @@ export function createConversationViewScope(props: ConversationProps) {
     if (!readerLeftLatest && element.scrollHeight - element.scrollTop - element.clientHeight <= LATEST_MARGIN_PX) {
       stickToLatest = true;
     }
-    if (element === scrollElement) noteScrollAnchor();
+    if (element === scrollElement && !untrack(chatOpening)) noteScrollAnchor();
   };
   function noteReaderIntent(up: boolean) {
     readerIntent.note(up);
@@ -2833,7 +2856,7 @@ export function createConversationViewScope(props: ConversationProps) {
   }
   const setVirtualRootElement = (element: HTMLDivElement) => {
     virtualRoot = element;
-    updateVirtualScrollMargin();
+    if (!untrack(chatOpening)) updateVirtualScrollMargin();
     scrollResizeObserver?.observe(element);
   };
   const setUnreadMessagesDividerElement = (element: HTMLDivElement) => {
