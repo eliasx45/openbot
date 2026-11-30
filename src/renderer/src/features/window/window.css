@@ -537,11 +537,13 @@
     background: var(--openbot-border-strong);
     content: "";
     pointer-events: none;
-    transition: opacity var(--panel-resize-duration, var(--openbot-duration-overlay)) cubic-bezier(0.22, 1, 0.36, 1);
+    /* Fork (docs/fork/FEATURES.md, "The side panel and the chat move as one"): on the panel's clock. */
+    transition: opacity var(--motion-out-slow) var(--motion-ease-exit);
   }
 
   .app-window > .app-frame-edge .side-panel-toggle-slot > .side-panel-toggle[aria-expanded="true"]::before {
     opacity: 0;
+    transition: opacity var(--motion-in-slow) var(--motion-ease-enter);
   }
 
   .app-frame-edge > .window-page > :is(.agent-usage, .schedule-pane) {

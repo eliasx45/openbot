@@ -582,59 +582,123 @@
   }
 }
 
-/* Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the docked panel slides with
-   `transform`. While it moves the chat keeps its wide width and is clipped to the panel's moving
-   edge, so no gap and no overlap shows; the chat width (`.browser-panel-active`) changes once, after
-   the slide in and before the slide out. A closed panel stays mounted but is neither drawn nor laid
-   out. The state is on `[data-side-dock]` (side-dock.ts, which mirrors the durations). Selectors
-   keyed on `[data-side-dock]` name their targets by class: one without a class would restyle the
-   whole chat on every state change. */
+/* Fork (docs/fork/FEATURES.md, "Side panel and shell motion" and "The side panel and the chat move as
+   one"): the docked panel and the chat move as one motion. While the panel slides in, the chat's end
+   padding grows by the panel's width on the same clock, duration and curve, so the chat's edge is
+   the panel's edge in every frame: the text re-wraps as the edge moves (never clipped), and the
+   header buttons, the composer and the cards at the bottom move with it. The panel moves with
+   `inset-inline-end` rather than `transform`: both are then main-thread animations started in the
+   same style pass, so a slow frame delays both alike instead of the compositor running the panel
+   ahead of the chat (a gap or an overlap). A closed panel stays mounted but is neither drawn nor
+   laid out. The state is on `[data-side-dock]` (side-dock.ts, which mirrors the durations).
+   Selectors keyed on `[data-side-dock]` name their targets by class: one without a class would
+   restyle the whole chat on every state change. */
 .conversation-panel[data-side-dock] {
   --side-dock-cover: var(--side-panel-width, 380px);
-  --side-dock-from: 100%;
+  /* The header's end padding: room for the side panel toggle while the panel is closed. */
+  --side-dock-header-open-end: 12px;
+  --side-dock-header-closed-end: calc(
+    var(--openbot-space-2) +
+    var(--openbot-space-1) +
+    var(--openbot-control-sm) +
+    var(--openbot-space-4) +
+    1px
+  );
 }
 
 .conversation-panel[data-side-dock].side-panel-maximized {
   --side-dock-cover: 100%;
 }
 
-.conversation-panel[data-side-dock]:dir(rtl) {
-  --side-dock-from: -100%;
-}
-
 @keyframes side-dock-in {
   from {
-    transform: translateX(var(--side-dock-from));
+    inset-inline-end: calc(-1 * var(--side-dock-cover));
   }
-}
-
-@keyframes side-dock-in-cover {
   to {
-    clip-path: inset(0 var(--side-dock-cover) 0 0);
-  }
-}
-
-@keyframes side-dock-in-cover-rtl {
-  to {
-    clip-path: inset(0 0 0 var(--side-dock-cover));
+    inset-inline-end: 0;
   }
 }
 
 @keyframes side-dock-out {
+  from {
+    inset-inline-end: 0;
+  }
   to {
-    transform: translateX(var(--side-dock-from));
+    inset-inline-end: calc(-1 * var(--side-dock-cover));
+  }
+}
+
+@keyframes side-dock-in-chat {
+  from {
+    padding-inline-end: 0;
+  }
+  to {
+    padding-inline-end: var(--side-dock-cover);
+  }
+}
+
+@keyframes side-dock-out-chat {
+  from {
+    padding-inline-end: var(--side-dock-cover);
+  }
+  to {
+    padding-inline-end: 0;
+  }
+}
+
+@keyframes side-dock-in-header {
+  from {
+    padding-inline-end: var(--side-dock-header-closed-end);
+  }
+  to {
+    padding-inline-end: var(--side-dock-header-open-end);
+  }
+}
+
+@keyframes side-dock-out-header {
+  from {
+    padding-inline-end: var(--side-dock-header-open-end);
+  }
+  to {
+    padding-inline-end: var(--side-dock-header-closed-end);
+  }
+}
+
+/* A maximized panel covers the whole chat: the chat keeps its width and is clipped to the panel's
+   moving edge (explicit start and end shapes: `none` to `inset()` would not interpolate). */
+@keyframes side-dock-in-cover {
+  from {
+    clip-path: inset(-100vh 0 -100vh 0);
+  }
+  to {
+    clip-path: inset(-100vh var(--side-dock-cover) -100vh 0);
+  }
+}
+
+@keyframes side-dock-in-cover-rtl {
+  from {
+    clip-path: inset(-100vh 0 -100vh 0);
+  }
+  to {
+    clip-path: inset(-100vh 0 -100vh var(--side-dock-cover));
   }
 }
 
 @keyframes side-dock-out-uncover {
   from {
-    clip-path: inset(0 var(--side-dock-cover) 0 0);
+    clip-path: inset(-100vh var(--side-dock-cover) -100vh 0);
+  }
+  to {
+    clip-path: inset(-100vh 0 -100vh 0);
   }
 }
 
 @keyframes side-dock-out-uncover-rtl {
   from {
-    clip-path: inset(0 0 0 var(--side-dock-cover));
+    clip-path: inset(-100vh 0 -100vh var(--side-dock-cover));
+  }
+  to {
+    clip-path: inset(-100vh 0 -100vh 0);
   }
 }
 
@@ -657,34 +721,62 @@
   animation: side-dock-in var(--motion-in-slow) var(--motion-ease-enter) both;
 }
 
-.conversation-panel[data-side-dock="opening"]
-  > :is(.conversation-header, .conversation-scroll, .composer-wrap, .subagents-dock, .unread-messages-banner) {
-  animation: side-dock-in-cover var(--motion-in-slow) var(--motion-ease-enter) both;
-}
-
 .conversation-panel[data-side-dock="closing"] > :is(.browser-panel, .settings-panel, .side-splits, .side-panel-header) {
   animation: side-dock-out var(--motion-out-slow) var(--motion-ease-exit) both;
   pointer-events: none;
 }
 
-.conversation-panel[data-side-dock="closing"]
+/* The chat narrows and widens with the panel. */
+.conversation-panel[data-side-dock="opening"]:not(.side-panel-maximized) {
+  animation: side-dock-in-chat var(--motion-in-slow) var(--motion-ease-enter) both;
+}
+
+.conversation-panel[data-side-dock="closing"]:not(.side-panel-maximized) {
+  animation: side-dock-out-chat var(--motion-out-slow) var(--motion-ease-exit) both;
+}
+
+/* What is placed against the chat's end edge follows it on the same curve. */
+.conversation-panel[data-side-dock="opening"] :is(.chat-search, .agent-folders-chat-drop),
+.conversation-panel[data-side-dock="opening"] > .voice-pill-dock {
+  transition:
+    inset-inline-end var(--motion-in-slow) var(--motion-ease-enter),
+    max-width var(--motion-in-slow) var(--motion-ease-enter);
+}
+
+.conversation-panel[data-side-dock="closing"] :is(.chat-search, .agent-folders-chat-drop),
+.conversation-panel[data-side-dock="closing"] > .voice-pill-dock {
+  transition:
+    inset-inline-end var(--motion-out-slow) var(--motion-ease-exit),
+    max-width var(--motion-out-slow) var(--motion-ease-exit);
+}
+
+/* A maximized panel hides the chat; while it slides the chat shows beside it at its closed width. */
+.conversation-panel.side-panel-maximized:is([data-side-dock="opening"], [data-side-dock="closing"]) {
+  padding-inline-end: 0;
+}
+
+.conversation-panel[data-side-dock="opening"].side-panel-maximized
+  > :is(.conversation-header, .conversation-scroll, .composer-wrap, .subagents-dock, .unread-messages-banner) {
+  animation: side-dock-in-cover var(--motion-in-slow) var(--motion-ease-enter) both;
+}
+
+.conversation-panel[data-side-dock="closing"].side-panel-maximized
   > :is(.conversation-header, .conversation-scroll, .composer-wrap, .subagents-dock, .unread-messages-banner) {
   animation: side-dock-out-uncover var(--motion-out-slow) var(--motion-ease-exit) both;
 }
 
-.conversation-panel[data-side-dock="opening"]:dir(rtl)
+.conversation-panel[data-side-dock="opening"].side-panel-maximized:dir(rtl)
   > :is(.conversation-header, .conversation-scroll, .composer-wrap, .subagents-dock, .unread-messages-banner) {
   animation-name: side-dock-in-cover-rtl;
 }
 
-.conversation-panel[data-side-dock="closing"]:dir(rtl)
+.conversation-panel[data-side-dock="closing"].side-panel-maximized:dir(rtl)
   > :is(.conversation-header, .conversation-scroll, .composer-wrap, .subagents-dock, .unread-messages-banner) {
   animation-name: side-dock-out-uncover-rtl;
 }
 
-/* A maximized panel hides the chat; while it slides the chat shows beside it. */
 .conversation-panel[data-side-dock]:is([data-side-dock="opening"], [data-side-dock="closing"]).side-panel-maximized
-> :is(.conversation-header, .conversation-scroll, .composer-wrap) {
+  > :is(.conversation-header, .conversation-scroll, .composer-wrap) {
   visibility: visible;
 }
 
@@ -712,6 +804,15 @@
     var(--openbot-space-4) +
     1px
   );
+}
+
+/* The header's buttons leave the toggle's room on the same curve instead of jumping at the click. */
+.conversation-panel[data-side-toggle][data-side-dock="opening"]:not(.side-panel-maximized) > .conversation-header {
+  animation: side-dock-in-header var(--motion-in-slow) var(--motion-ease-enter) both;
+}
+
+.conversation-panel[data-side-toggle][data-side-dock="closing"]:not(.side-panel-maximized) > .conversation-header {
+  animation: side-dock-out-header var(--motion-out-slow) var(--motion-ease-exit) both;
 }
 
 .side-panel-docked > .file-preview-panel.t-panel-slide {

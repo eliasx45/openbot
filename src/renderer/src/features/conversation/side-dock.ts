@@ -1,8 +1,7 @@
-// Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the docked side panel slides in and
-// out with `transform`, and its content stays mounted while it is closed. The chat never re-lays
-// out during the slide: while the panel moves, the chat keeps its wide width and is clipped to the
-// panel's moving edge, so neither a gap (the backdrop) nor an overlap ever shows. The chat width
-// changes once, after the panel has slid in or when it starts to slide out. The state lives on
+// Fork (docs/fork/FEATURES.md, "Side panel and shell motion" and "The side panel and the chat move as
+// one"): the docked side panel slides in and out, and its content stays mounted while it is closed.
+// The chat's width moves with the panel on the same clock, duration and curve, so the chat's edge is
+// the panel's edge in every frame (side-panel.css). The state lives on
 // `.conversation-panel[data-side-dock]`; `side-panel.css` holds the motion.
 import { MOTION } from "@openbot/ui/motion-tokens";
 import { prefersReducedMotion } from "@openbot/ui/utils";

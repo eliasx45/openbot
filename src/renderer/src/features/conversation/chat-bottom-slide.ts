@@ -104,3 +104,34 @@ export function createBottomDropTracker(
     },
   };
 }
+
+/**
+ * Fork (docs/fork/FEATURES.md, "The side panel and the chat move as one"): whether the chat's width
+ * changed in this frame or the one before. While the side panel slides, the chat narrows or widens a
+ * little every frame and every row re-wraps; the pin keeps the latest message on the bottom edge, and
+ * that is no fold, so the rows must not slide from where the old wrap had them. The next frame counts
+ * too: a row re-measured one frame after its width changed is still the same re-wrap.
+ */
+export function createRewrapFrames(requestFrame: (run: () => void) => void = (run) => requestAnimationFrame(run)) {
+  let width: number | undefined;
+  let generation = 0;
+  let framesLeft = 0;
+  return {
+    /** The chat's width now (px); true while a width change is this frame's or the previous one's. */
+    changed(next: number): boolean {
+      if (width !== undefined && Math.abs(next - width) >= 0.5) {
+        framesLeft = 2;
+        generation += 1;
+        const own = generation;
+        const tick = () => {
+          if (own !== generation) return;
+          framesLeft -= 1;
+          if (framesLeft > 0) requestFrame(tick);
+        };
+        requestFrame(tick);
+      }
+      width = next;
+      return framesLeft > 0;
+    },
+  };
+}

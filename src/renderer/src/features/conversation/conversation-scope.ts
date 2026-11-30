@@ -53,7 +53,7 @@ import { insideOverlay } from "../window/workspace-shortcuts";
 import { createAnswerStartPlacement } from "./answer-start-placement";
 import { createAttachmentImportSounds } from "./attachment-import-sounds";
 import { createChangeMarkerActions } from "./change-marker-actions";
-import { createBottomDropTracker, createBottomSlide } from "./chat-bottom-slide";
+import { createBottomDropTracker, createBottomSlide, createRewrapFrames } from "./chat-bottom-slide";
 import { onlyLastMessageChanged } from "./chat-follow-inputs";
 import { chatOpeningLook } from "./chat-opening-look";
 import { captureScrollAnchor, followAnchorScroll, type ScrollAnchor, scrollAnchorShift } from "./chat-scroll-anchor";
@@ -1742,6 +1742,7 @@ export function createConversationViewScope(props: ConversationProps) {
     scrollElement?.querySelector<HTMLElement>(":scope > .conversation-live") ?? undefined,
   ]);
   const bottomDrop = createBottomDropTracker(bottomSlide);
+  const chatRewrap = createRewrapFrames();
   const answerStart = createAnswerStartPlacement<HTMLDivElement>({
     scrollElement: () => scrollElement,
     offset: (element, messageId) => answerStartOffset(element, messageId, bottomSlide.offset()),
@@ -1783,8 +1784,13 @@ export function createConversationViewScope(props: ConversationProps) {
   function followConversationBottom(element: HTMLDivElement, target = latestScrollTop(element)): void {
     if (Math.abs(element.scrollTop - target) >= 0.5) element.scrollTop = target;
     if (element === scrollElement) {
-      // The rows moved down with the pin (content at the bottom got shorter): slide, don't jump.
-      if (stickToLatest && !isChatOpening) bottomDrop.moved(lastScrollTop, element.scrollTop, element.clientHeight);
+      // The rows moved down with the pin (content at the bottom got shorter): slide, don't jump. Fork
+      // (docs/fork/FEATURES.md, "The side panel and the chat move as one"): not while the chat's width
+      // changes (the side panel slides): every row re-wrapped and the latest message simply stays on
+      // the bottom edge; sliding the rows from where the old wrap had them was a jump.
+      if (chatRewrap.changed(element.clientWidth)) bottomSlide.finish();
+      else if (stickToLatest && !isChatOpening)
+        bottomDrop.moved(lastScrollTop, element.scrollTop, element.clientHeight);
       lastScrollTop = element.scrollTop;
       lastMaxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
       followAnchorScroll(scrollAnchor, element);

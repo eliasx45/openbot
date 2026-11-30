@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createBottomDropTracker, createBottomSlide } from "./chat-bottom-slide";
+import { createBottomDropTracker, createBottomSlide, createRewrapFrames } from "./chat-bottom-slide";
 
 interface FakeAnimation {
   keyframes: Keyframe[];
@@ -109,5 +109,50 @@ describe("bottom slide (hyper-smooth pinned shrink)", () => {
     // ...and a reply grows it back in the same frame: the slide is withdrawn.
     drop.moved(2635, 2800, 725);
     expect(from).toEqual([-108, 0]);
+  });
+});
+
+describe("createRewrapFrames", () => {
+  function frames() {
+    const queue: (() => void)[] = [];
+    return {
+      request: (run: () => void) => queue.push(run),
+      next: () => {
+        for (const run of queue.splice(0)) run();
+      },
+    };
+  }
+
+  it("is false while the chat keeps its width", () => {
+    const clock = frames();
+    const rewrap = createRewrapFrames(clock.request);
+    expect(rewrap.changed(800)).toBe(false);
+    clock.next();
+    expect(rewrap.changed(800)).toBe(false);
+  });
+
+  it("holds for the frame of a width change and the next one, then lets go", () => {
+    const clock = frames();
+    const rewrap = createRewrapFrames(clock.request);
+    rewrap.changed(800);
+    expect(rewrap.changed(780)).toBe(true);
+    expect(rewrap.changed(780)).toBe(true);
+    clock.next();
+    expect(rewrap.changed(780)).toBe(true);
+    clock.next();
+    expect(rewrap.changed(780)).toBe(false);
+  });
+
+  it("stays on while the width changes every frame (the side panel slides)", () => {
+    const clock = frames();
+    const rewrap = createRewrapFrames(clock.request);
+    rewrap.changed(800);
+    for (let width = 790; width >= 500; width -= 10) {
+      expect(rewrap.changed(width)).toBe(true);
+      clock.next();
+    }
+    clock.next();
+    clock.next();
+    expect(rewrap.changed(500)).toBe(false);
   });
 });
