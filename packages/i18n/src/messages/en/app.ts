@@ -431,6 +431,7 @@ export const messages = defineMessages("app", {
   "app.today.later": "Later days",
   "app.today.days": "Days",
   "app.today.summary": "Summary",
+  "app.today.dayNote": "Day note",
   "app.today.tomorrow": "Tomorrow",
   "app.today.someday": "Someday",
   "app.today.hello.morning": "Good morning",

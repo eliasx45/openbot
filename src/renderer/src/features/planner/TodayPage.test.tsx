@@ -162,6 +162,25 @@ describe("Today page", () => {
     expect(onBriefing).toHaveBeenCalledWith("morning", true);
   });
 
+  it("shows the selected day's note in place of the capture line, opened again for another day", () => {
+    const opened: string[] = [];
+    const dayNote = (date: string) => {
+      opened.push(date);
+      return <p>{`Note of ${date}`}</p>;
+    };
+    const day = fixtureDay();
+    const view = render(() => <TodayPage {...props({ dayNote })} />);
+    const note = screen.getByRole("region", { name: "Day note" });
+    expect(note.textContent).toBe(`Note of ${FIXTURE_TODAY}`);
+    expect(screen.queryByRole("textbox", { name: "Add a to-do" })).toBeNull();
+    view.unmount();
+    render(() => (
+      <TodayPage {...props({ dayNote, agenda: { ...day.agenda, from: "2026-11-27", to: "2026-11-27" } })} />
+    ));
+    expect(screen.getByRole("region", { name: "Day note" }).textContent).toBe("Note of 2026-11-27");
+    expect(opened).toEqual([FIXTURE_TODAY, "2026-11-27"]);
+  });
+
   it("orders agenda rows without the page", () => {
     const day = fixtureDay();
     const rows = todayAgendaRows(FIXTURE_TODAY, day.agenda.events, day.agenda.due, day.done);

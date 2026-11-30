@@ -589,3 +589,12 @@
   margin-top: var(--left-header-height);
   pointer-events: auto;
 }
+
+/* The day note (WP-NOTES' DayNote) sits on the page like a card; its editor keeps its own sizes. */
+.today-day-note {
+  min-height: 120px;
+  padding: 6px 16px 10px 56px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-card);
+  background: var(--openbot-bg-surface);
+}

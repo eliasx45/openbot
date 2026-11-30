@@ -272,22 +272,52 @@ try {
   pass("One ⌘Z brings both tasks back", afterUndo.overdue === 2 && afterUndo.due === counts.due, afterUndo);
 
   // A to-do from the capture line, then tick it.
-  mark("Add a to-do for the day, then tick it");
-  const capture = page.getByRole("textbox", { name: "Add a to-do" });
-  await capture.click();
-  await page.keyboard.type("Buy milk", { delay: 25 });
-  await page.keyboard.press("Enter");
-  const milk = page.getByRole("checkbox", { name: /^Buy milk/u });
-  await milk.waitFor({ timeout: 10_000 });
+  mark("Write [] Buy milk in the day note: a real task due today, in the agenda; tick it there");
+  const dayNote = page.getByRole("region", { name: "Day note" });
+  const editor = dayNote.locator('[contenteditable="true"]').first();
+  await editor.waitFor({ timeout: 15_000 });
+  await editor.click();
+  await page.keyboard.type("[] Buy milk", { delay: 45 });
+  const agenda = page.getByRole("region", { name: "Agenda" });
+  const milk = agenda.getByRole("checkbox", { name: /^Buy milk/u });
+  await milk.waitFor({ timeout: 15_000 });
+  const milkTask = await page.evaluate(async () => {
+    const pad = (value: number) => String(value).padStart(2, "0");
+    const now = new Date();
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const found = await window.openbot.planner.listTasks({ text: "Buy milk", limit: 5 });
+    const task = found.tasks.find((entry) => entry.title === "Buy milk") ?? null;
+    return task ? { source: task.source, due: task.due?.date ?? null, today } : null;
+  });
+  pass(
+    "The day note's [] line is a real task due today (source note), shown in the agenda",
+    milkTask?.source === "note" && milkTask.due === milkTask.today,
+    milkTask,
+  );
+  await pause(400);
+  await shot("09-day-note-task");
   await milk.click();
   await page.waitForFunction(
     () => [...document.querySelectorAll("li[data-done]")].some((row) => row.textContent?.includes("Buy milk")),
     undefined,
     { timeout: 10_000 },
   );
-  pass("The capture line adds a task to the day, and its ring completes it", true);
+  const noteLineTicked = await page
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll('section[aria-label="Day note"] input[type="checkbox"]')].some(
+          (box) => box instanceof HTMLInputElement && box.checked,
+        ),
+      undefined,
+      { timeout: 10_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  assert.ok(noteLineTicked, "the day note line is ticked");
+  pass("Ticking it in the agenda ticks its line in the day note too", true);
+  await page.mouse.move(10, 400);
   await pause(500);
-  await shot("09-capture-and-tick");
+  await shot("10-day-note-ticked");
 
   // 1,500 overdue tasks on top of the 5,000: Move all and one ⌘Z, timed.
   mark("1,500 more overdue tasks (6,500 in all)");
@@ -295,7 +325,7 @@ try {
   const big = page.getByRole("region", { name: "From earlier days you still have" });
   await big.waitFor({ timeout: 15_000 });
   await pause(500);
-  await shot("10-bulk-overdue");
+  await shot("11-bulk-overdue");
   started = performance.now();
   mark("Move all 1,502 tasks, then one ⌘Z");
   await big.getByRole("button", { name: "Move all to today" }).click();
@@ -311,7 +341,7 @@ try {
   const bulkBack = await agendaCounts();
   pass("One ⌘Z put all 1,502 back", bulkBack.overdue === 1_502, bulkBack);
   await pause(500);
-  await shot("11-bulk-undone");
+  await shot("12-bulk-undone");
   // A day switch stays quick with the big data.
   started = performance.now();
   await days.nth(1).click();
@@ -343,10 +373,10 @@ try {
     routines.length === 1 && routines[0]?.active === true,
     routines,
   );
-  await shot("12-briefing-on");
+  await shot("13-briefing-on");
   await briefings.locator("label.ui-switch-label", { hasText: "Morning briefing" }).click();
   await pause(800);
-  await shot("13-briefing-off");
+  await shot("14-briefing-off");
   const recorded = await recording.stop();
   report.timings.videoSeconds = recorded.seconds;
   report.passed = true;

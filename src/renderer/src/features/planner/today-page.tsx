@@ -29,12 +29,18 @@ import {
 } from "@openbot/ui/features/planner/TodayPage";
 import { carryOverTargets, stripDays } from "@openbot/ui/features/planner/today-agenda";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, Loading, lazy, onCleanup, onSettled, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { onScopedAgentEvent } from "../../agent-event-hub";
 import { playTaskCompletionSound } from "../../completion-sound";
 import { useNavigation } from "../../navigation";
 import { useAgents } from "../agents/agents-context";
+import { desktopNotesHost } from "./notes-port";
+
+/** WP-NOTES' day note, loaded with the notes editor only when Today shows (the editor is a big chunk). */
+const DayNote = lazy(() =>
+  import("@openbot/ui/features/notes/LazyNotes").then((module) => ({ default: module.DayNote })),
+);
 
 const STRIP_DAYS = 14;
 const RELOAD_MS = 60;
@@ -87,6 +93,7 @@ export function TodayPage(props: { serverId: string }) {
   const navigation = useNavigation();
   const { agentList } = useAgents();
   const planner = () => window.openbot.planner;
+  const notesHost = desktopNotesHost({ agents: agentList, selectAgent: (id) => navigation.selectAgent(id) });
 
   const [now, setNow] = createSignal(new Date());
   const today = createMemo(() => plannerLocalDate(now()));
@@ -494,6 +501,11 @@ export function TodayPage(props: { serverId: string }) {
         onToggle={onToggle}
         onCompleteSound={() => playTaskCompletionSound()}
         onAdd={onAdd}
+        dayNote={(date) => (
+          <Loading>
+            <DayNote host={notesHost} date={date} />
+          </Loading>
+        )}
         onMoreDue={onMoreDue}
         onOpenBot={(agentId) => navigation.selectAgent(agentId)}
         onBriefing={onBriefing}

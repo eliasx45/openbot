@@ -33,6 +33,7 @@ import { AgentAvatar } from "@openbot/ui/features/agents/AgentAvatar";
 import { MOTION } from "@openbot/ui/motion-tokens";
 import { plannerMotionAllowed } from "@openbot/ui/planner-motion/motion";
 import { useText } from "@openbot/ui/text";
+import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { CarryOverCard, type CarryOverTargetOption } from "./CarryOverCard";
 import { DayStrip } from "./DayStrip";
@@ -108,6 +109,8 @@ export interface TodayPageProps {
   /** The task sound, played on a click that completes (the app passes `playTaskCompletionSound`). */
   onCompleteSound?: (() => void) | undefined;
   onAdd: (title: string) => void;
+  /** The selected day's note editor (the app passes WP-NOTES' `DayNote`); without it a plain capture line. */
+  dayNote?: ((date: string) => JSX.Element) | undefined;
   onMoreDue?: (() => void) | undefined;
   onOpenBot: (agentId: string) => void;
   onBriefing: (kind: PlannerBriefingKind, on: boolean) => void;
@@ -257,15 +260,30 @@ export function TodayPage(props: TodayPageProps) {
             />
           )}
         </Show>
+        {/* The day note (WP-NOTES' DayNote): its `[]` lines are tasks due that day, so they join the agenda below.
+            Keyed by the day: a day switch opens that day's note. Without it (stories, tests) a capture line. */}
+        <Show
+          when={props.dayNote}
+          fallback={
+            <form class="today-capture" onSubmit={add}>
+              <Input
+                ref={capture}
+                class="today-capture-input"
+                placeholder={loadedDay() === props.today ? t("app.today.capture.today") : t("app.today.capture.day")}
+                aria-label={t("app.today.capture.label")}
+              />
+            </form>
+          }
+        >
+          {(dayNote) => (
+            <section class="today-day-note" aria-label={t("app.today.dayNote")}>
+              <Show when={props.agenda ? loadedDay() : null} keyed>
+                {(day) => dayNote()(day)}
+              </Show>
+            </section>
+          )}
+        </Show>
         <section class="today-agenda" aria-label={t("app.today.agenda.label")}>
-          <form class="today-capture" onSubmit={add}>
-            <Input
-              ref={capture}
-              class="today-capture-input"
-              placeholder={loadedDay() === props.today ? t("app.today.capture.today") : t("app.today.capture.day")}
-              aria-label={t("app.today.capture.label")}
-            />
-          </form>
           <Show
             when={rows().length > 0}
             fallback={
