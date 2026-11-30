@@ -13,6 +13,7 @@ import {
 import { THREAD_MESSAGE_SEARCH_PAGE_LIMIT } from "@openbot/contracts/team-protocol/thread-message-search-v1";
 import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
 import type { AgentMessage, ComposerThreadMessageMatch } from "@openbot/ui/data";
+import { warmChatPictures } from "@openbot/ui/features/conversation/recent-chat-images";
 import { currentText } from "@openbot/ui/text";
 import { createEffect, createMemo, createSignal, createStore, onCleanup, untrack } from "solid-js";
 import { onScopedAgentEvent } from "../../agent-event-hub";
@@ -80,6 +81,8 @@ const LATEST_PAGE_SIZE = 50;
 const REMOTE_LATEST_PAGE_SIZE = 24;
 const INACTIVE_PRUNE_THRESHOLD = 100;
 const PREFETCH_CACHE_LIMIT = 24;
+/** The newest messages of a prefetched chat whose pictures load ahead (about its latest view). */
+const PREFETCH_PICTURE_ROWS = 16;
 const INACTIVE_SNAPSHOT_TAIL = LATEST_PAGE_SIZE * 4;
 // Fork (docs/fork/FEATURES.md #132): the agent chat shows a delivery only once its provider took it.
 const HOLD_STARTING = { holdStarting: true } as const;
@@ -370,6 +373,11 @@ const Conversation = createSimpleContext({
             !staleLocalConversations.has(agentId)
           ) {
             storePrefetchedPage(agentId, { page, limit });
+            // Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): its newest pictures
+            // load ahead too, so the click shows them complete in their box.
+            warmChatPictures(
+              page.messages.slice(-PREFETCH_PICTURE_ROWS).flatMap((message) => message.attachments ?? []),
+            );
           }
         })
         .catch(() => undefined)

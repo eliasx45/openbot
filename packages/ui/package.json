@@ -562,6 +562,7 @@
     "./features/conversation/chat-resize-anchor": "./src/features/conversation/chat-resize-anchor.ts",
     "./features/conversation/createChatVirtualizer": "./src/features/conversation/createChatVirtualizer.ts",
     "./features/conversation/media-size-memory": "./src/features/conversation/media-size-memory.ts",
+    "./features/conversation/recent-chat-images": "./src/features/conversation/recent-chat-images.ts",
     "./features/conversation/ChatScrollRail": "./src/features/conversation/ChatScrollRail.tsx",
     "./features/conversation/chat-day-markers": "./src/features/conversation/chat-day-markers.ts",
     "./features/conversation/new-message-tally": "./src/features/conversation/new-message-tally.ts",

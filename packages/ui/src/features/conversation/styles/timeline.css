@@ -32,6 +32,15 @@
   transition: none;
 }
 
+/*
+ * Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): a chat whose rows were placed in
+ * the click's task, or settled in its first frames, shows fully at once: no fade-in from nothing. Only a chat that
+ * waited out its hold fades in.
+ */
+.conversation-scroll[data-opened-instantly] > :is(.virtual-chat-list, .conversation-live) {
+  transition: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .conversation-scroll > :is(.virtual-chat-list, .conversation-live) {
     transition: none;

@@ -81,7 +81,8 @@ export interface ScrollStoreDeps {
   elements: ScrollElements;
   sticky: ScrollStickyState;
   drawsAllRows: () => boolean;
-  drawsRowsInViewGradually: () => boolean;
+  /** The chat opens (a switch): its rows in view are drawn and measured in the switch's task. */
+  opening: () => boolean;
 }
 
 export function createScrollStore(deps: ScrollStoreDeps) {
@@ -477,12 +478,12 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     openedAt: deps.sticky.openedAt,
     ...(deps.sticky.placesView ? { placesView: deps.sticky.placesView } : {}),
     drawsAllRows: deps.drawsAllRows,
-    drawsRowsInViewGradually: deps.drawsRowsInViewGradually,
+    opening: deps.opening,
     onChange: (instance) => {
       const first = instance.getVirtualItems()[0];
       if (!first) return;
       firstRenderedIndex = first.index;
-      if (!untrack(deps.drawsRowsInViewGradually)) updateHistoryBoundary();
+      if (!untrack(deps.opening)) updateHistoryBoundary();
     },
   });
 

@@ -105,7 +105,7 @@ function mountStore(messages: () => AgentMessage[], activeTurnId: () => string |
         followLatest: () => undefined,
       },
       drawsAllRows: () => false,
-      drawsRowsInViewGradually: () => false,
+      opening: () => false,
     });
     return { store, dispose };
   });

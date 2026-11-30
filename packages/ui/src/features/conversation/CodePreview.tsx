@@ -244,7 +244,11 @@ function MermaidImage(props: { preview: MermaidPreview; title: string; drawingLa
     <Show
       when={props.preview.shown()}
       fallback={
-        <div class="message-preview-placeholder" style={placeholderStyle()}>
+        <div
+          class="message-preview-placeholder"
+          style={placeholderStyle()}
+          data-reserved-size={props.preview.reservedSize() ? "" : undefined}
+        >
           <p class="message-preview-status" role="status">
             {props.drawingLabel}
           </p>

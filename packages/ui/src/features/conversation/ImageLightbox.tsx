@@ -83,6 +83,13 @@ function rememberCopyRatio(attachmentId: string, ratio: number): void {
   if (!oldest.done) copyRatios.delete(oldest.value);
 }
 
+/** The picture's shape is known before it loads (remembered, or sent with it). */
+function knowsGalleryRatio(attachment: AttachmentSummary): boolean {
+  return (
+    rememberedMediaSize(attachment.id) !== null || copyRatios.has(attachment.id) || knownImageSize(attachment) !== null
+  );
+}
+
 function rememberedGalleryRatio(attachment: AttachmentSummary): number {
   const size = rememberedMediaSize(attachment.id);
   if (size) return galleryRatio(size.width, size.height);
@@ -91,6 +98,22 @@ function rememberedGalleryRatio(attachment: AttachmentSummary): number {
 }
 
 const galleryWidthListeners = new WeakMap<Element, (width: number) => void>();
+/**
+ * Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): the width a gallery was last laid
+ * out at, by its pictures. A gallery drawn again (its chat opened again) lays out at that width in the task that
+ * draws it, instead of at width 0 until the resize observer reports one in the next frame.
+ */
+const galleryWidths = new Map<string, number>();
+const GALLERY_WIDTHS_LIMIT = 500;
+
+function rememberGalleryWidth(key: string, width: number): void {
+  if (width <= 0) return;
+  galleryWidths.delete(key);
+  galleryWidths.set(key, width);
+  if (galleryWidths.size <= GALLERY_WIDTHS_LIMIT) return;
+  const oldest = galleryWidths.keys().next();
+  if (!oldest.done) galleryWidths.delete(oldest.value);
+}
 let galleryResizeObserver: ResizeObserver | undefined;
 
 function handleGalleryResizes(entries: ResizeObserverEntry[]): void {
@@ -122,7 +145,12 @@ export function ImageGallery(props: {
   const copies = createMemo(() => props.copies);
   const [ratios, setRatios] = createStore<Record<number, number>>({});
   const [missing, setMissing] = createStore<Record<string, boolean>>({});
-  const [width, setWidth] = createSignal(0);
+  const widthKey = () => props.images.map((image) => image.id).join("\n");
+  const [width, setWidth] = createSignal(untrack(() => galleryWidths.get(widthKey()) ?? 0));
+  const layOut = (next: number) => {
+    rememberGalleryWidth(untrack(widthKey), next);
+    setWidth(next);
+  };
   let gallery: HTMLUListElement | undefined;
   const layout = createMemo(() =>
     justifiedGalleryLayout(
@@ -141,12 +169,12 @@ export function ImageGallery(props: {
     if (!gallery) return;
     const element = gallery;
     if (typeof ResizeObserver === "undefined") {
-      setWidth(element.clientWidth);
+      layOut(element.clientWidth);
       return;
     }
     // Fork (sw2x layout-tabs): rely on ResizeObserver's pre-paint delivery of contentRect.width
     // instead of reading element.clientWidth synchronously during chat mount.
-    return observeGalleryWidth(element, setWidth);
+    return observeGalleryWidth(element, layOut);
   });
 
   return (
@@ -218,6 +246,7 @@ export function ImageGallery(props: {
                     alt=""
                     decoding="async"
                     draggable={false}
+                    data-keeps-box={(box()?.width ?? 0) > 0 && knowsGalleryRatio(image()) ? "" : undefined}
                     ref={(node) => {
                       element = node;
                     }}

@@ -249,6 +249,7 @@ export function ConversationTimeline() {
     setStickToLatest,
     followReaderScroll,
     chatOpening,
+    chatOpenedInstantly,
     setUnreadMessagesDividerElement,
     unreadDividerArrives,
     setVirtualRootElement,
@@ -946,6 +947,7 @@ export function ConversationTimeline() {
       <div
         class={["conversation-scroll", scrollFades.classes(), { "conversation-covered": sideThreadOpen() }]}
         data-opening={chatOpening() ? "" : undefined}
+        data-opened-instantly={chatOpenedInstantly() ? "" : undefined}
         inert={sideThreadOpen()}
         ref={(element) => {
           timelineScrollElement = element;

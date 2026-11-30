@@ -34,7 +34,10 @@ export interface ChatScrollNote extends Partial<ChatScrollState> {
   moved?: number;
   readerLeftLatest?: boolean;
   dragging?: boolean;
-  /** Fork #144: how an opening chat came into view ("settled" or "waited") and after how many ms. */
+  /**
+   * Fork #144: how an opening chat came into view ("instant": in the click's task, "settled" or "waited") and
+   * after how many ms.
+   */
   how?: string;
   ms?: number;
   /** Fork #115: milliseconds since the reader's last wheel, key or touch on the chat. */

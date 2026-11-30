@@ -175,6 +175,7 @@ export function ImageGeneration(props: ImageGenerationProps) {
               alt={props.prompt ?? t("chat.image.generated")}
               loading="lazy"
               decoding="async"
+              data-keeps-box={props.status === "completed" && frameSize() ? "" : undefined}
               ref={(element) => {
                 image = element;
               }}

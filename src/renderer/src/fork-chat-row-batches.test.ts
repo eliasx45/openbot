@@ -33,19 +33,12 @@ describe("the rows a long chat draws in one frame", () => {
     expect(batch.waiting).toHaveLength(5);
   });
 
-  it("lets the rows in view wait too while the chat opens, the latest first", () => {
-    const batch = rowsToDraw(rows(95, 99), new Set(), { first: 96, last: 99 }, 1, { viewWaits: true });
-    expect(keys(batch.rows)).toEqual(["row-99"]);
-    expect(keys(batch.waiting)).toEqual(["row-98", "row-97", "row-96", "row-95"]);
-    expect(batch.waitingInView).toBe(3);
-  });
-
-  it("reports zero waitingInView once all rows in view are drawn, even while overscan waits", () => {
-    const drawn = new Map(keys(rows(96, 99)).map((key) => [key, true]));
-    const batch = rowsToDraw(rows(94, 99), drawn, { first: 96, last: 99 }, 0, { viewWaits: true });
+  // Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): an opening chat's rows in view
+  // never wait for a later frame either; only the rows around the view do.
+  it("draws every row in view of an opening chat at once, with no room for more", () => {
+    const batch = rowsToDraw(rows(94, 99), new Set(), { first: 96, last: 99 }, 0);
     expect(keys(batch.rows)).toEqual(keys(rows(96, 99)));
     expect(keys(batch.waiting)).toEqual(["row-95", "row-94"]);
-    expect(batch.waitingInView).toBe(0);
   });
 
   it("draws the rows above first while the reader scrolls up into an older page", () => {
@@ -54,7 +47,6 @@ describe("the rows a long chat draws in one frame", () => {
     expect(keys(batch.rows)).toEqual(keys(rows(60, 63)));
     expect(batch.waiting[0]?.key).toBe("row-59");
     expect(batch.waiting[1]?.key).toBe("row-64");
-    expect(batch.waitingInView).toBe(0);
   });
 });
 

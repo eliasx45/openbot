@@ -22,6 +22,7 @@ import type { QuestionPromptComposerAnswer } from "@openbot/ui/components/Questi
 import type { AgentMessage } from "@openbot/ui/data";
 import { awaitingReplyEnded } from "@openbot/ui/features/conversation/AwaitingReplies";
 import type { QuoteRequest } from "@openbot/ui/features/conversation/ComposerEditor";
+import { calculateChatScrollMargin } from "@openbot/ui/features/conversation/createChatVirtualizer";
 import type { AgentThreadVoice } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { settleStartup } from "@openbot/ui/startup-settled";
@@ -901,10 +902,13 @@ export function createConversationViewScope(props: ConversationProps) {
   // Keep a synchronous mirror alongside the Solid 2 signal so effects in the same batch see opening immediately.
   let isChatOpening = false;
   const [chatOpening, setChatOpening] = createSignal(false);
+  // Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): the chat came into view in
+  // the click's own task, so the frame after the click shows it at once, without the fade-in.
+  const [chatOpenedInstantly, setChatOpenedInstantly] = createSignal(false);
   const scroll = createScrollStore({
     props,
     drawsAllRows: () => chatSearchOpen() && !props.onSearchMessages,
-    drawsRowsInViewGradually: () => isChatOpening || chatOpening(),
+    opening: () => isChatOpening || chatOpening(),
     markingRead,
     setMarkingRead,
     setComposerError: setScopedComposerError,
@@ -921,7 +925,7 @@ export function createConversationViewScope(props: ConversationProps) {
       getCurrentUnreadCount: () => currentUnreadCount,
       followLatest: (element) => pinConversationBottom(element),
       openAt: () => readingOpenAt(),
-      openedAt: () => noteReadingOpenedAt(),
+      openedAt: () => noteOpenedInTask(),
       placesView: (element) => answerStart.place(element),
     },
   });
@@ -1545,16 +1549,38 @@ export function createConversationViewScope(props: ConversationProps) {
   /** The look of the chat at its remembered place, taken in the click's task when the virtualizer drew it there. */
   let readingOpenedLook: string | undefined;
   /**
-   * The virtualizer drew the rows of the remembered place at their known heights, in the click's task: the
-   * look taken now counts as the first of the opening's still frames, so a chat whose rows keep that look in
-   * its first frame comes into view then, as a chat at its latest does, not one frame later.
+   * The virtualizer drew and measured the rows of the opening chat's view (its latest rows, or the remembered
+   * place) in the click's task. Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"):
+   * when they are where they stay, with nothing in view still loading, the chat comes into view in this task,
+   * so the frame after the click shows it fully, without hidden frames or a fade-in. Otherwise the look taken
+   * now counts as the first of the opening's still frames (docs/fork/FEATURES.md #165).
    */
-  function noteReadingOpenedAt(): void {
+  function noteOpenedInTask(): void {
     const element = scrollElement;
-    readingOpenedLook =
-      isChatOpening && restoringReading && element && placeReadingPosition(element)
-        ? chatOpeningLook(element, virtualRoot?.children)
-        : undefined;
+    readingOpenedLook = undefined;
+    if (!isChatOpening || !element || !untrack(() => props.loaded)) return;
+    // The list starts lower or higher in this chat (content above it): its rows move once the virtualizer takes
+    // the new start, so the opening waits for that in its first frames.
+    if (Math.abs(calculateChatScrollMargin(element, virtualRoot) - untrack(scroll.virtualScrollMargin)) >= 0.5) {
+      updateVirtualScrollMargin();
+      return;
+    }
+    let placed: boolean;
+    if (restoringReading) placed = placeReadingPosition(element);
+    else if (stickToLatest && opensAtLatestNow()) {
+      followConversationBottom(element);
+      placed = true;
+    } else return;
+    const look = placed ? chatOpeningLook(element, virtualRoot?.children) : undefined;
+    if (restoringReading) readingOpenedLook = look;
+    if (look === undefined || waitsForChatExtras()) return;
+    endOpening("instant", Math.round(performance.now() - openingStartedAt), true);
+  }
+  /** The opening chat stays at its latest: no NEW line it opens at (`unreadOpening`) is still to come. */
+  function opensAtLatestNow(): boolean {
+    const identity = `${props.server?.id ?? "local"}:${props.agent?.id ?? ""}`;
+    if (unreadOpening.holding) return false;
+    return unreadOpening.identity === identity ? !unreadOpening.pending : untrack(() => props.unreadCount) === 0;
   }
   /**
    * Puts the remembered row at the top edge of the view, as far into it as before, while the chat is still
@@ -1708,6 +1734,7 @@ export function createConversationViewScope(props: ConversationProps) {
   let browserVisibilityGeneration = 0;
   let stickToLatest = true;
   let openingFrame: number | undefined;
+  let openingStartedAt = 0;
   let lastConversationIdentity: string | undefined;
   let sentMessagePinUntil = 0;
   const bottomSlide = createBottomSlide(() => [
@@ -2389,7 +2416,9 @@ export function createConversationViewScope(props: ConversationProps) {
     if (openingFrame !== undefined) cancelAnimationFrame(openingFrame);
     isChatOpening = true;
     setChatOpening(true);
+    setChatOpenedInstantly(false);
     const started = performance.now();
+    openingStartedAt = started;
     let loadedAt: number | undefined;
     let lastLook = "";
     let still = 0;
@@ -2416,7 +2445,6 @@ export function createConversationViewScope(props: ConversationProps) {
         else if (restoringReading) placed = placeReadingPosition(element);
         const rowsReady =
           placed &&
-          !messageVirtualizer.hasWaitingRowsInView() &&
           (untrack(timelineMessages).length === 0 || (virtualRoot?.children.length ?? 0) > 0) &&
           (!unreadOpening.holding || unreadOpening.settled);
         const look = rowsReady ? chatOpeningLook(element, virtualRoot?.children) : undefined;
@@ -2427,16 +2455,21 @@ export function createConversationViewScope(props: ConversationProps) {
       const holdMs = restoringReading ? READING_POSITION_HOLD_MS : OPENING_HOLD_MS;
       const waited = loadedAt === undefined ? now - started > OPENING_LOAD_HOLD_MS : now - loadedAt > holdMs;
       if (settled || waited) {
-        endOpening(settled ? "settled" : "waited", Math.round(now - started));
+        // Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): rows that settled show at
+        // once; only a chat that waited out its hold (something still loading) fades in.
+        endOpening(settled ? "settled" : "waited", Math.round(now - started), settled);
         return;
       }
       openingFrame = requestAnimationFrame(step);
     };
     openingFrame = requestAnimationFrame(step);
   }
-  function endOpening(how: string, ms: number): void {
+  function endOpening(how: string, ms: number, instantly = false): void {
+    if (openingFrame !== undefined) cancelAnimationFrame(openingFrame);
+    openingFrame = undefined;
     isChatOpening = false;
     setChatOpening(false);
+    setChatOpenedInstantly(instantly);
     finishReadingPositionRestore();
     if (scrollElement) {
       lastScrollTop = scrollElement.scrollTop;
@@ -3115,6 +3148,7 @@ export function createConversationViewScope(props: ConversationProps) {
     setStickToLatest,
     followReaderScroll,
     chatOpening,
+    chatOpenedInstantly,
     setUnreadMessagesDividerElement,
     unreadDividerArrives,
     setVirtualRootElement,

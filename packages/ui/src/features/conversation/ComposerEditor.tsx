@@ -484,6 +484,12 @@ export function ComposerEditor(props: ComposerEditorProps) {
   let lastSkillPickerRequest = 0;
   let lastQuoteRequest = untrack(() => props.quoteRequest?.id ?? 0);
   let savedCaret: number | null = null;
+  /**
+   * Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): the editor is scrolled away from
+   * its top. A chat switch puts a draft at the top only then: writing `scrollTop` forced a layout of the whole
+   * window in the click, before the new chat's rows were in, so the click laid the window out twice.
+   */
+  let editorScrolled = false;
   let isComposing = false;
   const [compositionRevision, setCompositionRevision] = createSignal(0);
   const attachmentTokenActions: AttachmentTokenActions = {
@@ -602,7 +608,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
         restoreEditorSelection(editor, selection);
         scheduleCaretScroll();
       }
-      if (scrollTop !== null) editor.scrollTop = scrollTop;
+      if (scrollTop !== null && (scrollTop !== 0 || editorScrolled)) editor.scrollTop = scrollTop;
       lastAttachmentKey = attachmentKey;
       lastSkillKey = skillKey;
       lastMcpKey = mcpKey;
@@ -1173,6 +1179,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
         spellcheck="true"
         data-cuelume-type=""
         onFocus={ensureEditorSelection}
+        onScroll={(event) => {
+          editorScrolled = event.currentTarget.scrollTop > 0;
+        }}
         onInput={() => {
           emitValue();
           updateMention();

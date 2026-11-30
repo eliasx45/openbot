@@ -12,6 +12,7 @@ import { createEffect, createSignal, createStore, flush, onCleanup, onSettled, u
 import { formerFirstKey, keepsViewOnResize, type RowResize } from "./chat-resize-anchor";
 import { createFrameBudget, type RowBatch, type RowsInView, rowsToDraw } from "./chat-row-batches";
 import { type ChatRowSizeCache, createChatRowSizeCache } from "./chat-row-size-cache";
+import { keepRecentChatImage } from "./recent-chat-images";
 
 export { type ChatRowSizeCache, createChatRowSizeCache };
 
@@ -32,13 +33,21 @@ interface ChatVirtualizerOptions<TScrollElement extends Element, TItemElement ex
   placesView?: (element: TScrollElement) => boolean;
   onChange?: (virtualizer: Virtualizer<TScrollElement, TItemElement>) => void;
   drawsAllRows?: () => boolean;
-  drawsRowsInViewGradually?: () => boolean;
+  /**
+   * Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): the list opens (a chat
+   * switch). The rows in view are drawn, measured and placed in the switch's own task, so the first frame
+   * after the click can show them where they stay.
+   */
+  opening?: () => boolean;
   /**
    * Fork (docs/fork/FEATURES.md #165): where a list that replaced another one (a chat switch) opens: a row
    * and how far into it the view begins. Undefined opens it at the latest (with `stickToLatest`).
    */
   openAt?: (() => { index: number; offset: number } | undefined) | undefined;
-  /** Fork (docs/fork/FEATURES.md #165): the rows of `openAt` are drawn and the view is there, in that task. */
+  /**
+   * Fork (docs/fork/FEATURES.md #165, "Chat switch shows the chat in the next frame"): a switched list drew the
+   * rows of its view (at `openAt`, or at the latest) and measured them, in the switch's task.
+   */
   openedAt?: (() => void) | undefined;
 }
 
@@ -49,7 +58,6 @@ export interface ChatVirtualizer<TItemElement extends Element> {
   scrollMargin: () => number;
   itemStart: (index: number) => number | undefined;
   itemOffset: (index: number) => number | undefined;
-  hasWaitingRowsInView: () => boolean;
   scrollToIndex: (index: number, options?: { smooth?: boolean }) => void;
   scrollToOffset: (offset: number) => void;
   /**
@@ -66,8 +74,6 @@ const SCROLL_END_THRESHOLD = 80;
 const OVERSCAN_ROWS = 1;
 const ROW_FRAME_BUDGET_MS = 8;
 const MAX_SKIPPED_FRAMES = 2;
-const OPENING_INITIAL_ROWS = 1;
-const OPENING_BATCH_ROWS = 1;
 const MAX_ITEM_SIZE_CACHE = 4096;
 
 export function createChatVirtualizer<TScrollElement extends Element, TItemElement extends Element>(
@@ -101,6 +107,8 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   let pendingFollowLatest = false;
   /** Fork (docs/fork/FEATURES.md #165): the scroll position a switched list opens at (`openAt`), set once drawn. */
   let pendingOpenScroll: number | undefined;
+  /** A switched list drew its view: `openedAt` runs once its new rows are measured (`noteOpened`). */
+  let pendingOpened = false;
   const virtualizer: Virtualizer<TScrollElement, TItemElement> = new Virtualizer<TScrollElement, TItemElement>({
     count: 0,
     getScrollElement: options.getScrollElement,
@@ -119,11 +127,19 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       syncScrollEndThreshold(instance);
       if (!entry) {
         const index = instance.indexFromElement(element);
-        return (
-          instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
-          instance.measurementsCache[index]?.size ??
-          instance.options.estimateSize(index)
-        );
+        const key = instance.options.getItemKey(index);
+        const known = instance.itemSizeCache.get(key) ?? sizeCache?.get(key, lastMeasuredWidth);
+        if (known !== undefined) return known;
+        // Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): a row of an opening
+        // list that was never measured is measured now, so the view is placed with its real height before
+        // the first frame instead of with an estimate that the resize observer corrects a frame later.
+        const size = untrack(() => options.opening?.() === true) ? element.getBoundingClientRect().height : 0;
+        if (size > 0) {
+          const measured = Math.round(size);
+          sizeCache?.set(key, instance.scrollRect?.width ?? lastMeasuredWidth, measured);
+          return measured;
+        }
+        return instance.measurementsCache[index]?.size ?? instance.options.estimateSize(index);
       }
       const size = measureRowElement(element, entry, instance);
       const width = instance.scrollRect?.width ?? 0;
@@ -174,6 +190,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   let loadedMediaFrame: number | undefined;
   const noteLoadedMedia = (event: Event): void => {
     const media = event.target;
+    if (media instanceof HTMLImageElement) keepRecentChatImage(media);
     const element = options.getScrollElement();
     if (!(media instanceof Element) || !element) return;
     const row = media.closest("[data-index]");
@@ -215,7 +232,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       viewKeptSinceRefresh = false;
       if (Math.abs(element.scrollTop - openScroll) >= 0.5) element.scrollTop = openScroll;
       virtualizer.scrollOffset = element.scrollTop;
-      untrack(() => options.openedAt?.());
+      noteOpened();
       return;
     }
     if (shouldFollow && element && options.stickToLatest?.()) {
@@ -227,8 +244,10 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
         if (Math.abs(element.scrollTop - bottom) >= 0.5) element.scrollTop = bottom;
       }
       virtualizer.scrollOffset = element.scrollTop;
+      noteOpened();
       return;
     }
+    noteOpened();
     if (!viewKeptSinceRefresh) return;
     viewKeptSinceRefresh = false;
     const target = virtualizer.scrollOffset;
@@ -247,7 +266,17 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     measureQueued = false;
     for (const element of unmeasuredRows) if (element.isConnected) virtualizer.measureElement(element);
     unmeasuredRows.clear();
+    noteOpened();
   };
+  /**
+   * Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): the switched list's rows in
+   * view are drawn and measured (no refresh or measure left queued in this task): the view is where it stays.
+   */
+  function noteOpened(): void {
+    if (!pendingOpened || refreshQueued || measureQueued) return;
+    pendingOpened = false;
+    untrack(() => options.openedAt?.());
+  }
 
   const rowsInView = (): RowsInView | undefined => {
     const range = virtualizer.range;
@@ -257,7 +286,6 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
 
   const budget = createFrameBudget(() => performance.now(), ROW_FRAME_BUDGET_MS, MAX_SKIPPED_FRAMES);
   let waitingRows = 0;
-  let waitingRowsInView = 0;
   let waitingFrame: number | undefined;
 
   const stopDrawingWaitingRows = (): void => {
@@ -267,12 +295,8 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
 
   const drawWaitingRows = (frameStart: number): void => {
     waitingFrame = undefined;
-    const opening = untrack(() => options.drawsRowsInViewGradually?.() === true);
-    budget.start(opening && waitingRowsInView > 0 ? performance.now() : frameStart);
-    while (waitingRows > 0 && budget.hasRoom()) {
-      const batchSize = opening && waitingRowsInView > 0 ? OPENING_BATCH_ROWS : 1;
-      flush(() => refresh(batchSize));
-    }
+    budget.start(frameStart);
+    while (waitingRows > 0 && budget.hasRoom()) flush(() => refresh(1));
     measureNewRows();
     if (waitingRows > 0) waitingFrame = requestAnimationFrame(drawWaitingRows);
   };
@@ -288,7 +312,6 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
 
   const refresh = (room = 0): void => {
     const count = untrack(options.count);
-    let drawsViewNow = false;
     if (pendingBottomSnap) {
       pendingBottomSnap = false;
       const openScroll = openingScroll(count);
@@ -297,13 +320,17 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
         // at their known heights, instead of its latest rows first and the rows of its place a frame later.
         virtualizer.scrollOffset = openScroll;
         pendingOpenScroll = openScroll;
-        drawsViewNow = true;
+        pendingOpened = true;
       } else if (count > 0 && untrack(() => options.stickToLatest?.() === true)) {
         const viewHeight = virtualizer.scrollRect?.height ?? INITIAL_VIEW_HEIGHT;
         virtualizer.scrollOffset = Math.max(
           0,
           virtualizer.getTotalSize() + virtualizer.options.scrollMargin - viewHeight,
         );
+        // Fork (docs/fork/FEATURES.md, "Chat switch shows the chat in the next frame"): the latest rows of the
+        // view are drawn in this task too, and the view follows the latest once they are measured.
+        pendingFollowLatest = true;
+        pendingOpened = true;
       }
     }
     const measured = virtualizer.getVirtualItems();
@@ -317,19 +344,12 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
           )
         : measured;
     const drawsAll = untrack(() => options.drawsAllRows?.() === true);
-    const viewWaits = !drawsViewNow && untrack(() => options.drawsRowsInViewGradually?.() === true);
-    const effectiveRoom =
-      room === 0 && viewWaits && wanted.length > 0 && !wanted.some((item) => stableItems.has(item.key))
-        ? OPENING_INITIAL_ROWS
-        : room;
     const batch: RowBatch<VirtualItem> = drawsAll
-      ? { rows: [...wanted], waiting: [], waitingInView: 0 }
-      : rowsToDraw(wanted, stableItems, rowsInView(), effectiveRoom, {
-          viewWaits,
+      ? { rows: [...wanted], waiting: [] }
+      : rowsToDraw(wanted, stableItems, rowsInView(), room, {
           towardsStart: virtualizer.scrollDirection === "backward",
         });
     waitingRows = batch.waiting.length;
-    waitingRowsInView = batch.waitingInView;
     const items = batch.rows;
     const activeKeys = new Set(items.map((item) => item.key));
     const nextItems = items.map((item) => {
@@ -355,18 +375,8 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       virtualizer.getTotalSize() ||
         estimatedTotalSize(count, (index) => estimateCachedSize(index, virtualizer.scrollRect?.width ?? 0)),
     );
-    if (waitingRows > 0) {
-      if (waitingFrame === undefined) {
-        if (effectiveRoom > 0 && room === 0) {
-          // Let the initial row paint on the next frame before drawing the remaining visible rows.
-          waitingFrame = requestAnimationFrame(() => {
-            waitingFrame = requestAnimationFrame(drawWaitingRows);
-          });
-        } else {
-          waitingFrame = requestAnimationFrame(drawWaitingRows);
-        }
-      }
-    } else stopDrawingWaitingRows();
+    if (waitingRows > 0) waitingFrame ??= requestAnimationFrame(drawWaitingRows);
+    else stopDrawingWaitingRows();
   };
 
   const scheduleRefresh = (): void => {
@@ -542,7 +552,6 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       const start = virtualizer.measurementsCache[index]?.start;
       return start === undefined ? undefined : start - virtualizer.options.scrollMargin;
     },
-    hasWaitingRowsInView: () => waitingRowsInView > 0,
     scrollToIndex: (index, scroll) => {
       pendingBottomSnap = false;
       pendingFollowLatest = false;

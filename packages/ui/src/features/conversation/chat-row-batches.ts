@@ -11,7 +11,6 @@ export interface RowsInView {
 export interface RowBatch<Row extends BatchRow> {
   rows: Row[];
   waiting: Row[];
-  waitingInView: number;
 }
 
 export interface DrawnRowKeys<Key> {
@@ -23,11 +22,11 @@ export function rowsToDraw<Row extends BatchRow>(
   drawn: DrawnRowKeys<Row["key"]>,
   view: RowsInView | undefined,
   room: number,
-  options: { viewWaits?: boolean; towardsStart?: boolean } = {},
+  options: { towardsStart?: boolean } = {},
 ): RowBatch<Row> {
-  if (!view) return { rows: [...wanted], waiting: [], waitingInView: 0 };
-  const fresh = wanted.filter((row) => !drawn.has(row.key) && (options.viewWaits === true || !inView(row, view)));
-  if (fresh.length <= room) return { rows: [...wanted], waiting: [], waitingInView: 0 };
+  if (!view) return { rows: [...wanted], waiting: [] };
+  const fresh = wanted.filter((row) => !drawn.has(row.key) && !inView(row, view));
+  if (fresh.length <= room) return { rows: [...wanted], waiting: [] };
   const order = options.towardsStart === true ? 1 : -1;
   const nearest = [...fresh].sort(
     (left, right) => distance(left, view) - distance(right, view) || order * (left.index - right.index),
@@ -35,8 +34,7 @@ export function rowsToDraw<Row extends BatchRow>(
   const now = new Set(nearest.slice(0, Math.max(0, room)).map((row) => row.key));
   const waiting = nearest.slice(Math.max(0, room));
   const later = new Set(waiting.map((row) => row.key));
-  const waitingInView = options.viewWaits === true ? waiting.filter((row) => inView(row, view)).length : 0;
-  return { rows: wanted.filter((row) => now.has(row.key) || !later.has(row.key)), waiting, waitingInView };
+  return { rows: wanted.filter((row) => now.has(row.key) || !later.has(row.key)), waiting };
 }
 
 function inView(row: BatchRow, view: RowsInView): boolean {
