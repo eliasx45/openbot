@@ -19,6 +19,9 @@ import type {
   PlannerView,
 } from "@openbot/contracts/planner";
 import type { NoteMentionKind } from "@openbot/contracts/planner-note-markdown";
+import type { PlannerViewEntry } from "@openbot/contracts/planner-views";
+import type { PlannerTaskAgent } from "../planner/planner-tasks-model";
+import type { PlannerViewsHost } from "../planner/planner-views-model";
 
 export interface NoteApplyOptions {
   groupId?: string | undefined;
@@ -34,6 +37,15 @@ export interface NoteMentionable {
   hint?: string | undefined;
 }
 
+export interface NotesViewsHost {
+  host: PlannerViewsHost;
+  agents: () => PlannerTaskAgent[];
+  /** ↗: the view's own page. */
+  openView: (id: string) => void;
+  /** An event or a note in the view (tasks open as the note's tasks do). */
+  openItem: (entry: PlannerViewEntry) => void;
+}
+
 export interface NotesHost {
   notes(query: PlannerNoteQuery): Promise<PlannerNotePage>;
   note(lookup: PlannerNoteLookup): Promise<PlannerNote | null>;
@@ -47,6 +59,8 @@ export interface NotesHost {
   savedViews(): Promise<PlannerView[]>;
   /** The items a saved view shows, when WP-VIEWS provides a runner; `null` makes the block run it itself. */
   runView?(viewId: string, limit: number): Promise<PlannerItem[] | null>;
+  /** Fork (WP-VIEWS): a saved view renders the views package's block (its layout, Save, live runs). */
+  views?: NotesViewsHost | undefined;
   mentionables(text: string): Promise<NoteMentionable[]>;
   open(target: { kind: NoteMentionKind; id: string }): void;
   openUrl(url: string): void;

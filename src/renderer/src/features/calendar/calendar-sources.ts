@@ -15,6 +15,12 @@ const RUN_MINUTES = 30;
 /** How long a collection date with a time is drawn. */
 const RECORD_MINUTES = 30;
 
+/** Fork (WP-VIEWS): a Calendar tab's filter, the view runner's, on the planner's records. */
+export interface PlannerCalendarMatch {
+  event: (event: PlannerEvent) => boolean;
+  task: (task: PlannerTask) => boolean;
+}
+
 /** Planner events and dated tasks: the only source the grid can move, check and drop onto. */
 export interface PlannerCalendarSource extends CalendarSource {
   /** The records behind the last load, for the item pane and a repeating event's "this one / all". */
@@ -22,7 +28,7 @@ export interface PlannerCalendarSource extends CalendarSource {
   task: (id: string) => PlannerTask | undefined;
 }
 
-export function plannerCalendarSource(): PlannerCalendarSource {
+export function plannerCalendarSource(match: () => PlannerCalendarMatch | null = () => null): PlannerCalendarSource {
   const cache = createPlannerItemCache();
   let events = new Map<string, PlannerEvent>();
   let tasks = new Map<string, PlannerTask>();
@@ -33,9 +39,12 @@ export function plannerCalendarSource(): PlannerCalendarSource {
     task: (id) => tasks.get(id),
     async load(range: CalendarSourceRange) {
       const result = await window.openbot.planner.calendar({ from: range.from, to: range.to });
-      events = new Map(result.events.map((event) => [event.id, event]));
-      tasks = new Map(result.tasks.map((task) => [task.id, task]));
-      return cache.items(result.events, result.tasks, range);
+      const filter = match();
+      const shownEvents = filter ? result.events.filter(filter.event) : result.events;
+      const shownTasks = filter ? result.tasks.filter(filter.task) : result.tasks;
+      events = new Map(shownEvents.map((event) => [event.id, event]));
+      tasks = new Map(shownTasks.map((task) => [task.id, task]));
+      return cache.items(shownEvents, shownTasks, range);
     },
     subscribe(stale) {
       return onScopedAgentEvent(window.openbot.agent, (scoped) => {

@@ -32,6 +32,17 @@ export function mockPlanner(): OpenBotDesktopApi["planner"] {
     decide: refuse,
     settings: async () => settings,
     calendar: async (query) => ({ from: query.from, to: query.to, events: [], tasks: [], truncated: false }),
+    listViews: async () => [],
+    runView: async (input) => ({
+      viewId: input.id ?? null,
+      missing: false,
+      today: input.today ?? new Date().toISOString().slice(0, 10),
+      total: 0,
+      groups: [],
+      rows: [],
+      offset: 0,
+      more: false,
+    }),
     setSettings: async (next) => {
       settings = next;
       return settings;

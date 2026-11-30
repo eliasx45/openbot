@@ -53,6 +53,13 @@ interface PlannerTasksViewProps {
   onBack?: (() => void) | undefined;
   /** Fork (WP-UNDO): extra header buttons, such as History. */
   headerActions?: JSX.Element | undefined;
+  /** Fork (WP-VIEWS): the saved-view tabs under the title. */
+  tabs?: JSX.Element | undefined;
+  /** Fork (WP-VIEWS): a saved view's filter (the view runner's); the page's own filter is then "all". */
+  match?: ((task: PlannerTask) => boolean) | undefined;
+  /** Fork (WP-VIEWS): a saved view's settings menu and pills instead of the page's funnel. */
+  funnel?: JSX.Element | undefined;
+  filterBar?: JSX.Element | undefined;
 }
 
 export function PlannerTasksView(props: PlannerTasksViewProps) {
@@ -61,13 +68,18 @@ export function PlannerTasksView(props: PlannerTasksViewProps) {
   const [subtaskFocus, setSubtaskFocus] = createSignal(0);
   const index = createMemo(() => plannerTaskIndex(props.tasks));
   const bots = createMemo(() => props.agents.map((agent) => agent.id));
+  const shownTasks = createMemo(() => {
+    const match = props.match;
+    return match ? props.tasks.filter(match) : props.tasks;
+  });
   const groups = createMemo(() =>
     plannerTaskGroups(
-      props.tasks,
+      shownTasks(),
       props.view.filter,
       {
         groupBy: props.view.groupBy,
         sort: props.view.sort,
+        sortDesc: props.view.sortDesc,
         today: props.today,
         bots: bots(),
         fixedColumns: props.view.layout === "board",
@@ -229,14 +241,19 @@ export function PlannerTasksView(props: PlannerTasksViewProps) {
         >
           <Plus aria-hidden="true" />
         </Button>
-        <TasksFunnel view={props.view} agents={props.agents} tags={tags()} onView={props.onView} />
+        {props.funnel ?? <TasksFunnel view={props.view} agents={props.agents} tags={tags()} onView={props.onView} />}
         {props.headerActions}
       </PageHeader>
+      {props.tabs}
       <div class="planner-tasks" data-layout={props.view.layout}>
         <FilterBarReveal
           class="planner-tasks-main"
           open={props.view.pills}
-          bar={<TasksFilterBar view={props.view} agents={props.agents} tags={tags()} onView={props.onView} />}
+          bar={
+            props.filterBar ?? (
+              <TasksFilterBar view={props.view} agents={props.agents} tags={tags()} onView={props.onView} />
+            )
+          }
         >
           <div class="planner-capture">
             <Plus aria-hidden="true" />

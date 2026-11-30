@@ -16,6 +16,7 @@ import { CalendarPage } from "../calendar/calendar-page";
 import { CollectionsPage } from "../collections/CollectionsPage";
 import { PlannerStubPage } from "../planner/PlannerStubPage";
 import { TodayPage } from "../planner/today-page";
+import { PlannerViewsPage } from "../planner/views-page";
 import { SchedulePanel } from "../schedule/SchedulePanel";
 import { useServers } from "../servers/servers-context";
 import { UsageMachine } from "../usage/UsageMachine";
@@ -106,6 +107,10 @@ export function WindowPageView() {
                 <Loading>
                   <PlannerNotesPage />
                 </Loading>
+              </Match>
+              <Match when={usage.state.view === "views"}>
+                {/* Fork (docs/fork/FEATURES.md, WP-VIEWS): not lazy, so the page shows in the click's frame. */}
+                <PlannerViewsPage />
               </Match>
               <Match when={isOneOf(PLANNER_PAGES, usage.state.view) && usage.state.view}>
                 {(page) => <PlannerStubPage page={page()} />}

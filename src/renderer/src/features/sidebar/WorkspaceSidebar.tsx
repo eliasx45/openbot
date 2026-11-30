@@ -34,6 +34,7 @@ import { useChannels } from "../channels/channels-context";
 import { useConversation } from "../conversation/conversation-context";
 import { useConversationController } from "../conversation/conversation-controller-context";
 import { useDirectMessages } from "../conversation/direct-messages-context";
+import { PlannerSidebarViews } from "../planner/PlannerSidebarViews";
 import { useServerActions } from "../servers/server-actions";
 import { serverRoleCanAdminister } from "../servers/server-capabilities";
 import { useServerScope } from "../servers/server-scope";
@@ -426,6 +427,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
         onOpenSearch={() => setGlobalSearchVisibility(true)}
         footer={
           <>
+            <PlannerSidebarViews />
             <SidebarAlertCards
               cards={alertCards}
               serverName={activeServer()?.name ?? ""}

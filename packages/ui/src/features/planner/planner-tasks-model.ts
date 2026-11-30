@@ -32,6 +32,8 @@ export interface PlannerTasksViewState {
   layout: PlannerTaskLayout;
   groupBy: PlannerTaskGroupBy;
   sort: PlannerTaskSort;
+  /** Fork (WP-VIEWS): a saved view's descending sort. */
+  sortDesc?: boolean | undefined;
   filter: PlannerTaskFilter;
   collapsed: string[];
   pills: boolean;
@@ -149,6 +151,7 @@ export const SORT_LABEL = {
   manual: "app.planner.tasks.sort.manual",
   due: "app.planner.tasks.sort.due",
   created: "app.planner.tasks.sort.created",
+  modified: "app.planner.tasks.sort.modified",
   priority: "app.planner.tasks.sort.priority",
   title: "app.planner.tasks.sort.title",
 } as const satisfies Record<PlannerTaskSort, AppTextKey>;

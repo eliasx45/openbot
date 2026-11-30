@@ -1,0 +1,13 @@
+/* Fork (docs/fork/FEATURES.md, WP-VIEWS): saved views in the main window. A titled window page lets clicks through
+   to the window's top row except where a page takes them; the tab rows and the Views page take them back. */
+@media (min-width: 721px) {
+  .app-frame-edge[data-window-page-kind="titled"] > .window-page > .planner-tasks-page:has(> .planner-view-tabs) {
+    grid-template-rows: var(--left-header-height) auto minmax(0, 1fr);
+  }
+}
+
+.app-frame-edge[data-window-page-kind="titled"]
+  > .window-page
+  :is(.planner-view-tabs, .planner-views-body, .planner-view-main, .planner-view-rename) {
+  pointer-events: auto;
+}

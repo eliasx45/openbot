@@ -412,6 +412,8 @@ import {
   decodePlannerSyncStatus,
   decodePlannerTaskList,
   decodePlannerTaskPage,
+  decodePlannerViewRun,
+  decodePlannerViews,
   decodePlannerWeek,
 } from "./planner-decoding";
 import { decodeProviderRuntimeSnapshot } from "./provider-runtime";
@@ -1111,6 +1113,8 @@ const openbotApi: OpenBotDesktopApi = {
     redoStep: decodeUndoOutcome,
     steps: decodeUndoSteps,
     trash: decodePlannerTrash,
+    listViews: decodePlannerViews,
+    runView: decodePlannerViewRun,
   }),
   plannerSlash: bridgeGroup(IPC_ENDPOINTS.plannerSlash, {
     quickTask: decodePlannerQuickTask,

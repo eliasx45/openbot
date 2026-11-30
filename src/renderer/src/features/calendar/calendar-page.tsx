@@ -22,6 +22,13 @@ import {
   GOOGLE_SOURCE_PREFIX,
   type PlannerSyncStatus,
 } from "@openbot/contracts/planner-sync";
+import {
+  type PlannerViewSpec,
+  type PlannerViewTemplate,
+  plannerViewMatchers,
+  plannerViewSpec,
+  plannerViewSpecEqual,
+} from "@openbot/contracts/planner-views";
 import { Button, ConfirmDialog } from "@openbot/ui";
 import {
   CalendarGrid,
@@ -53,14 +60,28 @@ import {
   plannerTrashOp,
 } from "@openbot/ui/features/calendar/calendar-planner";
 import type { CalendarSource } from "@openbot/ui/features/calendar/calendar-source";
+import { ViewFunnel } from "@openbot/ui/features/planner/ViewFunnel";
+import { ViewTabs } from "@openbot/ui/features/planner/ViewTabs";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from "solid-js";
 import { z } from "zod";
 import { actionToast } from "../../action-toast";
 import { playTaskCompletionSound } from "../../completion-sound";
 import { useNavigation } from "../../navigation";
 import { useAgents } from "../agents/agents-context";
 import { useChannels } from "../channels/channels-context";
+import {
+  createPlannerView,
+  deletePlannerView,
+  duplicatePlannerView,
+  plannerNewViewSpec,
+  plannerPageViews,
+  plannerSavedViews,
+  plannerTabRequest,
+  savePlannerView,
+  takePlannerTabRequest,
+  updatePlannerView,
+} from "../planner/planner-views-port";
 import { UndoHistoryButton } from "../undo/UndoHistoryButton";
 import { plannerOpenRequest } from "../undo/undo-open";
 import { createPageHeaderFrame } from "../window/page-header-frame";
@@ -68,6 +89,24 @@ import { useWindowPage } from "../window/window-page-context";
 import { collectionCalendarSource, plannerCalendarSource, routineRunCalendarSource } from "./calendar-sources";
 
 const PREFS_KEY = "openbot:planner-calendar";
+const TAB_KEY = "openbot:fork-planner-calendar-tab";
+
+function readCalendarTab(): string | null {
+  try {
+    return window.localStorage.getItem(TAB_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeCalendarTab(id: string | null): void {
+  try {
+    if (id === null) window.localStorage.removeItem(TAB_KEY);
+    else window.localStorage.setItem(TAB_KEY, id);
+  } catch {
+    // The tab is a convenience; the calendar works without it.
+  }
+}
 const INBOX_LIMIT = 200;
 const STALE_DELAY_MS = 60;
 
@@ -162,7 +201,68 @@ export function CalendarPage(props: { serverId: string }) {
     agentName: (agentId) => untrack(() => agentList().find((agent) => agent.id === agentId)?.name),
     channelsSupported: () => untrack(() => channels.supported()),
   });
-  const plannerSource = plannerCalendarSource();
+  // Fork (docs/fork/FEATURES.md, WP-VIEWS): saved-view tabs. A tab keeps its calendar view and its filters; the
+  // planner's events and tasks pass through the view runner's filter (the same as `plan_run_view`).
+  const savedViews = plannerSavedViews();
+  const tabs = createMemo(() => {
+    savedViews.views();
+    return plannerPageViews("calendar");
+  });
+  const [tabId, setTabIdSignal] = createSignal<string | null>(readCalendarTab());
+  const [drafts, setDrafts] = createSignal<ReadonlyMap<string, PlannerViewSpec>>(new Map());
+  const setTabId = (id: string | null) => {
+    setTabIdSignal(id);
+    writeCalendarTab(id);
+  };
+  createEffect(plannerTabRequest, () => {
+    const id = takePlannerTabRequest("calendar");
+    if (id) setTabId(id);
+  });
+  const activeView = createMemo(() => {
+    const id = tabId();
+    return id === null ? null : (tabs().find((view) => view.id === id) ?? null);
+  });
+  const tabSpec = createMemo((): PlannerViewSpec | null => {
+    const view = activeView();
+    return view ? (drafts().get(view.id) ?? view) : null;
+  });
+  const tabDirty = () => {
+    const view = activeView();
+    const draft = view ? drafts().get(view.id) : undefined;
+    return view !== null && draft !== undefined && !plannerViewSpecEqual(draft, view);
+  };
+  const setDraft = (spec: PlannerViewSpec) => {
+    const view = untrack(activeView);
+    if (view) setDrafts((current) => new Map(current).set(view.id, plannerViewSpec(spec)));
+  };
+  const dropDraft = (id: string) =>
+    setDrafts((current) => {
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  const shownNav = (): CalendarNavigation => {
+    const spec = tabSpec();
+    const calendar = spec?.calendar;
+    if (!calendar) return nav();
+    return { ...nav(), view: calendar.view, daysCount: calendar.daysCount ?? nav().daysCount };
+  };
+  const shownFilter = (): CalendarFilter => {
+    const spec = tabSpec();
+    if (!spec) return filter();
+    return {
+      hidden: CALENDAR_FILTER_KEYS.filter((key) => spec.calendar?.hidden?.includes(key)),
+      // Which synced calendars show stays the page's: it is not part of a tab.
+      hiddenCalendars: filter().hiddenCalendars,
+      tags: spec.query.tags ?? [],
+      showDone: spec.query.hideCompleted !== true,
+    };
+  };
+  const plannerMatch = () => {
+    const spec = untrack(tabSpec);
+    return spec ? plannerViewMatchers(spec.query, { today: untrack(today) }) : null;
+  };
+  const plannerSource = plannerCalendarSource(plannerMatch);
   const sources: CalendarSource[] = [plannerSource, routineSource, collectionCalendarSource()];
   const [pane, setPane] = createSignal<string | null>(null);
   /** The question's words, kept while the dialog fades out after an answer (no empty title in its exit). */
@@ -186,7 +286,7 @@ export function CalendarPage(props: { serverId: string }) {
 
   const range = createMemo(
     () => {
-      const current = nav();
+      const current = shownNav();
       const days = calendarViewDays(current.anchor, current.view, {
         daysCount: current.daysCount,
         weekFromAnchor: true,
@@ -328,6 +428,46 @@ export function CalendarPage(props: { serverId: string }) {
       void reload(false);
     },
   );
+
+  createEffect(
+    () => {
+      const spec = tabSpec();
+      return spec ? JSON.stringify(spec.query) : "";
+    },
+    () => {
+      void reload(true);
+    },
+    { defer: true },
+  );
+
+  const addTab = async (from: "blank" | "current" | PlannerViewTemplate) => {
+    let spec: PlannerViewSpec;
+    if (from === "current") {
+      const current = untrack(tabSpec);
+      const shown = untrack(shownFilter);
+      const navigation = untrack(shownNav);
+      spec = current
+        ? { ...current, name: t("app.planner.views.copyName", { name: current.name }) }
+        : {
+            name: t("app.planner.views.layout.calendar"),
+            scope: "page",
+            page: "calendar",
+            layout: "calendar",
+            query: {
+              entities: ["task", "event"],
+              ...(shown.tags.length > 0 ? { tags: [...shown.tags] } : {}),
+              ...(shown.showDone ? {} : { hideCompleted: true }),
+            },
+            calendar: {
+              view: navigation.view,
+              ...(navigation.view === "days" ? { daysCount: navigation.daysCount } : {}),
+              ...(shown.hidden.length > 0 ? { hidden: [...shown.hidden] } : {}),
+            },
+          };
+    } else spec = plannerNewViewSpec(from, { page: "calendar" });
+    const id = await createPlannerView(spec);
+    if (id) setTabId(id);
+  };
 
   onSettled(() => {
     void reloadInbox();
@@ -553,13 +693,76 @@ export function CalendarPage(props: { serverId: string }) {
   return (
     <div class="planner-calendar-page">
       <CalendarGrid
-        {...nav()}
+        {...shownNav()}
         headerActions={<UndoHistoryButton agents={agentList()} />}
         items={items()}
         now={now()}
         workingHours={workingHours()}
         tintWeekends={calendarSettings().tintWeekends}
-        filter={filter()}
+        filter={shownFilter()}
+        tabs={
+          <div class="planner-calendar-tabs">
+            <ViewTabs
+              defaultLabel={t("app.planner.views.defaultTab")}
+              tabs={tabs()}
+              active={activeView()?.id ?? null}
+              dirty={tabDirty()}
+              onSelect={setTabId}
+              onAdd={(from) => void addTab(from)}
+              onRename={(id, name) => {
+                const target = tabs().find((entry) => entry.id === id);
+                if (target) void updatePlannerView(target, { name });
+              }}
+              onDuplicate={(id) => {
+                const target = tabs().find((entry) => entry.id === id);
+                if (target) void duplicatePlannerView(target).then((copy) => copy && setTabId(copy));
+              }}
+              onDelete={(id) => {
+                const target = tabs().find((entry) => entry.id === id);
+                if (!target) return;
+                if (tabId() === id) setTabId(null);
+                dropDraft(id);
+                void deletePlannerView(target);
+              }}
+              onSave={() => {
+                const target = activeView();
+                const draft = target ? drafts().get(target.id) : undefined;
+                if (!target || !draft) return;
+                dropDraft(target.id);
+                void savePlannerView(target, draft);
+              }}
+              onSaveAsNew={() => {
+                const target = activeView();
+                const draft = target ? drafts().get(target.id) : undefined;
+                if (!target || !draft) return;
+                void createPlannerView({ ...draft, name: t("app.planner.views.copyName", { name: draft.name }) }).then(
+                  (id) => {
+                    if (!id) return;
+                    dropDraft(target.id);
+                    setTabId(id);
+                  },
+                );
+              }}
+              onRevert={() => {
+                const target = activeView();
+                if (target) dropDraft(target.id);
+              }}
+            />
+            <Show when={tabSpec()}>
+              {(spec) => (
+                <ViewFunnel
+                  spec={spec()}
+                  onChange={setDraft}
+                  agents={agentList().map((agent) => ({ id: agent.id, name: agent.name, avatar: agent }))}
+                  tags={tags()}
+                  layouts={["calendar"]}
+                  groupBys={["none"]}
+                  types
+                />
+              )}
+            </Show>
+          </div>
+        }
         tags={tags()}
         state={phase()}
         inbox={inbox()}
@@ -567,10 +770,41 @@ export function CalendarPage(props: { serverId: string }) {
         inboxOpen={inboxOpen()}
         frame={headerFrame()}
         onNavigate={(next) => {
+          const spec = tabSpec();
+          if (spec) {
+            setNav({ ...nav(), anchor: next.anchor });
+            if (next.view !== spec.calendar?.view || next.daysCount !== (spec.calendar?.daysCount ?? nav().daysCount))
+              setDraft({
+                ...spec,
+                calendar: {
+                  ...spec.calendar,
+                  view: next.view,
+                  ...(next.view === "days" ? { daysCount: clampDaysCount(next.daysCount) } : {}),
+                },
+              });
+            return;
+          }
           setNav(next);
           persist({ view: next.view, daysCount: next.daysCount });
         }}
         onFilterChange={(next) => {
+          const spec = tabSpec();
+          if (spec) {
+            const query = { ...spec.query };
+            if (next.tags.length > 0) query.tags = [...next.tags];
+            else delete query.tags;
+            if (next.showDone) delete query.hideCompleted;
+            else query.hideCompleted = true;
+            setDraft({
+              ...spec,
+              query,
+              calendar: { view: spec.calendar?.view ?? "week", ...spec.calendar, hidden: [...next.hidden] },
+            });
+            const page = { ...filter(), hiddenCalendars: next.hiddenCalendars };
+            setFilter(page);
+            persist({ filter: page });
+            return;
+          }
           setFilter(next);
           persist({ filter: next });
         }}

@@ -815,6 +815,7 @@ import type {
   PlannerTaskPage,
   PlannerTaskQuery,
   PlannerUndoInput,
+  PlannerView,
 } from "./planner";
 import type {
   PlannerAcceptDraftInput,
@@ -841,6 +842,7 @@ import type {
   PlannerWeek,
   PlannerWeekQuery,
 } from "./planner-today";
+import type { PlannerViewListQuery, PlannerViewRun, PlannerViewRunInput } from "./planner-views";
 import type { PluginCatalog } from "./plugin-catalog";
 import type { ReferralPageRequest, ReferralState } from "./referral";
 import type { AgentActiveQueues } from "./team-protocol/agent-active-queues-v1";
@@ -2013,6 +2015,9 @@ export const IPC_ENDPOINTS = {
     redoStep: request<UndoStepInput, UndoOutcome>()("planner:redo-step"),
     steps: request<UndoHistoryQuery, UndoStep[]>()("planner:steps"),
     trash: request<UndoHistoryQuery, PlannerTrashItem[]>()("planner:trash"),
+    // Fork (WP-VIEWS): saved views and their runs (a saved view, or one with temporary edits).
+    listViews: request<PlannerViewListQuery, PlannerView[]>()("planner:list-views"),
+    runView: request<PlannerViewRunInput, PlannerViewRun>()("planner:run-view"),
   },
   // Fork (docs/fork/FEATURES.md #150): `/task`, its card and the drafts of a task. This computer only.
   plannerSlash: {

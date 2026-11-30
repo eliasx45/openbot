@@ -27,6 +27,7 @@ import {
   isPlannerItemsReply,
   isPlannerWeek,
 } from "@openbot/contracts/planner-today";
+import { isPlannerViewList, isPlannerViewRun } from "@openbot/contracts/planner-views";
 
 export const decodePlannerSnapshot = guardedDecoder(isPlannerSnapshot, "planner snapshot response");
 export const decodePlannerTaskPage = guardedDecoder(isPlannerTaskPage, "planner tasks response");
@@ -61,3 +62,7 @@ export const decodePlannerCalendar = guardedDecoder(isPlannerCalendarRange, "pla
 // Fork (docs/fork/FEATURES.md #155): notes.
 export const decodePlannerNotePage = guardedDecoder(isPlannerNotePage, "planner notes response");
 export const decodePlannerNote = guardedDecoder(isPlannerNoteOrNull, "planner note response");
+
+// Fork (docs/fork/FEATURES.md, WP-VIEWS): saved views.
+export const decodePlannerViews = guardedDecoder(isPlannerViewList, "planner views response");
+export const decodePlannerViewRun = guardedDecoder(isPlannerViewRun, "planner view run response");

@@ -5,12 +5,14 @@ import {
   PLANNER_DUE_PERIODS,
   PLANNER_ENTITIES,
   PLANNER_LIMITS,
+  PLANNER_PAGES,
   PLANNER_TASK_STATUSES,
   type PlannerActor,
   type PlannerApplyInput,
   type PlannerSettings,
 } from "@openbot/contracts/planner";
 import { PLANNER_BRIEFING_KINDS, PLANNER_ITEMS_FENCE_LIMIT } from "@openbot/contracts/planner-today";
+import { isPlannerViewSpec, PLANNER_VIEW_RUN_LIMIT, type PlannerViewSpec } from "@openbot/contracts/planner-views";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { z } from "zod";
 import type { PlannerStore } from "../../backend/planner/planner-store";
@@ -20,6 +22,7 @@ import {
   plannerCarryOver,
   plannerWeek,
 } from "../../backend/planner/planner-today";
+import { runPlannerViewRequest } from "../../backend/planner/planner-views";
 import type { IpcGroupHandlers } from "./define-ipc-group";
 import { handler, payloadHandler } from "./define-ipc-group";
 
@@ -85,6 +88,17 @@ const notesQuery = z.strictObject({
   cursor: z.string().max(32).optional(),
 });
 const noteLookup = z.strictObject({ id: id.optional(), date: date.optional() });
+const viewList = z.strictObject({
+  scope: z.enum(["global", "folder", "tag", "page"]).optional(),
+  page: z.enum(PLANNER_PAGES).optional(),
+});
+const viewRun = z.strictObject({
+  id: id.optional(),
+  view: z.custom<PlannerViewSpec>(isPlannerViewSpec, "Invalid view.").optional(),
+  today: date.optional(),
+  offset: z.number().int().min(0).max(1_000_000).optional(),
+  limit: z.number().int().min(1).max(PLANNER_VIEW_RUN_LIMIT).optional(),
+});
 const decide = z.strictObject({ proposalId: id, approve: z.boolean(), alwaysAllow: z.boolean().optional() });
 
 function decoder<T>(schema: z.ZodType<T>, label: string) {
@@ -171,6 +185,9 @@ export function plannerIpcHandlers(dependencies: {
       redoStep: payloadHandler(decoder(step, "redo"), (input) => planner().redoStep(input, PERSON)),
       steps: payloadHandler(decoder(steps, "history"), (input) => planner().steps(input.limit)),
       trash: payloadHandler(decoder(steps, "trash"), (input) => planner().trash(input.limit)),
+      // Fork (WP-VIEWS): saved views, and one run (a saved view by id, or a spec with temporary edits).
+      listViews: payloadHandler(decoder(viewList, "views"), (query) => planner().listViews(query)),
+      runView: payloadHandler(decoder(viewRun, "view run"), (input) => runPlannerViewRequest(planner(), input)),
     },
   };
 }

@@ -3,11 +3,14 @@
 // navigation to a mentioned agent or chat.
 import type { PlannerChangedEvent, PlannerItem, PlannerItemRef } from "@openbot/contracts/planner";
 import { PLANNER_ITEMS_FENCE_LIMIT } from "@openbot/contracts/planner-today";
+import type { PlannerViewEntry } from "@openbot/contracts/planner-views";
 import type { NoteMentionable, NotesHost } from "@openbot/ui/features/notes/notes-host";
+import { plannerViewEmbeddable } from "@openbot/ui/features/planner/ViewBlock";
 import { onScopedAgentEvent } from "../../agent-event-hub";
 import { appPort } from "../../app-port";
 import { playTaskCompletionSound } from "../../completion-sound";
 import { appUndo } from "../undo/app-undo";
+import { desktopPlannerViewsHost } from "./planner-views-port";
 
 interface Agent {
   id: string;
@@ -22,6 +25,9 @@ function localDate(now = new Date()): string {
 export function desktopNotesHost(options: {
   agents: () => readonly Agent[];
   selectAgent: (agentId: string) => void;
+  /** Fork (WP-VIEWS): a view block's ↗ and its events and notes. */
+  openView?: ((id: string) => void) | undefined;
+  openItem?: ((entry: PlannerViewEntry) => void) | undefined;
 }): NotesHost {
   const planner = () => window.openbot.planner;
   return {
@@ -45,9 +51,19 @@ export function desktopNotesHost(options: {
     undo: () => appUndo.run("undo"),
     search: (text, entities) => planner().search({ text, ...(entities ? { entities } : {}), limit: 12 }),
     listTasks: (query) => planner().listTasks(query),
-    // WP-VIEWS wires its saved-view list and runner here when it lands; until then the View block offers the
-    // built-in views and runs an embedded saved view's query itself (view-runner.ts).
-    savedViews: async () => [],
+    // Fork (WP-VIEWS): the saved views a note can embed (global, folder and tag views; page tabs stay on their
+    // page), WP-VIEWS' runner, and its block for a saved view.
+    savedViews: async () => (await planner().listViews({})).filter(plannerViewEmbeddable),
+    runView: async (viewId, limit) => {
+      const run = await planner().runView({ id: viewId, today: localDate(), limit });
+      return run.missing ? null : run.rows.map((row) => row.entry.item);
+    },
+    views: {
+      host: desktopPlannerViewsHost(),
+      agents: () => options.agents().map((agent) => ({ id: agent.id, name: agent.name })),
+      openView: (id) => options.openView?.(id),
+      openItem: (entry) => options.openItem?.(entry),
+    },
     mentionables: async (text) => {
       const wanted = text.trim().toLowerCase();
       const found: NoteMentionable[] = [];

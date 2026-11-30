@@ -30,6 +30,7 @@ import {
   type PlannerHistoryQuery,
   type PlannerItem,
   type PlannerItemRef,
+  type PlannerItems,
   type PlannerNote,
   type PlannerNoteLookup,
   type PlannerNotePage,
@@ -45,6 +46,7 @@ import {
   type PlannerTaskPage,
   type PlannerTaskQuery,
   type PlannerUndoInput,
+  type PlannerView,
   plannerDayHours,
 } from "@openbot/contracts/planner";
 import { isString } from "@openbot/contracts/runtime-values";
@@ -696,6 +698,40 @@ export class PlannerStore {
     return { tasks: rows.slice(0, limit), next: rows.length > limit ? String(offset + limit) : null };
   }
 
+  /**
+   * Fork (docs/fork/FEATURES.md, WP-VIEWS): every record of one kind that is not in the trash, for the view
+   * runner (which filters, groups and sorts them as the Tasks page does). Capped at 50,000 rows.
+   */
+  all<E extends "task" | "event" | "note">(entity: E): PlannerItems[E][] {
+    const { table } = plannerTable(entity);
+    const rows = this.#db
+      .prepare(`SELECT item_json FROM ${table} WHERE trashed_at IS NULL LIMIT 50000`)
+      .all()
+      .map((row) => parsePlannerRow(entity, row.item_json));
+    return rows.filter((item): item is PlannerItems[E] => plannerEntityOf(item) === entity);
+  }
+
+  /** Fork (WP-VIEWS): saved views in their order, optionally only those of one place (global, a page's tabs). */
+  listViews(query: { scope?: PlannerView["scope"] | undefined; page?: string | undefined } = {}): PlannerView[] {
+    const where = ["trashed_at IS NULL"];
+    const values: SQLInputValue[] = [];
+    if (query.scope !== undefined) {
+      where.push("scope = ?");
+      values.push(query.scope);
+    }
+    if (query.page !== undefined) {
+      where.push("page = ?");
+      values.push(query.page);
+    }
+    return this.#db
+      .prepare(
+        `SELECT item_json FROM planner_views WHERE ${where.join(" AND ")} ORDER BY sort_order, view_id LIMIT 1000`,
+      )
+      .all(...values)
+      .map((row) => parsePlannerRow("view", row.item_json))
+      .filter((item): item is PlannerView => plannerEntityOf(item) === "view");
+  }
+
   listEvents(query: PlannerRangeQuery): PlannerEvent[] {
     const from = query.from.length === 10 ? `${query.from}T00:00` : query.from;
     const to = query.to.length === 10 ? `${query.to}T23:59` : query.to;
@@ -988,6 +1024,13 @@ function syncNames(sources: readonly string[]): string {
 
 function syncMessage(sources: readonly string[]): string {
   return `A synced change from ${syncNames(sources)} is never undone here. Change it in ${syncNames(sources)} instead.`;
+}
+
+function plannerEntityOf(item: PlannerItem): PlannerEntity {
+  if ("drafts" in item) return "task";
+  if ("allDay" in item) return "event";
+  if ("bodyMd" in item) return "note";
+  return "view";
 }
 
 function isWeekend(date: string): boolean {

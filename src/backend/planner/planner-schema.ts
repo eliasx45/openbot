@@ -112,6 +112,19 @@ const PLANNER_V2_SYNC_SQL = `
   CREATE INDEX IF NOT EXISTS planner_sync_links_local ON planner_sync_links(local_id, source);
 `;
 
+/**
+ * Fork (docs/fork/FEATURES.md, WP-VIEWS): where a saved view shows (global, a folder, a tag, or a page's tab), as
+ * indexed columns, so the Tasks and Calendar tabs and the sidebar list read only their views.
+ */
+const PLANNER_V3_VIEWS_SQL = `
+  ALTER TABLE planner_views ADD COLUMN scope TEXT NOT NULL DEFAULT 'global'
+    CHECK(scope IN ('global', 'folder', 'tag', 'page'));
+  ALTER TABLE planner_views ADD COLUMN page TEXT CHECK(page IS NULL OR length(page) BETWEEN 1 AND 64);
+  UPDATE planner_views SET scope = coalesce(json_extract(item_json, '$.scope'), 'global'),
+    page = json_extract(item_json, '$.page');
+  CREATE INDEX IF NOT EXISTS planner_views_place ON planner_views(scope, page, sort_order) WHERE trashed_at IS NULL;
+`;
+
 interface PlannerSchemaMigration {
   readonly version: number;
   readonly name: string;
@@ -121,6 +134,7 @@ interface PlannerSchemaMigration {
 const PLANNER_SCHEMA_MIGRATIONS: readonly PlannerSchemaMigration[] = [
   { version: 1, name: "planner-core", sql: PLANNER_V1_SQL },
   { version: 2, name: "planner-sync", sql: PLANNER_V2_SYNC_SQL },
+  { version: 3, name: "planner-views", sql: PLANNER_V3_VIEWS_SQL },
 ];
 
 export const PLANNER_SCHEMA_VERSION = PLANNER_SCHEMA_MIGRATIONS.at(-1)?.version ?? 0;

@@ -78,6 +78,8 @@ export interface CollectionsViewProps {
   note: string | null;
   links: CollectionLinkSource;
   actions: CollectionsActions;
+  /** Fork (WP-VIEWS): the selected table's saved-view tabs. */
+  viewTabs?: JSX.Element | undefined;
 }
 
 const LAYOUT_LABEL = {
@@ -438,6 +440,7 @@ export function CollectionsView(props: CollectionsViewProps): JSX.Element {
                       <Plus aria-hidden="true" />
                     </IconButton>
                   </div>
+                  {props.viewTabs}
                   <div class="collection-tab-row">
                     <Tabs.Root value={layout()} onChange={setLayout} class="collection-tabs">
                       <Tabs.List class="collection-tab-list" aria-label={t("app.collections.layouts")}>

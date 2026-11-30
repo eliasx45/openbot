@@ -8,8 +8,19 @@ import {
   type PlannerTaskInput,
   type TaskDraft,
 } from "@openbot/contracts/planner";
-import { plannerLocalDate } from "@openbot/contracts/planner-task-groups";
+import { DEFAULT_PLANNER_TASK_FILTER, plannerLocalDate } from "@openbot/contracts/planner-task-groups";
+import {
+  type PlannerViewSpec,
+  type PlannerViewTemplate,
+  plannerViewMatchers,
+  plannerViewQueryFromTaskFilter,
+  plannerViewSort,
+  plannerViewSpec,
+  plannerViewSpecEqual,
+  plannerViewTaskGroupBy,
+} from "@openbot/contracts/planner-views";
 import { plainTaskTitle } from "@openbot/team-client/agent-tasks";
+import { Button, ChevronDown } from "@openbot/ui";
 import { PlannerTasksView } from "@openbot/ui/features/planner/PlannerTasksView";
 import {
   type PlannerTaskAgent,
@@ -18,8 +29,10 @@ import {
   type PlannerTasksViewState,
   plannerApplyLocal,
 } from "@openbot/ui/features/planner/planner-tasks-model";
+import { ViewFilterBar, ViewFunnel } from "@openbot/ui/features/planner/ViewFunnel";
+import { ViewTabs } from "@openbot/ui/features/planner/ViewTabs";
 import { currentText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { playTaskCompletionSound } from "../../completion-sound";
 import { useNavigation } from "../../navigation";
@@ -30,6 +43,39 @@ import { createPageHeaderFrame } from "../window/page-header-frame";
 import { desktopNotesHost } from "./notes-port";
 import { desktopPlannerTasksHost, type PlannerTasksHost } from "./planner-tasks-port";
 import { readPlannerTasksView, savePlannerTasksView } from "./planner-tasks-view-storage";
+import {
+  createPlannerView,
+  deletePlannerView,
+  duplicatePlannerView,
+  plannerNewViewSpec,
+  plannerPageViews,
+  plannerSavedViews,
+  plannerTabRequest,
+  plannerTaskRequest,
+  savePlannerView,
+  takePlannerTabRequest,
+  takePlannerTaskRequest,
+  updatePlannerView,
+} from "./planner-views-port";
+
+const TAB_KEY = "openbot:fork-planner-tasks-tab";
+const TASK_LAYOUTS = ["list", "board", "table"] as const;
+const TASK_GROUP_BYS = ["none", "date", "status", "priority", "tag", "owner", "draft"] as const;
+
+function readTab(): string | null {
+  try {
+    return window.localStorage.getItem(TAB_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeTab(id: string | null): void {
+  try {
+    if (id === null) window.localStorage.removeItem(TAB_KEY);
+    else window.localStorage.setItem(TAB_KEY, id);
+  } catch {}
+}
 
 const REFRESH_LIMIT = 400;
 const TODAY_CHECK_MS = 60_000;
@@ -174,6 +220,129 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
     },
   );
 
+  // Fork (docs/fork/FEATURES.md, WP-VIEWS): saved-view tabs. The first tab is the page's own view (stored on
+  // this computer); a saved tab runs the view runner's filter on the same tasks, so `plan_run_view` agrees.
+  const savedViews = plannerSavedViews();
+  const tabs = createMemo(() => {
+    savedViews.views();
+    return plannerPageViews("planner-tasks");
+  });
+  const [tabId, setTabIdSignal] = createSignal<string | null>(readTab());
+  const [drafts, setDrafts] = createSignal<ReadonlyMap<string, PlannerViewSpec>>(new Map());
+  const [tabCollapsed, setTabCollapsed] = createSignal<string[]>(["done", "status:done"]);
+  const [tabPills, setTabPills] = createSignal(false);
+  const setTabId = (id: string | null) => {
+    setTabIdSignal(id);
+    writeTab(id);
+  };
+  createEffect(plannerTabRequest, () => {
+    const id = takePlannerTabRequest("planner-tasks");
+    if (id) setTabId(id);
+  });
+  const activeView = createMemo(() => {
+    const id = tabId();
+    return id === null ? null : (tabs().find((view) => view.id === id) ?? null);
+  });
+  const tabSpec = createMemo((): PlannerViewSpec | null => {
+    const view = activeView();
+    return view ? (drafts().get(view.id) ?? view) : null;
+  });
+  const tabDirty = () => {
+    const view = activeView();
+    const draft = view ? drafts().get(view.id) : undefined;
+    return view !== null && draft !== undefined && !plannerViewSpecEqual(draft, view);
+  };
+  const setDraft = (spec: PlannerViewSpec) => {
+    const view = untrack(activeView);
+    if (!view) return;
+    setDrafts((current) => new Map(current).set(view.id, plannerViewSpec(spec)));
+  };
+  const dropDraft = (id: string) =>
+    setDrafts((current) => {
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  const tabMatch = createMemo(() => {
+    const spec = tabSpec();
+    return spec ? plannerViewMatchers(spec.query, { today: today() }).task : undefined;
+  });
+  const shownView = createMemo((): PlannerTasksViewState => {
+    const spec = tabSpec();
+    if (!spec) return view();
+    const layout = TASK_LAYOUTS.find((entry) => entry === spec.layout) ?? "list";
+    return {
+      layout,
+      groupBy: plannerViewTaskGroupBy(spec),
+      sort: plannerViewSort(spec),
+      sortDesc: spec.sortDesc === true,
+      filter: DEFAULT_PLANNER_TASK_FILTER,
+      collapsed: tabCollapsed(),
+      pills: tabPills(),
+    };
+  });
+  const onShownView = (next: PlannerTasksViewState) => {
+    const spec = untrack(tabSpec);
+    if (!spec) {
+      setView(next);
+      return;
+    }
+    setTabCollapsed(next.collapsed);
+    setTabPills(next.pills);
+    if (
+      next.layout !== spec.layout ||
+      next.groupBy !== plannerViewTaskGroupBy(spec) ||
+      next.sort !== plannerViewSort(spec)
+    )
+      setDraft({ ...spec, layout: next.layout, group: next.groupBy, sort: next.sort });
+  };
+  const taskTags = createMemo(() => {
+    const all = new Set<string>();
+    for (const task of list()) for (const tag of task.tags) all.add(tag);
+    return [...all].sort((left, right) => left.localeCompare(right));
+  });
+  const addTab = async (from: "blank" | "current" | PlannerViewTemplate) => {
+    const { t } = currentText();
+    let spec: PlannerViewSpec;
+    if (from === "current") {
+      const current = untrack(tabSpec);
+      const state = untrack(view);
+      spec = current
+        ? { ...current, name: t("app.planner.views.copyName", { name: current.name }) }
+        : {
+            name: t(`app.planner.tasks.layout.${state.layout}`),
+            scope: "page",
+            page: "planner-tasks",
+            layout: state.layout,
+            group: state.groupBy,
+            sort: state.sort,
+            query: plannerViewQueryFromTaskFilter(state.filter),
+          };
+    } else spec = plannerNewViewSpec(from, { page: "planner-tasks" });
+    const id = await createPlannerView(spec);
+    if (id) setTabId(id);
+  };
+  const funnelProps = () => {
+    const spec = tabSpec();
+    return spec
+      ? {
+          spec,
+          onChange: setDraft,
+          agents: agents(),
+          tags: taskTags(),
+          layouts: TASK_LAYOUTS,
+          groupBys: TASK_GROUP_BYS,
+        }
+      : null;
+  };
+
+  // Fork (WP-VIEWS): a view elsewhere asked to open a task here.
+  createEffect(plannerTaskRequest, (request) => {
+    if (!request) return;
+    const id = takePlannerTaskRequest();
+    if (id) setSelectedId(id);
+  });
+
   const selected = createMemo(() => {
     const id = selectedId();
     return id === null ? null : (tasks().get(id) ?? null);
@@ -247,8 +416,78 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
       loaded={loaded()}
       today={today()}
       agents={agents()}
-      view={view()}
-      onView={setView}
+      view={shownView()}
+      onView={onShownView}
+      match={tabMatch()}
+      funnel={
+        <Show when={funnelProps()}>
+          {(props) => (
+            <>
+              <ViewFunnel {...props()} />
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="planner-pills-toggle"
+                aria-label={currentText().t("app.planner.tasks.filterBar")}
+                aria-expanded={tabPills() ? "true" : "false"}
+                onClick={() => setTabPills(!tabPills())}
+              >
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            </>
+          )}
+        </Show>
+      }
+      filterBar={<Show when={funnelProps()}>{(props) => <ViewFilterBar {...props()} />}</Show>}
+      tabs={
+        <ViewTabs
+          defaultLabel={currentText().t("app.planner.views.defaultTab")}
+          tabs={tabs()}
+          active={activeView()?.id ?? null}
+          dirty={tabDirty()}
+          onSelect={setTabId}
+          onAdd={(from) => void addTab(from)}
+          onRename={(id, name) => {
+            const target = tabs().find((entry) => entry.id === id);
+            if (target) void updatePlannerView(target, { name });
+          }}
+          onDuplicate={(id) => {
+            const target = tabs().find((entry) => entry.id === id);
+            if (target) void duplicatePlannerView(target).then((copy) => copy && setTabId(copy));
+          }}
+          onDelete={(id) => {
+            const target = tabs().find((entry) => entry.id === id);
+            if (!target) return;
+            if (tabId() === id) setTabId(null);
+            dropDraft(id);
+            void deletePlannerView(target);
+          }}
+          onSave={() => {
+            const target = activeView();
+            const draft = target ? drafts().get(target.id) : undefined;
+            if (!target || !draft) return;
+            dropDraft(target.id);
+            void savePlannerView(target, draft);
+          }}
+          onSaveAsNew={() => {
+            const target = activeView();
+            const draft = target ? drafts().get(target.id) : undefined;
+            if (!target || !draft) return;
+            const { t } = currentText();
+            void createPlannerView({ ...draft, name: t("app.planner.views.copyName", { name: draft.name }) }).then(
+              (id) => {
+                if (!id) return;
+                dropDraft(target.id);
+                setTabId(id);
+              },
+            );
+          }}
+          onRevert={() => {
+            const target = activeView();
+            if (target) dropDraft(target.id);
+          }}
+        />
+      }
       selectedId={selected() ? selectedId() : null}
       onSelect={setSelectedId}
       runs={runs()}

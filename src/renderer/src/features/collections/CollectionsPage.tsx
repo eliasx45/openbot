@@ -13,6 +13,7 @@ import { PageHeader } from "@openbot/ui/features/window/PageHeader";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createSignal, onSettled } from "solid-js";
 import { useAgents } from "../agents/agents-context";
+import { createCollectionViewTabs } from "../planner/collection-view-tabs";
 import { UndoHistoryButton } from "../undo/UndoHistoryButton";
 import { collectionOpenRequest } from "../undo/undo-open";
 import { collectionsApi, onSharedTablesChanged, searchPlannerLinks } from "./collections-port";
@@ -175,6 +176,21 @@ export function CollectionsScreen(props: { agents: readonly AgentProfile[] }) {
     viewsTimer = undefined;
     pendingViews = null;
   };
+  const applyViews = (views: CollectionViews) => {
+    const current = description();
+    if (!current) return;
+    pendingViews = views;
+    setDescription({ ...current, views });
+    if (viewsTimer !== undefined) window.clearTimeout(viewsTimer);
+    viewsTimer = window.setTimeout(flushViews, VIEWS_SAVE_MS);
+  };
+  // Fork (docs/fork/FEATURES.md, WP-VIEWS): saved-view tabs per table: each keeps a copy of the table's view
+  // settings (layout, filters, grouping, sort, hidden columns); choosing a tab applies it.
+  const viewTabs = createCollectionViewTabs({
+    table: () => description()?.name ?? null,
+    views: () => description()?.views ?? null,
+    apply: applyViews,
+  });
 
   const openEntry = (key: number | null) => {
     flushNote();
@@ -269,6 +285,7 @@ export function CollectionsScreen(props: { agents: readonly AgentProfile[] }) {
         <UndoHistoryButton agents={props.agents} />
       </PageHeader>
       <CollectionsView
+        viewTabs={viewTabs.element()}
         tables={tables()}
         ownerName={ownerName}
         agentName={(owner) =>
@@ -349,14 +366,7 @@ export function CollectionsScreen(props: { agents: readonly AgentProfile[] }) {
               .catch(fail)
               .finally(() => void loadSelected());
           },
-          setViews: (views) => {
-            const current = description();
-            if (!current) return;
-            pendingViews = views;
-            setDescription({ ...current, views });
-            if (viewsTimer !== undefined) window.clearTimeout(viewsTimer);
-            viewsTimer = window.setTimeout(flushViews, VIEWS_SAVE_MS);
-          },
+          setViews: applyViews,
           setColumnMeta: async (column, meta) => {
             const table = description()?.name;
             if (!table) return;

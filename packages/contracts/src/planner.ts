@@ -374,13 +374,46 @@ export interface PlannerNote extends PlannerItemBase {
   tags: string[];
 }
 
+/**
+ * Fork (docs/fork/FEATURES.md, WP-VIEWS): a saved view's due filter, resolved when the view runs, never when it
+ * is saved: a "today" view saved yesterday shows today. `upcoming` is the Tasks page's "Upcoming" (dated today or
+ * later); `this_week` runs from today to the end of the calendar week (Monday first), `this_month` to the month's end.
+ */
+export const PLANNER_VIEW_DUE_PRESETS = [
+  "overdue",
+  "today",
+  "tomorrow",
+  "this_week",
+  "next_7_days",
+  "next_30_days",
+  "this_month",
+  "upcoming",
+  "has_date",
+  "no_date",
+] as const;
+export type PlannerViewDuePreset = (typeof PLANNER_VIEW_DUE_PRESETS)[number];
+
+/** Fork (WP-VIEWS, also WP-TASKS' "Draft" grouping): a task's draft state, the newest that counts. */
+export const PLANNER_DRAFT_GROUPS = ["none", "running", "ready", "accepted", "failed"] as const;
+export type PlannerDraftGroup = (typeof PLANNER_DRAFT_GROUPS)[number];
+
 export interface PlannerRelativeDue {
+  /** Fork (WP-VIEWS): a named range; wins over the fields below. */
+  preset?: PlannerViewDuePreset | undefined;
   overdue?: boolean | undefined;
   none?: boolean | undefined;
   fromDays?: number | undefined;
   toDays?: number | undefined;
 }
 
+/**
+ * A saved view's filters (fork WP-VIEWS). Every filter that is set must match. Status, priority, source,
+ * recurring, owners, assignees and draft state apply to tasks only, so setting one leaves events and notes out.
+ * - `owners`: the bot on the task (its first assignee, else its owner bot), or `"user"` for none, as the Tasks
+ *   page's Bots filter and owner grouping. `assignees`: any of the task's assignees, `"none"` for none.
+ * - `tags`: any of them (case-insensitive). `folders`: folder view ids; an item is in a folder when it carries
+ *   one of that folder view's tags.
+ */
 export interface PlannerViewQuery {
   entities?: PlannerEntity[] | undefined;
   status?: PlannerTaskStatus[] | undefined;
@@ -392,6 +425,24 @@ export interface PlannerViewQuery {
   draftStates?: PlannerDraftState[] | undefined;
   text?: string | undefined;
   includeDone?: boolean | undefined;
+  /** Fork (WP-VIEWS): where the task came from (`/task`, an agent, sync…). */
+  sources?: PlannerSource[] | undefined;
+  /** Fork (WP-VIEWS): only repeating tasks and habits (Woday's "Recurring" source). */
+  recurring?: boolean | undefined;
+  /** Fork (WP-VIEWS): folder view ids. */
+  folders?: string[] | undefined;
+  /** Fork (WP-VIEWS): the task's draft state (`none`: no drafts). */
+  drafts?: PlannerDraftGroup[] | undefined;
+  /** Fork (WP-VIEWS): leave done and cancelled tasks out. */
+  hideCompleted?: boolean | undefined;
+}
+
+/** Fork (WP-VIEWS): a Calendar page tab's own settings. */
+export interface PlannerViewCalendar {
+  view: "day" | "days" | "week" | "month";
+  daysCount?: number | undefined;
+  /** Calendar sources this tab hides: "event", "task", "run", "record". */
+  hidden?: string[] | undefined;
 }
 
 export interface PlannerView extends PlannerItemBase {
@@ -404,6 +455,17 @@ export interface PlannerView extends PlannerItemBase {
   sort?: string | undefined;
   fields?: string[] | undefined;
   order: number;
+  /** Fork (WP-VIEWS): an emoji or icon name. */
+  icon?: string | undefined;
+  /** Fork (WP-VIEWS): the sort runs descending. */
+  sortDesc?: boolean | undefined;
+  /** Fork (WP-VIEWS): a Calendar page tab's calendar settings. */
+  calendar?: PlannerViewCalendar | undefined;
+  /**
+   * Fork (WP-VIEWS): a Collections page tab: a saved copy of one table's view settings (`CollectionViews` as
+   * JSON; the Collections page parses it with its own guard). The planner runner does not run these.
+   */
+  collection?: { table: string; viewsJson: string } | undefined;
 }
 
 export interface PlannerItems {

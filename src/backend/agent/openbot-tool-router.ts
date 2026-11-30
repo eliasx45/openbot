@@ -138,6 +138,7 @@ import { handlePlannerSyncTool, PLANNER_SYNC_TOOL_NAMES } from "../planner/plann
 import { handlePlannerTodayTool, PLANNER_TODAY_TOOL_NAMES } from "../planner/planner-today-tools";
 import { handlePlannerTool, PLANNER_TOOL_NAMES } from "../planner/planner-tools";
 import { handlePlannerUndoTool, PLANNER_UNDO_TOOL_NAMES } from "../planner/planner-undo-tools";
+import { handlePlannerViewsTool, PLANNER_VIEWS_TOOL_NAMES } from "../planner/planner-views-tools";
 import {
   type AppServerRequest,
   type DynamicToolCallParams,
@@ -2620,13 +2621,14 @@ export class OpenBotToolRouter {
       if (draftResult) return draftResult;
     }
 
-    // Fork (docs/fork/FEATURES.md #146, #151, WP-CALENDAR): the planner tools. A team member's message cannot reach the user's planner.
+    // Fork (docs/fork/FEATURES.md #146, #151, WP-CALENDAR, WP-VIEWS): the planner tools. A team member's message cannot reach the user's planner.
     if (
       PLANNER_TOOL_NAMES.has(params.tool) ||
       PLANNER_TODAY_TOOL_NAMES.has(params.tool) ||
       PLANNER_CALENDAR_TOOL_NAMES.has(params.tool) ||
       PLANNER_NOTES_TOOL_NAMES.has(params.tool) || // Fork (docs/fork/FEATURES.md #155)
-      PLANNER_UNDO_TOOL_NAMES.has(params.tool) // Fork (WP-UNDO)
+      PLANNER_UNDO_TOOL_NAMES.has(params.tool) || // Fork (WP-UNDO)
+      PLANNER_VIEWS_TOOL_NAMES.has(params.tool)
     ) {
       if (this.#fromRemoteMember(senderAgentId, params.turnId))
         return openBotToolFailure("A team member's message cannot use the user's planner.");
@@ -2643,7 +2645,8 @@ export class OpenBotToolRouter {
         (yield* handlePlannerTodayTool(params.tool, params.arguments, plannerContext)) ??
         (yield* handlePlannerCalendarTool(params.tool, params.arguments, plannerContext)) ??
         (yield* handlePlannerNotesTool(params.tool, params.arguments, plannerContext)) ??
-        (yield* handlePlannerUndoTool(params.tool, params.arguments, plannerContext));
+        (yield* handlePlannerUndoTool(params.tool, params.arguments, plannerContext)) ??
+        (yield* handlePlannerViewsTool(params.tool, params.arguments, plannerContext));
       if (plannerResult) return plannerResult;
     }
     // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): plan_sync_now, plan_sync_status, plan_add_meet_link.

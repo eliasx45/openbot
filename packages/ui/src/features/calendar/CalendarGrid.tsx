@@ -96,6 +96,8 @@ export interface CalendarGridProps extends CalendarNavigation {
   inboxTotal?: number;
   inboxOpen?: boolean;
   frame?: PageHeaderFrame | undefined;
+  /** Fork (WP-VIEWS): the saved-view tabs under the title. */
+  tabs?: JSX.Element | undefined;
   onNavigate: (next: CalendarNavigation) => void;
   onFilterChange: (filter: CalendarFilter) => void;
   onWorkingHoursChange?: (hours: CalendarWorkingHours) => void;
@@ -614,6 +616,7 @@ export function CalendarGrid(props: CalendarGridProps) {
         <PageHeader title={t("app.calendar.title")} headingId="cal-heading" frame={props.frame}>
           {props.headerActions}
         </PageHeader>
+        {props.tabs}
         <div class="cal-toolbar">
           <div class="cal-title">
             <p class="cal-range" aria-live="polite">

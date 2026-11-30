@@ -10,6 +10,7 @@ import { Button } from "../../button";
 import { ChevronDown, ChevronRight, Ellipsis, LayoutGrid, Trash2 } from "../../icons";
 import { CheckboxComplete } from "../../planner-motion/CheckboxComplete";
 import { currentText } from "../../text";
+import { ViewBlock as PlannerViewBlock } from "../planner/ViewBlock";
 import type { NoteItems } from "./note-items";
 import type { NotesHost } from "./notes-host";
 import { BUILTIN_VIEWS, builtinView, runNoteView, type ViewRun } from "./view-runner";
@@ -17,7 +18,7 @@ import { BUILTIN_VIEWS, builtinView, runNoteView, type ViewRun } from "./view-ru
 const FIRST = 5;
 const STEP = 15;
 
-export function ViewBlock(props: {
+interface NoteViewBlockProps {
   host: NotesHost;
   items: NoteItems;
   viewId: string;
@@ -25,7 +26,45 @@ export function ViewBlock(props: {
   onPick: (id: string, title: string) => void;
   onRemove: () => void;
   onOpenTask: (id: string) => void;
-}) {
+}
+
+/**
+ * Fork (WP-VIEWS): a saved view renders WP-VIEWS' block (`features/planner/ViewBlock`: the view's own layout,
+ * groups and fields, temporary edits with Save, live, ticking completes) when the host has the views package;
+ * the built-in views and the choosing step stay this block's.
+ */
+export function ViewBlock(props: NoteViewBlockProps) {
+  const views = () => props.host.views;
+  return (
+    <Show
+      when={props.viewId && !builtinView(props.viewId) ? views() : undefined}
+      fallback={<NoteViewBlock {...props} />}
+    >
+      {(current) => (
+        <PlannerViewBlock
+          host={current().host}
+          viewId={props.viewId}
+          title={props.title}
+          agents={current().agents()}
+          onOpenItem={(entry) =>
+            entry.entity === "task" ? props.onOpenTask(entry.item.id) : current().openItem(entry)
+          }
+          onOpenView={current().openView}
+          onPick={(id) => {
+            void props.host.savedViews().then((list) => {
+              const view = list.find((entry) => entry.id === id);
+              props.onPick(id, view?.name ?? props.title);
+            });
+          }}
+          onRemove={props.onRemove}
+          onCompleteSound={props.host.completionSound}
+        />
+      )}
+    </Show>
+  );
+}
+
+function NoteViewBlock(props: NoteViewBlockProps) {
   const t = currentText().t;
   const [run, setRun] = createSignal<ViewRun | null>(null);
   const [shown, setShown] = createSignal(FIRST);

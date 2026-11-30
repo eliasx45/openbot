@@ -1,0 +1,448 @@
+/* Fork (docs/fork/FEATURES.md, WP-VIEWS): saved views: the Views page, tabs, the settings menu, results and
+   the note block. Rows, pills and groups reuse the Tasks page's classes (planner-tasks.css). */
+
+.planner-views-page,
+.planner-view-block {
+  --planner-row-hover: var(--openbot-hover);
+  --planner-selected: var(--openbot-bg-control-active);
+}
+
+.planner-views-page {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  color: var(--openbot-text-primary);
+}
+
+.planner-view-header {
+  gap: var(--openbot-space-2);
+}
+
+.planner-view-main,
+.planner-view-main > .ui-filter-reveal-content {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.planner-view-main > .ui-filter-reveal-bar {
+  display: block;
+  flex: none;
+  padding: 0;
+}
+
+.planner-view-rename {
+  padding: 0 var(--openbot-space-4) var(--openbot-space-2);
+}
+
+.planner-view-rename .ui-input {
+  max-width: 360px;
+}
+
+/* ------------------------------------------------------------ the list of views */
+
+.planner-views-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: var(--openbot-space-2) var(--openbot-space-4) var(--openbot-space-6);
+}
+
+.planner-views-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--openbot-space-0-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.planner-views-list[data-tiles] {
+  display: grid;
+  gap: var(--openbot-space-3);
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.planner-views-tile {
+  display: grid;
+  width: 100%;
+  align-items: center;
+  gap: 0 var(--openbot-space-2);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: var(--openbot-space-2) var(--openbot-space-3);
+  border: 0;
+  border-radius: var(--openbot-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: default;
+}
+
+.planner-views-list[data-tiles] .planner-views-tile {
+  min-height: 88px;
+  align-content: start;
+  grid-template-columns: auto minmax(0, 1fr);
+  border: 1px solid var(--openbot-border);
+  background: var(--openbot-bg-surface);
+}
+
+.planner-views-tile:hover {
+  background: var(--openbot-hover);
+}
+
+.planner-views-tile-icon {
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
+  color: var(--openbot-text-secondary);
+}
+
+.planner-views-tile-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planner-views-tile-place {
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.planner-views-list[data-tiles] .planner-views-tile-place {
+  grid-column: 2;
+}
+
+.planner-view-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* ------------------------------------------------------------ tabs */
+
+.planner-view-tabs {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--openbot-space-1);
+  padding: 0 var(--openbot-space-4) var(--openbot-space-2);
+}
+
+.planner-view-tab {
+  gap: var(--openbot-space-1);
+  border-radius: var(--openbot-radius-pill);
+  color: var(--openbot-text-secondary);
+}
+
+.planner-view-tab[aria-pressed="true"] {
+  background: var(--openbot-bg-control-active);
+  color: var(--openbot-text-primary);
+}
+
+.planner-view-tab[data-dirty]::after {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-accent);
+  content: "";
+}
+
+.planner-view-tab-icon {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+}
+
+.planner-view-tab-rename {
+  width: 160px;
+}
+
+.planner-view-save {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--openbot-space-1);
+  margin-inline-start: auto;
+}
+
+.planner-view-save-button {
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-danger);
+  color: var(--openbot-text-on-accent);
+}
+
+.planner-menu-value {
+  margin-inline-start: auto;
+  padding-inline-start: var(--openbot-space-3);
+  color: var(--openbot-text-muted);
+}
+
+.planner-menu-icon {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+}
+
+/* ------------------------------------------------------------ results */
+
+.planner-view-results {
+  padding-top: var(--openbot-space-1);
+}
+
+.planner-view-mark {
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
+  flex: none;
+  margin-top: 2px;
+  color: var(--openbot-text-muted);
+}
+
+.planner-view-event-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 6px 4px 0;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-danger);
+}
+
+.planner-view-row[data-done] .planner-task-title {
+  color: var(--openbot-text-muted);
+  text-decoration: line-through;
+}
+
+.planner-view-table-row {
+  grid-template-columns: 28px minmax(220px, 1fr) repeat(var(--planner-view-fields, 4), minmax(100px, 160px));
+  padding: 0 var(--openbot-space-1);
+}
+
+.planner-view-mark-space {
+  width: 1px;
+}
+
+.planner-view-cell {
+  overflow: hidden;
+  min-width: 0;
+  padding: 0 var(--openbot-space-1);
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planner-view-cell-title {
+  color: var(--openbot-text-primary);
+}
+
+.planner-view-card-row {
+  display: grid;
+  gap: var(--openbot-space-2);
+  grid-template-columns: repeat(var(--planner-view-columns, 3), minmax(0, 1fr));
+  padding-bottom: var(--openbot-space-2);
+}
+
+.planner-view-card {
+  height: 96px;
+  overflow: hidden;
+}
+
+.planner-card-head {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: var(--openbot-space-2);
+}
+
+.planner-view-board {
+  display: flex;
+  min-height: 100%;
+  align-items: flex-start;
+  gap: var(--openbot-space-3);
+}
+
+.planner-view-column {
+  display: flex;
+  width: 272px;
+  max-height: 100%;
+  flex: none;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+}
+
+.planner-view-column-head {
+  display: flex;
+  align-items: center;
+  gap: var(--openbot-space-2);
+  padding: var(--openbot-space-1) var(--openbot-space-1) 0;
+}
+
+.planner-view-column-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+}
+
+.planner-view-column .planner-view-card {
+  height: auto;
+}
+
+.planner-view-more-note {
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+/* ------------------------------------------------------------ the note block */
+
+.planner-view-block {
+  display: flex;
+  flex-direction: column;
+  margin: var(--openbot-space-2) 0;
+  padding: var(--openbot-space-1) var(--openbot-space-2) var(--openbot-space-2);
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-lg);
+  background: var(--openbot-bg-surface);
+}
+
+.planner-view-block-head {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: var(--openbot-space-1);
+}
+
+.planner-view-block-icon {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+  color: var(--openbot-text-secondary);
+}
+
+.planner-view-block-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planner-view-block-open {
+  opacity: 0;
+}
+
+.planner-view-block-head:hover .planner-view-block-open,
+.planner-view-block-open:focus-visible {
+  opacity: 1;
+}
+
+.planner-view-block-spacer {
+  flex: 1;
+}
+
+.planner-view-block .planner-filter-bar .planner-pills {
+  padding-inline: 0;
+}
+
+.planner-view-block-rows {
+  max-height: 520px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.planner-view-block-group {
+  padding: var(--openbot-space-2) var(--openbot-space-2) var(--openbot-space-1);
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  font-weight: 600;
+}
+
+.planner-view-block .planner-list-row {
+  min-height: 40px;
+}
+
+.planner-view-block-foot {
+  display: flex;
+  gap: var(--openbot-space-1);
+}
+
+.planner-view-block-more {
+  color: var(--openbot-text-secondary);
+}
+
+.planner-view-block-note {
+  margin: 0;
+  padding: var(--openbot-space-2);
+  color: var(--openbot-text-muted);
+}
+
+/* ------------------------------------------------------------ the sidebar section */
+
+.planner-sidebar-views {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: var(--openbot-space-2) var(--openbot-space-2) var(--openbot-space-1);
+}
+
+.planner-sidebar-views-head {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--openbot-space-1);
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.planner-sidebar-views-head > span {
+  flex: 1;
+}
+
+.planner-sidebar-view {
+  justify-content: flex-start;
+  gap: var(--openbot-space-2);
+  overflow: hidden;
+  color: var(--openbot-text-secondary);
+  white-space: nowrap;
+}
+
+.planner-sidebar-view[aria-current="page"] {
+  background: var(--openbot-bg-control-active);
+  color: var(--openbot-text-primary);
+}
+
+.planner-sidebar-view > svg,
+.planner-sidebar-view > .planner-view-emoji {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+  flex: none;
+}
+
+.planner-sidebar-view > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.planner-sidebar-views-all {
+  justify-content: flex-start;
+  color: var(--openbot-text-muted);
+}
+
+/* The Tasks page with its tab row: header, tabs, content. */
+.planner-tasks-page:has(> .planner-view-tabs) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.planner-calendar-tabs {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.planner-calendar-tabs > .planner-view-tabs {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 0;
+}

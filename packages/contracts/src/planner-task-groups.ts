@@ -1,6 +1,8 @@
 import {
+  PLANNER_DRAFT_GROUPS,
   PLANNER_PRIORITIES,
   PLANNER_TASK_STATUSES,
+  type PlannerDraftGroup,
   type PlannerDue,
   type PlannerMoveTarget,
   type PlannerOp,
@@ -18,15 +20,16 @@ export type PlannerTaskLayout = (typeof PLANNER_TASK_LAYOUTS)[number];
 export const PLANNER_TASK_GROUP_BYS = ["date", "status", "owner", "priority", "tag", "draft", "none"] as const;
 export type PlannerTaskGroupBy = (typeof PLANNER_TASK_GROUP_BYS)[number];
 
-export const PLANNER_TASK_SORTS = ["manual", "due", "created", "priority", "title"] as const;
+// Fork (WP-VIEWS): "modified" (newest change first), as Woday's views sort.
+export const PLANNER_TASK_SORTS = ["manual", "due", "created", "modified", "priority", "title"] as const;
 export type PlannerTaskSort = (typeof PLANNER_TASK_SORTS)[number];
 
 export const PLANNER_TASK_SHOWS = ["all", "upcoming", "overdue", "waiting", "done"] as const;
 export type PlannerTaskShow = (typeof PLANNER_TASK_SHOWS)[number];
 
 const PLANNER_STATUS_COLUMNS = ["inbox", "todo", "in_progress", "waiting", "done"] as const;
-export const PLANNER_DRAFT_GROUPS = ["none", "running", "ready", "accepted", "failed"] as const;
-export type PlannerDraftGroup = (typeof PLANNER_DRAFT_GROUPS)[number];
+
+export { PLANNER_DRAFT_GROUPS, type PlannerDraftGroup };
 
 type PlannerTaskGroupKind =
   | "inbox"
@@ -76,6 +79,8 @@ export interface PlannerTaskGroup {
 interface PlannerTaskGroupOptions {
   groupBy: PlannerTaskGroupBy;
   sort: PlannerTaskSort;
+  /** Fork (WP-VIEWS): the sort runs descending (the Done groups keep newest-completed first). */
+  sortDesc?: boolean | undefined;
   today: string;
   bots?: readonly string[];
   fixedColumns?: boolean;
@@ -127,7 +132,7 @@ export function plannerTaskBot(task: Pick<PlannerTask, "owner" | "assignees">): 
   return task.assignees[0] ?? (task.owner.kind === "agent" ? task.owner.agentId : null);
 }
 
-function plannerDraftGroup(task: Pick<PlannerTask, "drafts">): PlannerDraftGroup {
+export function plannerDraftGroup(task: Pick<PlannerTask, "drafts">): PlannerDraftGroup {
   const states = new Set(task.drafts.map((draft) => draft.state));
   if (states.has("accepted")) return "accepted";
   if (states.has("ready")) return "ready";
@@ -308,7 +313,15 @@ function dueKey(task: PlannerTask): string {
   return `${task.due?.date ?? "9999-99-99"}T${task.due?.time ?? "99:99"}`;
 }
 
-function plannerTaskComparator(sort: PlannerTaskSort): (left: PlannerTask, right: PlannerTask) => number {
+export function plannerTaskComparator(
+  sort: PlannerTaskSort,
+  descending = false,
+): (left: PlannerTask, right: PlannerTask) => number {
+  const compare = plannerTaskAscending(sort);
+  return descending ? (left, right) => compare(right, left) : compare;
+}
+
+function plannerTaskAscending(sort: PlannerTaskSort): (left: PlannerTask, right: PlannerTask) => number {
   const byOrder = (left: PlannerTask, right: PlannerTask) =>
     left.order - right.order || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
   switch (sort) {
@@ -323,6 +336,9 @@ function plannerTaskComparator(sort: PlannerTaskSort): (left: PlannerTask, right
     case "created":
       return (left, right) =>
         left.createdAt < right.createdAt ? 1 : left.createdAt > right.createdAt ? -1 : byOrder(left, right);
+    case "modified":
+      return (left, right) =>
+        left.updatedAt < right.updatedAt ? 1 : left.updatedAt > right.updatedAt ? -1 : byOrder(left, right);
     case "priority":
       return (left, right) => right.priority - left.priority || byOrder(left, right);
     case "title":
@@ -393,7 +409,7 @@ export function plannerTaskGroups(
     }
   }
   const progress = options.groupBy === "date" ? plannerDayProgress(index.byId.values()) : null;
-  const compare = plannerTaskComparator(options.sort);
+  const compare = plannerTaskComparator(options.sort, options.sortDesc === true);
   return [...buckets.entries()]
     .sort(([left], [right]) => compareKeys(left, right, bots))
     .map(([key, list]) => {

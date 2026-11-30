@@ -7,6 +7,7 @@ import {
   isPlannerTask,
   isPlannerView,
   PLANNER_AUTONOMY_LEVELS,
+  PLANNER_DRAFT_GROUPS,
   PLANNER_DRAFT_KINDS,
   PLANNER_DRAFT_STATES,
   PLANNER_DUE_PERIODS,
@@ -16,6 +17,7 @@ import {
   PLANNER_PRIORITIES,
   PLANNER_SOURCES,
   PLANNER_TASK_STATUSES,
+  PLANNER_VIEW_DUE_PRESETS,
   PLANNER_VIEW_LAYOUTS,
   PLANNER_VIEW_SCOPES,
   type PlannerActor,
@@ -213,6 +215,7 @@ const viewQuerySchema = z.strictObject({
   status: z.array(z.enum(PLANNER_TASK_STATUSES)).max(6).optional(),
   due: z
     .strictObject({
+      preset: z.enum(PLANNER_VIEW_DUE_PRESETS).optional(),
       overdue: z.boolean().optional(),
       none: z.boolean().optional(),
       fromDays: z.number().int().min(-3_660).max(3_660).optional(),
@@ -229,6 +232,20 @@ const viewQuerySchema = z.strictObject({
   draftStates: z.array(z.enum(PLANNER_DRAFT_STATES)).max(6).optional(),
   text: z.string().max(500).optional(),
   includeDone: z.boolean().optional(),
+  // Fork (docs/fork/FEATURES.md, WP-VIEWS).
+  sources: z.array(z.enum(PLANNER_SOURCES)).max(PLANNER_SOURCES.length).optional(),
+  recurring: z.boolean().optional(),
+  folders: z.array(plannerId).max(50).optional(),
+  drafts: z.array(z.enum(PLANNER_DRAFT_GROUPS)).max(PLANNER_DRAFT_GROUPS.length).optional(),
+  hideCompleted: z.boolean().optional(),
+});
+const viewCalendarSchema = z.strictObject({
+  view: z.enum(["day", "days", "week", "month"]),
+  daysCount: z.number().int().min(2).max(5).optional(),
+  hidden: z
+    .array(z.enum(["event", "task", "run", "record"]))
+    .max(4)
+    .optional(),
 });
 const viewFields = {
   name: title,
@@ -240,6 +257,12 @@ const viewFields = {
   sort: z.string().max(64).optional(),
   fields: z.array(z.string().min(1).max(64)).max(50).optional(),
   order: z.number().finite(),
+  icon: z.string().min(1).max(64).optional(),
+  sortDesc: z.boolean().optional(),
+  calendar: viewCalendarSchema.optional(),
+  collection: z
+    .strictObject({ table: z.string().min(1).max(256), viewsJson: z.string().min(2).max(50_000) })
+    .optional(),
 };
 
 const taskRecord = z.strictObject({
@@ -376,6 +399,9 @@ function entryColumns(entry: PlannerEntry): [string, SQLInputValue][] {
       return [
         ["name", entry.item.name],
         ["sort_order", entry.item.order],
+        // Fork (WP-VIEWS, planner schema 3): where the view shows, for the tab and sidebar lists.
+        ["scope", entry.item.scope],
+        ["page", entry.item.page ?? null],
       ];
   }
 }

@@ -21,6 +21,7 @@
     "./collections": "./src/collections.ts",
     "./collection-values": "./src/collection-values.ts",
     "./planner-note-markdown": "./src/planner-note-markdown.ts",
+    "./planner-views": "./src/planner-views.ts",
     "./notification-relay": "./src/notification-relay.ts",
     "./agent-mention-rank": "./src/agent-mention-rank.ts",
     "./agent-providers": "./src/agent-providers.ts",

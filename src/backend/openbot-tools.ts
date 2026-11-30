@@ -91,6 +91,7 @@ import { PLANNER_SYNC_TOOL_DEFINITIONS } from "./planner/planner-sync-tools";
 import { PLANNER_TODAY_TOOL_DEFINITIONS } from "./planner/planner-today-tools";
 import { PLANNER_TOOL_DEFINITIONS } from "./planner/planner-tools";
 import { PLANNER_UNDO_TOOL_DEFINITIONS } from "./planner/planner-undo-tools";
+import { PLANNER_VIEWS_TOOL_DEFINITIONS } from "./planner/planner-views-tools";
 import { ROUTINE_FLOW_TOOL_DEFINITIONS } from "./routine-flows/routine-flow-tools";
 import {
   ROUTINE_INSTRUCTION_RULE,
@@ -585,6 +586,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   ...PLANNER_UNDO_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, WP-UNDO)
   ...COLLECTION_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, "Collections")
   ...PLANNER_NOTES_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md #155)
+  ...PLANNER_VIEWS_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, WP-VIEWS)
   {
     name: "list_channels",
     description:
