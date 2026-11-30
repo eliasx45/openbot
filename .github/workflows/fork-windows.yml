@@ -4,6 +4,9 @@ name: Fork Windows build
 # real launcher (scripts/fork/windows/launcher.ps1: install from the build, shortcut app id, package
 # launch check), then publishes it to the rolling `fork-windows` release that the launcher on a
 # partner's PC downloads. Unsigned, like upstream's unsigned dry run. Fork-only.
+# Never older: it publishes only a commit equal to or descending from the one already published
+# (an out-of-order or re-run build, or a manual run of an old commit, is built but not published),
+# and the zip carries its commit (fork-commit.txt) for the launcher's own check.
 
 on:
   push:
@@ -38,6 +41,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test the launcher's never-older rule
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fork/windows/launcher.test.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Set up Bun
         uses: ./.github/actions/setup-bun
 
@@ -55,6 +64,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force fork-release | Out-Null
+          Set-Content -LiteralPath dist/win-unpacked/fork-commit.txt -Value $env:GITHUB_SHA -NoNewline
           7z a -tzip -mx=5 fork-release/OpenBot-fork-win-x64.zip ./dist/win-unpacked/*
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item scripts/fork/windows/launcher.ps1 fork-release/
@@ -95,8 +105,38 @@ jobs:
           bun run verify:package:win "$env:LOCALAPPDATA\OpenBotFork\app"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Never older: compare the published commit.txt with this run's commit (GitHub compare API).
+      # To publish an older build on purpose, delete the commit.txt asset first.
+      - name: Check the published build is not newer
+        id: order
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sha = $env:GITHUB_SHA
+          $status = "first"
+          $published = ""
+          $assets = @(gh release view fork-windows --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name' 2>$null)
+          if ($LASTEXITCODE -eq 0 -and ($assets -contains "commit.txt")) {
+            $published = (gh release download fork-windows --repo $env:GITHUB_REPOSITORY --pattern commit.txt --output - | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or $published -notmatch '^[0-9a-f]{40}$') { throw "cannot read the published commit.txt ('$published')" }
+            if ($published -eq $sha) { $status = "identical" } else {
+              $status = gh api "repos/${env:GITHUB_REPOSITORY}/compare/${published}...${sha}?per_page=1&page=2" --jq .status
+              if ($LASTEXITCODE -ne 0) { throw "GitHub compare ${published}...${sha} failed" }
+            }
+          }
+          Write-Host "published ${published}, this run ${sha}: ${status}"
+          if (@("first", "identical", "ahead") -contains $status) {
+            "publish=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "::warning::Not published: ${sha} is ${status} from the published ${published}."
+            "publish=false" >> $env:GITHUB_OUTPUT
+          }
+          exit 0
+
       # commit.txt last: a launcher sees the new commit only once its zip is up.
       - name: Publish to the fork-windows release
+        if: steps.order.outputs.publish == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -110,11 +150,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           gh release upload fork-windows fork-release/commit.txt --clobber --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit fork-windows --repo $env:GITHUB_REPOSITORY --notes "Built from main ${env:GITHUB_SHA} (commit.txt; the zip's fork-commit.txt). Install: irm https://raw.githubusercontent.com/eliasx45/openbot/main/scripts/fork/windows/install.ps1 | iex"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # What the partner runs, against the release just published: install.ps1 from this checkout
       # (it fetches launcher.ps1 and the zip over HTTPS, with the progress window), then OpenBot
       # opens; the step checks it runs from the installed copy and quits it.
       - name: End-to-end install from the published release
+        if: steps.order.outputs.publish == 'true'
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"

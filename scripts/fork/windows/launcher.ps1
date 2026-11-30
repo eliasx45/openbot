@@ -10,13 +10,21 @@
 #   -NoLaunch    update only, do not open OpenBot (CI)
 #   -Quiet       no window (CI)
 #   -Source <p>  a folder or URL holding commit.txt, OpenBot-fork-win-x64.zip and launcher.ps1
+#   -DryRun      print installed / release commit and whether it would update; change nothing
+#   -Api <url>   the GitHub repo API that orders commits (tests point it elsewhere)
+#
+# Never older: a build is installed only when its commit is a descendant of the installed one
+# (GitHub compare API), and the zip must carry that same commit (fork-commit.txt). Anything else
+# (older, diverged, unknown, no answer) keeps the installed copy.
 #
 # Windows PowerShell 5.1 compatible (no ?:, no ??): it is what every Windows 10/11 has.
 param(
     [switch]$Install,
     [switch]$NoLaunch,
     [switch]$Quiet,
-    [string]$Source = "https://github.com/eliasx45/openbot/releases/download/fork-windows"
+    [switch]$DryRun,
+    [string]$Source = "https://github.com/eliasx45/openbot/releases/download/fork-windows",
+    [string]$Api = "https://api.github.com/repos/eliasx45/openbot"
 )
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -33,6 +41,7 @@ $Aumid = "app.openbot.desktop"
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
 
 function Write-Log([string]$Text) {
+    if ($DryRun) { Write-Host $Text; return }
     Add-Content -LiteralPath $Log -Value ("{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $Text)
 }
 
@@ -46,6 +55,40 @@ function Get-SourceText([string]$Name) {
     $short = New-Object System.Net.Http.HttpClient
     $short.Timeout = [TimeSpan]::FromSeconds(15)
     try { return $short.GetStringAsync("$Source/$Name").GetAwaiter().GetResult() } finally { $short.Dispose() }
+}
+
+# --- never older -----------------------------------------------------------------------------
+# GitHub's answer to "where is $To from $From": ahead (descendant), identical, behind, diverged.
+function Get-CommitOrder([string]$From, [string]$To) {
+    $client = New-Object System.Net.Http.HttpClient
+    $client.Timeout = [TimeSpan]::FromSeconds(15)
+    $client.DefaultRequestHeaders.UserAgent.ParseAdd("openbot-fork-launcher")
+    $client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json")
+    try {
+        # Page 2 of 1 commit: the answer without the file list (megabytes for a large diff).
+        $json = $client.GetStringAsync("${Api}/compare/${From}...${To}?per_page=1&page=2").GetAwaiter().GetResult()
+        return [string](ConvertFrom-Json $json).status
+    } catch {
+        return "no answer ($($_.Exception.Message))"
+    } finally { $client.Dispose() }
+}
+
+# Ok only for a release commit that descends from the installed one (or nothing installed), so a
+# stale asset, an out-of-order or re-run build or a manual run of an old commit never goes back.
+function Test-UpdateAllowed([string]$Installed, [string]$Latest) {
+    if ($Latest -notmatch '^[0-9a-f]{40}$') { return @{ Ok = $false; Why = "the release names no commit" } }
+    if (-not $Installed) { return @{ Ok = $true; Why = "nothing installed" } }
+    if ($Latest -eq $Installed) { return @{ Ok = $false; Why = "already installed" } }
+    $order = Get-CommitOrder $Installed $Latest
+    if ($order -eq "ahead") { return @{ Ok = $true; Why = "newer than the installed build" } }
+    return @{ Ok = $false; Why = "$Latest is not newer than the installed $Installed (GitHub: $order)" }
+}
+
+# The commit the build in $Folder was made from (the workflow writes fork-commit.txt into the zip).
+function Get-BuildCommit([string]$Folder) {
+    $file = Join-Path $Folder "fork-commit.txt"
+    if (-not (Test-Path -LiteralPath $file)) { return "" }
+    return (Get-Content -Raw -LiteralPath $file).Trim()
 }
 
 function Test-Running {
@@ -210,8 +253,11 @@ function Backup-ExistingData {
 }
 
 # --- main ------------------------------------------------------------------------------------
+# Dot-sourced (scripts/fork/windows/launcher.test.ps1): the functions only.
+if ($MyInvocation.InvocationName -eq '.') { return }
 try {
-    if (Test-Running) {
+    $running = Test-Running
+    if ($running -and -not $DryRun) {
         Write-Log "OpenBot is already running: bring it forward"
         Open-OpenBot
         exit 0
@@ -220,8 +266,18 @@ try {
     if ((Test-Path -LiteralPath $Stamp) -and (Test-Path -LiteralPath $Exe)) { $installed = (Get-Content -Raw -LiteralPath $Stamp).Trim() }
     $latest = ""
     try { $latest = (Get-SourceText "commit.txt").Trim() } catch { Write-Log "no update check: $($_.Exception.Message)" }
-
+    $update = $false
     if ($latest -and $latest -ne $installed) {
+        $decision = Test-UpdateAllowed $installed $latest
+        $update = $decision.Ok
+        if (-not $update) { Write-Log "no update: $($decision.Why)" }
+    }
+    if ($DryRun) {
+        Write-Host ("installed {0}; release {1}; running {2}; would update: {3}" -f $installed, $latest, $running, $update)
+        exit 0
+    }
+
+    if ($update) {
         Write-Log "updating $installed -> $latest"
         Show-Progress "Updating OpenBot from Elias's main..."
         $zip = Join-Path $Root "download.zip"
@@ -235,6 +291,8 @@ try {
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $new)
             if (-not (Test-Path -LiteralPath (Join-Path $new "OpenBot.exe"))) { throw "The download has no OpenBot.exe." }
+            $built = Get-BuildCommit $new
+            if ($built -ne $latest) { throw "The download is build '$built', not $latest (the release changed meanwhile): click again." }
             if (Test-Running) { throw "OpenBot was opened during the update: quit it and click again." }
             if (Test-Path -LiteralPath $App) { Rename-Item -LiteralPath $App -NewName "app-old" }
             Rename-Item -LiteralPath $new -NewName "app"
