@@ -293,8 +293,17 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
     </Bubble>
   );
   const beside = () => props.actionsBeside === true && !member();
+  // Fork (hyper-smooth optimistic swap): while a user message is pending, MessageActions is not
+  // mounted yet; reserve its settled width so .message-shell (flex-wrap) does not wrap onto a new
+  // line and jump the row's height when the server ack mounts MessageActions.
+  const pendingBesideWidth = () =>
+    own() && beside() && props.message.id.startsWith("pending:")
+      ? props.actionTime !== false
+        ? "154px"
+        : "80px"
+      : undefined;
   const actionRow = (): JSX.Element => (
-    <div class="message-action-row">
+    <div class="message-action-row" style={pendingBesideWidth() ? { "min-width": pendingBesideWidth() } : undefined}>
       {props.actions}
       <Show when={props.actionTime !== false && (!props.showAuthor || own())}>
         <time class="message-time" datetime={props.message.createdAt}>

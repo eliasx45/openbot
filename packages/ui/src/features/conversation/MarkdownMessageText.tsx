@@ -227,15 +227,47 @@ function lexBlockTokens(body: string, cache: boolean): TokensList {
 interface StreamedTokens {
   body: string;
   tokens: TokensList;
+  length: number;
+}
+
+function isClosedFencedCode(raw: string): boolean {
+  const opening = /^( {0,3})(`{3,}|~{3,})/u.exec(raw);
+  if (!opening?.[2]) return false;
+  const fence = opening[2];
+  const closing = new RegExp(`\\n {0,3}${fence[0]}{${fence.length},}[ \\t]*\\n*$`, "u");
+  return closing.test(raw);
+}
+
+function isClosedMarkdownBlock(token: Token | undefined): boolean {
+  if (!token) return false;
+  switch (token.type) {
+    case "space":
+    case "hr":
+    case "blockMath":
+      return true;
+    case "heading":
+      return token.raw.includes("\n");
+    case "code":
+      return isClosedFencedCode(token.raw);
+    default:
+      return false;
+  }
+}
+
+function tokensRawLength(tokens: readonly Token[]): number {
+  let length = 0;
+  for (const token of tokens) length += token.raw.length;
+  return length;
 }
 
 function lexStreamingTokens(body: string, previous: StreamedTokens | undefined): TokensList {
   if (!previous || !body.startsWith(previous.body) || Object.keys(previous.tokens.links).length > 0) {
     return markdown.lexer(body);
   }
+  if (previous.length !== previous.body.length) return markdown.lexer(body);
   let kept = previous.tokens.length - 1;
   while (kept > 0 && previous.tokens[kept]?.type === "space") kept -= 1;
-  while (kept > 0 && previous.tokens[kept]?.type !== "space") kept -= 1;
+  while (kept > 0 && !isClosedMarkdownBlock(previous.tokens[kept - 1])) kept -= 1;
   const openMath = previous.tokens.findIndex(
     (token, index) =>
       index < kept &&
@@ -244,10 +276,13 @@ function lexStreamingTokens(body: string, previous: StreamedTokens | undefined):
       chatMathBlockStart(token.raw) !== undefined,
   );
   if (openMath !== -1) kept = openMath;
+  if (kept <= 0) return markdown.lexer(body);
   const settled = previous.tokens.slice(0, kept);
-  const settledLength = settled.reduce((length, token) => length + token.raw.length, 0);
-  const previousLength = previous.tokens.reduce((length, token) => length + token.raw.length, 0);
-  if (settled.length === 0 || previousLength !== previous.body.length) return markdown.lexer(body);
+  let tailLength = 0;
+  for (let index = kept; index < previous.tokens.length; index += 1) {
+    tailLength += previous.tokens[index]?.raw.length ?? 0;
+  }
+  const settledLength = previous.length - tailLength;
   const tail = markdown.lexer(body.slice(settledLength));
   if (Object.keys(tail.links).length > 0) return markdown.lexer(body);
   return Object.assign([...settled, ...tail], { links: tail.links });
@@ -270,7 +305,7 @@ export function MarkdownMessageText(props: MarkdownMessageTextProps) {
       return lexBlockTokens(body, true);
     }
     const tokens = lexStreamingTokens(body, streamed);
-    streamed = { body, tokens };
+    streamed = { body, tokens, length: tokensRawLength(tokens) };
     return tokens;
   });
   const shownTokens = createMemo((): TokensList => {
@@ -1538,6 +1573,7 @@ function workspaceFileTarget(value: string): string | null {
 }
 
 function messageFileDirectory(body: string): FileDirectoryContext | null {
+  if (!body.includes("`")) return null;
   const contexts = new Map<string, FileDirectoryContext>();
   for (const match of body.matchAll(/`([^`\r\n]+[/\\])`/gu)) {
     const path = match[1]?.trim();

@@ -56,7 +56,6 @@ import {
   ReplyIcon,
   StopIcon,
 } from "./ConversationIcons";
-import { createSmoothHeightResize } from "./createSmoothHeightResize";
 import { DataTable, type MessageContentBlock, messageContentBlocks, reuseUnchangedBlocks } from "./DataTable";
 import type { FileChipPeek } from "./FilePagePeek";
 import { messageFileReferences, visibleFileName } from "./FileReference";
@@ -106,8 +105,6 @@ function sharedContentBlocks(body: string, streaming: boolean): MessageContentBl
   return blocks;
 }
 
-const STREAMING_HEIGHT_SNAP_BELOW = 64;
-const STREAMING_HEIGHT_SNAP_ABOVE = 600;
 const REVEAL_FRAME_SLACK_MS = 4;
 
 function contentBlockRaw(block: MessageContentBlock): string | undefined {
@@ -156,7 +153,7 @@ function cssDurationMs(style: CSSStyleDeclaration, property: string, fallback: n
 function streamingTimings() {
   const style = getComputedStyle(document.documentElement);
   return {
-    stepMs: Math.max(16, cssDurationMs(style, "--stream-gap", 40)),
+    stepMs: Math.max(8, cssDurationMs(style, "--stream-gap", 40)),
     fadeMs: cssDurationMs(style, "--stream-fade", 300),
     catchUpMs: cssDurationMs(style, "--stream-catch-up", 400),
   };
@@ -174,9 +171,8 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
   const [buffer, setBuffer] = createSignal({ id: shownId, text: shownBody });
   const [trail, setTrail] = createSignal<StreamingRevealChunk[]>([]);
   const [animateTail, setAnimateTail] = createSignal(false);
-  const [smoothHeight, setSmoothHeight] = createSignal(targetStreaming || animateInitialText);
   let smoothingActive = targetStreaming || animateInitialText;
-  let smoothingSettled = !smoothingActive;
+  let revealSettled = !smoothingActive;
   let timings: ReturnType<typeof streamingTimings> | undefined;
   const timing = () => {
     timings ??= streamingTimings();
@@ -185,7 +181,8 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
   let revealBudget = 0;
   let revealFrame: number | undefined;
   let lastRevealAt: number | undefined;
-  let smoothHeightTimer: number | undefined;
+  let lastChunkAt = 0;
+  let settleTimer: number | undefined;
   let waitingForVisible = false;
 
   const showBody = (next: string) => {
@@ -213,30 +210,28 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
     showBody(targetBody);
     if (!targetStreaming) {
       smoothingActive = false;
-      settleHeightSmoothing();
+      settleReveal();
     }
   };
-  const keepHeightSmoothingActive = () => {
-    if (smoothHeightTimer !== undefined) window.clearTimeout(smoothHeightTimer);
-    smoothHeightTimer = undefined;
-    smoothingSettled = false;
-    setSmoothHeight(true);
+  const keepRevealActive = () => {
+    if (settleTimer !== undefined) window.clearTimeout(settleTimer);
+    settleTimer = undefined;
+    revealSettled = false;
   };
-  const settleHeightSmoothing = () => {
-    if (smoothingSettled) return;
-    if (smoothHeightTimer !== undefined) window.clearTimeout(smoothHeightTimer);
-    smoothHeightTimer = window.setTimeout(
+  const settleReveal = () => {
+    if (revealSettled) return;
+    if (settleTimer !== undefined) window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(
       () => {
-        smoothHeightTimer = undefined;
-        smoothingSettled = true;
-        setSmoothHeight(false);
+        settleTimer = undefined;
+        revealSettled = true;
         setAnimateTail(false);
         setTrail([]);
       },
       Math.max(timing().stepMs * 2, timing().fadeMs),
     );
   };
-  const revealStep = (elapsedMs: number) => {
+  const revealStep = (elapsedMs: number, now: number) => {
     const { stepMs, fadeMs, catchUpMs } = timing();
     const step = nextStreamingReveal({
       shownLength: shownBody.length,
@@ -248,12 +243,13 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
     });
     revealBudget = step.budget;
     if (step.length <= shownBody.length) return false;
-    const now = performance.now();
+    const revealedAt = Math.max(now, lastChunkAt + 0.001);
+    lastChunkAt = revealedAt;
     setTrail((steps) => [
-      ...steps.filter((chunk) => now - chunk.revealedAt < fadeMs),
-      { length: step.length - shownBody.length, revealedAt: now },
+      ...steps.filter((chunk) => revealedAt - chunk.revealedAt < fadeMs),
+      { length: step.length - shownBody.length, revealedAt },
     ]);
-    smoothingSettled = false;
+    revealSettled = false;
     setAnimateTail(true);
     showBody(targetBody.slice(0, step.length));
     return true;
@@ -266,21 +262,22 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
       return;
     }
     const scheduledAt = performance.now();
-    if (lastRevealAt === undefined || scheduledAt - lastRevealAt > timing().stepMs * 2) lastRevealAt = scheduledAt;
+    if (lastRevealAt !== undefined && scheduledAt - lastRevealAt > timing().stepMs * 2) lastRevealAt = undefined;
     const frame = (now: number) => {
       revealFrame = undefined;
-      const elapsed = now - (lastRevealAt ?? scheduledAt);
-      if (elapsed < timing().stepMs - REVEAL_FRAME_SLACK_MS) {
+      const stepMs = timing().stepMs;
+      const elapsed = lastRevealAt === undefined ? stepMs : now - lastRevealAt;
+      if (elapsed < stepMs - REVEAL_FRAME_SLACK_MS) {
         revealFrame = window.requestAnimationFrame(frame);
         return;
       }
       lastRevealAt = now;
-      const advanced = revealStep(elapsed);
+      const advanced = revealStep(elapsed, now);
       if (shownBody !== targetBody) {
         if (advanced || revealBudget < 0) scheduleReveal();
       } else if (!targetStreaming) {
         smoothingActive = false;
-        settleHeightSmoothing();
+        settleReveal();
       }
     };
     revealFrame = window.requestAnimationFrame(frame);
@@ -288,18 +285,26 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
 
   createEffect(
     () => ({
+      author: message().author,
       id: message().id,
       body: message().body,
       streaming: message().author === "agent" && message().streaming === true,
     }),
-    ({ id, body: nextBody, streaming }) => {
+    ({ author, id, body: nextBody, streaming }) => {
+      if (author !== "agent") {
+        shownId = id;
+        targetBody = nextBody;
+        targetStreaming = false;
+        shownBody = nextBody;
+        return;
+      }
       const replaced = id !== shownId;
       shownId = id;
       targetBody = nextBody;
       targetStreaming = streaming;
       if (streaming) {
         smoothingActive = true;
-        keepHeightSmoothingActive();
+        keepRevealActive();
       }
       if (replaced || prefersReducedMotion() || !nextBody.startsWith(shownBody) || (!streaming && !smoothingActive)) {
         clearRevealTimer();
@@ -308,20 +313,20 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
         setTrail([]);
         showBody(nextBody);
         smoothingActive = false;
-        settleHeightSmoothing();
+        settleReveal();
         return;
       }
       if (shownBody !== nextBody) {
         scheduleReveal();
       } else if (!streaming) {
         smoothingActive = false;
-        settleHeightSmoothing();
+        settleReveal();
       }
     },
   );
   onCleanup(() => {
     clearRevealTimer();
-    if (smoothHeightTimer !== undefined) window.clearTimeout(smoothHeightTimer);
+    if (settleTimer !== undefined) window.clearTimeout(settleTimer);
   });
   const body = createMemo(() => {
     const current = message();
@@ -329,7 +334,7 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
     return shown.id === current.id && current.body.startsWith(shown.text) ? shown.text : current.body;
   });
   const revealing = createMemo(() => message().streaming === true || body() !== message().body);
-  return { animateTail, body, smoothHeight, revealing, trail };
+  return { animateTail, body, revealing, trail };
 }
 
 function textBlockTailOffsets(body: string, blocks: readonly MessageContentBlock[], reach: number) {
@@ -646,13 +651,10 @@ export function MessageBody(props: {
   let messageContentResize: HTMLDivElement | undefined;
   let mediaBefore: HTMLDivElement | undefined;
   let messageContent: HTMLDivElement | undefined;
-  createSmoothHeightResize({
-    container: () => messageContentResize,
-    content: () => messageContent,
-    enabled: () => props.message.author === "agent" && streamingBody.smoothHeight(),
-    snapBelow: STREAMING_HEIGHT_SNAP_BELOW,
-    snapAbove: STREAMING_HEIGHT_SNAP_ABOVE,
-  });
+  // Fork (hyper-smooth streaming): never animate layout `height` on a streaming message row.
+  // Animating height via WAAPI triggers layout + ResizeObserver every frame, fighting virtualizer
+  // measurement and bottom-follow; streaming text grows monotonically at natural height with
+  // compositor-only opacity reveal on the active tail (.t-stream-w).
   const namedImageFile = (image: AttachmentSummary) => namedImageFiles().find((file) => fileImageId(file) === image.id);
   const downloadImage = (image: AttachmentSummary) => {
     const file = namedImageFile(image);
