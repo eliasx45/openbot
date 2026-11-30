@@ -43,6 +43,7 @@ import { createTurnStreamHold, heldWhileWritten } from "../turn-stream-hold";
 import { conversationOwnerId } from "./composer-store";
 
 const PROMPT_SEND_HOLD_MS = 2000;
+const THINKING_ROW_SETTLE_MS = 350;
 const NO_ROWS: readonly AgentMessage[] = [];
 const chatRowSizeCache = createChatRowSizeCache();
 
@@ -92,6 +93,59 @@ export function createScrollStore(deps: ScrollStoreDeps) {
   let talliedConversationIdentity: string | undefined;
 
   const [openRoutineRuns, setOpenRoutineRuns] = createSignal<RoutineRunOpenState>(new Map());
+  const [settlingThinkingTurns, setSettlingThinkingTurns] = createSignal<ReadonlySet<string>>(new Set());
+  const settlingThinkingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let previousActiveTurns = new Set<string>(
+    untrack(() =>
+      [deps.props.activeTurnId, ...(deps.props.channel?.workingTurns() ?? [])].filter((id): id is string =>
+        Boolean(id),
+      ),
+    ),
+  );
+  createEffect(
+    () => {
+      const current = new Set<string>();
+      if (deps.props.activeTurnId) current.add(deps.props.activeTurnId);
+      for (const id of deps.props.channel?.workingTurns() ?? []) current.add(id);
+      return current;
+    },
+    (current) => {
+      for (const id of current) {
+        const existing = settlingThinkingTimers.get(id);
+        if (existing !== undefined) {
+          clearTimeout(existing);
+          settlingThinkingTimers.delete(id);
+          setSettlingThinkingTurns((turns) => {
+            if (!turns.has(id)) return turns;
+            const next = new Set(turns);
+            next.delete(id);
+            return next;
+          });
+        }
+      }
+      for (const ended of previousActiveTurns) {
+        if (current.has(ended)) continue;
+        const existing = settlingThinkingTimers.get(ended);
+        if (existing !== undefined) clearTimeout(existing);
+        setSettlingThinkingTurns((turns) => (turns.has(ended) ? turns : new Set(turns).add(ended)));
+        const timer = setTimeout(() => {
+          settlingThinkingTimers.delete(ended);
+          setSettlingThinkingTurns((turns) => {
+            if (!turns.has(ended)) return turns;
+            const next = new Set(turns);
+            next.delete(ended);
+            return next;
+          });
+        }, THINKING_ROW_SETTLE_MS);
+        settlingThinkingTimers.set(ended, timer);
+      }
+      previousActiveTurns = current;
+    },
+  );
+  onCleanup(() => {
+    for (const timer of settlingThinkingTimers.values()) clearTimeout(timer);
+    settlingThinkingTimers.clear();
+  });
   const answeredTurns = createMemo(
     () => new Set(deps.props.messages.flatMap((message) => (isTurnAnswer(message) ? [message.turnId] : []))),
     { equals: sameSet },
@@ -105,6 +159,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
         ),
         deps.props.activeTurnId ?? undefined,
         ...(deps.props.channel?.workingTurns() ?? []),
+        ...settlingThinkingTurns(),
       ]),
     { equals: sameSet },
   );

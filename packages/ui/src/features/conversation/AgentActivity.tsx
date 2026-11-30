@@ -120,27 +120,13 @@ export function AgentActivityIndicator(props: {
         live={props.phase !== "exiting"}
       >
         <AgentAvatar agent={props.agent} mood={mood()} activity={avatarActivity()} class="agent-activity-avatar" />
-        <Show
-          when={plain()}
-          fallback={
-            <Show when={shownLabel()}>
-              {(text) => (
-                <span class="agent-activity-label">
-                  {text()}
-                  <ActivityShine text={text()} />
-                </span>
-              )}
-            </Show>
-          }
-        >
-          <Show when={shownLabel()} keyed>
-            {(text) => (
-              <span class="agent-activity-label">
-                {text}
-                <ActivityShine text={text} />
-              </span>
-            )}
-          </Show>
+        <Show when={shownLabel()}>
+          {(text) => (
+            <span class="agent-activity-label">
+              {text()}
+              <ActivityShine text={text()} />
+            </span>
+          )}
         </Show>
         <Show when={elapsed()}>{(time) => <span class="agent-activity-elapsed">{time()}</span>}</Show>
       </AgentActivityBody>
@@ -185,10 +171,10 @@ export function AgentActivityBody(props: {
           </Button>
         </Show>
       </section>
-      <Presence when={stepsOpen()}>
+      <Presence when={stepsOpen() ? props.steps : undefined}>
         {(presence) => (
           <div ref={presence.ref} class="agent-activity-steps" inert={!stepsOpen()}>
-            <AgentStepList id={stepsId} steps={props.steps ?? []} live={props.live} />
+            <AgentStepList id={stepsId} steps={presence.value() ?? []} live={props.live} />
           </div>
         )}
       </Presence>

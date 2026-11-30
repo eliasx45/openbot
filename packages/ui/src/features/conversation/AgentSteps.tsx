@@ -1,6 +1,5 @@
 import type { ConversationMemoryChange } from "@openbot/contracts/ipc";
 import { countConversationMemoryChanges } from "@openbot/contracts/ipc";
-import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 import { Badge } from "../../badge";
 import { Button } from "../../button";
@@ -35,20 +34,39 @@ export function AgentStepList(props: {
 }) {
   const { t } = useText();
   const [contentHeight, setContentHeight] = createSignal(0);
+  const [measured, setMeasured] = createSignal(false);
+  let viewport: HTMLElement | undefined;
   let content: HTMLOListElement | undefined;
   onSettled(() => {
     const element = content;
     if (!element) return;
-    const observer = new ResizeObserver(() => setContentHeight(element.offsetHeight));
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries.at(-1);
+      const height = entry?.borderBoxSize?.[0]?.blockSize ?? element.offsetHeight;
+      setContentHeight(Math.round(height));
+      setMeasured(true);
+    });
     observer.observe(element);
     return () => observer.disconnect();
   });
   createEffect(
     () => props.focus,
     (focus) => {
-      if (!focus) return;
-      const step = content?.querySelector(`[data-step-id="${CSS.escape(focus.id)}"]`);
-      step?.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      if (!focus || !viewport || !content) return;
+      const step = content.querySelector<HTMLElement>(`[data-step-id="${CSS.escape(focus.id)}"]`);
+      if (!step) return;
+      const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      if (maxScroll <= 0) return;
+      const viewportRect = viewport.getBoundingClientRect();
+      const stepRect = step.getBoundingClientRect();
+      const stepTop = viewportRect.height > 0 ? stepRect.top - viewportRect.top + viewport.scrollTop : step.offsetTop;
+      const stepHeight = stepRect.height > 0 ? stepRect.height : step.offsetHeight;
+      const top = Math.min(maxScroll, Math.max(0, stepTop - (viewport.clientHeight - stepHeight) / 2));
+      if (typeof viewport.scrollTo === "function") {
+        viewport.scrollTo({ top, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      } else {
+        viewport.scrollTop = top;
+      }
     },
   );
   const capped = () => contentHeight() > STEPS_MAX_HEIGHT;
@@ -56,6 +74,7 @@ export function AgentStepList(props: {
   const offset = () => (props.live && capped() ? STEPS_MAX_HEIGHT - contentHeight() : 0);
   return (
     <section
+      ref={viewport}
       id={props.id}
       class="agent-steps-viewport"
       aria-label={t("chat.steps.list")}
@@ -63,7 +82,13 @@ export function AgentStepList(props: {
       data-scrolls={scrolls() ? "" : undefined}
       tabindex={scrolls() ? 0 : undefined}
     >
-      <ol ref={content} class="agent-steps-list" style={{ transform: `translateY(${offset()}px)` }}>
+      <ol
+        ref={content}
+        class="agent-steps-list"
+        data-live={props.live ? "" : undefined}
+        data-measured={measured() ? "" : undefined}
+        style={{ transform: `translateY(${offset()}px)` }}
+      >
         <For each={props.steps} keyed={(step) => step.id}>
           {(step, index) => (
             <li
@@ -83,50 +108,57 @@ export function AgentStepList(props: {
 }
 
 function StepBody(props: { step: AgentStep; newest: boolean }) {
-  const text = useText();
-  const failure = () => (props.step.kind === "progress" && props.step.error ? props.step : undefined);
+  const memoryChange = () => (props.step.kind === "memory" ? props.step.change : undefined);
   return (
-    <Show when={failure()} fallback={stepBody(props.step, props.newest, text)}>
-      {(step) => <FailedStep text={text.sourceText(step().text)} error={step().error} newest={props.newest} />}
+    <Show when={memoryChange()} fallback={<TextStepBody step={props.step} newest={props.newest} />}>
+      {(change) => <MemoryStepBody change={change()} />}
     </Show>
   );
 }
 
-function stepBody(step: AgentStep, newest: boolean, text: TextValue): JSX.Element {
-  if (step.kind === "memory") {
-    const change = step.change;
-    return (
-      <span class="agent-step-memory" data-action={change.action}>
-        <span class="agent-step-memory-action">{text.t(MEMORY_ACTION_LABEL[change.action])}</span>
-        <Show when={change.previousText}>
-          {(previous) => (
-            <s class="agent-step-memory-previous" dir="auto">
-              {previous()}
-            </s>
-          )}
-        </Show>
-        {change.action === "forgotten" ? <s dir="auto">{change.text}</s> : <span dir="auto">{change.text}</span>}
-      </span>
-    );
-  }
-  if (step.kind === "thinking") {
-    return (
-      <span class={["agent-step-text", { "agent-activity-label": newest }]} dir="auto">
-        {step.text}
-        {newest && <ActivityShine text={step.text} />}
-      </span>
-    );
-  }
-  const label = text.sourceText(step.text);
+function MemoryStepBody(props: { change: ConversationMemoryChange }) {
+  const text = useText();
   return (
-    <span class={["agent-step-text", { "agent-activity-label": newest }]}>
-      {label}
-      {newest && <ActivityShine text={label} />}
+    <span class="agent-step-memory" data-action={props.change.action}>
+      <span class="agent-step-memory-action">{text.t(MEMORY_ACTION_LABEL[props.change.action])}</span>
+      <Show when={props.change.previousText}>
+        {(previous) => (
+          <s class="agent-step-memory-previous" dir="auto">
+            {previous()}
+          </s>
+        )}
+      </Show>
+      <Show when={props.change.action === "forgotten"} fallback={<span dir="auto">{props.change.text}</span>}>
+        <s dir="auto">{props.change.text}</s>
+      </Show>
     </span>
   );
 }
 
-function FailedStep(props: { text: string; error: string | undefined; newest: boolean }) {
+function TextStepBody(props: { step: AgentStep; newest: boolean }) {
+  const text = useText();
+  const label = () => {
+    if (props.step.kind === "memory") return "";
+    return props.step.kind === "thinking" ? props.step.text : text.sourceText(props.step.text);
+  };
+  const error = () => (props.step.kind === "progress" && props.step.error ? props.step.error : undefined);
+  return (
+    <div class={error() ? "agent-step-failed" : "agent-step-body"}>
+      <span
+        class={["agent-step-text", { "agent-activity-label": props.newest }]}
+        dir={props.step.kind === "thinking" ? "auto" : undefined}
+      >
+        {label()}
+        <Show when={props.newest}>
+          <ActivityShine text={label()} />
+        </Show>
+      </span>
+      <Show when={error()}>{(message) => <StepErrorDisclosure error={message()} />}</Show>
+    </div>
+  );
+}
+
+function StepErrorDisclosure(props: { error: string }) {
   const { t } = useText();
   const outputId = createUniqueId();
   const [open, setOpen] = createSignal(false);
@@ -134,13 +166,7 @@ function FailedStep(props: { text: string; error: string | undefined; newest: bo
   const controls = () => (open() ? outputId : undefined);
   const label = () => t(open() ? "chat.steps.hideError" : "chat.steps.showError");
   return (
-    <div class="agent-step-failed">
-      <span class={["agent-step-text", { "agent-activity-label": props.newest }]}>
-        {props.text}
-        <Show when={props.newest}>
-          <ActivityShine text={props.text} />
-        </Show>
-      </span>
+    <>
       <Button
         type="button"
         variant="ghost"
@@ -159,7 +185,7 @@ function FailedStep(props: { text: string; error: string | undefined; newest: bo
           </pre>
         )}
       </Presence>
-    </div>
+    </>
   );
 }
 
@@ -304,10 +330,10 @@ export function AgentStepsDisclosure(props: {
         }}
       </Show>
       {/* Fork (perf F9): the panel's height changes once each way; it fades and slides, and plays its exit. */}
-      <Presence when={open()}>
+      <Presence when={open() ? props.steps : undefined}>
         {(presence) => (
           <div ref={presence.ref} class="agent-steps-panel" inert={!open()}>
-            <AgentStepList id={panelId} steps={props.steps} live={false} focus={focus()} />
+            <AgentStepList id={panelId} steps={presence.value() ?? []} live={false} focus={focus()} />
           </div>
         )}
       </Presence>

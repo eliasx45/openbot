@@ -212,16 +212,15 @@ export function createActivityStore(deps: ActivityStoreDeps) {
           phase: "active" as const,
           label,
         };
-        if (current?.agent?.id === agent?.id || opened || waitsForUser) {
-          setAgentActivitySpaceReserved(true);
+        setAgentActivitySpaceReserved(true);
+        const showDelay = agentActivityShowDelay();
+        if (current?.agent?.id === agent?.id || opened || waitsForUser || showDelay === 0) {
           setRenderedAgentActivity(nextActivity);
           return;
         }
-        const showDelay = agentActivityShowDelay();
         agentActivityShowTimer = window.setTimeout(() => {
           agentActivityShowTimer = undefined;
           if (untrack(activeActivityId) === activityId) {
-            setAgentActivitySpaceReserved(true);
             setRenderedAgentActivity({ ...nextActivity, detail: untrack(activeActivityDetail) });
           }
         }, showDelay);
@@ -239,10 +238,14 @@ export function createActivityStore(deps: ActivityStoreDeps) {
       const beginExit = () => {
         agentActivityExitDelayTimer = undefined;
         if (untrack(activeActivityId)) return;
+        const exitDuration = agentActivityExitDuration();
+        if (exitDuration === 0) {
+          setRenderedAgentActivity((latest) => (latest?.activityId === exitActivityId ? null : latest));
+          return;
+        }
         setRenderedAgentActivity((latest) =>
           latest?.activityId === exitActivityId ? { ...latest, phase: "exiting" } : latest,
         );
-        const exitDuration = agentActivityExitDuration();
         agentActivityExitTimer = window.setTimeout(() => {
           agentActivityExitTimer = undefined;
           setRenderedAgentActivity((latest) =>

@@ -144,6 +144,7 @@
 }
 
 .agent-steps-viewport {
+  position: relative;
   max-height: 220px;
   overflow: hidden;
   padding-inline-start: var(--openbot-space-3);
@@ -165,6 +166,9 @@
   margin: 0;
   padding: var(--openbot-space-1-5) 0;
   list-style: none;
+}
+
+.agent-steps-list[data-live][data-measured] {
   transition: transform var(--motion-in) var(--motion-ease-move);
 }
 
@@ -176,6 +180,9 @@
   font-size: var(--openbot-text-sm);
   line-height: var(--openbot-leading-sm);
   overflow-wrap: anywhere;
+}
+
+.agent-steps-list[data-live] .agent-step {
   animation: message-in var(--motion-in-fast) var(--motion-ease-enter) both;
 }
 
@@ -221,6 +228,7 @@
   color: var(--openbot-text-muted);
 }
 
+.agent-step-body,
 .agent-step-failed {
   display: grid;
   min-width: 0;
@@ -268,11 +276,13 @@
   .agent-steps-panel,
   .agent-activity-steps,
   .agent-step-error,
-  .agent-steps-list {
+  .agent-steps-list,
+  .agent-steps-list[data-live][data-measured] {
     transition: none;
   }
 
-  .agent-step {
+  .agent-step,
+  .agent-steps-list[data-live] .agent-step {
     animation: none;
   }
 }
