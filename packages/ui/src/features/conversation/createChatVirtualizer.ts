@@ -28,6 +28,13 @@ interface ChatVirtualizerOptions<TScrollElement extends Element, TItemElement ex
   onChange?: (virtualizer: Virtualizer<TScrollElement, TItemElement>) => void;
   drawsAllRows?: () => boolean;
   drawsRowsInViewGradually?: () => boolean;
+  /**
+   * Fork (docs/fork/FEATURES.md #165): where a list that replaced another one (a chat switch) opens: a row
+   * and how far into it the view begins. Undefined opens it at the latest (with `stickToLatest`).
+   */
+  openAt?: (() => { index: number; offset: number } | undefined) | undefined;
+  /** Fork (docs/fork/FEATURES.md #165): the rows of `openAt` are drawn and the view is there, in that task. */
+  openedAt?: (() => void) | undefined;
 }
 
 export interface ChatVirtualizer<TItemElement extends Element> {
@@ -81,6 +88,8 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   let lastMeasuredWidth = 0;
   let pendingBottomSnap = false;
   let pendingFollowLatest = false;
+  /** Fork (docs/fork/FEATURES.md #165): the scroll position a switched list opens at (`openAt`), set once drawn. */
+  let pendingOpenScroll: number | undefined;
   const virtualizer: Virtualizer<TScrollElement, TItemElement> = new Virtualizer<TScrollElement, TItemElement>({
     count: 0,
     getScrollElement: options.getScrollElement,
@@ -188,6 +197,16 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     const shouldFollow = pendingFollowLatest;
     pendingFollowLatest = false;
     const element = options.getScrollElement();
+    const openScroll = pendingOpenScroll;
+    pendingOpenScroll = undefined;
+    if (openScroll !== undefined && element && !options.stickToLatest?.()) {
+      // The rows of the view are drawn and the list has its height: the view opens there in this task.
+      viewKeptSinceRefresh = false;
+      if (Math.abs(element.scrollTop - openScroll) >= 0.5) element.scrollTop = openScroll;
+      virtualizer.scrollOffset = element.scrollTop;
+      untrack(() => options.openedAt?.());
+      return;
+    }
     if (shouldFollow && element && options.stickToLatest?.()) {
       viewKeptSinceRefresh = false;
       if (options.followLatest) {
@@ -243,11 +262,28 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     if (waitingRows > 0) waitingFrame = requestAnimationFrame(drawWaitingRows);
   };
 
+  /** Fork (docs/fork/FEATURES.md #165): the scroll position of `openAt`, from the known row heights. */
+  const openingScroll = (count: number): number | undefined => {
+    const at = count > 0 ? untrack(() => options.openAt?.()) : undefined;
+    if (!at || at.index < 0 || at.index >= count) return undefined;
+    virtualizer.getTotalSize();
+    const start = virtualizer.measurementsCache[at.index]?.start;
+    return start === undefined ? undefined : Math.max(0, start + at.offset);
+  };
+
   const refresh = (room = 0): void => {
     const count = untrack(options.count);
+    let drawsViewNow = false;
     if (pendingBottomSnap) {
       pendingBottomSnap = false;
-      if (count > 0 && untrack(() => options.stickToLatest?.() === true)) {
+      const openScroll = openingScroll(count);
+      if (openScroll !== undefined) {
+        // Fork (docs/fork/FEATURES.md #165): a chat that opens higher up draws the rows of that view now,
+        // at their known heights, instead of its latest rows first and the rows of its place a frame later.
+        virtualizer.scrollOffset = openScroll;
+        pendingOpenScroll = openScroll;
+        drawsViewNow = true;
+      } else if (count > 0 && untrack(() => options.stickToLatest?.() === true)) {
         const viewHeight = virtualizer.scrollRect?.height ?? INITIAL_VIEW_HEIGHT;
         virtualizer.scrollOffset = Math.max(
           0,
@@ -266,7 +302,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
           )
         : measured;
     const drawsAll = untrack(() => options.drawsAllRows?.() === true);
-    const viewWaits = untrack(() => options.drawsRowsInViewGradually?.() === true);
+    const viewWaits = !drawsViewNow && untrack(() => options.drawsRowsInViewGradually?.() === true);
     const effectiveRoom =
       room === 0 && viewWaits && wanted.length > 0 && !wanted.some((item) => stableItems.has(item.key))
         ? OPENING_INITIAL_ROWS
@@ -495,11 +531,13 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     scrollToIndex: (index, scroll) => {
       pendingBottomSnap = false;
       pendingFollowLatest = false;
+      pendingOpenScroll = undefined;
       virtualizer.scrollToIndex(index, { align: "start", behavior: scroll?.smooth ? "smooth" : "auto" });
     },
     scrollToOffset: (offset) => {
       pendingBottomSnap = false;
       pendingFollowLatest = false;
+      pendingOpenScroll = undefined;
       virtualizer.scrollToOffset(offset, { align: "start", behavior: "auto" });
     },
   };

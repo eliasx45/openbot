@@ -7,6 +7,7 @@ import {
   keptMessageCount,
   readingPositionAt,
   readingPositionPlace,
+  readingPositionRow,
 } from "./chat-scroll-memory";
 
 // Fork (docs/fork/FEATURES.md #165): where the reader stopped in each chat.
@@ -165,6 +166,11 @@ describe("placing a remembered reading position", () => {
     expect(readingPositionPlace(position("m-1"), indexOf, () => ({ top: undefined, drawn: false }))).toEqual({
       kind: "wait",
     });
+  });
+  it("names the row to open at before any row is drawn, for the virtualizer's first draw", () => {
+    expect(readingPositionRow(position("m-3", 75), indexOf)).toEqual({ index: 2, offset: 75 });
+    expect(readingPositionRow(position("gone", 200, ["m-4"]), indexOf)).toEqual({ index: 3, offset: 0 });
+    expect(readingPositionRow(position("m-older"), indexOf)).toBeUndefined();
   });
 });
 

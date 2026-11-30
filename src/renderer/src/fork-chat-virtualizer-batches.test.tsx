@@ -208,6 +208,117 @@ describe("a long chat", () => {
     expect(hasWaitingInView()).toBe(false);
   });
 
+  // Fork (docs/fork/FEATURES.md #165): a chat left higher up opens there as fast as one at its latest.
+  it("opens a switched-to chat at its remembered row, its rows in view drawn at their known heights in the same task", async () => {
+    const sizeCache: ChatRowSizeCache = createChatRowSizeCache(1024);
+    const height = (index: number) => 150 + (index % 3) * 50;
+    for (let index = 0; index < 200; index += 1) sizeCache.set(`beta-${index}`, 400, height(index));
+    const [chatName, setChatName] = createSignal("alpha");
+    const [count, setCount] = createSignal(20);
+    let openAt: { index: number; offset: number } | undefined;
+    const opened: number[] = [];
+    let scroller: HTMLDivElement | undefined;
+    let list: HTMLDivElement | undefined;
+    let hasWaitingInView = () => false;
+
+    const view = render(() => {
+      const virtualizer = createChatVirtualizer<HTMLDivElement, HTMLDivElement>({
+        count,
+        getScrollElement: () => scroller ?? null,
+        estimateSize: () => ROW,
+        getItemKey: (index) => `${chatName()}-${index}`,
+        scrollMargin: () => 0,
+        sizeCache,
+        stickToLatest: () => openAt === undefined,
+        drawsRowsInViewGradually: () => true,
+        openAt: () => openAt,
+        openedAt: () => opened.push(scroller?.scrollTop ?? -1),
+      });
+      hasWaitingInView = virtualizer.hasWaitingRowsInView;
+      return (
+        <div
+          ref={(element) => {
+            scroller = element;
+            fakeScroller(element, () => list);
+          }}
+        >
+          <div ref={(element) => (list = element)} style={{ height: `${virtualizer.getTotalSize()}px` }}>
+            <For each={virtualizer.getVirtualItems()}>
+              {(item) => <div data-key={String(item.key)} data-index={item.index} ref={virtualizer.measureElement} />}
+            </For>
+          </div>
+        </div>
+      );
+    });
+    const drawn = () => [...view.container.querySelectorAll<HTMLElement>("[data-key]")].map((row) => row.dataset.key);
+    await settle();
+    nextFrame();
+    nextFrame(performance.now() - 25);
+    await settle();
+
+    // Beta was left 30 px into its row 120: the switch draws the rows of that view, no frame in between.
+    openAt = { index: 120, offset: 30 };
+    setChatName("beta");
+    setCount(200);
+    flush();
+    await settle();
+
+    let start = 0;
+    for (let index = 0; index < 120; index += 1) start += height(index);
+    const top = start + 30;
+    const inView: string[] = [];
+    for (let index = 0, rowTop = 0; index < 200; rowTop += height(index), index += 1) {
+      if (rowTop + height(index) > top && rowTop < top + VIEW) inView.push(`beta-${index}`);
+    }
+    expect(scroller?.scrollTop).toBe(top);
+    expect(opened).toEqual([top]);
+    expect(drawn()).toEqual(inView);
+    expect(hasWaitingInView()).toBe(false);
+  });
+
+  it("opens a switched-to chat at its latest when its remembered row is not loaded", async () => {
+    const [chatName, setChatName] = createSignal("alpha");
+    const [count, setCount] = createSignal(20);
+    const opened: number[] = [];
+    let scroller: HTMLDivElement | undefined;
+    let list: HTMLDivElement | undefined;
+    const view = render(() => {
+      const virtualizer = createChatVirtualizer<HTMLDivElement, HTMLDivElement>({
+        count,
+        getScrollElement: () => scroller ?? null,
+        estimateSize: () => ROW,
+        getItemKey: (index) => `${chatName()}-${index}`,
+        scrollMargin: () => 0,
+        stickToLatest: () => true,
+        drawsRowsInViewGradually: () => true,
+        openAt: () => undefined,
+        openedAt: () => opened.push(1),
+      });
+      return (
+        <div
+          ref={(element) => {
+            scroller = element;
+            fakeScroller(element, () => list);
+          }}
+        >
+          <div ref={(element) => (list = element)} style={{ height: `${virtualizer.getTotalSize()}px` }}>
+            <For each={virtualizer.getVirtualItems()}>
+              {(item) => <div data-key={String(item.key)} data-index={item.index} ref={virtualizer.measureElement} />}
+            </For>
+          </div>
+        </div>
+      );
+    });
+    const drawn = () => [...view.container.querySelectorAll<HTMLElement>("[data-key]")].map((row) => row.dataset.key);
+    await settle();
+    setChatName("beta");
+    setCount(200);
+    flush();
+    await settle();
+    expect(drawn()).toEqual(["beta-199"]);
+    expect(opened).toEqual([]);
+  });
+
   it("reuses cached row heights across remounts at the same width", async () => {
     const sizeCache: ChatRowSizeCache = createChatRowSizeCache(32);
     sizeCache.set("chat-0", 400, 220);

@@ -168,14 +168,26 @@ export function readingPositionPlace(
   indexOf: (key: string) => number | undefined,
   rowTop: (index: number) => { top: number | undefined; drawn: boolean },
 ): ReadingPositionPlace {
+  const row = readingPositionRow(position, indexOf);
+  if (!row) return { kind: "missing" };
+  const { top, drawn } = rowTop(row.index);
+  if (top === undefined) return { kind: "wait" };
+  return { kind: "place", index: row.index, scrollTop: Math.max(0, top + row.offset), drawn };
+}
+
+/**
+ * The loaded row to open at (the remembered row, else the first loaded row after it) and how far into it
+ * the view begins, or undefined when none of them is loaded.
+ */
+export function readingPositionRow(
+  position: ChatReadingPosition,
+  indexOf: (key: string) => number | undefined,
+): { index: number; offset: number } | undefined {
   for (const candidate of readingPositionCandidates(position)) {
     const index = indexOf(candidate.key);
-    if (index === undefined) continue;
-    const { top, drawn } = rowTop(index);
-    if (top === undefined) return { kind: "wait" };
-    return { kind: "place", index, scrollTop: Math.max(0, top + candidate.offset), drawn };
+    if (index !== undefined) return { index, offset: candidate.offset };
   }
-  return { kind: "missing" };
+  return undefined;
 }
 
 /** The reading position of a view whose top edge is `offset` px into the row of `rowKey`. */

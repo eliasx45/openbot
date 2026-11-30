@@ -64,6 +64,9 @@ interface ScrollStickyState {
   setStickToLatest: (value: boolean) => void;
   getCurrentUnreadCount: () => number;
   followLatest: (element: HTMLDivElement) => void;
+  /** Fork (docs/fork/FEATURES.md #165): the row (and how far into it) a chat opens at when the reader left it higher up. */
+  openAt?: () => { index: number; offset: number } | undefined;
+  openedAt?: () => void;
 }
 
 export interface ScrollStoreDeps {
@@ -468,6 +471,8 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     keptIndexes: usedPageIndexes,
     stickToLatest: deps.sticky.getStickToLatest,
     followLatest: deps.sticky.followLatest,
+    openAt: deps.sticky.openAt,
+    openedAt: deps.sticky.openedAt,
     drawsAllRows: deps.drawsAllRows,
     drawsRowsInViewGradually: deps.drawsRowsInViewGradually,
     onChange: (instance) => {

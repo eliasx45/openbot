@@ -61,6 +61,7 @@ import {
   chatScrollMemoryKey,
   readingPositionAt,
   readingPositionPlace,
+  readingPositionRow,
 } from "./chat-scroll-memory";
 import type { ChatSearchMatch } from "./chat-search";
 import { appendDraftText, EMPTY_DRAFT } from "./composer-draft";
@@ -916,6 +917,8 @@ export function createConversationViewScope(props: ConversationProps) {
       setStickToLatest,
       getCurrentUnreadCount: () => currentUnreadCount,
       followLatest: (element) => pinConversationBottom(element),
+      openAt: () => readingOpenAt(),
+      openedAt: () => noteReadingOpenedAt(),
     },
   });
   const {
@@ -1521,8 +1524,33 @@ export function createConversationViewScope(props: ConversationProps) {
     const position = chat ? chatScrollMemory.get(chat) : undefined;
     restoringReading = chat && position ? { chat, position, olderPages: 0 } : undefined;
     settlingReading = undefined;
+    // No layout read here: this runs in the click, before the chat's rows are in.
     if (restoringReading)
-      noteScroll("reading-position-restore", { rowKey: position?.rowKey, offset: position?.offset });
+      noteScroll("reading-position-restore", { rowKey: position?.rowKey, offset: position?.offset }, false);
+  }
+  /**
+   * The row the virtualizer opens the chat at when it switches to it: the remembered row, so the rows of
+   * that view are drawn at their known heights in the click's own task, not the latest rows first.
+   */
+  function readingOpenAt(): { index: number; offset: number } | undefined {
+    const restore = restoringReading;
+    if (!restore || restore.chat !== readingChat()) return undefined;
+    const indexes = untrack(timelineIndexById);
+    return readingPositionRow(restore.position, (key) => indexes.get(key));
+  }
+  /** The look of the chat at its remembered place, taken in the click's task when the virtualizer drew it there. */
+  let readingOpenedLook: string | undefined;
+  /**
+   * The virtualizer drew the rows of the remembered place at their known heights, in the click's task: the
+   * look taken now counts as the first of the opening's still frames, so a chat whose rows keep that look in
+   * its first frame comes into view then, as a chat at its latest does, not one frame later.
+   */
+  function noteReadingOpenedAt(): void {
+    const element = scrollElement;
+    readingOpenedLook =
+      isChatOpening && restoringReading && element && placeReadingPosition(element)
+        ? chatOpeningLook(element, virtualRoot?.children)
+        : undefined;
   }
   /**
    * Puts the remembered row at the top edge of the view, as far into it as before, while the chat is still
@@ -1615,8 +1643,13 @@ export function createConversationViewScope(props: ConversationProps) {
       noteScrollAnchor();
     }
   }
-  /** Fork (docs/fork/FEATURES.md #165): a working chat's queue and waits still load after the click. */
+  /**
+   * Fork (docs/fork/FEATURES.md #165): a working chat's queue and waits still load after the click. A chat
+   * that opens where the reader stopped does not wait for them: a queue panel that comes later only moves the
+   * bottom edge of the view, and the rows at its top stay where they are.
+   */
   const waitsForChatExtras = (): boolean =>
+    !restoringReading &&
     untrack(
       () => props.extrasLoading === true && (Boolean(props.activeTurnId) || (props.queue?.deliveries.length ?? 0) > 0),
     );
@@ -2323,6 +2356,7 @@ export function createConversationViewScope(props: ConversationProps) {
     let loadedAt: number | undefined;
     let lastLook = "";
     let still = 0;
+    readingOpenedLook = undefined;
     const step = () => {
       openingFrame = undefined;
       if (lastConversationIdentity !== identity) return;
@@ -2332,7 +2366,12 @@ export function createConversationViewScope(props: ConversationProps) {
       // after the click: a queue panel that came after the fade-in pushed the latest rows up.
       const justLoaded =
         loadedAt === undefined && props.loaded && !(waitsForChatExtras() && now - started < OPENING_EXTRAS_HOLD_MS);
-      if (justLoaded) loadedAt = now;
+      if (justLoaded) {
+        loadedAt = now;
+        // Fork (docs/fork/FEATURES.md #165): the look of the remembered place drawn in the click's task.
+        if (restoringReading && readingOpenedLook !== undefined) lastLook = readingOpenedLook;
+      }
+      readingOpenedLook = undefined;
       if (element && loadedAt !== undefined) {
         if (justLoaded) updateVirtualScrollMargin();
         let placed = true;
@@ -2802,7 +2841,7 @@ export function createConversationViewScope(props: ConversationProps) {
     unreadOpening.holding = false;
   }
   // Fork (docs/fork/FEATURES.md #109): why the chat left the latest message or jumped (chat-scroll-log.ts).
-  function noteScroll(reason: string, extra: Partial<ChatScrollNote> = {}): void {
+  function noteScroll(reason: string, extra: Partial<ChatScrollNote> = {}, readsLayout = true): void {
     untrack(() => {
       const rows = timelineMessages();
       noteChatScroll(reason, {
@@ -2811,7 +2850,7 @@ export function createConversationViewScope(props: ConversationProps) {
         rows: rows.length,
         firstRow: rows[0]?.id,
         lastRow: rows.at(-1)?.id,
-        ...chatScrollState(scrollElement),
+        ...(readsLayout ? chatScrollState(scrollElement) : {}),
         ...extra,
       });
     });
