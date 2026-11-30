@@ -888,6 +888,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         fork: (work) => {
           Effect.runFork(work.pipe(Effect.forkIn(this.#scope, { startImmediately: true })));
         },
+        waitingFor: (agentId, threadId) => this.#attention.waitsForThread(agentId, threadId),
+        contextState: (agentId, threadId) => this.#compaction.threadContextState(agentId, threadId),
+        redact: (text) => this.#mcp.redact(text),
       },
     });
     this.#messageDeletion = new MessageDeletion({
@@ -7967,8 +7970,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Effect.fn.Return<void, AgentLifecycleFailed> {
     const task = yield* lifecycleStep("find task", () => this.#tasks.require(input.agentId, input.taskId));
     yield* this.#drain.endPlanContinuation(task.agentId, task.taskId);
-    for (const message of this.#mailbox.queuedTaskMessages(task.agentId, task.taskId, { teammateAnswers: false }))
-      yield* this.cancelQueuedMessage(task.agentId, message.deliveryId);
+    const queuedMessages = this.#mailbox.queuedTaskMessages(task.agentId, task.taskId, { teammateAnswers: false });
+    for (const message of queuedMessages) yield* this.cancelQueuedMessage(task.agentId, message.deliveryId);
     const turnId = this.#conversation.loadedExecutionSnapshot(task.threadId)?.activeTurnId;
     if (turnId) {
       this.#tasks.markStopped(task.taskId, turnId, byUser);
@@ -7978,7 +7981,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         turnId,
         this.#interruptTurn(task.agentId, turnId, task.threadId),
       );
-    } else if (byUser) yield* this.#tasks.releaseAfterLostWork(task.taskId);
+    } else if (byUser) {
+      if (queuedMessages.length > 0) yield* this.#tasks.reportUserStop(task.taskId);
+      yield* this.#tasks.releaseAfterLostWork(task.taskId);
+    }
     this.#tasks.changed(task.agentId);
   }).bind(this);
 

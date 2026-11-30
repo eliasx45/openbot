@@ -4,3 +4,71 @@
   place-items: center;
   --task-list-glyph: 14px;
 }
+
+.side-threads-strip {
+  display: flex;
+  align-items: center;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border-subtle, color-mix(in srgb, currentColor 10%, transparent));
+  background: var(--surface-subtle, color-mix(in srgb, currentColor 3%, transparent));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.side-threads-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.side-threads-strip-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.side-threads-strip-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 320px;
+  padding: 3px 10px 3px 8px;
+  border-radius: var(--openbot-radius-pill);
+  border: 1px solid var(--border-subtle, color-mix(in srgb, currentColor 14%, transparent));
+  background: var(--surface-elevated, transparent);
+  color: inherit;
+  font-size: var(--openbot-text-sm);
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.side-threads-strip-chip:hover {
+  border-color: var(--border-strong, color-mix(in srgb, currentColor 28%, transparent));
+}
+
+.side-threads-strip-chip[data-status="waiting"] {
+  border-color: color-mix(in srgb, var(--openbot-warning-text) 55%, transparent);
+}
+
+.side-threads-strip-chip[data-status="failed"] {
+  border-color: color-mix(in srgb, var(--openbot-danger) 55%, transparent);
+}
+
+.side-threads-strip-chip[data-status="stopped"] {
+  opacity: 0.85;
+}
+
+.side-threads-strip-title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
+}
+
+.side-threads-strip-detail {
+  opacity: 0.72;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}

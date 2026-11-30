@@ -6,6 +6,7 @@ export function agentTaskThreadStatus(task: AgentTask, waitsFor: SidebarWaitReas
   if (task.state === "running") return waitsFor ? { kind: "waiting", reason: waitsFor } : { kind: "working" };
   if (task.state === "queued") return { kind: "queued" };
   if (task.outcome === "failed") return { kind: "failed" };
+  if (task.outcome === "interrupted") return { kind: "stopped" };
   return task.awaitedReplies?.length ? { kind: "awaiting" } : { kind: "idle" };
 }
 
@@ -21,6 +22,8 @@ export function sideThreadItem(
     updatedAt: task.updatedAt,
     status: agentTaskThreadStatus(task, waitsFor),
   };
+  if (task.progress) item.progress = task.progress;
+  if (task.error) item.error = task.error;
   if (unread !== undefined) item.unread = unread;
   return item;
 }

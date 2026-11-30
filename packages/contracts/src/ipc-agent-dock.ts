@@ -157,7 +157,7 @@ export interface AgentDockThread {
   title: string;
 }
 
-export const AGENT_DOCK_THREAD_STATES = ["idle", "working", "queued", "awaiting", "failed"] as const;
+export const AGENT_DOCK_THREAD_STATES = ["idle", "working", "queued", "awaiting", "failed", "stopped"] as const;
 
 export type AgentDockThreadStatus =
   | { kind: (typeof AGENT_DOCK_THREAD_STATES)[number] }

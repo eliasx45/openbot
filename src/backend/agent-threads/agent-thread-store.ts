@@ -113,6 +113,30 @@ export class AgentThreadStore {
     ).map(decodeThread);
   }
 
+  listAll(agentId: string, limit: number, includeArchived = true): AgentThreadRecord[] {
+    const clause = includeArchived ? "" : " AND archived_at IS NULL";
+    return databaseRows(
+      this.#database.connection
+        .prepare(
+          `${SELECT_THREAD} WHERE agent_id = ?${clause}
+           ORDER BY archived_at IS NOT NULL, updated_at DESC, thread_id LIMIT ?`,
+        )
+        .all(agentId, limit),
+    ).map(decodeThread);
+  }
+
+  turnCount(threadId: string): number {
+    const row = databaseRow(
+      this.#database.connection
+        .prepare(
+          "SELECT COUNT(*) AS count FROM projection_thread_messages WHERE thread_id = ? AND author = 'assistant'",
+        )
+        .get(threadId),
+    );
+    const count = row?.count;
+    return typeof count === "number" && Number.isFinite(count) ? count : 0;
+  }
+
   archivedPage(agentId: string, last: ThreadListPosition | null, limit: number): AgentThreadRecord[] {
     const lastUpdatedAt = last?.updatedAt ?? null;
     return databaseRows(

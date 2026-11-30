@@ -193,6 +193,11 @@ function providerStopsCall(request: AppServerRequest): boolean {
 
 export type AgentPersonWait = "approval" | "answer" | "browser";
 
+export interface ThreadPersonWait {
+  kind: AgentPersonWait;
+  summary: string | null;
+}
+
 export interface LateAnswerTarget {
   taskId?: string;
 }
@@ -804,6 +809,34 @@ export class AttentionRegistry {
       kinds.push("answer");
     if ([...this.#takeovers.values()].some((pending) => pending.request.agentId === agentId)) kinds.push("browser");
     return kinds;
+  }
+
+  waitsForThread(agentId: string, threadId: string): ThreadPersonWait[] {
+    const waits: ThreadPersonWait[] = [];
+    const approval = [...this.#approvals.values()].find(
+      (pending) => pending.approval.agentId === agentId && pending.approval.threadId === threadId,
+    );
+    if (approval) {
+      const summary =
+        approval.approval.command?.trim() || approval.approval.reason?.trim() || `${approval.approval.kind} approval`;
+      waits.push({ kind: "approval", summary: summary.slice(0, 200) });
+    }
+    const prompt = [...this.#prompts.values()].find(
+      (pending) => pending.agentId === agentId && pending.publicThreadId === threadId && pending.detached === undefined,
+    );
+    if (prompt) {
+      const first = prompt.questions[0];
+      const summary = first ? (first.header?.trim() || first.question.trim()).slice(0, 200) : null;
+      waits.push({ kind: "answer", summary });
+    }
+    const takeover = [...this.#takeovers.values()].find(
+      (pending) => !pending.released && pending.request.agentId === agentId && pending.request.threadId === threadId,
+    );
+    if (takeover) {
+      const summary = takeover.request.reason ?? (takeover.request.secret ? "browser sign-in" : "browser takeover");
+      waits.push({ kind: "browser", summary: summary.slice(0, 200) });
+    }
+    return waits;
   }
 
   hasAttentionForTurn(threadId: string, turnId: string): boolean {

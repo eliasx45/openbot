@@ -2,6 +2,7 @@ import { chatVisualReply } from "@openbot/contracts/chat-visual";
 import {
   CONVERSATION_TRACE_STEP_LIMIT,
   type ConversationMessage,
+  type ConversationSnapshot,
   type ConversationTurnTrace,
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
 } from "@openbot/contracts/ipc";
@@ -214,6 +215,7 @@ interface HistoryToolOptions {
     limit: number,
     last: ThreadListPosition | null,
   ): readonly AgentThreadRecord[];
+  liveSnapshot?(threadId: string): ConversationSnapshot | undefined;
 }
 
 interface ThreadEntry {
@@ -242,6 +244,7 @@ interface HistoryEntry {
   taskId?: string;
   messageId: string;
   author: string;
+  status?: ConversationMessage["status"];
   sentTo?: string[];
   createdAt: string;
   answeredBy?: { id: string; name: string };
@@ -460,12 +463,51 @@ export class HistoryTools {
       ...(cursor ? { before: cursor.anchorMessageId } : beforeMessageId ? { before: beforeMessageId } : {}),
       ...(read?.messageId ? { messageId: read.messageId } : {}),
     };
+    const live = read ? this.#options.liveSnapshot?.(threadId) : undefined;
+    const liveMessageIds = new Set<string>();
     const page = yield* toolStep(() => {
       try {
-        return store.database.readAgentHistory(agentId, threadId, selection);
+        const dbPage = store.database.readAgentHistory(agentId, threadId, selection);
+        if (!live || live.messages.length === 0) return dbPage;
+        if (read?.messageId !== undefined) {
+          const liveMatch = live.messages.find((candidate) => candidate.id === read.messageId);
+          if (!liveMatch) return dbPage;
+          liveMessageIds.add(liveMatch.id);
+          return {
+            ...dbPage,
+            messages: dbPage.messages.map((row) =>
+              row.message.id === liveMatch.id ? { ...row, message: liveMatch } : row,
+            ),
+          };
+        }
+        if (cursor !== null || beforeMessageId !== null) return dbPage;
+        const liveById = new Map(live.messages.map((candidate) => [candidate.id, candidate]));
+        const dbIds = new Set(dbPage.messages.map((row) => row.message.id));
+        const liveOnly = [...live.messages]
+          .reverse()
+          .filter((candidate) => !dbIds.has(candidate.id))
+          .map((message) => {
+            liveMessageIds.add(message.id);
+            return { message, beforeReset: false, providerSessionId: null };
+          });
+        const updatedDb = dbPage.messages.map((row) => {
+          const fresher = liveById.get(row.message.id);
+          if (fresher) liveMessageIds.add(fresher.id);
+          return fresher ? { ...row, message: fresher } : row;
+        });
+        return { ...dbPage, messages: [...liveOnly, ...updatedDb] };
       } catch (error) {
-        if (error instanceof HistoryReferenceUnavailable && read?.messageId !== undefined)
+        if (error instanceof HistoryReferenceUnavailable && read?.messageId !== undefined) {
+          const liveMatch = live?.messages.find((candidate) => candidate.id === read.messageId);
+          if (liveMatch) {
+            liveMessageIds.add(liveMatch.id);
+            return {
+              resetMessageId: null,
+              messages: [{ message: liveMatch, beforeReset: false, providerSessionId: null }],
+            };
+          }
           throw unknownReference("messageId", read.messageId);
+        }
         if (error instanceof HistoryReferenceUnavailable && beforeMessageId !== null)
           throw unknownReference("before", beforeMessageId);
         throw error;
@@ -521,6 +563,7 @@ export class HistoryTools {
       const entry: HistoryEntry = {
         messageId: message.id,
         author: sentTo ? "assistant" : message.author,
+        ...(message.status === "streaming" ? { status: message.status } : {}),
         ...(sentTo ? { sentTo } : {}),
         createdAt: message.createdAt,
         ...(answeredBy ? { answeredBy: { id: answeredBy.id, name: redact(answeredBy.name) } } : {}),
@@ -554,6 +597,7 @@ export class HistoryTools {
         if (session && !captures.has(session.id)) captures.set(session.id, yield* this.#options.capturedSteps(session));
         let steps = session && message.turnId ? captures.get(session.id)?.get(message.turnId) : undefined;
         const turnId = message.turnId;
+        if (!steps && message.trace) steps = traceSteps(message.trace) ?? undefined;
         if (!steps && turnId) {
           if (!traces.has(turnId)) {
             const trace = yield* toolStep(() => store.database.readTurnTrace(threadId, turnId));
@@ -599,6 +643,7 @@ export class HistoryTools {
     if (!more) result.nextCursor = null;
     if (result.nextCursor === null) delete result.next;
     for (const entry of result.messages) {
+      if (liveMessageIds.has(entry.messageId)) continue;
       const checked = yield* toolStep(() =>
         store.database.readAgentHistory(agentId, threadId, {
           messageId: entry.messageId,

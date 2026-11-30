@@ -1,5 +1,5 @@
 import type { AppTextKey } from "@openbot/i18n";
-import { Clock3, Hourglass, Split, X } from "@openbot/ui";
+import { Clock3, Hourglass, Split, Square, X } from "@openbot/ui";
 import { TypingDots } from "@openbot/ui/components/TypingDots";
 import { SidebarWaitIcon } from "@openbot/ui/features/sidebar/SidebarAgentIndicator";
 import type { SidebarWaitReason } from "@openbot/ui/features/sidebar/sidebar-types";
@@ -14,7 +14,7 @@ const WAIT_TEXT = {
   takeover: "sidebar.state.waitingTakeover",
 } as const satisfies Record<SidebarWaitReason, AppTextKey>;
 
-function threadStatusLabel(status: ThreadStatus, t: TextValue["t"]): string {
+export function threadStatusLabel(status: ThreadStatus, t: TextValue["t"]): string {
   switch (status.kind) {
     case "working":
       return t("sidebar.state.working");
@@ -24,6 +24,8 @@ function threadStatusLabel(status: ThreadStatus, t: TextValue["t"]): string {
       return t(WAIT_TEXT[status.reason]);
     case "failed":
       return t("conversation.threads.state.failed");
+    case "stopped":
+      return t("conversation.tasks.state.interrupted");
     case "awaiting":
       return t("chat.awaiting.title");
     default:
@@ -74,6 +76,11 @@ function StatusBadge(props: { status: ThreadMark }) {
       <Show when={props.status.kind === "failed"}>
         <span class="agent-threads-state agent-threads-state-icon">
           <X />
+        </span>
+      </Show>
+      <Show when={props.status.kind === "stopped"}>
+        <span class="agent-threads-state agent-threads-state-icon">
+          <Square />
         </span>
       </Show>
       <Show when={props.status.kind === "unread"}>

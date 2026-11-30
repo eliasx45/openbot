@@ -188,6 +188,17 @@ export class ContextCompaction {
     });
   }
 
+  threadContextState(agentId: string, threadId: string): AgentContextState | null {
+    if (this.#display.size === 0) return null;
+    const agent = this.#store.get(agentId);
+    const session = agent ? this.#store.database.activeProviderSession(threadId, agent.provider) : null;
+    const display = session ? this.#display.get(session.externalSessionId) : null;
+    if (!agent || !display) return null;
+    const handoff = this.#providers.clientForAgent(agent)?.contextCompaction === "handoff";
+    const usage = display.usage && handoff ? { ...display.usage, autoCompactAt: null } : display.usage;
+    return { agentId, threadId, usage, compaction: display.compaction };
+  }
+
   threadSnapshot(threads: Array<{ id: string; threadId: string }>): AgentContextState[] {
     if (this.#display.size === 0) return [];
     const agents = new Map(this.#store.list().map((agent) => [agent.id, agent]));

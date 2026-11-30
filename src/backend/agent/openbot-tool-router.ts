@@ -668,6 +668,7 @@ export class OpenBotToolRouter {
           Effect.catch(() => Effect.succeed(null)),
         ),
       recentThreads: (agentId, after, limit, last) => options.tasks.recent(agentId, after, limit, last),
+      liveSnapshot: (threadId) => options.conversation.loadedExecutionSnapshot(threadId),
     });
     this.#store = options.store;
     this.#mailbox = options.mailbox;

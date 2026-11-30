@@ -7,7 +7,8 @@ export type ThreadStatus =
   | { kind: "queued" }
   | { kind: "waiting"; reason: SidebarWaitReason }
   | { kind: "awaiting" }
-  | { kind: "failed" };
+  | { kind: "failed" }
+  | { kind: "stopped" };
 
 export interface ThreadItem {
   id: string;
@@ -15,6 +16,8 @@ export interface ThreadItem {
   title: string;
   updatedAt: string;
   status: ThreadStatus;
+  progress?: string | undefined;
+  error?: string | undefined;
   unread?: number | undefined;
   stem?: ThreadStem | undefined;
 }

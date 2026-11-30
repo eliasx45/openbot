@@ -34,6 +34,8 @@ const DIRECT_NAMES = new Set([
   "start_task",
   "message_task",
   "close_task",
+  "list_tasks",
+  "read_task",
   "search_memories",
   "routine_no_update",
   "routine_report_failure",
@@ -75,7 +77,13 @@ const OWN_WEB_SEARCH_PROVIDERS: ReadonlySet<AgentProviderId> = new Set([
   "copilot",
   "mistral",
 ]);
-export const TASK_TOOL_NAMES: ReadonlySet<string> = new Set(["start_task", "message_task", "close_task"]);
+export const TASK_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "start_task",
+  "message_task",
+  "close_task",
+  "list_tasks",
+  "read_task",
+]);
 
 export interface ToolCatalogOptions {
   taskTools?: boolean;

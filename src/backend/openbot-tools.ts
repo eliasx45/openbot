@@ -59,8 +59,12 @@ import { CREATE_WEBHOOK_ROUTINE_TOOL, UPDATE_WEBHOOK_ROUTINE_TOOL } from "./agen
 import {
   CLOSE_TASK_TOOL,
   closeTaskToolSchema,
+  LIST_TASKS_TOOL,
+  listTasksToolSchema,
   MESSAGE_TASK_TOOL,
   messageTaskToolSchema,
+  READ_TASK_TOOL,
+  readTaskToolSchema,
   START_TASK_TOOL,
   startTaskToolSchema,
 } from "./agent-tasks/agent-tasks";
@@ -860,6 +864,18 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
     name: CLOSE_TASK_TOOL,
     description: "Stop a task that you started and archive it. The user can still read it.",
     shape: closeTaskToolSchema.shape,
+  },
+  {
+    name: LIST_TASKS_TOOL,
+    description:
+      "List your side threads (running, queued, waiting, idle, finished, archived) with status, live progress, wait/hold state, turn count, context usage, and age.",
+    shape: listTasksToolSchema.shape,
+  },
+  {
+    name: READ_TASK_TOOL,
+    description:
+      "Read a side thread's live or archived transcript, including in-progress streaming text, tool steps, and status.",
+    shape: readTaskToolSchema.shape,
   },
   ...MEMORY_RECALL_TOOL_DEFINITIONS,
   {

@@ -418,6 +418,36 @@ export function routineLocalTime(scheduledFor: string, timeZone: string | undefi
   ];
 }
 
+export type TaskWaitNoticeKind = "approval" | "answer" | "browser";
+
+const TASK_WAIT_NOTICE_PATTERN = /^\[task-waiting:(approval|answer|browser)\]\n?([\s\S]*)$/;
+
+export function formatTaskWaitNotice(kind: TaskWaitNoticeKind, detail: string): string {
+  return `[task-waiting:${kind}]\n${detail}`;
+}
+
+export function parseTaskWaitNotice(text: string): { kind: TaskWaitNoticeKind; detail: string } | null {
+  const match = TASK_WAIT_NOTICE_PATTERN.exec(text);
+  if (!match) return null;
+  const kind = match[1];
+  if (kind !== "approval" && kind !== "answer" && kind !== "browser") return null;
+  return { kind, detail: (match[2] ?? "").trim() };
+}
+
+function taskWaitFraming(taskId: string, report: TaskReportState | null, kind: TaskWaitNoticeKind): string[] {
+  const name = report ? `"${report.title}" (taskId ${taskId})` : `taskId ${taskId}`;
+  const reason =
+    kind === "approval"
+      ? "waiting for user approval"
+      : kind === "browser"
+        ? "waiting for browser takeover"
+        : "waiting for user input";
+  return [
+    `Task waiting notification from OpenBot: task ${name}, which you started with openbot.start_task, is ${reason}.`,
+    "The task is still running and paused until the user responds in its tab. Tell the user concisely what it needs, or inspect/steer/stop it with openbot.read_task, openbot.message_task, or openbot.close_task.",
+  ];
+}
+
 function taskReportFraming(taskId: string, report: TaskReportState | null, waiting: readonly string[]): string[] {
   const name = report ? `"${report.title}" (taskId ${taskId})` : `taskId ${taskId}`;
   const status =
@@ -435,9 +465,9 @@ function taskReportFraming(taskId: string, report: TaskReportState | null, waiti
     : [];
   return [
     status,
-    `The user can read the whole task in its tab. When the text ends with "${TASK_REPORT_CUT_MARK}", it is cut: openbot.history_read with this taskId gives the rest.`,
+    `The user can read the whole task in its tab. When the text ends with "${TASK_REPORT_CUT_MARK}", it is cut: openbot.read_task or openbot.history_read with this taskId gives the rest.`,
     ...running,
-    "While other tasks still run, tell the user in one line what is done, and give all results together after the last report. To continue a task, call openbot.message_task with {taskId, text}. To stop one, call openbot.close_task with {taskId}.",
+    "While other tasks still run, tell the user in one line what is done, and give all results together after the last report. Use openbot.list_tasks to check all side threads, openbot.read_task to inspect one, openbot.message_task with {taskId, text} to continue it, or openbot.close_task with {taskId} to stop it.",
     ...(waiting.length === 0
       ? []
       : [
@@ -492,15 +522,22 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
     delivery.sender.agentId === delivery.recipientAgentId &&
     context.senderTaskId
   ) {
-    text = [
-      ...taskReportFraming(
-        context.senderTaskId,
-        sources.taskReport ?? null,
-        (sources.taskReportWaiting ?? []).map((agentId) => agentNames.get(agentId) ?? agentId),
-      ),
-      COLLABORATOR_SEPARATOR,
-      displayText,
-    ].join("\n");
+    const waitNotice = parseTaskWaitNotice(displayText);
+    text = waitNotice
+      ? [
+          ...taskWaitFraming(context.senderTaskId, sources.taskReport ?? null, waitNotice.kind),
+          COLLABORATOR_SEPARATOR,
+          waitNotice.detail || sources.taskReport?.title || context.senderTaskId,
+        ].join("\n")
+      : [
+          ...taskReportFraming(
+            context.senderTaskId,
+            sources.taskReport ?? null,
+            (sources.taskReportWaiting ?? []).map((agentId) => agentNames.get(agentId) ?? agentId),
+          ),
+          COLLABORATOR_SEPARATOR,
+          displayText,
+        ].join("\n");
   } else if (
     delivery.sender.kind === "agent" &&
     delivery.sender.agentId === delivery.recipientAgentId &&

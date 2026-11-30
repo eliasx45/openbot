@@ -3,6 +3,7 @@ import { DEFAULT_AGENT_ACCESS } from "@openbot/contracts/ipc";
 import { ConfirmDialog } from "@openbot/ui";
 import { AgentFolderDropOverlay, createAgentFolders } from "@openbot/ui/features/conversation/AgentFolders";
 import { MessageSelectionActions } from "@openbot/ui/features/conversation/SelectionActions";
+import { SideThreadsStrip } from "@openbot/ui/features/conversation/threads/SideThreadsStrip";
 import { CoveredVoiceRecording } from "@openbot/ui/features/conversation/VoiceRecordingMorph";
 import { useText } from "@openbot/ui/text";
 import { Portal } from "@solidjs/web";
@@ -158,6 +159,9 @@ export function ConversationView(props: ConversationProps) {
         </Show>
         <ConversationHeader />
         {props.notice}
+        <Show when={!sideThreadOpen() && props.threads}>
+          {(threads) => <SideThreadsStrip threads={threads().header.threads} onOpen={threads().header.onOpen} />}
+        </Show>
 
         <Show when={props.channel?.feed?.shown() && props.channel.feed} fallback={<ConversationTimeline />}>
           {(feed) => {
