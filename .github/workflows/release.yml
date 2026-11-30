@@ -367,6 +367,7 @@ jobs:
           bun run verify:remote-desktop-runtime
           bun run prepare:cua-driver
           bun run prepare:iphone-photo
+          bun run prepare:eventkit-bridge
 
       - name: Install Developer ID provisioning profile
         shell: bash

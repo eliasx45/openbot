@@ -79,6 +79,39 @@ const PLANNER_V1_SQL = `
   );
 `;
 
+/**
+ * Fork (docs/fork/FEATURES.md, "Planner calendar sync", WP-SYNC): each sync source's settings and state, and
+ * the links between a planner item and its outside copy (an imported event or reminder, or an OpenBot event
+ * written to Apple Calendar or Google). Planner items stay the only data; these rows only say what is whose.
+ * - `origin` `external`: the item came from outside. `openbot`: OpenBot's own item, written out.
+ * - `remote_hash` / `local_hash`: fingerprints of the two sides at the last sync; `base_json`: the fields both
+ *   sides agreed on then (a reminder's three-way merge).
+ * - `state` `parked`: the source or list is off, the local copy is gone or in the trash and comes back when
+ *   it is on again; `tombstone`: the user deleted the imported copy, so it is not imported again.
+ */
+const PLANNER_V2_SYNC_SQL = `
+  CREATE TABLE IF NOT EXISTS planner_sync_sources (
+    source TEXT NOT NULL PRIMARY KEY CHECK(length(source) BETWEEN 1 AND 128),
+    config_json TEXT NOT NULL CHECK(json_valid(config_json)),
+    state_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(state_json))
+  );
+  CREATE TABLE IF NOT EXISTS planner_sync_links (
+    source TEXT NOT NULL CHECK(length(source) BETWEEN 1 AND 128),
+    external_id TEXT NOT NULL CHECK(length(external_id) BETWEEN 1 AND 1024),
+    origin TEXT NOT NULL CHECK(origin IN ('external', 'openbot')),
+    entity TEXT NOT NULL CHECK(entity IN ('task', 'event', 'view')),
+    local_id TEXT NOT NULL CHECK(length(local_id) BETWEEN 1 AND 128),
+    calendar_id TEXT,
+    remote_hash TEXT,
+    local_hash TEXT,
+    base_json TEXT CHECK(base_json IS NULL OR json_valid(base_json)),
+    state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active', 'parked', 'tombstone')),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (source, external_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS planner_sync_links_local ON planner_sync_links(local_id, source);
+`;
+
 interface PlannerSchemaMigration {
   readonly version: number;
   readonly name: string;
@@ -87,6 +120,7 @@ interface PlannerSchemaMigration {
 
 const PLANNER_SCHEMA_MIGRATIONS: readonly PlannerSchemaMigration[] = [
   { version: 1, name: "planner-core", sql: PLANNER_V1_SQL },
+  { version: 2, name: "planner-sync", sql: PLANNER_V2_SYNC_SQL },
 ];
 
 export const PLANNER_SCHEMA_VERSION = PLANNER_SCHEMA_MIGRATIONS.at(-1)?.version ?? 0;

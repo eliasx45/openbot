@@ -109,6 +109,8 @@ mac:
       to: cua-driver/darwin/${arch}
     - from: .openbot-build/iphone-photo
       to: iphone-photo
+    - from: .openbot-build/eventkit-bridge
+      to: eventkit-bridge
   signIgnore:
     - Contents/Resources/cua-driver/
   entitlements: build/entitlements.mac.plist

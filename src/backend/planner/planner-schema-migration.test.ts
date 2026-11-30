@@ -19,6 +19,8 @@ const PLANNER_TABLES = [
   "planner_proposals",
   "planner_schema_migrations",
   "planner_settings",
+  "planner_sync_links",
+  "planner_sync_sources",
   "planner_tasks",
   "planner_views",
 ];
@@ -80,7 +82,7 @@ describe("planner schema", () => {
     expect(plannerTables(db)).toEqual([]);
     applyPlannerSchema(db, APPLIED_AT);
     expect(plannerTables(db)).toEqual(PLANNER_TABLES);
-    expect(plannerSchemaVersions(db)).toEqual([PLANNER_SCHEMA_VERSION]);
+    expect(plannerSchemaVersions(db)).toEqual(Array.from({ length: PLANNER_SCHEMA_VERSION }, (_, index) => index + 1));
     expectHealthy(db);
     const planner = new PlannerStore({ db: () => db, changed: () => undefined });
     planner.apply({ kind: "create", entity: "task", item: { title: "Works" } }, { kind: "user" });

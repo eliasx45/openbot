@@ -131,6 +131,7 @@ import {
 import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
 import { PLANNER_ANALYSIS_REFUSAL, plannerAnalysisAllowsTool } from "../planner/planner-slash";
 import { handlePlannerSlashTool, PLANNER_SLASH_TOOL_NAMES } from "../planner/planner-slash-tools";
+import { handlePlannerSyncTool, PLANNER_SYNC_TOOL_NAMES } from "../planner/planner-sync-tools";
 import { handlePlannerTodayTool, PLANNER_TODAY_TOOL_NAMES } from "../planner/planner-today-tools";
 import { handlePlannerTool, PLANNER_TOOL_NAMES } from "../planner/planner-tools";
 import {
@@ -2631,6 +2632,20 @@ export class OpenBotToolRouter {
         (yield* handlePlannerTool(params.tool, params.arguments, plannerContext)) ??
         (yield* handlePlannerTodayTool(params.tool, params.arguments, plannerContext));
       if (plannerResult) return plannerResult;
+    }
+    // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): plan_sync_now, plan_sync_status, plan_add_meet_link.
+    if (PLANNER_SYNC_TOOL_NAMES.has(params.tool)) {
+      if (this.#fromRemoteMember(senderAgentId, params.turnId))
+        return openBotToolFailure("A team member's message cannot use the user's planner.");
+      const syncResult = yield* handlePlannerSyncTool(params.tool, params.arguments, {
+        planner: forkHub.planner,
+        sync: forkHub.plannerSync,
+        agentId: senderAgentId,
+        threadId: this.#conversation.publicThreadId(senderAgentId, params.threadId),
+        turnId: params.turnId,
+        redact: (text) => this.#hooks.redactMcp(text),
+      });
+      if (syncResult) return syncResult;
     }
 
     if (CRM_TOOL_NAMES.has(params.tool)) {

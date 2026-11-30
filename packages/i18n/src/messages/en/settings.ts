@@ -940,4 +940,73 @@ export const messages = defineMessages("settings", {
   "settings.transfer.copy.open": "Open {server}",
   "settings.transfer.copy.loadFailed": "The agents could not be read",
   "settings.transfer.copy.failed": "The copy did not finish",
+  // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): Settings › Sync.
+  "settings.tab.sync.title": "Sync",
+  "settings.tab.sync.description": "Apple Calendar, Apple Reminders and Google Calendar in the planner.",
+  "settings.sync.syncNow": "Sync now",
+  "settings.sync.syncing": "Syncing…",
+  "settings.sync.lastSync": "Synced {time}",
+  "settings.sync.justNow": "just now",
+  "settings.sync.minutesAgo": "{count} min ago",
+  "settings.sync.never": "Not synced yet",
+  "settings.sync.counts": "{imported} in · {exported} out",
+  "settings.sync.failed": "Last sync failed: {error}",
+  "settings.sync.apple.section": "Apple Calendar",
+  "settings.sync.apple.title": "Apple Calendar",
+  "settings.sync.apple.description":
+    "Shows the events of the calendars on this Mac (iCloud, Exchange, Google accounts added in macOS) from a month back to three months ahead. They are read-only here.",
+  "settings.sync.apple.twoWay.title": "Add my events to Apple Calendar",
+  "settings.sync.apple.twoWay.description":
+    "Events you make in OpenBot also go to your calendar and follow every change. OpenBot is in charge of them: edits to the copies in Calendar are overwritten.",
+  "settings.sync.target.events": "New events go to",
+  "settings.sync.target.tasks": "New tasks go to",
+  "settings.sync.target.default": "The default calendar",
+  "settings.sync.calendars.title": "Calendars",
+  "settings.sync.calendars.description": "New calendars are shown at once. Click a dot to change its colour.",
+  "settings.sync.lists.title": "Lists",
+  "settings.sync.lists.description":
+    "New lists are shown at once. Lists you hide in the Reminders app still show here: turn them off here instead.",
+  "settings.sync.reminders.section": "Apple Reminders",
+  "settings.sync.reminders.title": "Apple Reminders",
+  "settings.sync.reminders.description":
+    "Your open reminders become planner tasks. Checking one off here completes it in Reminders, and the other way round.",
+  "settings.sync.reminders.twoWay.title": "Add my tasks to Apple Reminders",
+  "settings.sync.reminders.twoWay.description":
+    "Changes to an imported task's title, notes, date and priority go back to Reminders, and tasks you make in OpenBot from now on are added to your default list.",
+  "settings.sync.reminders.folders.title": "Group reminders into folders by list",
+  "settings.sync.reminders.folders.description":
+    "Each list becomes a folder, and new reminders are filed into theirs. A task you move by hand stays where you put it.",
+  "settings.sync.access.allow": "Allow access",
+  "settings.sync.access.ask.calendars": "macOS asks you once for access to your calendars.",
+  "settings.sync.access.ask.reminders": "macOS asks you once for access to your reminders.",
+  "settings.sync.access.denied.calendars":
+    "Calendar access is off. Allow access in System Settings › Privacy & Security › Calendars.",
+  "settings.sync.access.denied.reminders":
+    "Reminders access is off. Allow access in System Settings › Privacy & Security › Reminders.",
+  "settings.sync.access.restricted": "Access is restricted on this Mac.",
+  "settings.sync.access.writeOnly":
+    "OpenBot can only add events. Allow full access in System Settings › Privacy & Security › Calendars.",
+  "settings.sync.google.section": "Google Calendar",
+  "settings.sync.google.description":
+    "Google accounts connected in Composio. Events come in from two weeks back to 90 days ahead. OpenBot checks every few minutes, when you come back to it, and when the Mac wakes.",
+  "settings.sync.google.unavailable": "Google Calendar works through Composio. {reason}",
+  "settings.sync.google.connect": "Connect a Google account…",
+  "settings.sync.google.connecting": "Finish the sign-in in your browser. The account then shows here.",
+  "settings.sync.google.none": "No Google account is connected yet.",
+  "settings.sync.google.show": "Show this account",
+  "settings.sync.google.direction.title": "Sync direction",
+  "settings.sync.google.direction.description":
+    "Two-way: your OpenBot events are also made in Google and follow their title, time, location and notes. Trashing one deletes its Google copy.",
+  "settings.sync.google.direction.oneWay": "One-way · Google → OpenBot",
+  "settings.sync.google.direction.twoWay": "Two-way",
+  "settings.sync.google.dueTasks.title": "Show due tasks on your calendar",
+  "settings.sync.google.dueTasks.description":
+    "A dated task shows as an all-day event, or as a 30-minute block when it has a time. Completing it removes the event. Needs two-way.",
+  "settings.sync.google.target": "Events calendar",
+  "settings.sync.google.remove": "Remove",
+  "settings.sync.google.removeLabel": "Remove {account} from OpenBot",
+  "settings.sync.color.label": "Colour of {calendar}",
+  "settings.sync.color.reset": "Calendar's own colour",
+  "settings.sync.readOnly": "read-only",
+  "settings.sync.showCalendar": "Show {calendar}",
 });

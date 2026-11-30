@@ -207,6 +207,7 @@ import {
   type UpdateStatus,
   type WorkspaceDirectory,
 } from "@openbot/contracts/ipc";
+import type { PlannerSyncStatus } from "@openbot/contracts/planner-sync";
 import { ACTIVE_QUEUE_STATUSES } from "@openbot/contracts/team-protocol/agent-active-queues-v1";
 import { sourceText } from "@openbot/i18n/source";
 import {
@@ -270,6 +271,7 @@ import { createMockNearWallet } from "./mock-near-wallet";
 import { createMockOnePasswordConnector } from "./mock-onepassword-connector";
 import { createMockPasswordManagers } from "./mock-password-managers";
 import { mockPlanner, mockPlannerSlash } from "./mock-planner";
+import { mockPlannerSync } from "./mock-planner-sync";
 import { createMockProviderRuntimes, type MockProviderRuntimeOptions } from "./mock-provider-runtimes";
 import { createMockReferral } from "./mock-referral";
 import { mockRoutineCalendar } from "./mock-routine-calendar";
@@ -315,6 +317,8 @@ export interface MockOpenBotOptions
   routineRuns?: Record<string, RoutineRun[]>;
   workflows?: MockWorkflowSeed[];
   crm?: MockCrmSeed;
+  /** Fork ("Planner calendar sync"): Settings › Sync sample. */
+  plannerSync?: PlannerSyncStatus;
   customProviders?: CustomProviderSummary[];
   conversationReads?: Record<string, ConversationReadState>;
   runtimeSnapshot?: AgentRuntimeSnapshot;
@@ -1762,6 +1766,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     crm: mockCrm(options.crm ?? {}, () => emitAgentEvent({ type: "crm-changed" })),
     planner: mockPlanner(),
     plannerSlash: mockPlannerSlash(),
+    plannerSync: mockPlannerSync(options.plannerSync),
     routineResults: mockRoutineResults(routines, options, (agentId) =>
       emitAgentEvent({ type: "routines-changed", agentId }),
     ),

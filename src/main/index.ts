@@ -66,6 +66,7 @@ import {
   shouldAutoStartHost,
 } from "./development-profile";
 import { tintDevelopmentIcon } from "./development-worktree-icon";
+import { createEventKitPort } from "./eventkit-bridge";
 import { stopStuckExitAfterLimit } from "./exit-watchdog";
 import { filePreviewPages } from "./file-preview-pages";
 import { installTestInvisibility } from "./fork-test-invisible";
@@ -119,6 +120,7 @@ import { onePasswordConnectorIpcHandlers } from "./ipc/onepassword-connector-han
 import { passwordManagersIpcHandlers } from "./ipc/password-managers-handlers";
 import { plannerIpcHandlers } from "./ipc/planner-handlers";
 import { plannerSlashIpcHandlers } from "./ipc/planner-slash-handlers";
+import { plannerSyncIpcHandlers } from "./ipc/planner-sync-handlers";
 import { pluginIpcHandlers } from "./ipc/plugin-handlers";
 import { providerAdminIpcHandlers } from "./ipc/provider-admin-handlers";
 import { providerDetectionIpcHandlers } from "./ipc/provider-detection-handlers";
@@ -1060,6 +1062,7 @@ function registerIpcHandlers({
     ...crmIpcHandlers({ crm, remoteServers }),
     ...plannerIpcHandlers({ planner: () => forkHub.planner }), // Fork (docs/fork/FEATURES.md #146)
     ...plannerSlashIpcHandlers({ slash: () => forkHub.plannerSlash }), // Fork (docs/fork/FEATURES.md #150)
+    ...plannerSyncIpcHandlers({ sync: () => forkHub.plannerSync, openExternal: (url) => shell.openExternal(url) }), // Fork ("Planner calendar sync")
     ...routineResultIpcHandlers({ routineResults, remoteServers }),
     ...channelMemoryIpcHandlers({ service, remoteServers }),
     ...channelRoutineIpcHandlers({ service, remoteServers }),
@@ -1626,6 +1629,8 @@ if (!hasSingleInstanceLock) {
       const mainWindow = windows.openMainWindow();
       recovery?.close();
 
+      // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): macOS Calendar and Reminders for the planner sync.
+      forkHub.eventKit = localServerChild ? null : createEventKitPort();
       const built = await createApplicationServices({
         mainWindow,
         windows,
@@ -1960,6 +1965,9 @@ if (!hasSingleInstanceLock) {
       screen.on("display-metrics-changed", reconcileAgentDock);
       powerMonitor.on("resume", reconcileAgentDock);
       powerMonitor.on("resume", () => void Effect.runPromise(remoteServers.wake()));
+      // Fork ("Planner calendar sync"): Google and Apple refresh on wake and when OpenBot gets the focus.
+      powerMonitor.on("resume", () => forkHub.plannerSync?.notify("wake"));
+      app.on("browser-window-focus", () => forkHub.plannerSync?.notify("focus"));
       powerMonitor.on("resume", () => built.messaging.resume());
       powerMonitor.on("resume", renewHostSignal);
       const routineWake = new RoutineWake({ routines: service, isOnline: () => net.isOnline() });
@@ -2178,6 +2186,7 @@ async function prepareForShutdown(deadlineMs = SHUTDOWN_DEADLINE_MS): Promise<vo
     hideWindowsForQuit();
     services?.dynamicIsland.destroy();
     services?.agentDock.destroy();
+    forkHub.eventKit?.dispose(); // Fork ("Planner calendar sync"): the EventKit helper.
     macHapticFeedback.destroy();
     await teardown.runAll();
     if (serverSafeMode) await Effect.runPromise(serverSafeMode.stop);

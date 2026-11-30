@@ -797,6 +797,15 @@ import type {
   PlannerRequestDraftsInput,
 } from "./planner-slash";
 import type {
+  PlannerSyncAccessInput,
+  PlannerSyncConfigInput,
+  PlannerSyncGoogleConnect,
+  PlannerSyncNowInput,
+  PlannerSyncPermission,
+  PlannerSyncRunResult,
+  PlannerSyncStatus,
+} from "./planner-sync";
+import type {
   PlannerBriefing,
   PlannerBriefingQuery,
   PlannerCarryOverInput,
@@ -1973,6 +1982,15 @@ export const IPC_ENDPOINTS = {
     assign: request<PlannerAssignInput, PlannerApplyResult>()("planner-slash:assign"),
     runs: request<undefined, PlannerDraftRun[]>()("planner-slash:runs"),
   },
+  // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): Settings › Sync. This computer only.
+  plannerSync: {
+    status: request<undefined, PlannerSyncStatus>()("planner-sync:status"),
+    configure: request<PlannerSyncConfigInput, PlannerSyncStatus>()("planner-sync:configure"),
+    syncNow: request<PlannerSyncNowInput, PlannerSyncRunResult[]>()("planner-sync:sync-now"),
+    requestAccess: request<PlannerSyncAccessInput, PlannerSyncPermission>()("planner-sync:request-access"),
+    connectGoogle: request<undefined, PlannerSyncGoogleConnect>()("planner-sync:connect-google"),
+    removeSource: request<{ source: string }, PlannerSyncStatus>()("planner-sync:remove-source"),
+  },
   routineResults: {
     options: scopedQuery<RoutineResultConnectionOption[], "required">()("routine-results:options"),
     destination: scopedRequest<RoutineResultRoutineInput, RoutineResultDestination | null, "required">()(
@@ -2380,6 +2398,7 @@ export const IPC_GROUP_PATHS = {
   crm: "crm",
   planner: "planner",
   plannerSlash: "plannerSlash",
+  plannerSync: "plannerSync",
   routineResults: "routineResults",
   billing: "billing",
   referral: "referral",

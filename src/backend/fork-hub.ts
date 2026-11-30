@@ -22,6 +22,8 @@ import type { ForkTeamWatchdog } from "./fork-team-watchdog";
 import type { ForkVoiceNotes } from "./fork-voice-notes";
 import type { PlannerSlash } from "./planner/planner-slash";
 import type { PlannerStore } from "./planner/planner-store";
+import type { EventKitPort } from "./planner/sync/eventkit-port";
+import type { PlannerSync } from "./planner/sync/planner-sync";
 
 /** Fork (docs/fork/FEATURES.md, "Agents ride out a network drop"): what a turn end of an agent's own chat tells it. */
 export interface ForkNetworkResume {
@@ -98,6 +100,10 @@ export const forkHub: {
   planner: PlannerStore | null;
   /** Fork (docs/fork/FEATURES.md #150): `/task`, task drafts and their runs. */
   plannerSlash: PlannerSlash | null;
+  /** Fork (docs/fork/FEATURES.md, "Planner calendar sync"): Apple Calendar, Apple Reminders and Google. */
+  plannerSync: PlannerSync | null;
+  /** Fork ("Planner calendar sync"): the macOS EventKit bridge (or a fake in test copies). The main process sets it. */
+  eventKit: EventKitPort | null;
 } = {
   goals: null,
   memory: null,
@@ -115,4 +121,6 @@ export const forkHub: {
   teamBoard: null,
   planner: null,
   plannerSlash: null,
+  plannerSync: null,
+  eventKit: null,
 };

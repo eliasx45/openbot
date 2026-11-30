@@ -156,6 +156,7 @@ steps() {
     bun run verify:remote-desktop-runtime
     bun run prepare:cua-driver
     bun run prepare:iphone-photo
+    bun run prepare:eventkit-bridge
     bun run build
     rm -rf dist/mac-arm64
     dist=$(electron_dist)

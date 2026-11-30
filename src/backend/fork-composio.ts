@@ -13,6 +13,10 @@
  * servers (read-only, on/off switch). Agents get Composio's meta tools: COMPOSIO_SEARCH_TOOLS,
  * COMPOSIO_GET_TOOL_SCHEMAS, COMPOSIO_MULTI_EXECUTE_TOOL and COMPOSIO_MANAGE_CONNECTIONS (which
  * gives a connect link for an app that is not connected yet; the agent gives it to the user).
+ *
+ * Fork ("Planner calendar sync"): `googleCalendar()` gives the planner's Google Calendar sync its transport:
+ * Composio's proxy (`tools/execute/proxy`) with each Google Calendar account connected in Composio, and a
+ * connect link (`tool_router/session/<id>/link`) for one more. OpenBot never sees a Google token.
  */
 
 import { execFile } from "node:child_process";
@@ -20,10 +24,11 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import type { McpServerConfig } from "@openbot/contracts/ipc";
-import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { Logger } from "@openbot/logging";
 import { toConfig } from "./fork-claude-code-mcp";
 import { registerMcpSecretValues } from "./mcp-redaction";
+import type { GoogleAccount, GoogleCalendarApi, GoogleRequest, GoogleResponse } from "./planner/sync/google-api";
 
 const API = "https://backend.composio.dev/api/v3.1";
 const FILE = "fork-composio.json";
@@ -33,13 +38,17 @@ const COMPOSIO_SERVER_NAME = "composio";
 export const COMPOSIO_INSTRUCTIONS =
   "The user's apps (Gmail, Calendar, GitHub, Notion, Slack, Drive and about 1,000 more) are reachable through the composio MCP tools: find the right tool with COMPOSIO_SEARCH_TOOLS, read its arguments with COMPOSIO_GET_TOOL_SCHEMAS, then run it with COMPOSIO_MULTI_EXECUTE_TOOL. Use them before you tell the user you have no access to a service. When an app is not connected, COMPOSIO_MANAGE_CONNECTIONS gives its connect link: give the link to the user and wait. Ask before you send, post, delete or pay for the user unless they asked for it.";
 
-type ComposioBody = Record<string, string | Record<string, boolean>>;
+type ComposioJson = string | number | boolean | null | undefined | ComposioJson[] | { [key: string]: ComposioJson };
+type ComposioBody = { [key: string]: ComposioJson };
+type ComposioCall = (method: string, path: string, body?: ComposioBody) => Promise<DynamicRecord>;
 
 export class ForkComposio {
   readonly #file: string | null;
   readonly #logger: Pick<Logger, "warn" | "info">;
   #server: McpServerConfig | null = null;
   #onReady: (() => void) | null = null;
+  #call: ComposioCall | null = null;
+  #sessionId: string | null = null;
 
   constructor(options: { databasePath: string; logger: Pick<Logger, "warn" | "info"> }) {
     this.#file = options.databasePath.startsWith("/") ? join(dirname(options.databasePath), FILE) : null;
@@ -104,12 +113,22 @@ export class ForkComposio {
       const config = toConfig(COMPOSIO_SERVER_NAME, { type: "http", url: session.url, headers: { [header]: key } });
       if (isString(config)) throw new Error(config);
       registerMcpSecretValues(config);
+      this.#call = call;
+      this.#sessionId = session.id;
       this.#server = config;
       this.#logger.info("Composio is ready.");
       this.#onReady?.();
     } catch (error) {
       this.#logger.warn("Composio did not start.", { reason: error instanceof Error ? error.message : String(error) });
     }
+  }
+
+  /** Fork ("Planner calendar sync"): Google Calendar through Composio's proxy. */
+  googleCalendar(): GoogleCalendarApi {
+    return new ComposioGoogleCalendar(
+      () => this.#call,
+      () => this.#sessionId,
+    );
   }
 
   #saved(): { id: string; url: string } | null {
@@ -155,4 +174,79 @@ function keychainKey(): Promise<string | null> {
       (error, stdout) => resolve(error ? process.env.COMPOSIO_API_KEY?.trim() || null : stdout.trim() || null),
     );
   });
+}
+
+const GOOGLE_TOOLKIT = "googlecalendar";
+
+function accountLabel(item: DynamicRecord): string {
+  const state = isDynamicRecord(item.state) && isDynamicRecord(item.state.val) ? item.state.val : {};
+  for (const value of [item.alias, state.email, state.displayName, state.account_id, item.word_id, item.id])
+    if (isString(value) && value.trim() !== "") return value.trim().slice(0, 200);
+  return "Google account";
+}
+
+class ComposioGoogleCalendar implements GoogleCalendarApi {
+  readonly #call: () => ComposioCall | null;
+  readonly #session: () => string | null;
+
+  constructor(call: () => ComposioCall | null, session: () => string | null) {
+    this.#call = call;
+    this.#session = session;
+  }
+
+  available(): { available: boolean; reason?: string } {
+    return this.#call()
+      ? { available: true }
+      : { available: false, reason: "Composio is not connected (Keychain service COMPOSIO_API_KEY)." };
+  }
+
+  #need(): ComposioCall {
+    const call = this.#call();
+    if (!call) throw new Error("Composio is not connected.");
+    return call;
+  }
+
+  async accounts(): Promise<GoogleAccount[]> {
+    const query = new URLSearchParams({
+      toolkit_slugs: GOOGLE_TOOLKIT,
+      statuses: "ACTIVE",
+      user_ids: composioUserId(),
+      limit: "50",
+    });
+    const data = await this.#need()("GET", `connected_accounts?${query.toString()}`);
+    const items = Array.isArray(data.items) ? data.items : [];
+    return items.flatMap((item) =>
+      isDynamicRecord(item) && isString(item.id) && /^[A-Za-z0-9_.:-]{1,120}$/u.test(item.id)
+        ? [{ id: item.id, label: accountLabel(item) }]
+        : [],
+    );
+  }
+
+  async request(accountId: string, request: GoogleRequest): Promise<GoogleResponse> {
+    const data = await this.#need()("POST", "tools/execute/proxy", {
+      endpoint: `https://www.googleapis.com${request.path}`,
+      method: request.method,
+      connected_account_id: accountId,
+      user_id: composioUserId(),
+      parameters: Object.entries(request.query ?? {}).map(([name, value]) => ({ name, value, type: "query" })),
+      ...(request.body !== undefined && request.method !== "GET" && request.method !== "DELETE"
+        ? { body: request.body }
+        : {}),
+    });
+    return { status: typeof data.status === "number" ? data.status : 200, data: data.data ?? null };
+  }
+
+  async connect(): Promise<{ url: string | null; error?: string }> {
+    const session = this.#session();
+    if (!session) return { url: null, error: "Composio is not connected (Keychain service COMPOSIO_API_KEY)." };
+    try {
+      const data = await this.#need()("POST", `tool_router/session/${session}/link`, { toolkit: GOOGLE_TOOLKIT });
+      const url = isString(data.redirect_url) ? data.redirect_url : null;
+      return url && new URL(url).protocol === "https:"
+        ? { url }
+        : { url: null, error: "Composio gave no sign-in link." };
+    } catch (error) {
+      return { url: null, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
 }

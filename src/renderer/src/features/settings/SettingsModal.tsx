@@ -56,6 +56,8 @@ import { createSettingsUpdatesStore } from "@openbot/ui/features/settings/stores
 import { createEffect, createSignal, Show, untrack } from "solid-js";
 import { useI18n } from "../../i18n-context";
 import { ComputerUseSetup } from "../computer-use/ComputerUseSetup";
+import { usePlannerPreview } from "../planner/planner-preview-preference";
+import { SettingsSyncTab } from "../planner/sync/SettingsSyncTab";
 import type { CodexLiveAccess } from "../speech/codex-live-access";
 import type { LiveVoiceAccountChoice } from "./LiveVoiceAccountRow";
 import { licenseContactUs, trackLicenseEvent } from "./license-analytics";
@@ -194,11 +196,15 @@ export function SettingsModal(props: SettingsModalProps) {
   const agentDockShown = () =>
     settingsTabShown("agent-dock", { platform: props.appInfo?.platform, chatWindow: props.chatWindow === true }) &&
     props.agentDock !== undefined;
+  // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): Settings › Sync, with the planner preview on.
+  const plannerPreview = usePlannerPreview();
+  const plannerSyncShown = () => plannerPreview() && props.chatWindow !== true;
   const visibleNavItems = () =>
     navItems.filter(
       (item) =>
         settingsTabShown(item.value, { platform: props.appInfo?.platform, chatWindow: props.chatWindow === true }) &&
-        (item.value !== "agent-dock" || props.agentDock !== undefined),
+        (item.value !== "agent-dock" || props.agentDock !== undefined) &&
+        (item.value !== "planner-sync" || plannerSyncShown()),
     );
 
   const title = () => i18n.t(navItem(activeTab()).titleKey);
@@ -216,6 +222,7 @@ export function SettingsModal(props: SettingsModalProps) {
         value === "notifications" ||
         value === "voice" ||
         value === "keyboard" ||
+        (value === "planner-sync" && plannerSyncShown()) ||
         (value === "dynamic-island" && dynamicIslandShown()) ||
         (value === "agent-dock" && agentDockShown()) ||
         value === "computer-use" ||
@@ -400,6 +407,12 @@ export function SettingsModal(props: SettingsModalProps) {
               <SettingsAgentDockTab model={model()} selectMount={modalElement} />
             </Tabs.Content>
           )}
+        </Show>
+
+        <Show when={plannerSyncShown()}>
+          <Tabs.Content value="planner-sync" class="settings-modal-tab-panel" data-tab="planner-sync">
+            <SettingsSyncTab selectMount={modalElement} />
+          </Tabs.Content>
         </Show>
 
         <Tabs.Content value="computer-use" class="settings-modal-tab-panel" data-tab="computer-use">

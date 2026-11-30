@@ -2,6 +2,7 @@ import type { AppInfo } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
 import {
   Bell,
+  CalendarDays,
   CircleArrowDown,
   CreditCard,
   Gift,
@@ -26,6 +27,7 @@ export type SettingsTab =
   | "notifications"
   | "voice"
   | "keyboard"
+  | "planner-sync"
   | "dynamic-island"
   | "agent-dock"
   | "computer-use"
@@ -141,6 +143,34 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
     descriptionKey: "settings.tab.keyboard.description",
     icon: Keyboard,
     rows: SHORTCUT_COMMANDS.map((command) => ({ titleKey: SHORTCUT_TITLES[command] })),
+  },
+  // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): shown with Settings › General › Planner (preview).
+  {
+    value: "planner-sync",
+    titleKey: "settings.tab.sync.title",
+    descriptionKey: "settings.tab.sync.description",
+    icon: CalendarDays,
+    rows: [
+      { titleKey: "settings.sync.apple.title", descriptionKey: "settings.sync.apple.description", macOS: true },
+      {
+        titleKey: "settings.sync.apple.twoWay.title",
+        descriptionKey: "settings.sync.apple.twoWay.description",
+        macOS: true,
+      },
+      { titleKey: "settings.sync.reminders.title", descriptionKey: "settings.sync.reminders.description", macOS: true },
+      {
+        titleKey: "settings.sync.reminders.twoWay.title",
+        descriptionKey: "settings.sync.reminders.twoWay.description",
+        macOS: true,
+      },
+      {
+        titleKey: "settings.sync.reminders.folders.title",
+        descriptionKey: "settings.sync.reminders.folders.description",
+        macOS: true,
+      },
+      { titleKey: "settings.sync.google.section", descriptionKey: "settings.sync.google.description" },
+      { titleKey: "settings.sync.syncNow" },
+    ],
   },
   {
     value: "profile",

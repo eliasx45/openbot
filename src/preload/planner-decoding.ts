@@ -13,6 +13,12 @@ import {
 } from "@openbot/contracts/planner";
 import { isPlannerDraftRunList, isPlannerQuickTaskResult, isPlannerTaskList } from "@openbot/contracts/planner-slash";
 import {
+  isPlannerSyncGoogleConnect,
+  isPlannerSyncPermission,
+  isPlannerSyncRunResults,
+  isPlannerSyncStatus,
+} from "@openbot/contracts/planner-sync";
+import {
   isPlannerBriefing,
   isPlannerCarryOverResult,
   isPlannerItemsReply,
@@ -42,3 +48,9 @@ export const decodePlannerCarryOver = guardedDecoder(isPlannerCarryOverResult, "
 export const decodePlannerWeek = guardedDecoder(isPlannerWeek, "planner week response");
 export const decodePlannerBriefing = guardedDecoder(isPlannerBriefing, "planner briefing response");
 export const decodePlannerItems = guardedDecoder(isPlannerItemsReply, "planner items response");
+
+// Fork (docs/fork/FEATURES.md, "Planner calendar sync"): Settings › Sync.
+export const decodePlannerSyncStatus = guardedDecoder(isPlannerSyncStatus, "calendar sync status response");
+export const decodePlannerSyncRuns = guardedDecoder(isPlannerSyncRunResults, "calendar sync run response");
+export const decodePlannerSyncPermission = guardedDecoder(isPlannerSyncPermission, "calendar access response");
+export const decodePlannerSyncGoogleConnect = guardedDecoder(isPlannerSyncGoogleConnect, "Google connect response");

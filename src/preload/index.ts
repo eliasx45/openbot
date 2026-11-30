@@ -394,6 +394,10 @@ import {
   decodePlannerSearchHits,
   decodePlannerSettings,
   decodePlannerSnapshot,
+  decodePlannerSyncGoogleConnect,
+  decodePlannerSyncPermission,
+  decodePlannerSyncRuns,
+  decodePlannerSyncStatus,
   decodePlannerTaskList,
   decodePlannerTaskPage,
   decodePlannerWeek,
@@ -1087,6 +1091,15 @@ const openbotApi: OpenBotDesktopApi = {
     acceptDraft: decodePlannerApplyResult,
     assign: decodePlannerApplyResult,
     runs: decodePlannerDraftRuns,
+  }),
+  // Fork (docs/fork/FEATURES.md, "Planner calendar sync").
+  plannerSync: bridgeGroup(IPC_ENDPOINTS.plannerSync, {
+    status: decodePlannerSyncStatus,
+    configure: decodePlannerSyncStatus,
+    syncNow: decodePlannerSyncRuns,
+    requestAccess: decodePlannerSyncPermission,
+    connectGoogle: decodePlannerSyncGoogleConnect,
+    removeSource: decodePlannerSyncStatus,
   }),
   routineResults: bridgeGroup(IPC_ENDPOINTS.routineResults, {
     options: decodeRoutineResultOptions,

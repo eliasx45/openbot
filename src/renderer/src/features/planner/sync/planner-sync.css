@@ -1,0 +1,231 @@
+/* Fork (docs/fork/FEATURES.md, "Planner calendar sync"): Settings › Sync. */
+.planner-sync-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.planner-sync-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: -12px;
+}
+
+.planner-sync-footer .planner-sync-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.planner-sync-counts {
+  color: var(--openbot-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.planner-sync-error {
+  color: var(--openbot-danger-text);
+}
+
+.planner-sync-access[data-permission="denied"] .ui-item-description,
+.planner-sync-access[data-permission="restricted"] .ui-item-description {
+  color: var(--openbot-danger-text);
+}
+
+.planner-sync-calendars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.planner-sync-calendars[data-disabled] {
+  opacity: 0.55;
+}
+
+.planner-sync-calendars-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+.planner-sync-calendars-title {
+  font-size: var(--openbot-text-sm);
+  font-weight: 600;
+  color: var(--openbot-text-primary);
+}
+
+.planner-sync-calendars-description,
+.planner-sync-account-label {
+  font-size: var(--openbot-text-sm);
+  color: var(--openbot-text-secondary);
+}
+
+.planner-sync-account-label {
+  padding: 8px 14px 2px;
+}
+
+.planner-sync-calendar .ui-item-content {
+  min-width: 0;
+}
+
+.planner-sync-calendar-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.planner-sync-calendar-title > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planner-sync-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-control);
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.planner-sync-account {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.planner-sync-account-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+}
+
+.planner-sync-account-name {
+  overflow: hidden;
+  font-size: var(--openbot-text-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The colour dot and its swatches. The panel grows from the dot in 100 ms (REPORT.md §3b #4) and closes at once. */
+.planner-sync-dot-wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-right: 10px;
+}
+
+.planner-sync-dot,
+.planner-sync-swatch,
+.ui-button.planner-sync-dot,
+.ui-button.planner-sync-swatch,
+.ui-button.planner-sync-dot:hover,
+.ui-button.planner-sync-swatch:hover {
+  width: 12px;
+  min-width: 0;
+  height: 12px;
+  min-height: 0;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--planner-sync-dot);
+  box-shadow: inset 0 0 0 1px var(--openbot-border);
+  cursor: pointer;
+}
+
+.planner-sync-dot:focus-visible,
+.planner-sync-swatch:focus-visible,
+.ui-button.planner-sync-swatch-reset:focus-visible {
+  outline: 2px solid var(--openbot-border-focus);
+  outline-offset: 2px;
+}
+
+.planner-sync-swatches {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  left: -8px;
+  display: grid;
+  /* Flexible tracks, so the "Calendar's own colour" row sets the width and never runs out of the panel. */
+  width: max-content;
+  grid-template-columns: repeat(5, minmax(18px, 1fr));
+  justify-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--openbot-radius-lg);
+  background: var(--openbot-bg-surface-raised);
+  box-shadow:
+    0 0 0 1px var(--openbot-border),
+    var(--openbot-shadow-raised);
+  transform-origin: 14px -4px;
+  animation: planner-sync-grow 100ms var(--motion-ease-enter) both;
+}
+
+.planner-sync-swatches .planner-sync-swatch,
+.planner-sync-swatches .ui-button.planner-sync-swatch:hover {
+  width: 18px;
+  height: 18px;
+}
+
+.planner-sync-swatches .planner-sync-swatch[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--openbot-bg-surface-raised),
+    0 0 0 3.5px var(--planner-sync-dot);
+}
+
+.ui-button.planner-sync-swatch-reset {
+  display: flex;
+  height: auto;
+  justify-content: flex-start;
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px 0;
+  border: 0;
+  background: none;
+  color: var(--openbot-text-secondary);
+  font: inherit;
+  font-size: var(--openbot-text-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ui-button.planner-sync-swatch-reset:hover {
+  color: var(--openbot-text-primary);
+}
+
+@keyframes planner-sync-grow {
+  from {
+    opacity: 0.35;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* The swatches pop out of the card (the settings cards clip their corners). */
+.settings-modal-card.planner-sync-calendar-group {
+  overflow: visible;
+}
+
+.planner-sync-calendar-group:has(.planner-sync-swatches) {
+  position: relative;
+  z-index: 5;
+}

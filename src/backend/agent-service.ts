@@ -424,6 +424,8 @@ import type { CustomProviderConfig } from "./opencode-config";
 import type { PasswordVault } from "./password-vault";
 import { PlannerSlash } from "./planner/planner-slash";
 import { PlannerStore } from "./planner/planner-store";
+import { plannerGoogleCalendar } from "./planner/sync/google-transport";
+import { PlannerSync } from "./planner/sync/planner-sync";
 import { canConfineProcesses } from "./process-confinement";
 import {
   type AppServerNotification,
@@ -1205,7 +1207,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       changed: (event) => {
         this.#emit(event);
         forkHub.plannerSlash?.changed(event); // Fork #150: queued drafts start their runs.
+        forkHub.plannerSync?.plannerChanged(event);
       },
+    });
+    // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): Apple Calendar, Apple Reminders and Google. It
+    // starts with the database (below), and writes through the planner store as the sync actor.
+    forkHub.plannerSync = new PlannerSync({
+      db: () => store.database.connection,
+      planner: () => forkHub.planner,
+      eventKit: () => forkHub.eventKit,
+      google: () => plannerGoogleCalendar(forkHub.composio),
+      logger,
     });
     // Fork (docs/fork/FEATURES.md #150): `/task`, drafts and their runs.
     forkHub.plannerSlash = new PlannerSlash(this.#plannerSlashHooks(store));
@@ -6401,6 +6413,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       forkHub.memory?.start();
       forkHub.composio = new ForkComposio({ databasePath: this.#store.database.path, logger });
       forkHub.composio.start(() => this.#mcp.refreshClaudeCode());
+      forkHub.plannerSync?.start(); // Fork ("Planner calendar sync").
       this.#channelRequestReturns.restore();
       this.channels.restoreDeliveryLinks();
       this.channels.removeDeletedMembers(new Set(this.#store.list().map((agent) => agent.id)));
@@ -7263,6 +7276,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     forkHub.planner = null; // Fork (docs/fork/FEATURES.md #146).
     forkHub.plannerSlash?.stop(); // Fork (docs/fork/FEATURES.md #150).
     forkHub.plannerSlash = null;
+    forkHub.plannerSync?.dispose(); // Fork ("Planner calendar sync").
+    forkHub.plannerSync = null;
     forkHub.networkResume = null;
     forkHub.goals = null;
     forkHub.composio = null;
