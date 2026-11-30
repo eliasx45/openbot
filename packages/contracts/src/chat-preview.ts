@@ -39,10 +39,82 @@ export function chatHtmlPreviewDocument(html: string): string {
   ].join("");
 }
 
-const MERMAID_REMOTE_CONTENT_HINT = /img|image|icon|sprite|href|src|url|import|http|\/\/|\\|&#/iu;
+// Fork: upstream matched bare words (/img|image|icon|sprite|href|src|url|import|http|\/\/|\\|&#/), so a label that
+// said "import" or "image" kept the diagram from drawing. Only syntax that can make a request counts now. It is
+// checked on the source as written and again after HTML/Mermaid entities and CSS escapes are decoded, so an encoded
+// address still counts. Mermaid here registers no icon packs, so an icon name alone loads nothing.
+const MERMAID_REMOTE_CONTENT_SYNTAX = [
+  // An address the browser would fetch: "https:host", "//host", "\\host".
+  /\b(?:https?|wss?|ftps?|file):[^\s"'`<>]/iu,
+  /[\\/]{2,}[^\s\\/"'`<>]/u,
+  // Mermaid links and picture shapes: `click A href "…"`, `A@{ img: "…" }`.
+  /^[ \t]*click\s.*\bhref\b/imu,
+  /@\{[^}]{0,2000}?\bimg\s*:/iu,
+  // An HTML tag with an attribute that loads something: <img src=…>, <image href=…>, <object data=…>.
+  /<[a-z][^<>]{0,1000}?[\s/](?:src|srcset|srcdoc|href|xlink:href|poster|background|data|content|action|formaction)\s*=/iu,
+  // CSS that loads something, in themeCSS, classDef, style or init config.
+  /\burl\(/iu,
+  /\b(?:-webkit-)?image(?:-set)?\(/iu,
+  /\bcross-fade\(/iu,
+  /@(?:import|font-face)\b/iu,
+];
+
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  apos: "'",
+  bsol: "\\",
+  colon: ":",
+  commat: "@",
+  equals: "=",
+  gt: ">",
+  lpar: "(",
+  lt: "<",
+  newline: "\n",
+  num: "#",
+  period: ".",
+  quot: '"',
+  rpar: ")",
+  semi: ";",
+  sol: "/",
+  tab: "\t",
+};
+
+function codePointText(code: number): string {
+  return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+}
+
+function decodeEntities(text: string): string {
+  return text
+    .replace(/&#x([0-9a-f]{1,6});?|#x([0-9a-f]{1,6});/giu, (_, html?: string, mermaid?: string) =>
+      codePointText(Number.parseInt(html ?? mermaid ?? "", 16)),
+    )
+    .replace(/&#(\d{1,7});?|#(\d{1,7});/gu, (_, html?: string, mermaid?: string) =>
+      codePointText(Number(html ?? mermaid)),
+    )
+    .replace(/[&#]([a-z]{2,8});/giu, (match, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? match);
+}
+
+function decodeCssEscapes(text: string): string {
+  return text
+    .replace(/\\([0-9a-f]{1,6})[ \t\n]?/giu, (_, hex: string) => codePointText(Number.parseInt(hex, 16)))
+    .replace(/\\([^\n0-9a-f])/giu, "$1");
+}
+
+function hasRemoteSyntax(text: string): boolean {
+  return MERMAID_REMOTE_CONTENT_SYNTAX.some((pattern) => pattern.test(text));
+}
 
 export function mermaidMayLoadRemoteContent(source: string): boolean {
-  return MERMAID_REMOTE_CONTENT_HINT.test(source);
+  if (hasRemoteSyntax(source)) return true;
+  let decoded = source;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = decodeCssEscapes(decodeEntities(decoded));
+    if (next === decoded) break;
+    decoded = next;
+    if (hasRemoteSyntax(decoded)) return true;
+  }
+  // The URL parser drops tabs and line breaks, so "ht<tab>tps:" still fetches.
+  return hasRemoteSyntax(decoded.replace(/[\t\n\r]/gu, ""));
 }
 
 export const CHAT_MERMAID_FONT_FAMILY =
