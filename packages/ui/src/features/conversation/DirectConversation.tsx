@@ -350,10 +350,8 @@ export function DirectConversation(props: DirectConversationProps) {
                   virtualRoot = element;
                   updateVirtualScrollMargin();
                 }}
-                class={["virtual-chat-list", { "virtual-chat-list-static": !messageVirtualizer.isVirtualized() }]}
-                style={{
-                  height: messageVirtualizer.isVirtualized() ? `${messageVirtualizer.getTotalSize()}px` : "auto",
-                }}
+                class="virtual-chat-list"
+                style={{ height: `${messageVirtualizer.getTotalSize()}px` }}
               >
                 <For each={virtualMessageRows()}>
                   {(virtualRow) => {
@@ -371,9 +369,7 @@ export function DirectConversation(props: DirectConversationProps) {
                         ref={messageVirtualizer.measureElement}
                         class="virtual-chat-row"
                         style={{
-                          transform: messageVirtualizer.isVirtualized()
-                            ? `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`
-                            : "none",
+                          transform: `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`,
                         }}
                       >
                         <Show when={message.id === props.snapshot?.readState?.firstUnreadMessageId}>

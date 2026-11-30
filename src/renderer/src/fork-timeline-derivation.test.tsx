@@ -103,9 +103,9 @@ function mountStore(messages: () => AgentMessage[], activeTurnId: () => string |
         setStickToLatest: () => undefined,
         getCurrentUnreadCount: () => 0,
         followLatest: () => undefined,
-        followReaderScroll: () => undefined,
       },
-      drawLatestFirst: () => false,
+      drawsAllRows: () => false,
+      drawsRowsInViewGradually: () => false,
     });
     return { store, dispose };
   });

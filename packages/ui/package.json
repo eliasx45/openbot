@@ -554,6 +554,7 @@
     "./components/ProviderUseAppDialog": "./src/components/ProviderUseAppDialog.tsx",
     "./components/QuestionPromptBubble": "./src/components/QuestionPromptBubble.tsx",
     "./features/conversation/DirectConversation": "./src/features/conversation/DirectConversation.tsx",
+    "./features/conversation/chat-row-batches": "./src/features/conversation/chat-row-batches.ts",
     "./features/conversation/createChatVirtualizer": "./src/features/conversation/createChatVirtualizer.ts",
     "./features/conversation/ChatScrollRail": "./src/features/conversation/ChatScrollRail.tsx",
     "./features/conversation/chat-day-markers": "./src/features/conversation/chat-day-markers.ts",

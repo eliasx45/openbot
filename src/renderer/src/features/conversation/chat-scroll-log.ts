@@ -26,7 +26,6 @@ export interface ChatScrollNote extends Partial<ChatScrollState> {
   rows: number;
   firstRow: string | undefined;
   lastRow: string | undefined;
-  virtualized: boolean;
   messageId?: string;
   boundaryId?: string | null;
   boundaryIndex?: number;

@@ -61,7 +61,6 @@ interface ScrollStickyState {
   setStickToLatest: (value: boolean) => void;
   getCurrentUnreadCount: () => number;
   followLatest: (element: HTMLDivElement) => void;
-  followReaderScroll: (element: HTMLDivElement) => void;
 }
 
 export interface ScrollStoreDeps {
@@ -73,7 +72,8 @@ export interface ScrollStoreDeps {
   handedOverRowKeys: () => ReadonlyMap<string, string>;
   elements: ScrollElements;
   sticky: ScrollStickyState;
-  drawLatestFirst: () => boolean;
+  drawsAllRows: () => boolean;
+  drawsRowsInViewGradually: () => boolean;
 }
 
 export function createScrollStore(deps: ScrollStoreDeps) {
@@ -410,9 +410,8 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     keptIndexes: usedPageIndexes,
     stickToLatest: deps.sticky.getStickToLatest,
     followLatest: deps.sticky.followLatest,
-    drawLatestFirst: deps.drawLatestFirst,
-    onRowsDrawn: deps.sticky.followReaderScroll,
-    ownsStaticScrollAnchor: true,
+    drawsAllRows: deps.drawsAllRows,
+    drawsRowsInViewGradually: deps.drawsRowsInViewGradually,
     onChange: (instance) => {
       const first = instance.getVirtualItems()[0];
       if (!first) return;
@@ -423,7 +422,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
 
   function updateHistoryBoundary(element = deps.elements.scrollElement()): boolean {
     const followsLatest = deps.sticky.getStickToLatest();
-    const firstRow = Math.max(firstRenderedIndex, messageVirtualizer.firstDrawnIndex());
+    const firstRow = firstRenderedIndex;
     const reached =
       chatHistoryBoundaryReached(element, firstRow, followsLatest) && (!followsLatest || currentRowsRendered(element));
     setAtHistoryBoundary(reached);

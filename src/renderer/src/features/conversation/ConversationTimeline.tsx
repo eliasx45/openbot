@@ -987,9 +987,9 @@ export function ConversationTimeline() {
           </div>
         </Show>
         <Show when={props.loaded}>
-          <Show when={props.loadingOlder || props.olderError}>
+          <Show when={props.hasOlder || props.loadingOlder || props.olderError}>
             <div class="conversation-history-status" role={props.olderError ? "alert" : "status"}>
-              <Show when={props.olderError} fallback={t("chat.history.loadingOlder")}>
+              <Show when={props.olderError} fallback={props.loadingOlder ? t("chat.history.loadingOlder") : null}>
                 <span>{props.olderError}</span>
                 <Button type="button" variant="ghost" size="xs" onClick={() => props.onLoadOlder?.()}>
                   {t("common.retry")}
@@ -1014,8 +1014,8 @@ export function ConversationTimeline() {
           )}
           <div
             ref={setVirtualRootElement}
-            class={["virtual-chat-list", { "virtual-chat-list-static": !messageVirtualizer.isVirtualized() }]}
-            style={{ height: messageVirtualizer.isVirtualized() ? `${messageVirtualizer.getTotalSize()}px` : "auto" }}
+            class="virtual-chat-list"
+            style={{ height: `${messageVirtualizer.getTotalSize()}px` }}
           >
             <For each={virtualMessageRows()}>
               {(virtualRow) => {
@@ -1172,9 +1172,7 @@ export function ConversationTimeline() {
                       ref={rowRef}
                       class="virtual-chat-row"
                       style={{
-                        transform: messageVirtualizer.isVirtualized()
-                          ? `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`
-                          : "none",
+                        transform: `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`,
                       }}
                     >
                       <Show when={message()?.id === compactionBefore()}>
@@ -1397,9 +1395,7 @@ export function ConversationTimeline() {
                       ref={rowRef}
                       class="virtual-chat-row"
                       style={{
-                        transform: messageVirtualizer.isVirtualized()
-                          ? `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`
-                          : "none",
+                        transform: `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`,
                       }}
                     >
                       <Show when={message()?.id === compactionBefore()}>
@@ -1449,9 +1445,7 @@ export function ConversationTimeline() {
                       ref={rowRef}
                       class="virtual-chat-row"
                       style={{
-                        transform: messageVirtualizer.isVirtualized()
-                          ? `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`
-                          : "none",
+                        transform: `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`,
                       }}
                     >
                       <Show when={message()?.id === compactionBefore()}>
@@ -1501,9 +1495,7 @@ export function ConversationTimeline() {
                       ref={rowRef}
                       class="virtual-chat-row"
                       style={{
-                        transform: messageVirtualizer.isVirtualized()
-                          ? `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`
-                          : "none",
+                        transform: `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`,
                       }}
                     >
                       <Show when={message()?.id === compactionBefore()}>
@@ -1550,9 +1542,7 @@ export function ConversationTimeline() {
                       ref={rowRef}
                       class="virtual-chat-row"
                       style={{
-                        transform: messageVirtualizer.isVirtualized()
-                          ? `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`
-                          : "none",
+                        transform: `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`,
                       }}
                     >
                       <Show when={message()?.id === compactionBefore()}>
@@ -1593,9 +1583,7 @@ export function ConversationTimeline() {
                       ref={rowRef}
                       class="virtual-chat-row"
                       style={{
-                        transform: messageVirtualizer.isVirtualized()
-                          ? `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`
-                          : "none",
+                        transform: `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`,
                       }}
                     >
                       <Show when={message()?.id === compactionBefore()}>
@@ -1733,9 +1721,7 @@ export function ConversationTimeline() {
                     ref={rowRef}
                     class="virtual-chat-row"
                     style={{
-                      transform: messageVirtualizer.isVirtualized()
-                        ? `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`
-                        : "none",
+                      transform: `translateY(${virtualRow.start - messageVirtualizer.scrollMargin()}px)`,
                     }}
                   >
                     <Show when={message()?.id === compactionBefore()}>

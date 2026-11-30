@@ -15,6 +15,7 @@ export interface SearchStoreDeps {
   activeChatSearchIndex: () => number;
   scrollElement: () => HTMLElement | undefined;
   revealMatch: () => void;
+  drawMessage: (messageId: string) => boolean;
   setChatSearchOpen: (open: boolean) => void;
   setChatSearchQuery: (query: string) => void;
   chatSearchMatches: () => ChatSearchMatch[];
@@ -25,6 +26,10 @@ export interface SearchStoreDeps {
   setActiveChatSearchIndex: (update: number | ((current: number) => number)) => void;
 }
 
+const DRAW_MATCH_FRAMES = 12;
+const HOLD_MATCH_MS = 1_000;
+const HOLD_MATCH_SLACK_PX = 48;
+
 export function createSearchStore(deps: SearchStoreDeps) {
   let chatSearchInput: HTMLInputElement | undefined;
   let chatSearchReturnFocus: HTMLElement | undefined;
@@ -33,6 +38,7 @@ export function createSearchStore(deps: SearchStoreDeps) {
   let chatSearchTimer: ReturnType<typeof setTimeout> | undefined;
   let chatSearchRequest = 0;
   let lastChatSearchQuery = "";
+  let stopHoldingMatch: (() => void) | undefined;
 
   createEffect(
     () => {
@@ -89,15 +95,22 @@ export function createSearchStore(deps: SearchStoreDeps) {
           }, 150);
         }
         const activeMessageId = remoteMessageIds[activeRemoteIndex];
-        chatSearchFrame = requestAnimationFrame(() => {
-          chatSearchFrame = undefined;
-          const scrollElement = deps.scrollElement();
-          if (!scrollElement || !activeMessageId) return;
-          const matches = findChatSearchMatches(scrollElement, query).filter(
-            (match) => match.message.dataset.chatSearchMessage === activeMessageId,
-          );
-          deps.setChatSearchMatches(matches);
-        });
+        const findActive = (frame: number) => {
+          chatSearchFrame = requestAnimationFrame(() => {
+            chatSearchFrame = undefined;
+            const scrollElement = deps.scrollElement();
+            if (!scrollElement || !activeMessageId) return;
+            const matches = findChatSearchMatches(scrollElement, query).filter(
+              (match) => match.message.dataset.chatSearchMessage === activeMessageId,
+            );
+            if (matches.length === 0 && frame < DRAW_MATCH_FRAMES && deps.drawMessage(activeMessageId)) {
+              findActive(frame + 1);
+              return;
+            }
+            deps.setChatSearchMatches(matches);
+          });
+        };
+        findActive(0);
         return;
       }
       chatSearchFrame = requestAnimationFrame(() => {
@@ -128,15 +141,24 @@ export function createSearchStore(deps: SearchStoreDeps) {
       const match = matches[renderedIndex];
       if (!match) return;
       deps.revealMatch();
-      match.message.scrollIntoView({
-        behavior: prefersReducedMotion() ? "auto" : "smooth",
-        block: "center",
-        inline: "nearest",
-      });
+      stopHoldingMatch?.();
+      stopHoldingMatch = undefined;
+      const scroller = deps.scrollElement();
+      const far = deps.props.onSearchMessages !== undefined || matchIsFar(match.message, scroller);
+      if (far && scroller) {
+        centerMatch(match, scroller);
+        stopHoldingMatch = holdMatchInView(match, scroller);
+      } else
+        match.message.scrollIntoView({
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+          block: "center",
+          inline: "nearest",
+        });
     },
   );
 
   onCleanup(() => {
+    stopHoldingMatch?.();
     chatSearchRequest += 1;
     if (chatSearchFrame !== undefined) cancelAnimationFrame(chatSearchFrame);
     if (chatSearchTimer !== undefined) clearTimeout(chatSearchTimer);
@@ -212,3 +234,47 @@ export function createSearchStore(deps: SearchStoreDeps) {
     setChatSearchInputElement,
   };
 }
+
+function matchIsFar(message: HTMLElement, scroller: HTMLElement | undefined): boolean {
+  if (!scroller) return false;
+  const view = scroller.getBoundingClientRect();
+  const row = message.getBoundingClientRect();
+  return row.bottom <= view.top || row.top >= view.bottom;
+}
+
+function matchOffCenter(match: ChatSearchMatch, scroller: HTMLElement): number | undefined {
+  const box = match.range.getBoundingClientRect();
+  if (box.width === 0 && box.height === 0) return undefined;
+  const view = scroller.getBoundingClientRect();
+  return box.top + box.height / 2 - (view.top + view.height / 2);
+}
+
+function centerMatch(match: ChatSearchMatch, scroller: HTMLElement): void {
+  const offset = matchOffCenter(match, scroller);
+  if (offset === undefined) match.message.scrollIntoView({ behavior: "auto", block: "center", inline: "nearest" });
+  else scroller.scrollTop += offset;
+}
+
+function holdMatchInView(match: ChatSearchMatch, scroller: HTMLElement): () => void {
+  const until = performance.now() + HOLD_MATCH_MS;
+  let frame: number | undefined;
+  const stop = () => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    for (const type of READER_INPUT) scroller.removeEventListener(type, stop);
+  };
+  for (const type of READER_INPUT) scroller.addEventListener(type, stop, { passive: true });
+  const step = () => {
+    frame = undefined;
+    if (!match.message.isConnected || performance.now() > until) {
+      stop();
+      return;
+    }
+    if (Math.abs(matchOffCenter(match, scroller) ?? 0) > HOLD_MATCH_SLACK_PX) centerMatch(match, scroller);
+    frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+  return stop;
+}
+
+const READER_INPUT = ["wheel", "pointerdown", "keydown", "touchstart"] as const;

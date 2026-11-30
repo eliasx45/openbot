@@ -884,9 +884,12 @@ export function createConversationViewScope(props: ConversationProps) {
       if (target && sent) pendingSends.settle(target, drawnIds);
     },
   );
+  // Fork (docs/fork/FEATURES.md #144): the chat is hidden while it opens (`beginOpening`).
+  const [chatOpening, setChatOpening] = createSignal(false);
   const scroll = createScrollStore({
     props,
-    drawLatestFirst: () => !chatSearchOpen(),
+    drawsAllRows: () => chatSearchOpen() && !props.onSearchMessages,
+    drawsRowsInViewGradually: chatOpening,
     markingRead,
     setMarkingRead,
     setComposerError: setScopedComposerError,
@@ -902,7 +905,6 @@ export function createConversationViewScope(props: ConversationProps) {
       setStickToLatest,
       getCurrentUnreadCount: () => currentUnreadCount,
       followLatest: (element) => glideConversationBottom(element),
-      followReaderScroll: (element) => followReaderScroll(element),
     },
   });
   const {
@@ -934,9 +936,6 @@ export function createConversationViewScope(props: ConversationProps) {
     scrollToIndex: (index) => messageVirtualizer.scrollToIndex(index),
     setStickToLatest,
   });
-  createEffect(chatSearchOpen, (open) => {
-    if (open) messageVirtualizer.drawAllRows();
-  });
   const search = createSearchStore({
     props,
     chatSearchOpen,
@@ -944,6 +943,10 @@ export function createConversationViewScope(props: ConversationProps) {
     activeChatSearchIndex,
     scrollElement: () => scrollElement,
     revealMatch: () => setStickToLatest(false),
+    drawMessage: (messageId) => {
+      const index = timelineIndexById().get(messageId);
+      return index !== undefined && scrollNearRow(index);
+    },
     setChatSearchOpen,
     setChatSearchQuery,
     chatSearchMatches,
@@ -971,6 +974,7 @@ export function createConversationViewScope(props: ConversationProps) {
     activeChatSearchIndex: activeThreadSearchIndex,
     scrollElement: threadScrollElement,
     revealMatch: () => undefined,
+    drawMessage: () => false,
     setChatSearchOpen: setThreadSearchOpen,
     setChatSearchQuery: setThreadSearchQuery,
     chatSearchMatches: threadSearchMatches,
@@ -1446,24 +1450,28 @@ export function createConversationViewScope(props: ConversationProps) {
   const rowContentTop = (row: HTMLElement): number => {
     const list = virtualRoot;
     if (!list) return row.offsetTop;
-    if (!messageVirtualizer.isVirtualized()) return list.offsetTop + row.offsetTop;
     const start = messageVirtualizer.itemStart(Number(row.dataset.index));
     return start === undefined
       ? list.offsetTop + row.offsetTop
       : list.offsetTop + start - messageVirtualizer.scrollMargin();
   };
+  function scrollNearRow(index: number): boolean {
+    const start = messageVirtualizer.itemStart(index);
+    if (start === undefined || !scrollElement) return false;
+    scrollElement.scrollTop = Math.max(0, start - scrollElement.clientHeight / 2);
+    return true;
+  }
   function noteScrollAnchor(): void {
     scrollAnchor = scrollElement ? captureScrollAnchor(scrollElement, virtualRoot?.children, rowContentTop) : undefined;
   }
   /** Rows above the view that changed size since the anchor was noted: scroll by as much, at once. */
   function holdScrollAnchor(element: HTMLDivElement): void {
     if (element !== scrollElement || unreadOpening.holding || readerDragging) return;
-    // Virtualized rows: the virtualizer keeps them in place, except while the chat follows the latest.
-    if (messageVirtualizer.isVirtualized() && !stickToLatest) {
+    if (!stickToLatest) {
       noteScrollAnchor();
       return;
     }
-    const shift = scrollAnchorShift(element, scrollAnchor, rowContentTop, stickToLatest ? "view" : "content");
+    const shift = scrollAnchorShift(element, scrollAnchor, rowContentTop, "view");
     if (shift !== 0) element.scrollTop += shift;
     noteScrollAnchor();
   }
@@ -1518,8 +1526,6 @@ export function createConversationViewScope(props: ConversationProps) {
   let browserBoundsFrame: number | undefined;
   let browserVisibilityGeneration = 0;
   let stickToLatest = true;
-  // Fork (docs/fork/FEATURES.md #144): the chat is hidden while it opens (`beginOpening`).
-  const [chatOpening, setChatOpening] = createSignal(false);
   let openingFrame: number | undefined;
   let lastConversationIdentity: string | undefined;
   let lastLoaded: boolean | undefined;
@@ -1947,7 +1953,7 @@ export function createConversationViewScope(props: ConversationProps) {
           );
           if (!target) {
             if (index === undefined || frame >= MESSAGE_FOCUS_ROW_FRAMES) return;
-            messageVirtualizer.scrollToIndex(index);
+            scrollNearRow(index);
             focus(frame + 1);
             return;
           }
@@ -2720,7 +2726,6 @@ export function createConversationViewScope(props: ConversationProps) {
         rows: rows.length,
         firstRow: rows[0]?.id,
         lastRow: rows.at(-1)?.id,
-        virtualized: messageVirtualizer.isVirtualized(),
         ...chatScrollState(scrollElement),
         ...extra,
       });

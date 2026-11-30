@@ -93,11 +93,7 @@ function RailTranscript(props: { rows: StoryRow[]; unloaded?: UnloadedHistory })
         role="log"
       >
         <ChatScrollRail {...rail.props} />
-        <div
-          ref={setVirtualRoot}
-          class={["virtual-chat-list", { "virtual-chat-list-static": !virtualizer.isVirtualized() }]}
-          style={{ height: virtualizer.isVirtualized() ? `${virtualizer.getTotalSize()}px` : "auto" }}
-        >
+        <div ref={setVirtualRoot} class="virtual-chat-list" style={{ height: `${virtualizer.getTotalSize()}px` }}>
           <For each={virtualizer.getVirtualItems()}>
             {(item) => {
               const row = () => props.rows[item.index];
@@ -116,9 +112,7 @@ function RailTranscript(props: { rows: StoryRow[]; unloaded?: UnloadedHistory })
                   ref={virtualizer.measureElement}
                   class="virtual-chat-row"
                   style={{
-                    transform: virtualizer.isVirtualized()
-                      ? `translateY(${item.start - virtualizer.scrollMargin()}px)`
-                      : "none",
+                    transform: `translateY(${item.start - virtualizer.scrollMargin()}px)`,
                   }}
                 >
                   <Show when={marker()}>
