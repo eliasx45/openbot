@@ -74,26 +74,37 @@ function AgentTitle(props: { title: string }) {
           measure();
         });
     };
+    const observed = new Set<Element>();
     const observer = new ResizeObserver(schedule);
     const measure = () => {
       if (!room) return;
+      for (const part of observed) {
+        if (!part.isConnected) {
+          observer.unobserve(part);
+          observed.delete(part);
+        }
+      }
       for (const part of header.querySelectorAll(
         ".conversation-title, .conversation-heading-group, .conversation-header-actions, .agent-threads-header",
       )) {
+        if (observed.has(part)) continue;
         observer.observe(part);
+        observed.add(part);
       }
-      room.removeAttribute("data-hidden");
+      if (room.hasAttribute("data-hidden")) room.removeAttribute("data-hidden");
+      const cut = title ? title.scrollWidth > title.clientWidth : false;
+      if (!cut) return;
       const style = getComputedStyle(room);
       if (style.display === "none") return;
       const minimum = AGENT_TITLE_MIN_EM * (Number.parseFloat(style.fontSize) || 12);
-      const cut = title ? title.scrollWidth > title.clientWidth : false;
-      room.toggleAttribute("data-hidden", cut && room.getBoundingClientRect().width < minimum);
+      if (room.getBoundingClientRect().width < minimum) room.setAttribute("data-hidden", "");
     };
     observer.observe(room);
     observer.observe(header);
-    measure();
+    schedule();
     return () => {
       schedule = undefined;
+      observed.clear();
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
@@ -114,18 +125,31 @@ function fitHeaderPicker(header: HTMLElement) {
     );
   const overflows = () => [...parts()].some((part) => part.scrollWidth - part.clientWidth > 1);
   const picker = modelPickerFit(header, overflows, () => measure());
+  const observed = new Set<Element>();
+  const observe = (part: Element) => {
+    if (observed.has(part)) return;
+    observer.observe(part);
+    observed.add(part);
+  };
   const measure = () => {
-    for (const part of parts()) observer.observe(part);
+    for (const part of observed) {
+      if (!part.isConnected) {
+        observer.unobserve(part);
+        observed.delete(part);
+      }
+    }
+    for (const part of parts()) observe(part);
     const row = header.querySelector(":scope > .conversation-heading-group > .agent-threads-header");
-    if (row) observer.observe(row);
+    if (row) observe(row);
     if (header.querySelector('.agent-threads-tabs, .agent-threads-header:not([data-mode="tabs"])')) return;
     if (header.querySelector(".provider-model-trigger")) picker.fit();
-    else delete header.dataset.modelFit;
+    else if (header.dataset.modelFit !== undefined) delete header.dataset.modelFit;
   };
   const observer = new ResizeObserver(measure);
   observer.observe(header);
   measure();
   return () => {
+    observed.clear();
     observer.disconnect();
     picker.stop();
   };
@@ -156,7 +180,9 @@ export function ConversationHeader(props: ConversationHeaderProps) {
               onFocus={() => props.onOpenChat || props.onSettingsIntent()}
               onClick={() => (props.onOpenChat ?? props.onOpenSettings)()}
             >
-              <AgentAvatar agent={agent()} />
+              <Show when={agent().id} keyed>
+                {(_id) => <AgentAvatar agent={agent()} transition="cut" />}
+              </Show>
               <h1 class="conversation-agent-heading" dir="auto">
                 <span class="conversation-agent-name">{agent().name}</span>
                 <Show when={agent().title.trim()}>{(title) => <AgentTitle title={title()} />}</Show>

@@ -22,6 +22,22 @@ function slideTime(element: HTMLElement) {
   return Math.max(0, ...durations.map((duration, index) => duration + (delays[index % delays.length] ?? 0)));
 }
 
+function isAvatarNode(node: Node | null): boolean {
+  const element = node instanceof Element ? node : node?.parentElement;
+  return element?.closest(".agent-avatar") !== null && element !== undefined;
+}
+
+function isAvatarMutation(record: MutationRecord): boolean {
+  if (isAvatarNode(record.target)) return true;
+  if (record.type === "childList") {
+    const nodes = [...record.addedNodes, ...record.removedNodes];
+    if (nodes.length > 0 && nodes.every((node) => node instanceof Element && node.classList.contains("agent-avatar"))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function TabShape(props: { selected: string; sized: string; scroller?: string | undefined }) {
   let shape: HTMLSpanElement | undefined;
   onSettled(() => {
@@ -33,6 +49,9 @@ export function TabShape(props: { selected: string; sized: string; scroller?: st
     let lastTab: Element | null = null;
     let lastLeft: number | null = null;
     let lastRight = 0;
+    let lastRightOffset: number | null = null;
+    let lastTop: number | null = null;
+    let lastHeight: number | null = null;
     let slideEnd = 0;
     let list: HTMLElement | null = null;
     const schedule = () => {
@@ -42,8 +61,12 @@ export function TabShape(props: { selected: string; sized: string; scroller?: st
           place();
         });
     };
+    const scheduleMotionEnd = (event: Event) => {
+      if (event.target instanceof Node && isAvatarNode(event.target)) return;
+      schedule();
+    };
     const changed = (records: MutationRecord[]) => {
-      const rowRecords = records.filter((record) => record.target !== element);
+      const rowRecords = records.filter((record) => record.target !== element && !isAvatarMutation(record));
       if (rowRecords.length === 0) return;
       if (rowRecords.some((record) => FIT_ATTRIBUTES.has(record.attributeName ?? ""))) {
         place();
@@ -61,10 +84,13 @@ export function TabShape(props: { selected: string; sized: string; scroller?: st
       lastLeft = null;
     };
     const hide = () => {
-      element.dataset.hidden = "";
-      delete row.dataset.tabShape;
+      if (element.dataset.hidden === undefined) element.dataset.hidden = "";
+      if (row.dataset.tabShape !== undefined) delete row.dataset.tabShape;
       lastTab = null;
       lastLeft = null;
+      lastRightOffset = null;
+      lastTop = null;
+      lastHeight = null;
     };
     const place = () => {
       cancelAnimationFrame(frame);
@@ -107,8 +133,10 @@ export function TabShape(props: { selected: string; sized: string; scroller?: st
       }
       const left = (start - area.left) / scale - parent.clientLeft;
       const width = (end - start) / scale;
+      const right = parent.clientWidth - left - width;
       const top = (box.top - area.top) / scale - parent.clientTop;
-      const bottom = (row.getBoundingClientRect().bottom - area.top) / scale - parent.clientTop;
+      const rowBottom = row === parent ? area.bottom : row.getBoundingClientRect().bottom;
+      const height = Math.max(0, (rowBottom - area.top) / scale - parent.clientTop - top);
       const shown = lastLeft !== null && element.dataset.hidden === undefined;
       const towardEnd = lastLeft !== null && left > lastLeft;
       const now = performance.now();
@@ -123,20 +151,26 @@ export function TabShape(props: { selected: string; sized: string; scroller?: st
         slideEnd = moved ? now + slideTime(element) : 0;
       }
       lastTab = tab;
+      const horizontalChanged = !shown || left !== lastLeft || right !== lastRightOffset;
+      const verticalChanged = !shown || top !== lastTop || height !== lastHeight;
+      if (!horizontalChanged && !verticalChanged) return;
       const instant = !shown || now >= slideEnd;
-      if (instant) element.dataset.instant = "";
-      delete element.dataset.hidden;
-      row.dataset.tabShape = "";
-      element.style.setProperty("--tab-shape-left", `${left}px`);
-      element.style.setProperty("--tab-shape-right", `${parent.clientWidth - left - width}px`);
-      element.style.setProperty("--tab-shape-top", `${top}px`);
-      element.style.setProperty("--tab-shape-height", `${Math.max(0, bottom - top)}px`);
-      if (instant) {
+      if (instant && horizontalChanged) element.dataset.instant = "";
+      if (element.dataset.hidden !== undefined) delete element.dataset.hidden;
+      if (row.dataset.tabShape === undefined) row.dataset.tabShape = "";
+      if (!shown || left !== lastLeft) element.style.setProperty("--tab-shape-left", `${left}px`);
+      if (!shown || right !== lastRightOffset) element.style.setProperty("--tab-shape-right", `${right}px`);
+      if (!shown || top !== lastTop) element.style.setProperty("--tab-shape-top", `${top}px`);
+      if (!shown || height !== lastHeight) element.style.setProperty("--tab-shape-height", `${height}px`);
+      if (instant && horizontalChanged) {
         element.getBoundingClientRect();
         delete element.dataset.instant;
       }
       lastLeft = left;
       lastRight = left + width;
+      lastRightOffset = right;
+      lastTop = top;
+      lastHeight = height;
     };
     const sizes = new ResizeObserver(place);
     const observed = new Set<Element>();
@@ -145,8 +179,8 @@ export function TabShape(props: { selected: string; sized: string; scroller?: st
     const appearance = new MutationObserver(schedule);
     appearance.observe(document.documentElement, { attributes: true, attributeFilter: ["data-openbot-window-glass"] });
     sizes.observe(row);
-    row.addEventListener("transitionend", schedule);
-    row.addEventListener("animationend", schedule);
+    row.addEventListener("transitionend", scheduleMotionEnd);
+    row.addEventListener("animationend", scheduleMotionEnd);
     place();
     return () => {
       cancelAnimationFrame(frame);
@@ -154,8 +188,8 @@ export function TabShape(props: { selected: string; sized: string; scroller?: st
       appearance.disconnect();
       sizes.disconnect();
       list?.removeEventListener("scroll", place);
-      row.removeEventListener("transitionend", schedule);
-      row.removeEventListener("animationend", schedule);
+      row.removeEventListener("transitionend", scheduleMotionEnd);
+      row.removeEventListener("animationend", scheduleMotionEnd);
     };
   });
   return <span ref={shape} class="tab-shape" aria-hidden="true" data-hidden="" />;

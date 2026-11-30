@@ -252,6 +252,15 @@ function GeneratedAvatar(props: {
     interacting();
   const frameRate = () =>
     interacting() || props.followPointer || !STATIC_MOTIONS.has(props.motion) ? AVATAR_FPS : BACKGROUND_AVATAR_FPS;
+  // Fork: cut-transition avatars stay frozen until animated so chat switches skip PlushBot's 450ms mount hold loop.
+  const [motionActivated, setMotionActivated] = createSignal(false);
+  createEffect(
+    () => animated(),
+    (active) => {
+      if (active) setMotionActivated(true);
+    },
+  );
+  const frozen = () => reducedMotion() || (props.transition === "cut" && !animated() && !motionActivated());
 
   createEffect(
     () => cyclesFaces() && !reducedMotion() && ambientMotion() && onScreen(),
@@ -348,7 +357,7 @@ function GeneratedAvatar(props: {
 
   const plushAvatar = () => (
     <Show
-      when={!reducedMotion()}
+      when={!frozen()}
       fallback={
         <Show when={appearance()} keyed>
           {(frozen) => (
@@ -384,7 +393,7 @@ function GeneratedAvatar(props: {
     >
       <Show when={flat()} fallback={plushAvatar()}>
         <Show
-          when={!reducedMotion()}
+          when={!frozen()}
           fallback={
             <Show when={flatAppearance()} keyed>
               {(frozen) => (
