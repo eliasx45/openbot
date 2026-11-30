@@ -2,14 +2,11 @@ import type { RoutineSchedule } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
 import {
   addCalendarDays,
-  addCalendarMonths,
   type CalendarDay,
   calendarDayDate,
   calendarDayOf,
-  calendarDays,
   calendarHourOf,
   calendarMonthStart,
-  calendarWeekStart,
   clockChangeDay,
 } from "@openbot/team-client/routine-calendar-dates";
 import {
@@ -33,6 +30,7 @@ import { createMemo, createSignal, createStore, For, Match, onSettled, Show, Swi
 import type { AgentProfile } from "../../data";
 import { useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
+import { calendarStep, calendarViewDays } from "../calendar/calendar-model";
 import {
   type RoutineCalendarCreate,
   RoutineCalendarCreateCard,
@@ -119,18 +117,9 @@ export function RoutineCalendar(props: RoutineCalendarProps) {
     })),
   );
 
-  const daysFor = (anchor: CalendarDay, view: RoutineCalendarView) => {
-    if (view === "day") return [anchor];
-    const weekStartsOn = props.weekStartsOn ?? 1;
-    if (view === "week") return calendarDays(calendarWeekStart(anchor, weekStartsOn), 7);
-    const next = addCalendarMonths(anchor, 1);
-    const days: CalendarDay[] = [];
-    for (let week = calendarWeekStart(calendarMonthStart(anchor), weekStartsOn); week < next; ) {
-      days.push(...calendarDays(week, 7));
-      week = addCalendarDays(week, 7);
-    }
-    return days;
-  };
+  // Fork (WP-CALENDAR): the day ranges and paging are the planner CalendarGrid's (`calendar-model.ts`).
+  const daysFor = (anchor: CalendarDay, view: RoutineCalendarView) =>
+    calendarViewDays(anchor, view, { weekStartsOn: props.weekStartsOn ?? 1 });
   const visibleDays = createMemo(() => daysFor(state.anchor, state.view));
 
   const entries = createMemo(() => {
@@ -212,12 +201,7 @@ export function RoutineCalendar(props: RoutineCalendarProps) {
     moveTo(anchor, view);
     heading?.focus();
   };
-  const step = (direction: -1 | 1) =>
-    moveTo(
-      state.view === "month"
-        ? addCalendarMonths(state.anchor, direction)
-        : addCalendarDays(state.anchor, direction * (state.view === "week" ? 7 : 1)),
-    );
+  const step = (direction: -1 | 1) => moveTo(calendarStep(state.anchor, state.view, direction));
   const showsToday = () =>
     state.view === "month"
       ? calendarMonthStart(state.anchor) === calendarMonthStart(today())

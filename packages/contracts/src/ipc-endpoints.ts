@@ -771,6 +771,7 @@ import type {
   PlannerAgendaQuery,
   PlannerApplyInput,
   PlannerApplyResult,
+  PlannerCalendarRange,
   PlannerChange,
   PlannerDecideInput,
   PlannerEvent,
@@ -1972,6 +1973,8 @@ export const IPC_ENDPOINTS = {
     week: request<PlannerWeekQuery, PlannerWeek>()("planner:week"),
     briefing: request<PlannerBriefingQuery, PlannerBriefing>()("planner:briefing"),
     items: request<PlannerItemRef[], (PlannerItem | null)[]>()("planner:items"),
+    // Fork (WP-CALENDAR): everything the calendar grid shows from the planner for a range of days.
+    calendar: request<PlannerRangeQuery, PlannerCalendarRange>()("planner:calendar"),
   },
   // Fork (docs/fork/FEATURES.md #150): `/task`, its card and the drafts of a task. This computer only.
   plannerSlash: {

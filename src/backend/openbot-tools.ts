@@ -83,6 +83,7 @@ import { TEAM_CHECK_COMMAND_LIMIT, TEAM_CHECK_PATH_LIMIT } from "./fork-team-che
 import { TEAM_DONE_WHEN_LIMIT, TEAM_DUE_MINUTES_MAX } from "./fork-team-guards";
 import { SEND_VOICE_NOTE_TOOL, sendVoiceNoteToolSchema } from "./fork-voice-notes";
 import { MESSAGING_TOOL_DEFINITIONS } from "./messaging/messaging-tools";
+import { PLANNER_CALENDAR_TOOL_DEFINITIONS } from "./planner/planner-calendar-tools";
 import { PLANNER_SLASH_TOOL_DEFINITIONS } from "./planner/planner-slash-tools";
 import { PLANNER_SYNC_TOOL_DEFINITIONS } from "./planner/planner-sync-tools";
 import { PLANNER_TODAY_TOOL_DEFINITIONS } from "./planner/planner-today-tools";
@@ -577,6 +578,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   ...PLANNER_SLASH_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md #150)
   ...PLANNER_TODAY_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md #151)
   ...PLANNER_SYNC_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, "Planner calendar sync")
+  ...PLANNER_CALENDAR_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, WP-CALENDAR)
   {
     name: "list_channels",
     description:

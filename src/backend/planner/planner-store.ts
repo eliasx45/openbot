@@ -6,6 +6,7 @@ import {
   isPlannerProposal,
   isPlannerSettings,
   isPlannerTask,
+  PLANNER_CALENDAR_LIMIT,
   PLANNER_IMPORTANT_PRIORITY,
   PLANNER_LIMITS,
   type PlannerActor,
@@ -13,6 +14,7 @@ import {
   type PlannerAgendaCounts,
   type PlannerAgendaQuery,
   type PlannerApplyResult,
+  type PlannerCalendarRange,
   type PlannerChange,
   type PlannerChangedEvent,
   type PlannerDecideInput,
@@ -31,6 +33,7 @@ import {
   type PlannerTaskPage,
   type PlannerTaskQuery,
   type PlannerUndoInput,
+  plannerDayHours,
 } from "@openbot/contracts/planner";
 import { isString } from "@openbot/contracts/runtime-values";
 import { withTransaction } from "../database/sqlite-transaction";
@@ -71,6 +74,8 @@ export interface PlannerFreeTimeQuery {
   durationMin: number;
   dayStart?: string | undefined;
   dayEnd?: string | undefined;
+  /** Fork (WP-CALENDAR): skip Saturdays and Sundays. */
+  weekdaysOnly?: boolean | undefined;
   limit?: number | undefined;
 }
 
@@ -508,6 +513,37 @@ export class PlannerStore {
       .map((row) => eventRow(row.item_json));
   }
 
+  /**
+   * Fork (WP-CALENDAR): what the calendar grid shows from the planner for `from..to` (dates, inclusive): every
+   * overlapping event and every dated task (done ones too) due from a month before `from` (a week or month
+   * task's date can lie before the range) to `to`. Not capped at a page: a busy month is thousands of rows.
+   */
+  calendarRange(query: PlannerRangeQuery): PlannerCalendarRange {
+    const from = query.from.slice(0, 10);
+    const to = query.to.slice(0, 10);
+    const events = this.#db
+      .prepare(
+        `SELECT item_json FROM planner_events WHERE trashed_at IS NULL AND start_at <= ? AND end_at >= ?
+         ORDER BY start_at, event_id LIMIT ?`,
+      )
+      .all(`${to}T23:59`, `${from}T00:00`, PLANNER_CALENDAR_LIMIT + 1)
+      .map((row) => eventRow(row.item_json));
+    const tasks = this.#db
+      .prepare(
+        `SELECT item_json FROM planner_tasks WHERE trashed_at IS NULL AND due_date IS NOT NULL AND due_date >= ? AND due_date <= ?
+         ORDER BY due_date, sort_order, task_id LIMIT ?`,
+      )
+      .all(addDays(from, -31), to, PLANNER_CALENDAR_LIMIT + 1)
+      .map((row) => taskRow(row.item_json));
+    return {
+      from,
+      to,
+      events: events.slice(0, PLANNER_CALENDAR_LIMIT),
+      tasks: tasks.slice(0, PLANNER_CALENDAR_LIMIT),
+      truncated: events.length > PLANNER_CALENDAR_LIMIT || tasks.length > PLANNER_CALENDAR_LIMIT,
+    };
+  }
+
   agenda(query: PlannerAgendaQuery = {}, timezone?: string): PlannerAgenda {
     const from = query.date ?? this.today(timezone);
     const days = Math.min(Math.max(query.days ?? 1, 1), 31);
@@ -577,13 +613,16 @@ export class PlannerStore {
   }
 
   findFreeTime(query: PlannerFreeTimeQuery): PlannerFreeSlot[] {
-    const dayStart = minutesOf(query.dayStart ?? "09:00");
-    const dayEnd = minutesOf(query.dayEnd ?? "18:00");
+    // Fork (WP-CALENDAR): by default inside the user's day, the hours the calendar shows untinted.
+    const hours = plannerDayHours(this.settings());
+    const dayStart = minutesOf(query.dayStart ?? hours.start);
+    const dayEnd = minutesOf(query.dayEnd ?? hours.end);
     const limit = Math.min(Math.max(query.limit ?? 5, 1), 50);
     const lastDay = query.to.slice(0, 10);
     const busy = new Map<string, [number, number][]>();
     const block = (day: string, start: number, end: number) => busy.set(day, [...(busy.get(day) ?? []), [start, end]]);
-    for (const event of this.listEvents({ from: query.from.slice(0, 10), to: lastDay })) {
+    const range = this.calendarRange({ from: query.from.slice(0, 10), to: lastDay });
+    for (const event of range.events) {
       for (let day = event.start.slice(0, 10); day <= event.end.slice(0, 10) && day <= lastDay; day = addDays(day, 1)) {
         if (event.allDay) {
           block(day, 0, 24 * 60);
@@ -594,13 +633,15 @@ export class PlannerStore {
         block(day, start, end);
       }
     }
-    for (const task of this.listTasks({ dueFrom: query.from.slice(0, 10), dueTo: lastDay, limit: 200 }).tasks) {
+    for (const task of range.tasks) {
       if (!task.due?.date || !task.due.time || !task.durationMin) continue;
+      if (task.status === "done" || task.status === "cancelled") continue;
       const start = minutesOf(task.due.time);
       block(task.due.date, start, start + task.durationMin);
     }
     const slots: PlannerFreeSlot[] = [];
     for (let day = query.from.slice(0, 10); day <= lastDay && slots.length < limit; day = addDays(day, 1)) {
+      if (query.weekdaysOnly && isWeekend(day)) continue;
       let cursor = dayStart;
       if (day === query.from.slice(0, 10) && query.from.length > 10)
         cursor = Math.max(cursor, minutesOf(query.from.slice(11)));
@@ -687,6 +728,11 @@ export class PlannerStore {
       refs: event.refs.slice(0, PLANNER_LIMITS.eventIds),
     });
   }
+}
+
+function isWeekend(date: string): boolean {
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return weekday === 0 || weekday === 6;
 }
 
 function escapeLike(text: string): string {

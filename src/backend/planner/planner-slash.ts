@@ -113,6 +113,7 @@ const ANALYSIS_TOOLS = new Set([
   "plan_search",
   "plan_history",
   "plan_find_free_time",
+  "plan_calendar", // Fork (WP-CALENDAR): read-only.
   "list_agents",
   "team_board",
   "search_memories",

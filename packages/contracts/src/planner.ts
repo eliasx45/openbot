@@ -378,6 +378,8 @@ export interface PlannerSettings {
   naming: "tasks-and-runs" | "plan-group";
   /** Fork #151 (WP-TODAY): when the user's day starts and ends, local `HH:MM`. Unset: `DEFAULT_PLANNER_DAY`. */
   day?: PlannerDayHours | undefined;
+  /** Fork (docs/fork/FEATURES.md, WP-CALENDAR): the calendar's weekend tint. */
+  calendar?: PlannerCalendarSettings | undefined;
 }
 
 /** Fork #151 (WP-TODAY): the user's day. The "Still on your plate" card shows from 2 h before `end`. */
@@ -403,6 +405,22 @@ export function isPlannerDayHours(value: unknown): value is PlannerDayHours {
 
 export function plannerDayHours(settings: Pick<PlannerSettings, "day">): PlannerDayHours {
   return settings.day && isPlannerDayHours(settings.day) ? settings.day : DEFAULT_PLANNER_DAY;
+}
+
+/**
+ * Fork (docs/fork/FEATURES.md, WP-CALENDAR): the calendar's weekend tint. Its working hours are the user's day
+ * (`plannerDayHours`, Woday's "Day starts at" / "Day ends at"), which `plan_find_free_time` also searches in.
+ */
+export interface PlannerCalendarSettings {
+  tintWeekends: boolean;
+}
+
+export const DEFAULT_PLANNER_CALENDAR_SETTINGS: PlannerCalendarSettings = { tintWeekends: true };
+
+export function plannerCalendarSettings(settings: Pick<PlannerSettings, "calendar">): PlannerCalendarSettings {
+  return settings.calendar && isPlannerCalendarSettings(settings.calendar)
+    ? settings.calendar
+    : DEFAULT_PLANNER_CALENDAR_SETTINGS;
 }
 
 /** Elias's answers of 29 Nov 2026; Q4 (owner) and Q5 (naming) are defaults until he answers. */
@@ -457,6 +475,18 @@ export interface PlannerRangeQuery {
   from: string;
   to: string;
 }
+
+/** Everything the calendar grid shows from the planner for a range of days (both inclusive). */
+export interface PlannerCalendarRange {
+  from: string;
+  to: string;
+  events: PlannerEvent[];
+  /** Dated tasks, done ones included, from a month before `from` (week and month tasks start earlier) to `to`. */
+  tasks: PlannerTask[];
+  truncated: boolean;
+}
+
+export const PLANNER_CALENDAR_LIMIT = 10_000;
 
 export interface PlannerAgendaQuery {
   date?: string | undefined;
@@ -783,7 +813,24 @@ export function isPlannerSettings(value: unknown): value is PlannerSettings {
         isStringList(kinds) && kinds.every((kind) => isOneOf(PLANNER_APPROVAL_KINDS, kind)),
     ) &&
     isOneOf(["tasks-and-runs", "plan-group"], value.naming) &&
-    (value.day === undefined || isPlannerDayHours(value.day))
+    (value.day === undefined || isPlannerDayHours(value.day)) &&
+    (value.calendar === undefined || isPlannerCalendarSettings(value.calendar))
+  );
+}
+
+export function isPlannerCalendarSettings(value: unknown): value is PlannerCalendarSettings {
+  return isDynamicRecord(value) && isBoolean(value.tintWeekends);
+}
+
+export function isPlannerCalendarRange(value: unknown): value is PlannerCalendarRange {
+  return (
+    isDynamicRecord(value) &&
+    isPlannerDate(value.from) &&
+    isPlannerDate(value.to) &&
+    isPlannerEventList(value.events) &&
+    Array.isArray(value.tasks) &&
+    value.tasks.every(isPlannerTask) &&
+    isBoolean(value.truncated)
   );
 }
 

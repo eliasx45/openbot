@@ -2,6 +2,7 @@ import { guardedDecoder } from "@openbot/contracts/ipc-decoding";
 import {
   isPlannerAgenda,
   isPlannerApplyResult,
+  isPlannerCalendarRange,
   isPlannerChangeList,
   isPlannerEventList,
   isPlannerProposalList,
@@ -54,3 +55,4 @@ export const decodePlannerSyncStatus = guardedDecoder(isPlannerSyncStatus, "cale
 export const decodePlannerSyncRuns = guardedDecoder(isPlannerSyncRunResults, "calendar sync run response");
 export const decodePlannerSyncPermission = guardedDecoder(isPlannerSyncPermission, "calendar access response");
 export const decodePlannerSyncGoogleConnect = guardedDecoder(isPlannerSyncGoogleConnect, "Google connect response");
+export const decodePlannerCalendar = guardedDecoder(isPlannerCalendarRange, "planner calendar response");

@@ -383,6 +383,7 @@ import {
   decodePlannerAgenda,
   decodePlannerApplyResult,
   decodePlannerBriefing,
+  decodePlannerCalendar,
   decodePlannerCarryOver,
   decodePlannerChanges,
   decodePlannerDecision,
@@ -1083,6 +1084,7 @@ const openbotApi: OpenBotDesktopApi = {
     week: decodePlannerWeek,
     briefing: decodePlannerBriefing,
     items: decodePlannerItems,
+    calendar: decodePlannerCalendar,
   }),
   plannerSlash: bridgeGroup(IPC_ENDPOINTS.plannerSlash, {
     quickTask: decodePlannerQuickTask,

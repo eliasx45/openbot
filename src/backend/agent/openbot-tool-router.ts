@@ -129,6 +129,7 @@ import {
   webSearchToolSchema,
 } from "../openbot-tools";
 import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
+import { handlePlannerCalendarTool, PLANNER_CALENDAR_TOOL_NAMES } from "../planner/planner-calendar-tools";
 import { PLANNER_ANALYSIS_REFUSAL, plannerAnalysisAllowsTool } from "../planner/planner-slash";
 import { handlePlannerSlashTool, PLANNER_SLASH_TOOL_NAMES } from "../planner/planner-slash-tools";
 import { handlePlannerSyncTool, PLANNER_SYNC_TOOL_NAMES } from "../planner/planner-sync-tools";
@@ -2616,8 +2617,12 @@ export class OpenBotToolRouter {
       if (draftResult) return draftResult;
     }
 
-    // Fork (docs/fork/FEATURES.md #146, #151): the planner tools. A team member's message cannot reach the user's planner.
-    if (PLANNER_TOOL_NAMES.has(params.tool) || PLANNER_TODAY_TOOL_NAMES.has(params.tool)) {
+    // Fork (docs/fork/FEATURES.md #146, #151, WP-CALENDAR): the planner tools. A team member's message cannot reach the user's planner.
+    if (
+      PLANNER_TOOL_NAMES.has(params.tool) ||
+      PLANNER_TODAY_TOOL_NAMES.has(params.tool) ||
+      PLANNER_CALENDAR_TOOL_NAMES.has(params.tool)
+    ) {
       if (this.#fromRemoteMember(senderAgentId, params.turnId))
         return openBotToolFailure("A team member's message cannot use the user's planner.");
       const plannerContext = {
@@ -2630,7 +2635,8 @@ export class OpenBotToolRouter {
       };
       const plannerResult =
         (yield* handlePlannerTool(params.tool, params.arguments, plannerContext)) ??
-        (yield* handlePlannerTodayTool(params.tool, params.arguments, plannerContext));
+        (yield* handlePlannerTodayTool(params.tool, params.arguments, plannerContext)) ??
+        (yield* handlePlannerCalendarTool(params.tool, params.arguments, plannerContext));
       if (plannerResult) return plannerResult;
     }
     // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): plan_sync_now, plan_sync_status, plan_add_meet_link.

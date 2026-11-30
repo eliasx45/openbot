@@ -1,0 +1,14 @@
+/* Fork (docs/fork/FEATURES.md, WP-CALENDAR): the Calendar page fills the window page. */
+.planner-calendar-page {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* In the main window the window page lets clicks through except where a page takes them (as Saved apps and
+   CRM do); the page header sits in the window's top row. */
+.app-frame-edge[data-window-page-kind="titled"] > .window-page > .planner-calendar-page :is(.cal-toolbar, .cal-body) {
+  pointer-events: auto;
+}

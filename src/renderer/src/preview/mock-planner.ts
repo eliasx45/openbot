@@ -22,6 +22,7 @@ export function mockPlanner(): OpenBotDesktopApi["planner"] {
     proposals: async () => [],
     decide: refuse,
     settings: async () => settings,
+    calendar: async (query) => ({ from: query.from, to: query.to, events: [], tasks: [], truncated: false }),
     setSettings: async (next) => {
       settings = next;
       return settings;

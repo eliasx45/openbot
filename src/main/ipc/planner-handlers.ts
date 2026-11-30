@@ -46,6 +46,9 @@ const taskQuery = z.strictObject({
   cursor: z.string().max(32).optional(),
 });
 const range = z.strictObject({ from: dateOrTime, to: dateOrTime });
+const calendarRange = z
+  .strictObject({ from: date, to: date })
+  .refine((query) => query.from <= query.to, "The range ends before it starts.");
 const agenda = z.strictObject({ date: date.optional(), days: z.number().int().min(1).max(31).optional() });
 const search = z.strictObject({
   text: z.string().min(1).max(200),
@@ -140,6 +143,7 @@ export function plannerIpcHandlers(dependencies: {
           return item && item.trashedAt === undefined ? item : null;
         });
       }),
+      calendar: payloadHandler(decoder(calendarRange, "calendar"), (query) => planner().calendarRange(query)),
     },
   };
 }

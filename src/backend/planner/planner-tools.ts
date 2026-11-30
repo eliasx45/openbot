@@ -134,8 +134,9 @@ const freeTimeSchema = z.strictObject({
   from: dateOrTime,
   to: dateOrTime,
   durationMin: z.number().int().min(5).max(1_440),
-  dayStart: time.optional().describe("default 09:00"),
-  dayEnd: time.optional().describe("default 18:00"),
+  dayStart: time.optional().describe("default: when the user's day starts"),
+  dayEnd: time.optional().describe("default: when the user's day ends"),
+  weekdaysOnly: z.boolean().optional().describe("skip Saturdays and Sundays"),
   limit: z.number().int().min(1).max(50).optional(),
 });
 const searchSchema = z.strictObject({
@@ -205,7 +206,7 @@ export const PLANNER_TOOL_DEFINITIONS = [
   },
   {
     name: "plan_find_free_time",
-    description: "Find free slots of at least durationMin between events and timed tasks, within the working hours.",
+    description: "Find free slots of at least durationMin between events and timed tasks, within the user's day.",
     shape: freeTimeSchema.shape,
   },
   {

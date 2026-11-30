@@ -81,6 +81,7 @@
 @import "@openbot/ui/features/planner/task-card.css"; /* Fork (docs/fork/FEATURES.md, fork 150) */
 @import "@openbot/ui/features/planner/today.css"; /* Fork (docs/fork/FEATURES.md, fork 151) */
 @import "./features/planner/sync/planner-sync.css"; /* Fork (docs/fork/FEATURES.md, "Planner calendar sync") */
+@import "./features/calendar/calendar-page.css"; /* Fork (docs/fork/FEATURES.md, WP-CALENDAR) */
 @import "@openbot/ui/features/settings/opencode-key-dialog.css";
 @import "@openbot/ui/features/sidebar/section-defaults.css";
 @import "./features/settings/settings-mobile-connect.css";
@@ -118,6 +119,7 @@
 @import "@openbot/ui/features/billing/billing.css";
 @import "@openbot/ui/features/referral/referral.css";
 @import "@openbot/ui/features/crm/crm.css";
+@import "@openbot/ui/features/calendar/calendar.css"; /* Fork (WP-CALENDAR) */
 @import "@openbot/ui/styles/reference-chip.css";
 @import "@openbot/ui/skill-preview.css";
 @import "./styles/window-glass.css";
