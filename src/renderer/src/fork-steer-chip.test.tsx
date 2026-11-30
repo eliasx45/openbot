@@ -1,7 +1,6 @@
 // Fork (docs/fork/FEATURES.md #141, "Steer chip"): a message the host already steers into the running turn
-// looks different from one that waits in the queue, and a teammate's message held back by the person's own
-// turn says why it waits.
-import { personRunsTurn, type QueueDelivery } from "@openbot/contracts/ipc";
+// looks different from one that waits in the queue.
+import type { QueueDelivery } from "@openbot/contracts/ipc";
 import { QueuePanel } from "@openbot/ui/features/conversation/QueuePanel";
 import { render, screen } from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
@@ -27,13 +26,12 @@ function delivery(id: string, overrides: Partial<QueueDelivery> = {}): QueueDeli
 
 const teammate = { kind: "agent", agentId: "vegapunk" } as const;
 
-function panel(deliveries: () => QueueDelivery[], personTurn = false) {
+function panel(deliveries: () => QueueDelivery[]) {
   return render(() => (
     <QueuePanel
       deliveries={deliveries()}
       canSteer
       onSteer={vi.fn()}
-      personTurn={personTurn}
       onCancel={vi.fn()}
       onEdit={vi.fn()}
       onReorder={vi.fn()}
@@ -81,30 +79,5 @@ describe("the steer chip", () => {
     expect(screen.queryByText("Steering in at the next step…")).toBeNull();
     expect(screen.getByRole("button", { name: "Steer queued message 1" })).toBeEnabled();
     expect(screen.getByText("Not steered")).toBeInTheDocument();
-  });
-
-  it("says why a teammate's message waits during the person's own turn, and keeps Steer", () => {
-    panel(() => [delivery("p", { sender: teammate, expectsReply: true })], true);
-    expect(screen.getByText("After your turn")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Steer queued message 1" })).toBeEnabled();
-  });
-
-  it("does not put that note on the person's own queued message", () => {
-    panel(() => [delivery("own")], true);
-    expect(screen.queryByText("After your turn")).toBeNull();
-  });
-});
-
-describe("personRunsTurn", () => {
-  const userTurn = delivery("t", { status: "running", position: null, turnId: "turn-1" });
-  it("is true when only the person's messages run the turn", () => {
-    expect(personRunsTurn([userTurn], "turn-1")).toBe(true);
-  });
-  it("is false once a teammate's message joined the turn, or for another turn", () => {
-    const joined = delivery("j", { sender: teammate, status: "running", position: null, turnId: "turn-1" });
-    expect(personRunsTurn([userTurn, joined], "turn-1")).toBe(false);
-    expect(personRunsTurn([userTurn], "turn-2")).toBe(false);
-    expect(personRunsTurn([userTurn], null)).toBe(false);
-    expect(personRunsTurn([], "turn-1")).toBe(false);
   });
 });

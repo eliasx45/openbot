@@ -1091,7 +1091,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
       deliver: z
         .enum(["steer", "queue"])
         .describe(
-          "If the recipient is busy: steer reaches it at its next tool step (default for a request or a reply to one); queue waits for its next turn (default with expectsReply false, such as a status).",
+          "If the recipient is busy: steer (default) reaches its running turn, as when the user clicks Steer; queue waits for its next turn.",
         )
         .optional(),
       // Fork (docs/fork/FEATURES.md #134): the structured status of a teammate's report.

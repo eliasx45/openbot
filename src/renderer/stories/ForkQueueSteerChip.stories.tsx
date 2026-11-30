@@ -80,21 +80,18 @@ export const Queued: Story = {
   },
 };
 
-/** A teammate's request while the agent works on the user's own message: it waits for that turn to end. */
-export const AfterYourTurn: Story = {
-  args: {
-    personTurn: true,
-    deliveries: [row("held", REQUEST, { sender: TEAMMATE, expectsReply: true })],
-  },
-};
-
-/** All three, as they can stand together. */
+/** Both, as they can stand together. */
 export const Together: Story = {
   args: {
-    personTurn: true,
     deliveries: [
-      row("held", REQUEST, { sender: TEAMMATE, expectsReply: true, position: 1 }),
-      row("queued", "When you are done, send me the side-by-side video.", { position: 2 }),
+      row("request", REQUEST, {
+        sender: TEAMMATE,
+        expectsReply: true,
+        status: "starting",
+        position: null,
+        turnId: "turn-1",
+      }),
+      row("queued", "When you are done, send me the side-by-side video.", { position: 1 }),
       row("own", "Also keep the benchmark numbers for the before run.", {
         status: "starting",
         position: null,

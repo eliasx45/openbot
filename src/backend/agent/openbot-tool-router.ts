@@ -4365,12 +4365,7 @@ export class OpenBotToolRouter {
         })
         .pipe(toToolOperationFailed);
       if (teamPlan && "meta" in teamPlan) teamGuards?.recordSend(receipt.messageId, teamPlan); // Fork (docs/fork/FEATURES.md #135).
-      const deliver = forkSendDeliver({
-        deliver: deliverArgument,
-        expectsReply,
-        replyTo: replyTo || null,
-        status: report?.status ?? null,
-      });
+      const deliver = forkSendDeliver(deliverArgument);
       const deliveries = yield* Effect.forEach(
         receipt.deliveries,
         (delivery) =>

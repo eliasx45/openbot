@@ -8601,10 +8601,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const task = taskId === null ? null : this.#runningTask(recipientAgentId, taskId);
     const snapshot = taskId === null ? this.#conversation.snapshotToUpdate(recipientAgentId) : task?.snapshot;
     if (!snapshot) return Effect.succeed(null);
+    // Fork (docs/fork/FEATURES.md #141, "Steer like a click"): a teammate's message also joins a turn that
+    // the person's own message started (upstream #11407 held it until that turn ended, which can be an hour
+    // while the turn waits on background subagents); the person-only check still refuses its person-only
+    // tools for the rest of that turn. Only a quiet teammate turn (#15151) still holds a notice, because a
+    // notice steered into it ends with that quiet turn unread.
     if (
       snapshot.activeTurnId &&
-      (this.#personTurn(recipientAgentId, snapshot.activeTurnId, taskId) ||
-        this.#noticeWaitsForQuietTurn(recipientAgentId, snapshot.activeTurnId, taskId, deliveryId))
+      this.#noticeWaitsForQuietTurn(recipientAgentId, snapshot.activeTurnId, taskId, deliveryId)
     )
       return Effect.succeed(null);
     return this.#steerWhenBusy(agent, task, snapshot, deliveryId, false, wait);
@@ -8638,18 +8642,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ? undefined
         : this.#conversation.workingTaskSnapshots(agentId).find((candidate) => candidate.threadId === threadId);
     return threadId !== null && snapshot ? { taskId, threadId, snapshot } : null;
-  }
-
-  #personTurn(agentId: string, turnId: string, taskId: string | null): boolean {
-    const deliveries = this.#turnDeliveries(agentId, turnId, taskId);
-    return (
-      deliveries.length > 0 &&
-      deliveries.every(({ delivery }) => {
-        if (delivery.sender.kind !== "user") return false;
-        const member = this.#mailbox.senderMember(delivery.messageId);
-        return member === undefined || !(this.channels.hooks.remotePerson?.(member.id) ?? false);
-      })
-    );
   }
 
   readonly #steerSentMessage = Effect.fn("AgentService.steerSentMessage")(function* (

@@ -646,23 +646,18 @@ try {
       const personTurnId = personBusy.activeTurnId;
       await sendFromA(`${personNotice}: For your information, the build number is 12. No answer is necessary.`);
       await waitFor(page, "A's own chat is idle", () => bridge.main(from), idle, TURN_MS);
-      const waiting = await fromA(personNotice);
-      details.personTurnStillRuns = (await bridge.main(to)).activeTurnId === personTurnId;
-      details.personNoticeStatus = waiting?.status ?? null;
-      assert.equal(details.personTurnStillRuns, true, "B's turn ended before A sent the notice.");
-      assert.equal(details.personNoticeStatus, "queued", "The notice joined the person's running turn.");
-      await waitFor(page, "B's person turn ends", () => bridge.main(to), idle, TURN_MS);
-      const noticeTurn = (s: ConversationSnapshot) =>
-        s.messages.find((m) => m.senderAgentId === from && m.text.includes(personNotice))?.turnId ?? null;
-      const after = await waitFor(
+      // Fork (docs/fork/FEATURES.md #141, "Steer like a click"): a teammate's notice joins the person's turn too.
+      const joinedPerson = await waitFor(
         page,
-        "the notice runs in a turn of B",
-        () => bridge.main(to),
-        (s) => noticeTurn(s) !== null,
+        "the notice leaves B's queue",
+        () => fromA(personNotice),
+        (entry) => entry !== null && entry.status !== "queued",
         TURN_MS,
       );
-      details.personNoticeTurnId = noticeTurn(after);
-      assert.notEqual(details.personNoticeTurnId, personTurnId, "The notice ran in the person's turn.");
+      details.personNoticeStatus = joinedPerson?.status ?? null;
+      details.personNoticeJoinedPersonTurn = joinedPerson?.turnId === personTurnId;
+      assert.equal(details.personNoticeJoinedPersonTurn, true, "The notice waited for the person's turn to end.");
+      await waitFor(page, "B's person turn ends", () => bridge.main(to), idle, TURN_MS);
       await waitFor(page, "B's own chat is idle again", () => bridge.main(to), idle, TURN_MS);
 
       await page.evaluate((agentId) => window.openbot.agent.clearContext(agentId), to);

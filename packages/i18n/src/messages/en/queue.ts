@@ -21,9 +21,6 @@ export const messages = defineMessages("queue", {
   "queue.item.sendNowTooltip": "Stop the agent and send this message now",
   "queue.item.sendNow": "Send now",
   "queue.item.notSteered": "Not steered",
-  "queue.item.afterPersonTurn": "After your turn",
-  "queue.item.afterPersonTurnDetail":
-    "The agent is working on your message. Messages from other agents do not join a turn you started; this one runs when it ends. Steer adds it now.",
   "queue.item.steerFallback.providerUnsupported":
     "This provider cannot steer a running turn, so the message waits in the queue.",
   "queue.item.steerFallback.steerFailed": "Steering did not succeed, so the message waits in the queue.",

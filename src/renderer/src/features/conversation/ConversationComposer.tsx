@@ -10,7 +10,6 @@ import {
   canPreviewAttachment,
   customProviderOfModel,
   DEFAULT_PROVIDER_ACCOUNT_ID,
-  personRunsTurn,
   type QueueSnapshot,
   queueHoldWorker,
   routineRunsTurn,
@@ -651,7 +650,6 @@ export function ConversationComposer() {
                       handoffs={queueHandoffs()}
                       canSteer={Boolean(props.activeTurnId) && !steerRefused()}
                       onSteer={sendQueued()}
-                      personTurn={personRunsTurn(props.queue?.deliveries, props.activeTurnId)}
                       sendsNow={!steers()}
                       routineRuns={props.queue?.deliveries.some(
                         (delivery) =>

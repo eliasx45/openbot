@@ -21,11 +21,6 @@ interface QueuePanelProps {
   editingDeliveryId?: string | null | undefined;
   canSteer: boolean;
   onSteer?: ((deliveryId: string) => void) | undefined;
-  /**
-   * Fork (docs/fork/FEATURES.md #141): the running turn was started by the person's own message. The host
-   * keeps other agents' messages out of such a turn, so they wait for it to end; their rows say so.
-   */
-  personTurn?: boolean | undefined;
   sendsNow?: boolean | undefined;
   routineRuns?: boolean | undefined;
   onRunAsTask?: ((deliveryId: string) => void) | undefined;
@@ -506,13 +501,6 @@ export function QueuePanel(props: QueuePanelProps) {
                 // Fork (docs/fork/FEATURES.md #141): the host already steers (or starts) this row and waits for
                 // the agent's next step; it shows that state instead of a Steer button it no longer needs.
                 const pending = () => delivery().status === "starting" && !sending();
-                const afterPersonTurn = () =>
-                  Boolean(props.personTurn) &&
-                  !props.sendsNow &&
-                  delivery().status === "queued" &&
-                  delivery().sender.kind === "agent" &&
-                  !delivery().steerFallback &&
-                  !editing();
                 return (
                   <fieldset
                     class={[
@@ -607,12 +595,6 @@ export function QueuePanel(props: QueuePanelProps) {
                             </span>
                           );
                         }}
-                      </Show>
-                      <Show when={afterPersonTurn()}>
-                        <span class="agent-queue-editing-badge" title={t("queue.item.afterPersonTurnDetail")}>
-                          {t("queue.item.afterPersonTurn")}
-                          <span class="sr-only"> {t("queue.item.afterPersonTurnDetail")}</span>
-                        </span>
                       </Show>
                       <Show when={pending()}>
                         <span
