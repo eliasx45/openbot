@@ -89,6 +89,7 @@ import { markIncompleteMediaGeneration } from "./image-generation";
 import { type InstructionsChanges, instructionsChangeMessage } from "./instructions-changes";
 import type { MailboxSync } from "./mailbox-sync";
 import { memoryChangesMessage } from "./memory-changes-message";
+import { OpenTools } from "./open-tool-progress";
 import { type FinishCheckMode, type PlanContinuation, promisesWork, waitsForUser } from "./plan-continuation";
 import { PLAN_UPDATED_METHOD, planFromNotification, withPlanCurrent } from "./plan-updates";
 import { codexAppNeedsAutoReview } from "./prompts";
@@ -431,7 +432,7 @@ export class TurnLifecycle {
       narration: string | null;
       narrationStepKnown: boolean;
       narrationOpenTools: ReadonlySet<string>;
-      openTools: Set<string>;
+      openTools: OpenTools;
       failureReports: Set<string>;
       lastEventAt: number;
       unprompted: boolean;
@@ -1442,7 +1443,7 @@ export class TurnLifecycle {
           narration: null,
           narrationStepKnown: false,
           narrationOpenTools: new Set(),
-          openTools: new Set(),
+          openTools: new OpenTools(),
           failureReports: new Set(),
           lastEventAt: Date.now(),
           unprompted,
@@ -1558,7 +1559,7 @@ export class TurnLifecycle {
           ) {
             running.narration = itemId;
             running.narrationStepKnown = false;
-            running.narrationOpenTools = new Set(running.openTools);
+            running.narrationOpenTools = new Set(running.openTools.ids());
           }
         } else if (running && isRepeatedWork(item) && !keepsNarration(item, notification.method === "item/completed"))
           running.narration = null;
@@ -4056,34 +4057,19 @@ export class TurnLifecycle {
     if (usage) this.#hooks.emitToolUsage({ ...usage, agentId, turnId });
     if (yield* this.#images.handleItem(agentId, threadId, turnId, item, completed)) return;
     const toolProgress = toolProgressText(item, completed);
-    const openTools = this.#runningTurns.get(turnId)?.openTools;
-    let lastToolClosed = false;
-    if (openTools && isToolItem(item) && isString(item.id)) {
-      if (completed) lastToolClosed = openTools.delete(item.id) && openTools.size === 0;
-      else openTools.add(item.id);
-    }
     const failure = completed ? toolFailureText(item, (text) => this.#hooks.redactMcp(text)) : null;
     this.#observeTraceStep(turnId, item, completed, toolProgress, failure);
-    if (toolProgress) {
-      const activity = toolActivity(item, completed);
-      this.#emitTurnProgress(
-        agentId,
-        this.#conversation.publicThreadId(agentId, threadId),
-        turnId,
-        toolProgress,
-        activity,
-        failure,
-      );
-      return;
-    }
-    if (lastToolClosed) {
-      this.#emitTurnProgress(
-        agentId,
-        this.#conversation.publicThreadId(agentId, threadId),
-        turnId,
-        sourceText("status.agent.toolResultReviewing"),
-        "reviewing",
-      );
+    // Fork (docs/fork/FEATURES.md, "Live tool status"): a tool that ends while another runs shows that one.
+    const openTools = this.#runningTurns.get(turnId)?.openTools;
+    const steps = openTools
+      ? openTools.progress(item, completed, toolProgress, failure)
+      : toolProgress
+        ? [{ detail: toolProgress, activity: toolActivity(item, completed), error: failure }]
+        : [];
+    if (steps.length > 0 || isToolItem(item)) {
+      const publicThreadId = this.#conversation.publicThreadId(agentId, threadId);
+      for (const step of steps)
+        this.#emitTurnProgress(agentId, publicThreadId, turnId, step.detail, step.activity, step.error);
       return;
     }
     if (item.type !== "agentMessage" || !isString(item.id)) return;

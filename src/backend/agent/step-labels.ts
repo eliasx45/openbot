@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
-import { isString } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { redactText } from "@openbot/logging";
 import { bridgedToolName, getArray, getRecord, getString, isRecord, type ThreadItem } from "../protocol";
@@ -31,8 +31,39 @@ export function stepLabel(item: ThreadItem): string | null {
   if (path && name === "read") return sourceText("status.agent.fileReading", { name: fileName(path) });
   if (query && (name === "grep" || name === "glob"))
     return sourceText("status.agent.textSearching", { query: quote(query) });
+  const acp = acpInputLabel(item);
+  if (acp) return acp;
   const command = shellCommand(item);
   return command ? commandLabel(command) : null;
+}
+
+/**
+ * Fork (docs/fork/FEATURES.md, "Live tool status"): Antigravity's tools (`read_file`, `view_file`,
+ * `grep_search`) name their input in PascalCase (`Path`, `AbsolutePath`, `Query`), so their steps showed only
+ * "Gathering the relevant information…".
+ */
+function acpInputLabel(item: ThreadItem): string | null {
+  const input = getRecord(item, "arguments");
+  const kind = getString(item, "toolKind");
+  if (kind === "read") {
+    const path = acpInput(input, "AbsolutePath") ?? acpInput(input, "Path") ?? acpInput(input, "TargetFile");
+    return path ? sourceText("status.agent.fileReading", { name: fileName(path) }) : null;
+  }
+  const query = kind === "search" ? acpInput(input, "Query") : null;
+  return query ? sourceText("status.agent.textSearching", { query: quote(query) }) : null;
+}
+
+/** An Antigravity input string; its transcript can hold one still JSON-quoted (`"\"ls\""`). */
+function acpInput(input: DynamicRecord | null, key: string): string | null {
+  const value = input?.[key];
+  if (!isString(value) || !value.trim()) return null;
+  if (!/^"[\s\S]*"$/u.test(value)) return value;
+  try {
+    const parsed = JSON.parse(value);
+    return isString(parsed) && parsed.trim() ? parsed : value;
+  } catch {
+    return value;
+  }
 }
 
 function webSearchQuery(item: ThreadItem): string | null {
@@ -68,7 +99,7 @@ function shellCommand(item: ThreadItem): string | null {
   if (command) return command;
   if (getString(item, "toolKind") !== "execute") return null;
   const input = getRecord(item, "arguments");
-  const value = input?.command ?? input?.cmd;
+  const value = input?.command ?? input?.cmd ?? acpInput(input, "CommandLine");
   if (isString(value)) return value;
   return Array.isArray(value) && value.every(isString) ? value.join(" ") : null;
 }
@@ -80,7 +111,7 @@ function commandLabel(line: string): string | null {
     while (words.length > 0 && (PREFIX_WORDS.has(words[0] ?? "") || /^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[0] ?? "")))
       words.shift();
     const first = words[0] ?? "";
-    if (/^\$[\w:]+(?:=|$)/u.test(first) || first.startsWith("{")) continue;
+    if (/^\$[\w:]+(?:=|$)/u.test(first) || first.startsWith("{") || first.startsWith("#")) continue;
     const program = basename(first.replace(/['"]/gu, ""));
     if (!program || SETUP_PROGRAMS.has(program.toLowerCase())) continue;
     return programLabel(program, words.slice(1));
