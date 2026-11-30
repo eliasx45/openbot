@@ -1,5 +1,4 @@
-import { ConfirmDialog } from "@openbot/ui";
-import { Show } from "solid-js";
+import { ConfirmDialog, DialogHold } from "@openbot/ui";
 import { useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { ChannelAvatar } from "../channels/ChannelAvatar";
@@ -29,7 +28,7 @@ export function SidebarDialogs() {
   };
   return (
     <>
-      <Show when={deleteTarget()}>
+      <DialogHold when={deleteTarget()}>
         {(agent) => (
           <ConfirmDialog
             {...shared}
@@ -42,9 +41,9 @@ export function SidebarDialogs() {
             onConfirm={confirmDelete}
           />
         )}
-      </Show>
+      </DialogHold>
 
-      <Show when={channelDeleteTarget()}>
+      <DialogHold when={channelDeleteTarget()}>
         {(channel) => (
           <ConfirmDialog
             {...shared}
@@ -65,9 +64,9 @@ export function SidebarDialogs() {
             onConfirm={confirmDelete}
           />
         )}
-      </Show>
+      </DialogHold>
 
-      <Show when={sectionDeleteTarget()}>
+      <DialogHold when={sectionDeleteTarget()}>
         {(section) => (
           <ConfirmDialog
             {...shared}
@@ -79,7 +78,7 @@ export function SidebarDialogs() {
             onConfirm={confirmSectionDelete}
           />
         )}
-      </Show>
+      </DialogHold>
     </>
   );
 }

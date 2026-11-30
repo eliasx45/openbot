@@ -37,6 +37,7 @@ import { shortVoiceServerModel, voiceServerHost } from "@openbot/contracts/voice
 import type { AppTextKey } from "@openbot/i18n";
 import {
   Button,
+  DialogHold,
   Item,
   ItemActions,
   ItemContent,
@@ -829,14 +830,16 @@ export function SettingsVoiceTab(props: SettingsVoiceTabProps) {
           </Show>
         </ItemGroup>
       </SettingsSection>
-      <Show when={editingServer()}>
-        <VoiceServerDialog
-          saved={server()}
-          probe={props.store.probeServer}
-          onSave={props.store.saveServer}
-          onClose={() => setEditingServer(false)}
-        />
-      </Show>
+      <DialogHold when={editingServer()}>
+        {() => (
+          <VoiceServerDialog
+            saved={server()}
+            probe={props.store.probeServer}
+            onSave={props.store.saveServer}
+            onClose={() => setEditingServer(false)}
+          />
+        )}
+      </DialogHold>
       <ModelDownloadToasts downloads={downloads()} running={running()} onCancel={cancelDownload} />
     </>
   );

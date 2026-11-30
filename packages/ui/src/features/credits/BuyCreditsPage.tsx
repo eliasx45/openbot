@@ -30,6 +30,7 @@ import {
   Button,
   Check,
   Confetti,
+  DialogHold,
   Gift,
   SliderField,
   Text,
@@ -604,9 +605,9 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
           />
         )}
       </Show>
-      <Show when={redeeming() && ready() ? target() : undefined}>
+      <DialogHold when={redeeming() && ready() ? target() : undefined}>
         {(where) => <RedeemCreditsDialog store={props.store} target={where()} onClose={() => setRedeeming(false)} />}
-      </Show>
+      </DialogHold>
       <For each={bursts()}>{() => <Confetti origin={payButton()} />}</For>
     </section>
   );

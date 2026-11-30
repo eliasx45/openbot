@@ -10,6 +10,7 @@ import {
   ArrowUp,
   Button,
   buttonVariants,
+  DialogHold,
   DropdownMenu,
   Ellipsis,
   Item,
@@ -207,7 +208,7 @@ export function CreditsSection(props: CreditsSectionProps): JSX.Element {
               </For>
             </ItemGroup>
           </Show>
-          <Show when={movingServer()}>
+          <DialogHold when={movingServer()}>
             {(request) => (
               <MoveCreditsDialog
                 store={props.store}
@@ -216,7 +217,7 @@ export function CreditsSection(props: CreditsSectionProps): JSX.Element {
                 onClose={() => setMoving(null)}
               />
             )}
-          </Show>
+          </DialogHold>
         </SettingsSection>
       )}
     </Show>
