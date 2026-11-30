@@ -154,7 +154,7 @@
   padding: var(--openbot-space-4);
 }
 
-.referral-credit > div + div {
+.referral-credit > div:where(:not(:first-child)) {
   border-left: 1px solid var(--openbot-border);
 }
 

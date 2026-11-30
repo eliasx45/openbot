@@ -2,7 +2,7 @@
   max-width: var(--message-narrow-bubble-width);
 }
 
-.message-entry-user .ui-bubble:has(.message-markdown-table-scroll) {
+.message-entry-user .ui-bubble[data-holds-markdown-table] {
   max-width: var(--message-wide-bubble-width);
 }
 
@@ -79,7 +79,7 @@
   list-style: decimal;
 }
 
-.message-markdown li + li,
+.message-markdown li:where(:not(:first-child)),
 .message-markdown li > :is(ul, ol),
 .message-markdown .message-markdown-task-body > :is(ul, ol) {
   margin-top: var(--openbot-space-1);
@@ -237,7 +237,6 @@
 }
 
 :is([data-selection-message-id], [data-selection-file-quote])::selection,
-:is([data-selection-message-id], [data-selection-file-quote]) ::selection,
 ::highlight(openbot-message-selection) {
   background: var(--openbot-accent-strong);
   color: inherit;
@@ -660,35 +659,24 @@
   }
 }
 
-.message-entry-agent .ui-bubble:has(:is(.message-data-table-scroll, .message-code-block)) {
+.message-entry-agent .ui-bubble:is([data-holds-data-table], [data-holds-code]) {
   width: var(--message-wide-bubble-width);
   max-width: var(--message-wide-bubble-width);
 }
 
-.message-entry-agent
-  .ui-bubble:has(
-    .message-content-blocks :is(.message-data-table-scroll, .message-markdown-table-scroll, .message-markdown-image)
-  ) {
+.message-entry-agent .ui-bubble[data-wide-block] {
   width: fit-content;
   min-width: min(100%, 560px);
   max-width: 100%;
 }
 
-.message-entry-agent
-  .ui-bubble:has(.message-content-blocks :is(.message-data-table-scroll, .message-markdown-table-scroll)),
-.message-entry-agent .ui-bubble:has(.message-content-blocks .message-markdown-image):has(.message-code-block) {
+.message-entry-agent .ui-bubble[data-holds-block-table],
+.message-entry-agent .ui-bubble[data-holds-block-image][data-holds-code] {
   min-width: var(--message-wide-bubble-width);
 }
 
 .message-entry-agent
-  .ui-bubble:has(
-    .message-content-blocks :is(.message-data-table-scroll, .message-markdown-table-scroll, .message-markdown-image)
-  ) {
-  --message-wide-block-contain: inline-size;
-}
-
-.message-entry-agent
-  .ui-bubble
+  .ui-bubble[data-wide-block]
   :is(
     .message-content-blocks
       > :not(.message-markdown, .message-data-table-frame, .message-table-frame, .message-show-full),
@@ -697,16 +685,16 @@
       [data-holds-table]
       > :not(.message-table-frame, :has(.message-markdown-image, .message-table-frame))
   ) {
-  contain: var(--message-wide-block-contain, none);
+  contain: inline-size;
 }
 
 .message-entry-agent
-  .ui-bubble:has(:is(.message-data-table-scroll, .message-code-block, .message-content-blocks .message-markdown-image))
+  .ui-bubble:is([data-holds-data-table], [data-holds-code], [data-holds-block-image])
   > .ui-bubble-content {
   width: 100%;
 }
 
-.message-entry-agent .message-shell:has(.message-data-table-scroll) {
+.message-entry-agent .message-shell[data-holds-data-table] {
   align-items: flex-end;
 }
 

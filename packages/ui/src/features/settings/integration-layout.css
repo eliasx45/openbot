@@ -358,7 +358,7 @@
   padding: var(--openbot-space-2);
 }
 
-.integration-effects li + li {
+.integration-effects li:where(:not(:first-child)) {
   border-top: 1px solid var(--openbot-border);
 }
 

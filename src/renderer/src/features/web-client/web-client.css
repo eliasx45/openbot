@@ -377,7 +377,7 @@
   padding: var(--openbot-space-2) var(--openbot-space-3);
 }
 
-.web-connect-steps li + li {
+.web-connect-steps li:where(:not(:first-child)) {
   border-top: 1px solid var(--openbot-border);
 }
 

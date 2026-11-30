@@ -3,11 +3,13 @@
   max-width: 100%;
 }
 
-.ui-block-card.ui-bubble:has(.ui-block-preview :is(.message-markdown-table-scroll, .message-code-block)) {
+.ui-block-card.ui-bubble:has(.ui-block-preview .message-markdown-table-scroll),
+.ui-block-card.ui-bubble:has(.ui-block-preview .message-code-block) {
   width: var(--message-wide-bubble-width);
 }
 
-.question-prompt-history-entry:has(.ui-block-preview :is(.message-markdown-table-scroll, .message-code-block)) {
+.question-prompt-history-entry:has(.ui-block-preview .message-markdown-table-scroll),
+.question-prompt-history-entry:has(.ui-block-preview .message-code-block) {
   width: 100%;
 }
 
@@ -56,39 +58,38 @@
   line-height: var(--openbot-leading-md);
 }
 
-.ui-block-header:has(> .ui-block-status) {
+.ui-block-header[data-has-status] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: var(--openbot-space-3);
   row-gap: var(--openbot-space-0-5);
 }
 
-.ui-block-header:has(> .ui-block-status) > .ui-block-heading {
+.ui-block-header[data-has-status] > .ui-block-heading {
   display: contents;
 }
 
-.ui-block-header:has(> .ui-block-status):has(> .ui-block-icon) {
+.ui-block-header[data-has-status][data-has-icon] {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
-.ui-block-header:has(> .ui-block-status) > .ui-block-icon {
+.ui-block-header[data-has-status] > .ui-block-icon {
   grid-row: 1 / span 2;
   grid-column: 1;
 }
 
-.ui-block-header:has(> .ui-block-status):has(> .ui-block-icon):not(:has(.ui-block-subtitle))
-  > :is(.ui-block-icon, .ui-block-status) {
+.ui-block-header[data-has-status][data-has-icon]:not([data-has-subtitle]) > :is(.ui-block-icon, .ui-block-status) {
   grid-row: 1;
   align-self: center;
 }
 
-.ui-block-header:has(> .ui-block-status) .ui-block-title {
+.ui-block-header[data-has-status] .ui-block-title {
   grid-row: 1;
   grid-column: -3 / -2;
   align-self: center;
 }
 
-.ui-block-header:has(> .ui-block-status) .ui-block-subtitle {
+.ui-block-header[data-has-status] .ui-block-subtitle {
   grid-column: -3 / -1;
 }
 
@@ -150,15 +151,13 @@
 }
 
 .ui-block-card[data-inline-actions]
-  .ui-block-header:has(> .ui-block-status):has(.ui-block-subtitle)
+  .ui-block-header[data-has-status][data-has-subtitle]
   > :is(.ui-block-icon, .ui-block-status) {
   grid-row: 1 / span 2;
   align-self: center;
 }
 
-.ui-block-card[data-inline-actions]
-  .ui-block-header:has(> .ui-block-status):has(.ui-block-subtitle)
-  .ui-block-subtitle {
+.ui-block-card[data-inline-actions] .ui-block-header[data-has-status][data-has-subtitle] .ui-block-subtitle {
   grid-row: 2;
   grid-column: -3 / -2;
 }
@@ -600,7 +599,7 @@
   color: var(--openbot-text-primary);
 }
 
-.ui-block-header:has(> .ui-block-icon) {
+.ui-block-header[data-has-icon] {
   align-items: center;
 }
 
@@ -677,31 +676,31 @@
 }
 
 @container ui-block (width < 360px) {
-  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header:has(> .ui-block-status) {
+  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header[data-has-status] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header:has(> .ui-block-status):has(> .ui-block-icon) {
+  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header[data-has-status][data-has-icon] {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header:has(> .ui-block-status) .ui-block-title {
+  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header[data-has-status] .ui-block-title {
     grid-row: 1;
     grid-column: -2 / -1;
   }
 
-  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header:has(> .ui-block-status) .ui-block-subtitle {
+  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header[data-has-status] .ui-block-subtitle {
     grid-row: 2;
     grid-column: -2 / -1;
   }
 
-  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header:has(> .ui-block-status) > .ui-block-icon {
+  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header[data-has-status] > .ui-block-icon {
     grid-row: 1 / span 2;
     grid-column: 1;
     align-self: start;
   }
 
-  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header:has(> .ui-block-status) > .ui-block-status {
+  .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header[data-has-status] > .ui-block-status {
     grid-row: 3;
     grid-column: -2 / -1;
     justify-self: start;
@@ -711,7 +710,7 @@
 
   .ui-block-card.ui-bubble[data-inline-actions]
     > .ui-block-content
-    > .ui-block-header:has(> .ui-block-status)
+    > .ui-block-header[data-has-status]
     > .ui-block-status {
     justify-self: end;
   }

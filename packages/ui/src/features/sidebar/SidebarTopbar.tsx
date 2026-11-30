@@ -36,7 +36,13 @@ export function SidebarTopbar() {
     </Show>
   );
   return (
-    <div class="window-drag sidebar-topbar">
+    <div
+      class="window-drag sidebar-topbar"
+      data-has-history={props.chatHistory ? "" : undefined}
+      data-has-search={props.compact ? undefined : ""}
+      data-has-toggle={props.compact || props.onCollapse ? "" : undefined}
+      data-has-update={props.serverUpdate ? "" : undefined}
+    >
       <Show
         when={props.serverMenu}
         fallback={

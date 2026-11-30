@@ -211,7 +211,7 @@
   list-style: none;
 }
 
-.storage-rows > li + li {
+.storage-rows > li:where(:not(:first-child)) {
   border-top: 1px solid var(--openbot-border-grouped);
 }
 

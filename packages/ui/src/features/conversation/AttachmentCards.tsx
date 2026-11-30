@@ -19,9 +19,10 @@ import {
   Square,
   TextQuote,
 } from "@openbot/ui";
-import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { useText } from "../../text";
 import { attachmentReferenceTone } from "./AttachmentReference";
+import { watchChildButtons } from "./bubble-holds";
 import { visibleFileName } from "./FileReference";
 import { MediaFilePreview } from "./MediaFilePreview";
 import type { VideoStageMenu } from "./VideoStage";
@@ -151,6 +152,7 @@ export function AttachmentCards(props: {
             void source.load(attachment);
           const [gripSide, setGripSide] = createSignal<"left" | "right">("right");
           let card: HTMLDivElement | undefined;
+          onSettled(() => (card ? watchChildButtons(card) : undefined));
           const videoMenu = (): VideoStageMenu => {
             const actions = [
               { label: t("common.download"), onSelect: () => props.onAction(attachment, "download") },

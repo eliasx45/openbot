@@ -125,7 +125,7 @@
   display: inline-flex;
 }
 
-.crm-review-avatars > * + * {
+.crm-review-avatars > :where(:not(:first-child)) {
   margin-left: calc(var(--openbot-space-1-5) * -1);
 }
 

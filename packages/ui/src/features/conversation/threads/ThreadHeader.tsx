@@ -1,6 +1,6 @@
 import { Button, Plus } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
-import { createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { ThreadMenu } from "./ThreadMenu";
 import { ThreadTabs } from "./ThreadTabs";
 import { carriedThreadTab } from "./thread-tab-drag";
@@ -69,6 +69,22 @@ function ThreadRow(props: ThreadHeaderProps) {
   const mode = (): ThreadRowMode => (props.tabs.length === 0 && measured() === "compact" ? "tabs" : measured());
   const foldMark = () => (mode() === "minimal" ? fold() : undefined);
   const dropTarget = () => (carriedThreadTab()?.from === "side" ? "" : undefined);
+  createEffect(
+    () => ({ mode: mode(), fold: foldMark(), tabs: mode() === "tabs" && props.tabs.length > 0 }),
+    (state) => {
+      const header = row?.closest(".conversation-header");
+      if (!header) return;
+      header.setAttribute("data-threads-mode", state.mode);
+      header.toggleAttribute("data-threads-tabs", state.tabs);
+      if (state.fold === undefined) header.removeAttribute("data-threads-fold");
+      else header.setAttribute("data-threads-fold", state.fold);
+      return () => {
+        header.removeAttribute("data-threads-mode");
+        header.removeAttribute("data-threads-tabs");
+        header.removeAttribute("data-threads-fold");
+      };
+    },
+  );
   onSettled(() => {
     const group = row?.parentElement;
     if (!row || !group) return;

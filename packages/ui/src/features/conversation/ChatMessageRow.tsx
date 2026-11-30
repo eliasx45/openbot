@@ -12,13 +12,14 @@ import {
 } from "@openbot/ui";
 import { Presence } from "@openbot/ui/presence";
 import type { JSX } from "@solidjs/web";
-import { children, createMemo, For, Show } from "solid-js";
+import { children, createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { avatarHeadColor } from "../../bloub-avatar";
 import type { AgentMessage, AgentProfile } from "../../data";
 import { useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import type { AttachmentDownloads, AttachmentMediaSource } from "./AttachmentCards";
 import { chatBubbleColor, useBackdropBubbles } from "./BackdropBubbles";
+import { watchBubbleHolds, watchChildHold } from "./bubble-holds";
 import type { FileChipPeek } from "./FilePagePeek";
 import type { ImageCopies } from "./ImageLightbox";
 import type { MessageImageFile } from "./MarkdownMessageText";
@@ -209,8 +210,21 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
       remoteContent={props.remoteContent}
     />
   );
+  const [bubbleElement, setBubbleElement] = createSignal<HTMLDivElement>();
+  const [stackElement, setStackElement] = createSignal<HTMLDivElement>();
+  createEffect(bubbleElement, (element) => {
+    if (!element) return undefined;
+    return watchBubbleHolds(element, () => {
+      const shell = element.parentElement?.closest(".message-shell");
+      return shell ? [element, shell] : [element];
+    });
+  });
+  createEffect(stackElement, (element) =>
+    element ? watchChildHold(element, "message-media-before", "data-holds-media-before") : undefined,
+  );
   const bubble = (content: JSX.Element): JSX.Element => (
     <Bubble
+      ref={setBubbleElement}
       class={bubbleClass()}
       align={person() ? "end" : "start"}
       variant={variant()}
@@ -230,6 +244,11 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
       <Show when={(props.reactions?.length ?? 0) > 0}>
         <BubbleReactions
           class="message-reaction-anchor"
+          data-single={
+            props.reactions?.length === 1 && !(props.reactionOverflowCount && props.reactionOverflowCount > 0)
+              ? ""
+              : undefined
+          }
           align={person() ? "start" : "end"}
           overflowCount={props.reactionOverflowCount}
           role="group"
@@ -341,7 +360,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
         </Show>
         <div class="message-shell">
           <Show when={person()} fallback={bubble(messageBody())}>
-            <div class="message-stack">
+            <div class="message-stack" ref={setStackElement}>
               {messageBody((content, imagesOnly) => (
                 <Show when={!imagesOnly() || (props.reactions?.length ?? 0) > 0 || extra.toArray().length > 0}>
                   {bubble(content)}

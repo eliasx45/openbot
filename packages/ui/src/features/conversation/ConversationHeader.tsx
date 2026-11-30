@@ -135,10 +135,11 @@ export function ConversationHeader(props: ConversationHeaderProps) {
   const { t } = useText();
   const titleTab = () => (props.titleSelected === undefined ? undefined : "");
   const titleSelected = () => (props.titleSelected ? "" : undefined);
+  const titleRoom = () => Boolean(props.agent?.title.trim());
   let header: HTMLElement | undefined;
   onSettled(() => (header ? fitHeaderPicker(header) : undefined));
   return (
-    <header ref={header} class="window-drag conversation-header">
+    <header ref={header} class="window-drag conversation-header" data-title-room={titleRoom() ? "" : undefined}>
       <div class="conversation-heading-group">
         <Show when={props.agent} fallback={props.title}>
           {(agent) => (
@@ -149,6 +150,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
               class="conversation-title no-drag"
               data-tab={titleTab()}
               data-selected={titleSelected()}
+              data-title-room={titleRoom() ? "" : undefined}
               aria-label={props.onOpenChat ? t("conversation.header.mainChat") : t("conversation.header.settings")}
               onPointerEnter={() => props.onOpenChat || props.onSettingsIntent()}
               onFocus={() => props.onOpenChat || props.onSettingsIntent()}

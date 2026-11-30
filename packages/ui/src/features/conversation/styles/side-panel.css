@@ -694,7 +694,7 @@
 }
 
 /* Upstream (PR 16017) keeps the side panel toggle in the top right corner, outside the sliding header. */
-.conversation-panel:has(> .side-panel-toggle-slot) > .side-panel-header {
+.conversation-panel[data-side-toggle] > .side-panel-header {
   --side-panel-toggle-space: calc(
     var(--openbot-space-2) +
     var(--openbot-space-1) +
@@ -704,7 +704,7 @@
   padding-inline-end: var(--side-panel-toggle-space);
 }
 
-.conversation-panel:has(> .side-panel-toggle-slot > [aria-expanded="false"]) > .conversation-header {
+.conversation-panel[data-side-toggle="closed"] > .conversation-header {
   padding-inline-end: calc(
     var(--openbot-space-2) +
     var(--openbot-space-1) +

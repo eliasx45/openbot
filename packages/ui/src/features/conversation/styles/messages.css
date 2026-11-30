@@ -148,7 +148,7 @@
   width: min(420px, 100%);
 }
 
-.message-media-before:has(.image-gallery) {
+.message-media-before[data-holds-image-gallery] {
   width: min(520px, 100%);
 }
 
@@ -492,7 +492,7 @@
 }
 
 .message-action-button svg circle:not(:first-child),
-.message-action-button svg:has(circle:nth-child(3)) circle {
+.message-action-button svg > circle:first-child:not(:only-of-type) {
   fill: currentColor;
   stroke: none;
 }
@@ -603,12 +603,12 @@
   padding: 2px 6px;
 }
 
-.ui-bubble-reactions.message-reaction-anchor:has(> .message-reaction-pill:only-child) {
+.ui-bubble-reactions.message-reaction-anchor[data-single] {
   width: var(--openbot-control-xs);
   padding-inline: 2px;
 }
 
-.ui-bubble-reactions.message-reaction-anchor:has(> .message-reaction-pill:only-child) > .message-reaction-pill {
+.ui-bubble-reactions.message-reaction-anchor[data-single] > .message-reaction-pill {
   width: var(--openbot-icon-lg);
   border-radius: var(--openbot-radius-pill);
 }
@@ -1388,28 +1388,28 @@ button.chat-action-target:active,
 
 /* Fork (docs/fork/FEATURES.md entry 114): only a bubble without text takes the size of its image; a
    reply with text keeps the width of a text reply, and its image block keeps the media size. */
-.message-entry .ui-bubble:has(.image-generation):where(:not(:has(.message-markdown))) {
+.message-entry .ui-bubble[data-holds-image-generation]:where(:not([data-holds-markdown])) {
   width: min(420px, 100%);
   max-width: min(420px, 100%);
 }
 
-.message-entry .ui-bubble:has(.media-generation):where(:not(:has(.message-markdown))) {
+.message-entry .ui-bubble[data-holds-media-generation]:where(:not([data-holds-markdown])) {
   width: min(480px, 100%);
   max-width: min(480px, 100%);
 }
 
-.message-entry .ui-bubble:has(.image-gallery):where(:not(:has(.message-markdown))) {
+.message-entry .ui-bubble[data-holds-image-gallery]:where(:not([data-holds-markdown])) {
   width: min(520px, 100%);
   max-width: min(520px, 100%);
 }
 
 .message-entry-agent
-  .ui-bubble-variant-ghost:has(:is(.image-generation, .media-generation, .image-gallery))
+  .ui-bubble-variant-ghost:is([data-holds-image-generation], [data-holds-media-generation], [data-holds-image-gallery])
   > .ui-bubble-content {
   width: 100%;
 }
 
-.message-entry-user .ui-bubble:has(:is(.image-generation, .image-gallery)) > .ui-bubble-content {
+.message-entry-user .ui-bubble:is([data-holds-image-generation], [data-holds-image-gallery]) > .ui-bubble-content {
   width: 100%;
 }
 
@@ -1429,15 +1429,15 @@ button.chat-action-target:active,
 }
 
 /* Fork (docs/fork/FEATURES.md entry 114): the media size of an image block in a reply with text. */
-.message-entry .ui-bubble:has(.message-markdown) > .ui-bubble-content > .message-image-attachments {
+.message-entry .ui-bubble[data-holds-markdown] > .ui-bubble-content > .message-image-attachments {
   width: min(420px, 100%);
 }
 
-.message-entry .ui-bubble:has(.message-markdown) > .ui-bubble-content > .media-generation {
+.message-entry .ui-bubble[data-holds-markdown] > .ui-bubble-content > .media-generation {
   width: min(480px, 100%);
 }
 
-.message-entry .ui-bubble:has(.message-markdown) > .ui-bubble-content > .image-gallery {
+.message-entry .ui-bubble[data-holds-markdown] > .ui-bubble-content > .image-gallery {
   width: min(520px, 100%);
 }
 
@@ -1988,17 +1988,17 @@ button.chat-action-target:active,
   margin-inline-end: var(--openbot-space-1);
 }
 
-.message-entry-user.message-entry-actions-beside .message-stack:not(:has(.message-media-before)) {
+.message-entry-user.message-entry-actions-beside .message-stack:not([data-holds-media-before]) {
   width: auto;
   max-width: min(80%, 720px);
   flex: 0 1 auto;
 }
 
-.message-entry-user.message-entry-actions-beside .message-stack:not(:has(.message-media-before)) > .ui-bubble {
+.message-entry-user.message-entry-actions-beside .message-stack:not([data-holds-media-before]) > .ui-bubble {
   max-width: 100%;
 }
 
-.message-entry-user.message-entry-actions-beside .message-stack:not(:has(.message-media-before)) + .message-action-row {
+.message-entry-user.message-entry-actions-beside .message-stack:not([data-holds-media-before]) + .message-action-row {
   order: -1;
 }
 

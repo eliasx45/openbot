@@ -292,11 +292,11 @@
   width: 100%;
 }
 
-[data-slot="bubble"]:has(.message-attachment[data-media="video"]) > [data-slot="bubble-content"] {
+[data-slot="bubble"][data-holds-video] > [data-slot="bubble-content"] {
   overflow: visible;
 }
 
-[data-slot="bubble"]:has(.message-attachment[data-media="video"]) {
+[data-slot="bubble"][data-holds-video] {
   width: min(100%, calc(var(--video-card-width, 560px) + 2 * var(--openbot-space-3)));
   max-width: 100%;
 }
@@ -379,13 +379,13 @@
   width: 100%;
 }
 
-.message-entry .ui-bubble:has(.message-attachment[data-player="video"]) {
+.message-entry .ui-bubble[data-holds-video-player] {
   width: 100%;
   max-width: 100%;
 }
 
 /* A reply with only files is a ghost bubble, whose content is as wide as its content. */
-.message-entry .ui-bubble:has(.message-attachment[data-player="video"]) > .ui-bubble-content {
+.message-entry .ui-bubble[data-holds-video-player] > .ui-bubble-content {
   width: 100%;
 }
 
@@ -487,33 +487,32 @@
  * (FEATURES.md entry 140) added a button the grid had no column for, so it wrapped onto a row of its own
  * under the card. With four actions the card is a little wider, so the file name keeps some room.
  */
-.message-attachment:has(> button:nth-of-type(4)) {
+.message-attachment[data-buttons="4"] {
   grid-template-columns: minmax(0, 1fr) repeat(3, 40px);
 }
 
-.message-attachment:has(> button:nth-of-type(5)) {
+.message-attachment[data-buttons="5"] {
   grid-template-columns: minmax(0, 1fr) repeat(4, 40px);
 }
 
-.message-attachment:has(> button:nth-of-type(6)) {
+.message-attachment[data-buttons="6"] {
   grid-template-columns: minmax(0, 1fr) repeat(5, 40px);
 }
 
-.message-attachment[data-media]:has(> button:nth-of-type(4)) {
+.message-attachment[data-media][data-buttons="4"] {
   grid-template-columns: minmax(0, 1fr) repeat(3, var(--openbot-control-sm));
 }
 
-.message-attachment[data-media]:has(> button:nth-of-type(5)) {
+.message-attachment[data-media][data-buttons="5"] {
   grid-template-columns: minmax(0, 1fr) repeat(4, var(--openbot-control-sm));
 }
 
-.message-attachment[data-media]:has(> button:nth-of-type(6)) {
+.message-attachment[data-media][data-buttons="6"] {
   grid-template-columns: minmax(0, 1fr) repeat(5, var(--openbot-control-sm));
 }
 
-:is(.message-attachments, .message-attachments-group):has(
-  .message-attachment:not([data-media]) > button:nth-of-type(5)
-) {
+.message-attachments:has(> .message-attachment[data-wide-file]),
+.message-attachments-group:has(.message-attachment[data-wide-file]) {
   width: min(100%, 320px);
 }
 

@@ -26,8 +26,8 @@
   letter-spacing: 0;
 }
 
-.conversation-title:has(> h1 > .conversation-agent-title-room),
-.conversation-heading-group:not(:has(> .agent-threads-header)):has(.conversation-agent-title-room) {
+.conversation-title[data-title-room],
+.conversation-header[data-title-room]:not([data-threads-mode]) > .conversation-heading-group {
   min-width: auto;
   flex-shrink: 1000;
 }
@@ -61,33 +61,31 @@
   margin-inline: 0.4em;
 }
 
-.conversation-header[data-model-fit="icon"] .conversation-heading-group:not(:has(> .agent-threads-header)) {
+.conversation-header[data-model-fit="icon"]:not([data-threads-mode]) .conversation-heading-group {
   min-width: 0;
   flex-shrink: 1000;
   overflow-x: clip;
 }
 
-.conversation-header[data-model-fit="icon"]
-  .conversation-heading-group:not(:has(> .agent-threads-header))
-  .conversation-title {
+.conversation-header[data-model-fit="icon"]:not([data-threads-mode]) .conversation-heading-group .conversation-title {
   min-width: auto;
   flex-shrink: 1;
 }
 
-.conversation-header[data-model-fit="icon"]
-  .conversation-heading-group:not(:has(> .agent-threads-header))
+.conversation-header[data-model-fit="icon"]:not([data-threads-mode])
+  .conversation-heading-group
   .conversation-agent-heading {
   grid-template-columns: minmax(0, auto) minmax(0, max-content);
 }
 
-.conversation-header[data-model-fit="icon"]
-  .conversation-heading-group:not(:has(> .agent-threads-header))
+.conversation-header[data-model-fit="icon"]:not([data-threads-mode])
+  .conversation-heading-group
   .conversation-agent-title-room {
   display: none;
 }
 
-.conversation-header[data-model-fit="icon"]
-  .conversation-heading-group:not(:has(> .agent-threads-header))
+.conversation-header[data-model-fit="icon"]:not([data-threads-mode])
+  .conversation-heading-group
   .conversation-agent-name {
   min-width: 0;
   overflow: hidden;
@@ -216,7 +214,7 @@
 
 .conversation-header[data-model-fit] .provider-model-trigger-effort,
 .conversation-header[data-model-fit="icon"] .provider-model-trigger-name,
-.conversation-header:where(:has(.agent-threads-header:not([data-mode="tabs"])))
+.conversation-header:where([data-threads-mode]:not([data-threads-mode="tabs"]))
   .provider-model-trigger
   :is(.provider-model-trigger-name, .provider-model-trigger-effort) {
   width: 0;

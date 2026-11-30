@@ -547,7 +547,7 @@
   animation: wfn-fade-in var(--openbot-duration-normal) var(--openbot-ease-out) var(--openbot-duration-fast) both;
 }
 
-.wfn-media-spinner + img {
+img[data-picture-loading] {
   visibility: hidden;
 }
 

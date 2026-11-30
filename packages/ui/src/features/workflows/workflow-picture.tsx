@@ -18,6 +18,7 @@ export function CardPicture(props: {
       <img
         ref={(element: HTMLImageElement) => props.ref?.(element)}
         class={props.class ?? "wfn-media"}
+        data-picture-loading={ready() === undefined ? "" : undefined}
         src={props.src}
         alt={props.alt}
         decoding="async"

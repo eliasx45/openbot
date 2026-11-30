@@ -368,11 +368,11 @@
   pointer-events: none;
 }
 
-:where(.z-badge):has(> [data-icon="inline-start"]) {
+.z-badge:where(:has(> [data-icon="inline-start"])) {
   padding-inline-start: var(--openbot-space-1-5);
 }
 
-:where(.z-badge):has(> [data-icon="inline-end"]) {
+.z-badge:where(:has(> [data-icon="inline-end"])) {
   padding-inline-end: var(--openbot-space-1-5);
 }
 

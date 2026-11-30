@@ -183,7 +183,8 @@
 }
 
 /* Keep the toolbar shown while saving and after a failure, so the result is seen. */
-.chat-visual-actions:has(.chat-visual-save-app:is([data-state="busy"], [data-state="failed"])) {
+.chat-visual-actions:has(.chat-visual-save-app[data-state="busy"]),
+.chat-visual-actions:has(.chat-visual-save-app[data-state="failed"]) {
   opacity: 1;
 }
 

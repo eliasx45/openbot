@@ -1065,7 +1065,11 @@ export function MessageBody(props: {
       {(frame) => (
         <>
           <Show when={standaloneImageAttachments().length > 0}>
-            <div class="message-media-before" ref={(element) => (mediaBefore = element)}>
+            <div
+              class="message-media-before"
+              data-holds-image-gallery={standaloneImageAttachments().length > 1 ? "" : undefined}
+              ref={(element) => (mediaBefore = element)}
+            >
               {imageBlock()}
             </div>
           </Show>

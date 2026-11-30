@@ -60,7 +60,7 @@
 }
 
 @media (max-width: 620px) {
-  .message-entry-agent .ui-bubble:has(:is(.image-generation, .media-generation)) {
+  .message-entry-agent .ui-bubble:is([data-holds-image-generation], [data-holds-media-generation]) {
     width: 100%;
     max-width: 100%;
   }

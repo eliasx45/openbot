@@ -62,6 +62,7 @@ export function TabShape(props: { selected: string; sized: string; scroller?: st
     };
     const hide = () => {
       element.dataset.hidden = "";
+      delete row.dataset.tabShape;
       lastTab = null;
       lastLeft = null;
     };
@@ -125,6 +126,7 @@ export function TabShape(props: { selected: string; sized: string; scroller?: st
       const instant = !shown || now >= slideEnd;
       if (instant) element.dataset.instant = "";
       delete element.dataset.hidden;
+      row.dataset.tabShape = "";
       element.style.setProperty("--tab-shape-left", `${left}px`);
       element.style.setProperty("--tab-shape-right", `${parent.clientWidth - left - width}px`);
       element.style.setProperty("--tab-shape-top", `${top}px`);

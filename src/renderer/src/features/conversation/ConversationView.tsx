@@ -54,6 +54,10 @@ export function ConversationView(props: ConversationProps) {
     cancelVoiceRecording,
   } = scope;
   const { t } = useText();
+  const sidePanelToggleState = () => {
+    if (scope.channel?.readOnly()) return undefined;
+    return sidePanelOpen() ? "open" : "closed";
+  };
   const sidePanelUsesBrowserWidth = () => {
     const mode = activeRightPanel();
     if (mode === "browser") return browserSidebarOpen();
@@ -114,6 +118,7 @@ export function ConversationView(props: ConversationProps) {
           },
         ]}
         data-side-dock={sideDock.state()}
+        data-side-toggle={sidePanelToggleState()}
         onAnimationEnd={sideDock.onAnimationEnd}
         style={`--settings-panel-width: ${sidePanelWidth()}px; --browser-panel-width: ${sidePanelWidth()}px; --side-panel-width: ${sidePanelWidth()}px${sideSplitStyle()}`}
         onDragEnter={(event) => {

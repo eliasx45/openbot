@@ -9,6 +9,7 @@ import {
   Virtualizer,
 } from "@tanstack/virtual-core";
 import { createEffect, createSignal, createStore, flush, onCleanup, onSettled, untrack } from "solid-js";
+import { formerFirstKey, keepsViewOnResize, type RowResize } from "./chat-resize-anchor";
 import { createFrameBudget, type RowBatch, type RowsInView, rowsToDraw } from "./chat-row-batches";
 
 interface ChatVirtualizerOptions<TScrollElement extends Element, TItemElement extends Element> {
@@ -92,6 +93,64 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     scrollEndThreshold: SCROLL_END_THRESHOLD,
     initialRect: { width: 1, height: 600 },
   });
+  let viewKeptSinceRefresh = false;
+  let olderPageBoundary: string | undefined;
+  let boundaryFrame: number | undefined;
+  const markOlderPageBoundary = (key: string | undefined): void => {
+    olderPageBoundary = key;
+    if (boundaryFrame !== undefined) cancelAnimationFrame(boundaryFrame);
+    boundaryFrame =
+      key === undefined
+        ? undefined
+        : requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              boundaryFrame = undefined;
+              olderPageBoundary = undefined;
+            }),
+          );
+  };
+  const loadedMedia = new Map<number, number>();
+  let loadedMediaFrame: number | undefined;
+  const noteLoadedMedia = (event: Event): void => {
+    const media = event.target;
+    const element = options.getScrollElement();
+    if (!(media instanceof Element) || !element) return;
+    const row = media.closest("[data-index]");
+    if (!row || !element.contains(row)) return;
+    const index = Number(row.getAttribute("data-index"));
+    if (!Number.isInteger(index)) return;
+    const position = media.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+    loadedMedia.set(index, Math.min(position, loadedMedia.get(index) ?? position));
+    loadedMediaFrame ??= requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        loadedMediaFrame = undefined;
+        loadedMedia.clear();
+      }),
+    );
+  };
+  const rowResize = (item: VirtualItem, firstMeasure: boolean): RowResize => {
+    if (firstMeasure) return { kind: "first" };
+    if (String(item.key) === olderPageBoundary) return { kind: "at", position: item.start };
+    const media = loadedMedia.get(item.index);
+    return media === undefined ? { kind: "unknown" } : { kind: "at", position: media };
+  };
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    const keep = keepsViewOnResize(
+      item,
+      { offset: instance.scrollOffset ?? 0, size: instance.scrollRect?.height ?? 0 },
+      rowResize(item, !instance.itemSizeCache.has(item.key)),
+    );
+    if (keep) viewKeptSinceRefresh = true;
+    return keep;
+  };
+  const finishKeptView = (): void => {
+    if (!viewKeptSinceRefresh) return;
+    viewKeptSinceRefresh = false;
+    const element = options.getScrollElement();
+    const target = virtualizer.scrollOffset;
+    if (!element || target === null || options.stickToLatest?.()) return;
+    if (Math.abs(element.scrollTop - target) > 1) element.scrollTop = target;
+  };
   let refreshQueued = false;
   const unmeasuredRows = new Set<TItemElement>();
   let measureQueued = false;
@@ -172,7 +231,8 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     refreshQueued = true;
     queueMicrotask(() => {
       refreshQueued = false;
-      refresh();
+      flush(() => refresh());
+      finishKeptView();
     });
   };
 
@@ -241,6 +301,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       untrack(() => {
         keptPageIndexes = kept;
         if (keys !== itemKeys) {
+          markOlderPageBoundary(formerFirstKey(itemKeys, keys));
           itemKeys = keys;
           itemKey = (index) => options.getItemKey(index);
         }
@@ -268,7 +329,10 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     },
   );
 
-  onCleanup(stopDrawingWaitingRows);
+  onCleanup(() => {
+    stopDrawingWaitingRows();
+    markOlderPageBoundary(undefined);
+  });
 
   onSettled(() => {
     const cleanup = virtualizer._didMount();
@@ -276,7 +340,11 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     scheduleRefresh();
     const keepSelectedRows = () => keepRows(selectedRows());
     document.addEventListener("selectionchange", keepSelectedRows);
+    const scrollElement = options.getScrollElement();
+    scrollElement?.addEventListener("load", noteLoadedMedia, true);
     return () => {
+      scrollElement?.removeEventListener("load", noteLoadedMedia, true);
+      if (loadedMediaFrame !== undefined) cancelAnimationFrame(loadedMediaFrame);
       document.removeEventListener("selectionchange", keepSelectedRows);
       cleanup();
     };

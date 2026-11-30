@@ -571,15 +571,12 @@
   display: none;
 }
 
-.agent-dock-card .ui-block-header:has(> .ui-block-status):has(> .ui-block-icon) {
+.agent-dock-card .ui-block-header[data-has-status][data-has-icon] {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
 @container ui-block (width < 360px) {
-  .agent-dock-card
-    .ui-block-card.ui-bubble
-    > .ui-block-content
-    > .ui-block-header:has(> .ui-block-status):has(> .ui-block-icon) {
+  .agent-dock-card .ui-block-card.ui-bubble > .ui-block-content > .ui-block-header[data-has-status][data-has-icon] {
     grid-template-columns: minmax(0, 1fr);
   }
 }

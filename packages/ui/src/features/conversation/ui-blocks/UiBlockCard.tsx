@@ -94,6 +94,8 @@ export function UiBlockCard(props: UiBlockCardProps) {
   const outcomeIcon = children(() => props.outcomeIcon);
   const actions = children(() => props.actions);
   const hasTitle = () => filled(title.toArray());
+  const hasBlockIcon = () =>
+    icon.toArray().some((node) => node instanceof Element && node.classList.contains("ui-block-icon"));
   const pending = () => props.status === "pending";
   const waiting = () => props.waiting === true && pending() && props.busy !== true;
   const headerOutcome = () => props.outcomeBadge === true && !pending();
@@ -116,7 +118,12 @@ export function UiBlockCard(props: UiBlockCardProps) {
         aria-busy={props.busy ? "true" : undefined}
       >
         <Show when={hasTitle() || filled(subtitle.toArray()) || filled(icon.toArray()) || waiting() || headerOutcome()}>
-          <header class="ui-block-header">
+          <header
+            class="ui-block-header"
+            data-has-status={waiting() || headerOutcome() ? "" : undefined}
+            data-has-icon={hasBlockIcon() ? "" : undefined}
+            data-has-subtitle={filled(subtitle.toArray()) ? "" : undefined}
+          >
             {icon()}
             <div class="ui-block-heading">
               <Show when={hasTitle()}>

@@ -1,4 +1,4 @@
-.conversation-heading-group:has(.agent-threads-header) {
+.conversation-header[data-threads-mode] > .conversation-heading-group {
   min-width: 0;
   flex: 1 1 0;
   margin-inline-end: 6px;
@@ -45,11 +45,11 @@
   gap: 0;
 }
 
-.conversation-heading-group:has(.conversation-title[data-tab]) .agent-threads-header {
+.conversation-title[data-tab] ~ .agent-threads-header {
   margin-inline-start: 1px;
 }
 
-.conversation-heading-group:has(.agent-threads-tabs, .agent-threads-header:not([data-mode="tabs"]))
+.conversation-header:is([data-threads-tabs], [data-threads-mode]:not([data-threads-mode="tabs"]))
   .conversation-agent-title-room {
   display: none;
 }
@@ -58,18 +58,18 @@
   flex-shrink: 0;
 }
 
-.conversation-heading-group:has(.agent-threads-header[data-mode="minimal"]) .conversation-title {
+.conversation-header[data-threads-mode="minimal"] .conversation-title {
   min-width: 0;
   flex-shrink: 1;
 }
 
-.conversation-heading-group:has(.agent-threads-header[data-fold]) .conversation-title {
+.conversation-header[data-threads-fold] .conversation-title {
   position: relative;
   flex-shrink: 0;
   padding-inline-end: var(--openbot-space-1-5);
 }
 
-.conversation-heading-group:has(.agent-threads-header[data-fold]) .conversation-title h1 {
+.conversation-header[data-threads-fold] .conversation-title h1 {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -78,18 +78,18 @@
   white-space: nowrap;
 }
 
-.conversation-heading-group:has(.agent-threads-header[data-fold]:not([data-fold="name"])) {
+.conversation-header[data-threads-fold]:not([data-threads-fold="name"]) > .conversation-heading-group {
   overflow: clip;
 }
 
-.conversation-header:has(.agent-threads-header[data-fold]:not([data-fold="name"]))
+.conversation-header[data-threads-fold]:not([data-threads-fold="name"])
   .provider-model-trigger
   > .provider-model-chevron {
   display: none;
 }
 
 .agent-threads-header:is([data-fold="list"], [data-fold="all"]),
-.conversation-heading-group:has(.agent-threads-header[data-fold="all"]) .conversation-title {
+.conversation-header[data-threads-fold="all"] .conversation-title {
   visibility: hidden;
 }
 
@@ -501,9 +501,7 @@
 }
 
 .agent-threads-tab + .agent-threads-tab::before,
-:where(.conversation-heading-group:has(.conversation-title[data-tab]))
-  .agent-threads-main-key
-  + .agent-threads-tab::before {
+:where(.conversation-title[data-tab] ~ .agent-threads-header) .agent-threads-main-key + .agent-threads-tab::before {
   position: absolute;
   top: 50%;
   inset-inline-start: calc(var(--openbot-space-1) / -2 - 0.5px);
@@ -515,7 +513,7 @@
   transition: opacity var(--openbot-duration-fast) var(--openbot-ease-out);
 }
 
-:where(.conversation-heading-group:has(.conversation-title:is([data-selected], :hover)))
+:where(.conversation-title:is([data-selected], :hover) ~ .agent-threads-header)
   .agent-threads-main-key
   + .agent-threads-tab::before {
   opacity: 0;

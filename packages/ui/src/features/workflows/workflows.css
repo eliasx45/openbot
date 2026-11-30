@@ -1693,12 +1693,12 @@
   display: block;
 }
 
-.wfn-tab-row:has(> .tab-shape:not([data-hidden]))
+.wfn-tab-row[data-tab-shape]
   .agent-threads-tab.ui-sliding-tabs-trigger[aria-selected="true"]:not([data-renaming], [data-dragged=""]) {
   background: transparent;
 }
 
-.wfn-tab-row:has(> .tab-shape:not([data-hidden])) .agent-threads-fill {
+.wfn-tab-row[data-tab-shape] .agent-threads-fill {
   display: none;
 }
 

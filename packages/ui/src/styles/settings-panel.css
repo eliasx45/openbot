@@ -259,7 +259,7 @@
   padding-inline-start: var(--openbot-space-4);
 }
 
-.agent-instructions-text li + li {
+.agent-instructions-text li:where(:not(:first-child)) {
   margin-top: var(--openbot-space-1);
 }
 
@@ -402,7 +402,7 @@
   background: var(--openbot-bg-surface);
 }
 
-.settings-link-group-inset > * + * {
+.settings-link-group-inset > :where(:not(:first-child)) {
   border-top: 1px solid var(--openbot-border);
 }
 
