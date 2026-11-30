@@ -90,6 +90,7 @@ import { PLANNER_SLASH_TOOL_DEFINITIONS } from "./planner/planner-slash-tools";
 import { PLANNER_SYNC_TOOL_DEFINITIONS } from "./planner/planner-sync-tools";
 import { PLANNER_TODAY_TOOL_DEFINITIONS } from "./planner/planner-today-tools";
 import { PLANNER_TOOL_DEFINITIONS } from "./planner/planner-tools";
+import { PLANNER_UNDO_TOOL_DEFINITIONS } from "./planner/planner-undo-tools";
 import { ROUTINE_FLOW_TOOL_DEFINITIONS } from "./routine-flows/routine-flow-tools";
 import {
   ROUTINE_INSTRUCTION_RULE,
@@ -581,6 +582,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   ...PLANNER_TODAY_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md #151)
   ...PLANNER_SYNC_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, "Planner calendar sync")
   ...PLANNER_CALENDAR_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, WP-CALENDAR)
+  ...PLANNER_UNDO_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, WP-UNDO)
   ...COLLECTION_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md, "Collections")
   ...PLANNER_NOTES_TOOL_DEFINITIONS, // Fork (docs/fork/FEATURES.md #155)
   {

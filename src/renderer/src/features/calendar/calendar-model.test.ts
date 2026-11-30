@@ -34,7 +34,6 @@ import {
   plannerTimingOp,
 } from "@openbot/ui/features/calendar/calendar-planner";
 import { describe, expect, it } from "vitest";
-import { createCalendarHistory } from "./calendar-history";
 
 const timed = (key: string, start: string, end: string, extra: Partial<CalendarItem> = {}): CalendarItem => ({
   key,
@@ -466,40 +465,6 @@ describe("repeating events", () => {
     expect(
       filterCalendarItems([synced], { hidden: [], hiddenCalendars: ["google:me/work"], tags: [], showDone: true }),
     ).toEqual([]);
-  });
-});
-
-describe("calendar undo history", () => {
-  it("undoes groups newest first and redoes the undo", async () => {
-    const calls: string[] = [];
-    const history = createCalendarHistory(async (input) => {
-      calls.push(input.groupId ?? "");
-      return {
-        status: "applied",
-        refs: [],
-        change: {
-          id: "c",
-          seq: 1,
-          at: "",
-          actor: { kind: "user" },
-          groupId: `undo:${input.groupId}`,
-          op: { kind: "batch", ops: [] },
-          inverse: { kind: "batch", ops: [] },
-          summary: "",
-          refs: [],
-          undoable: true,
-        },
-      };
-    });
-    history.record("calendar:a");
-    history.record("calendar:b");
-    await history.undo();
-    expect(calls).toEqual(["calendar:b"]);
-    expect(history.canRedo()).toBe(true);
-    await history.redo();
-    expect(calls).toEqual(["calendar:b", "undo:calendar:b"]);
-    history.record("calendar:c");
-    expect(history.canRedo()).toBe(false);
   });
 });
 

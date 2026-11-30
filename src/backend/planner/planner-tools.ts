@@ -1,3 +1,4 @@
+import type { PlannerTrashItem } from "@openbot/contracts/app-undo";
 import {
   PLANNER_AUTONOMY_LEVELS,
   PLANNER_ENTITIES,
@@ -155,6 +156,7 @@ const searchSchema = z.strictObject({
 const historySchema = z.strictObject({
   itemId: plannerId.optional(),
   mine: z.boolean().optional(),
+  trash: z.boolean().optional().describe("list the Trash instead"),
   limit: z.number().int().min(1).max(100).optional(),
 });
 const undoSchema = z.strictObject({
@@ -285,6 +287,7 @@ type PlannerToolReply =
   | { slots: PlannerFreeSlot[] }
   | { hits: PlannerSearchHit[] }
   | { changes: PlannerToolHistoryEntry[] }
+  | { trash: PlannerTrashItem[] }
   | PlannerTaskGroupsReply;
 
 function applied(result: PlannerApplyResult, item?: PlannerItem | null): PlannerToolChangeReply {
@@ -429,6 +432,8 @@ function runTool(
     }
     case "plan_history": {
       const input = parse(historySchema, args);
+      // Fork (WP-UNDO): History › Trash. Restore with plan_update_task or plan_update_event, trash false.
+      if (input.trash) return { trash: planner.trash(input.limit ?? 20) };
       const changes = planner.history({
         itemId: input.itemId,
         agentId: input.mine ? agentId : undefined,

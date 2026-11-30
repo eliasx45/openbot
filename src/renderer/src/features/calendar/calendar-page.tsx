@@ -22,7 +22,7 @@ import {
   GOOGLE_SOURCE_PREFIX,
   type PlannerSyncStatus,
 } from "@openbot/contracts/planner-sync";
-import { Button, ConfirmDialog, dialogOpen } from "@openbot/ui";
+import { Button, ConfirmDialog } from "@openbot/ui";
 import {
   CalendarGrid,
   type CalendarNavigation,
@@ -61,9 +61,10 @@ import { playTaskCompletionSound } from "../../completion-sound";
 import { useNavigation } from "../../navigation";
 import { useAgents } from "../agents/agents-context";
 import { useChannels } from "../channels/channels-context";
+import { UndoHistoryButton } from "../undo/UndoHistoryButton";
+import { plannerOpenRequest } from "../undo/undo-open";
 import { createPageHeaderFrame } from "../window/page-header-frame";
 import { useWindowPage } from "../window/window-page-context";
-import { calendarGroupId, createCalendarHistory, editsText } from "./calendar-history";
 import { collectionCalendarSource, plannerCalendarSource, routineRunCalendarSource } from "./calendar-sources";
 
 const PREFS_KEY = "openbot:planner-calendar";
@@ -147,7 +148,14 @@ export function CalendarPage(props: { serverId: string }) {
   const [inboxTasks, setInboxTasks] = createSignal<readonly PlannerTask[]>([]);
   const [inboxTotal, setInboxTotal] = createSignal(0);
   const headerFrame = createPageHeaderFrame();
-  const history = createCalendarHistory((input) => window.openbot.planner.undo(input));
+  // Fork (WP-UNDO): "Open" on an undo toast or History row shows the item's day.
+  createEffect(
+    () => plannerOpenRequest(),
+    (request) => {
+      const date = request?.date;
+      if (date) setNav((current) => ({ ...current, anchor: date }));
+    },
+  );
 
   const routineSource = routineRunCalendarSource({
     serverId: untrack(() => props.serverId),
@@ -336,23 +344,9 @@ export function CalendarPage(props: { serverId: string }) {
     };
     const unsubscribes = sources.map((source) => source.subscribe(stale));
     const clock = window.setInterval(() => setNow(new Date()), 60_000);
-    const keydown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
-      if (event.defaultPrevented || editsText(event.target) || dialogOpen()) return;
-      event.preventDefault();
-      const redo = event.shiftKey;
-      if (redo ? !history.canRedo() : !history.canUndo()) return;
-      void (redo ? history.redo() : history.undo()).catch((error: unknown) =>
-        actionToast.warning(t("app.calendar.undoFailed"), {
-          description: error instanceof Error ? error.message : undefined,
-        }),
-      );
-    };
-    window.addEventListener("keydown", keydown);
     return () => {
       window.clearTimeout(timer);
       window.clearInterval(clock);
-      window.removeEventListener("keydown", keydown);
       for (const unsubscribe of unsubscribes) unsubscribe();
       generation++;
     };
@@ -361,12 +355,12 @@ export function CalendarPage(props: { serverId: string }) {
   /* ------------------------------------------------------------ writes */
 
   async function write(op: PlannerOp, keys: readonly string[], seq = 0): Promise<string | null> {
-    const groupId = calendarGroupId();
+    // Fork (WP-UNDO): one change group per drag, resize, check or drop: one step of the app-wide ⌘Z.
+    const groupId = `calendar:${crypto.randomUUID()}`;
     try {
       const result = await window.openbot.planner.apply({ op, groupId });
       committedSeq = Math.max(committedSeq, seq);
       if (result.status !== "applied") return null;
-      history.record(result.change.groupId);
       return result.refs[0]?.id ?? null;
     } catch (error) {
       setOverrides((current) => new Map([...current].filter(([key]) => !keys.includes(key))));
@@ -560,6 +554,7 @@ export function CalendarPage(props: { serverId: string }) {
     <div class="planner-calendar-page">
       <CalendarGrid
         {...nav()}
+        headerActions={<UndoHistoryButton agents={agentList()} />}
         items={items()}
         now={now()}
         workingHours={workingHours()}

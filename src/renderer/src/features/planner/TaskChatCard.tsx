@@ -6,6 +6,7 @@ import { currentText, useText } from "@openbot/ui/text";
 import { createMemo, createSignal, Match, Switch } from "solid-js";
 import { playTaskCompletionSound } from "../../completion-sound";
 import { useConversationViewScope } from "../conversation/conversation-scope";
+import { appUndo } from "../undo/app-undo";
 import { plannerTask, refreshPlannerTask } from "./planner-live";
 
 /**
@@ -100,10 +101,9 @@ export function TaskChatCard(props: {
                 ? () => {
                     const groupId = acceptGroup();
                     if (!groupId) return;
-                    void run(async () => {
-                      const result = await api().planner.undo({ groupId });
-                      setAcceptGroup(null);
-                      return result;
+                    // Fork (WP-UNDO): through the app's one undo manager, which shows what was undone.
+                    void appUndo.step("planner", groupId, "undo").then((outcome) => {
+                      if (outcome.status === "undone") setAcceptGroup(null);
                     });
                   }
                 : undefined

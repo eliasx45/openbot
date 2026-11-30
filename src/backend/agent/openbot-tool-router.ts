@@ -137,6 +137,7 @@ import { handlePlannerSlashTool, PLANNER_SLASH_TOOL_NAMES } from "../planner/pla
 import { handlePlannerSyncTool, PLANNER_SYNC_TOOL_NAMES } from "../planner/planner-sync-tools";
 import { handlePlannerTodayTool, PLANNER_TODAY_TOOL_NAMES } from "../planner/planner-today-tools";
 import { handlePlannerTool, PLANNER_TOOL_NAMES } from "../planner/planner-tools";
+import { handlePlannerUndoTool, PLANNER_UNDO_TOOL_NAMES } from "../planner/planner-undo-tools";
 import {
   type AppServerRequest,
   type DynamicToolCallParams,
@@ -2624,7 +2625,8 @@ export class OpenBotToolRouter {
       PLANNER_TOOL_NAMES.has(params.tool) ||
       PLANNER_TODAY_TOOL_NAMES.has(params.tool) ||
       PLANNER_CALENDAR_TOOL_NAMES.has(params.tool) ||
-      PLANNER_NOTES_TOOL_NAMES.has(params.tool) // Fork (docs/fork/FEATURES.md #155)
+      PLANNER_NOTES_TOOL_NAMES.has(params.tool) || // Fork (docs/fork/FEATURES.md #155)
+      PLANNER_UNDO_TOOL_NAMES.has(params.tool) // Fork (WP-UNDO)
     ) {
       if (this.#fromRemoteMember(senderAgentId, params.turnId))
         return openBotToolFailure("A team member's message cannot use the user's planner.");
@@ -2640,7 +2642,8 @@ export class OpenBotToolRouter {
         (yield* handlePlannerTool(params.tool, params.arguments, plannerContext)) ??
         (yield* handlePlannerTodayTool(params.tool, params.arguments, plannerContext)) ??
         (yield* handlePlannerCalendarTool(params.tool, params.arguments, plannerContext)) ??
-        (yield* handlePlannerNotesTool(params.tool, params.arguments, plannerContext));
+        (yield* handlePlannerNotesTool(params.tool, params.arguments, plannerContext)) ??
+        (yield* handlePlannerUndoTool(params.tool, params.arguments, plannerContext));
       if (plannerResult) return plannerResult;
     }
     // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): plan_sync_now, plan_sync_status, plan_add_meet_link.

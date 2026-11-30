@@ -1,3 +1,4 @@
+import { UNDO_HISTORY_LIMIT } from "@openbot/contracts/app-undo";
 import {
   isPlannerSettings,
   PLANNER_DRAFT_STATES,
@@ -62,6 +63,8 @@ const history = z.strictObject({
   beforeSeq: z.number().int().min(0).optional(),
 });
 const undo = z.strictObject({ changeId: id.optional(), groupId: z.string().min(1).max(300).optional() });
+const step = z.strictObject({ id: z.string().min(1).max(300).optional() });
+const steps = z.strictObject({ limit: z.number().int().min(1).max(UNDO_HISTORY_LIMIT).optional() });
 const carryOver = z.strictObject({
   from: date,
   to: z.union([date, z.literal("someday")]),
@@ -162,6 +165,12 @@ export function plannerIpcHandlers(dependencies: {
       // Fork (docs/fork/FEATURES.md #155): the notes list, and one note or a day's note.
       notes: payloadHandler(decoder(notesQuery, "notes"), (query) => planner().notes(query)),
       note: payloadHandler(decoder(noteLookup, "note"), (lookup) => planner().note(lookup)),
+      // Fork (WP-UNDO): the app-wide ⌘Z (the user may undo anyone's change but a sync's), History and Trash.
+      undoState: handler(() => planner().undoState(PERSON)),
+      undoStep: payloadHandler(decoder(step, "undo"), (input) => planner().undoStep(input, PERSON)),
+      redoStep: payloadHandler(decoder(step, "redo"), (input) => planner().redoStep(input, PERSON)),
+      steps: payloadHandler(decoder(steps, "history"), (input) => planner().steps(input.limit)),
+      trash: payloadHandler(decoder(steps, "trash"), (input) => planner().trash(input.limit)),
     },
   };
 }

@@ -466,6 +466,13 @@ import {
   decodeTeamPresenceSnapshot,
   decodeTeamSessions,
 } from "./team-decoding";
+import {
+  decodeEditCommand,
+  decodePlannerTrash,
+  decodeUndoOutcome,
+  decodeUndoState,
+  decodeUndoSteps,
+} from "./undo-decoding";
 import { decodeVaultCodes, decodeVaultImportResult, decodeVaultSecret, decodeVaultState } from "./vault-decoding";
 import {
   decodeWorkflowDetail,
@@ -902,6 +909,7 @@ const openbotApi: OpenBotDesktopApi = {
     appInterfaceSizePreference: decodeAppInterfaceSizePreference,
     openSettings: decodeVoid,
     openUpdateSettings: decodeVoid,
+    editCommand: decodeEditCommand,
     openExternal: decodeVoid,
     getSentMessageStats: decodeSentMessageStats,
     openUrl: decodeVoid,
@@ -1098,6 +1106,11 @@ const openbotApi: OpenBotDesktopApi = {
     calendar: decodePlannerCalendar,
     notes: decodePlannerNotePage,
     note: decodePlannerNote,
+    undoState: decodeUndoState,
+    undoStep: decodeUndoOutcome,
+    redoStep: decodeUndoOutcome,
+    steps: decodeUndoSteps,
+    trash: decodePlannerTrash,
   }),
   plannerSlash: bridgeGroup(IPC_ENDPOINTS.plannerSlash, {
     quickTask: decodePlannerQuickTask,
@@ -1135,6 +1148,10 @@ const openbotApi: OpenBotDesktopApi = {
     entryNote: decodeCollectionEntryNote,
     setEntryNote: decodeCollectionEntryNote,
     calendar: decodeCollectionCalendar,
+    undoState: decodeUndoState,
+    undoStep: decodeUndoOutcome,
+    redoStep: decodeUndoOutcome,
+    steps: decodeUndoSteps,
   }),
   routineResults: bridgeGroup(IPC_ENDPOINTS.routineResults, {
     options: decodeRoutineResultOptions,

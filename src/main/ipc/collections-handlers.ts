@@ -1,3 +1,4 @@
+import { isUndoStepInput, UNDO_HISTORY_LIMIT } from "@openbot/contracts/app-undo";
 import {
   isCollectionAddColumnInput,
   isCollectionCalendarQuery,
@@ -15,6 +16,7 @@ import {
   isCollectionViewsInput,
 } from "@openbot/contracts/collections";
 import { guardedDecoder } from "@openbot/contracts/ipc-decoding";
+import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import type { Effect } from "effect";
 import type { CollectionsFailed, CollectionsStore } from "../../backend/agent-data/collections-store";
 import { runCauseEffect } from "../../backend/effect-boundary";
@@ -22,6 +24,10 @@ import type { IpcGroupHandlers } from "./define-ipc-group";
 import { handler, payloadHandler } from "./define-ipc-group";
 
 const USER = { kind: "user" } as const;
+
+function isHistoryQuery(value: unknown): value is { limit?: number | undefined } {
+  return isDynamicRecord(value) && (value.limit === undefined || Number.isInteger(value.limit));
+}
 
 export function collectionsIpcHandlers(dependencies: {
   collections: () => CollectionsStore | null;
@@ -84,6 +90,17 @@ export function collectionsIpcHandlers(dependencies: {
       ),
       calendar: payloadHandler(guardedDecoder(isCollectionCalendarQuery, "collection calendar"), (query) =>
         run((collections) => collections.calendar(query)),
+      ),
+      // Fork (WP-UNDO): ⌘Z for the user's own Collections edits.
+      undoState: handler(() => store().undoState()),
+      undoStep: payloadHandler(guardedDecoder(isUndoStepInput, "undo"), (input) =>
+        run((collections) => collections.undoStep(input ?? {})),
+      ),
+      redoStep: payloadHandler(guardedDecoder(isUndoStepInput, "redo"), (input) =>
+        run((collections) => collections.redoStep(input ?? {})),
+      ),
+      steps: payloadHandler(guardedDecoder(isHistoryQuery, "history"), (input) =>
+        store().undoSteps(Math.min(Math.max(input.limit ?? 50, 1), UNDO_HISTORY_LIMIT)),
       ),
     },
   };

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { UndoOutcome, UndoState, UndoStep } from "@openbot/contracts/app-undo";
 import {
   formatPrice,
   guessTitleColumn,
@@ -29,10 +30,17 @@ import {
   isCollectionPropertyMeta,
   isCollectionViews,
 } from "@openbot/contracts/collections";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import type { AgentDatabaseParameter, AgentDatabaseValue } from "./agent-database-protocol";
 import type { AgentDatabaseCheck } from "./agent-database-rules";
 import type { AgentTableSummary, AgentTables, AgentTablesChange } from "./agent-tables";
+import {
+  type CollectionsChange,
+  type CollectionsNoteSnapshot,
+  type CollectionsRowSnapshot,
+  CollectionsUndoStack,
+  collectionsStep,
+} from "./collections-undo";
 
 export class CollectionsFailed extends Schema.TaggedError<CollectionsFailed>()("CollectionsFailed", {
   cause: Schema.Unknown,
@@ -125,14 +133,17 @@ interface TableShape {
 
 export class CollectionsStore {
   readonly #tables: AgentTables;
+  /** Fork (WP-UNDO): the user's own edits, for ⌘Z. Agents' writes are not on it. */
+  readonly #undo: CollectionsUndoStack;
 
-  constructor(tables: AgentTables) {
+  constructor(tables: AgentTables, now?: () => Date) {
     this.#tables = tables;
     tables.onChanged((change) => {
       const edit = change.schema;
       if (change.source !== "agent" || !edit || edit.kind === "renameTable") return;
       void Effect.runPromise(Effect.ignore(this.#followColumn(edit, change)));
     });
+    this.#undo = new CollectionsUndoStack(now);
   }
 
   onChanged(listener: (change: AgentTablesChange) => void): () => void {
@@ -174,10 +185,15 @@ export class CollectionsStore {
     return Effect.gen({ self: this }, function* () {
       const shape = yield* this.#editable(input.table);
       const column = yield* this.#storedColumn(shape, input.column);
-      yield* this.#userWrite(
-        `UPDATE ${quote(shape.description.name)} SET ${quote(column.name)} = ? WHERE _rowid_ = ?`,
-        [input.value, input.key],
-      );
+      const table = shape.description.name;
+      const before = yield* this.#readCell(table, input.key, column.name);
+      yield* this.#userWrite(`UPDATE ${quote(table)} SET ${quote(column.name)} = ? WHERE _rowid_ = ?`, [
+        input.value,
+        input.key,
+      ]);
+      const after = yield* this.#readCell(table, input.key, column.name);
+      if (before !== after)
+        this.#undo.record({ kind: "cell", table, key: input.key, column: column.name, before, after });
     });
   }
 
@@ -199,6 +215,10 @@ export class CollectionsStore {
           ? `INSERT INTO ${quote(shape.description.name)} DEFAULT VALUES`
           : `INSERT INTO ${quote(shape.description.name)} (${names.map(quote).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`;
       const written = yield* this.#userWrite(sql, [...values.values()]);
+      const columns = this.#rowColumns(shape);
+      const inserted = written.lastInsertRowid;
+      const [row] = inserted === null ? [] : yield* this.#readRows(shape.description.name, columns, [inserted]);
+      if (row) this.#undo.record({ kind: "insert", table: shape.description.name, columns, row });
       return { key: written.lastInsertRowid };
     });
   }
@@ -207,6 +227,9 @@ export class CollectionsStore {
     return Effect.gen({ self: this }, function* () {
       const shape = yield* this.#editable(input.table);
       const name = shape.description.name;
+      const columns = this.#rowColumns(shape);
+      const rows = yield* this.#readRows(name, columns, input.keys);
+      const notes = yield* this.#readNotes(name, input.keys);
       for (let start = 0; start < input.keys.length; start += DELETE_CHUNK) {
         const chunk = input.keys.slice(start, start + DELETE_CHUNK);
         const marks = chunk.map(() => "?").join(", ");
@@ -217,6 +240,7 @@ export class CollectionsStore {
           { tables: [name], source: "user" },
         );
       }
+      if (rows.length > 0) this.#undo.record({ kind: "remove", table: name, columns, rows, notes });
     });
   }
 
@@ -245,7 +269,7 @@ export class CollectionsStore {
       ];
       yield* this.#userWrite(`CREATE TABLE ${quote(name)} (${columns.join(", ")})`, []);
       for (const column of extra) yield* this.#putMeta(name, column.name, column.meta, { kind: "user" });
-      if (input.template === "subscriptions") yield* this.setIcon({ table: name, icon: "💸" });
+      if (input.template === "subscriptions") yield* this.setIcon({ table: name, icon: "💸" }, false);
       return yield* this.describe(name);
     });
   }
@@ -304,6 +328,21 @@ export class CollectionsStore {
           [],
         );
       yield* this.#putMeta(shape.description.name, name, input.meta, { kind: "user" });
+      if (input.meta.type !== "formula")
+        this.#undo.record({
+          kind: "addColumn",
+          table: shape.description.name,
+          column: name,
+          meta: JSON.stringify(input.meta),
+        });
+      else
+        this.#undo.record({
+          kind: "meta",
+          table: shape.description.name,
+          column: name,
+          before: null,
+          after: JSON.stringify(input.meta),
+        });
       return yield* this.describe(shape.description.name);
     });
   }
@@ -327,12 +366,20 @@ export class CollectionsStore {
         (column) => column.name.toLowerCase() === input.column.toLowerCase(),
       );
       const name = stored?.name ?? existing?.name ?? input.column.trim();
+      const metaBefore = yield* this.#readMeta(table, name);
+      const recordMeta = () =>
+        Effect.gen({ self: this }, function* () {
+          if (actor.kind !== "user") return;
+          const after = yield* this.#readMeta(table, name);
+          if (after !== metaBefore) this.#undo.record({ kind: "meta", table, column: name, before: metaBefore, after });
+        });
       if (input.meta === null) {
         yield* this.#sidecar(
           "DELETE FROM _openbot_columns WHERE table_name = ? AND column_name = ?",
           [table, name],
           this.#change(table, actor),
         );
+        yield* recordMeta();
         return yield* this.describe(table);
       }
       if (!stored && input.meta.type !== "formula")
@@ -347,6 +394,7 @@ export class CollectionsStore {
           return yield* fail(`There is no table called ${input.meta.relationTable} to relate to.`);
       }
       yield* this.#putMeta(table, name, input.meta, actor);
+      yield* recordMeta();
       return yield* this.describe(table);
     });
   }
@@ -355,6 +403,9 @@ export class CollectionsStore {
     return Effect.gen({ self: this }, function* () {
       const shape = yield* this.#shape(input.table);
       const table = shape.description.name;
+      const before = yield* this.#readCollectionField(table, "views");
+      const after = JSON.stringify(input.views);
+      if (before !== after) this.#undo.record({ kind: "views", table, before, after });
       yield* this.#sidecar(
         "INSERT INTO _openbot_collections (table_name, views, updated_at) VALUES (?, ?, ?) ON CONFLICT (table_name) DO UPDATE SET views = excluded.views, updated_at = excluded.updated_at",
         [table, JSON.stringify(input.views), new Date().toISOString()],
@@ -376,10 +427,12 @@ export class CollectionsStore {
     });
   }
 
-  setIcon(input: { table: string; icon: string | null }) {
+  setIcon(input: { table: string; icon: string | null }, record = true) {
     return Effect.gen({ self: this }, function* () {
       const shape = yield* this.#shape(input.table);
       const table = shape.description.name;
+      const before = yield* this.#readCollectionField(table, "icon");
+      if (record && before !== input.icon) this.#undo.record({ kind: "icon", table, before, after: input.icon });
       yield* this.#sidecar(
         "INSERT INTO _openbot_collections (table_name, icon, updated_at) VALUES (?, ?, ?) ON CONFLICT (table_name) DO UPDATE SET icon = excluded.icon, updated_at = excluded.updated_at",
         [table, input.icon, new Date().toISOString()],
@@ -422,6 +475,12 @@ export class CollectionsStore {
       if (exists.rows.length === 0) return yield* fail(`${table} has no entry with key ${input.key}.`);
       const now = new Date().toISOString();
       const by = actor.kind === "agent" ? actor.agentId : COLLECTION_USER_OWNER;
+      if (actor.kind === "user") {
+        const [previous] = yield* this.#readNotes(table, [input.key]);
+        const before = previous?.body ?? null;
+        const after = input.body.length === 0 ? null : input.body;
+        if (before !== after) this.#undo.record({ kind: "note", table, key: input.key, before, after });
+      }
       if (input.body.length === 0)
         yield* this.#sidecar(
           "DELETE FROM _openbot_entry_notes WHERE table_name = ? AND row_key = ?",
@@ -580,6 +639,319 @@ export class CollectionsStore {
           change,
         );
       }
+    });
+  }
+
+  /** Fork (WP-UNDO): what ⌘Z and ⇧⌘Z would do in Collections now (the user's own edits only). */
+  undoState(): UndoState {
+    const undo = this.#undo.undoTarget();
+    const redo = this.#undo.redoTarget();
+    return {
+      undo: undo ? collectionsStep(undo, "done") : null,
+      undoAt: undo?.at ?? null,
+      redo: redo ? collectionsStep(redo, "undone") : null,
+      redoAt: redo?.undoneAt ?? null,
+      lastChangeAt: this.#undo.lastChangeAt,
+      keptSync: [],
+    };
+  }
+
+  undoSteps(limit: number): UndoStep[] {
+    return this.#undo.steps(limit);
+  }
+
+  /** ⌘Z: write back what the edit replaced, unless a bot (or anything else) changed it since. */
+  undoStep(input: { id?: string | undefined }): Effect.Effect<UndoOutcome, CollectionsFailed> {
+    return this.#takeBack(input.id, false);
+  }
+
+  redoStep(input: { id?: string | undefined }): Effect.Effect<UndoOutcome, CollectionsFailed> {
+    return this.#takeBack(input.id, true);
+  }
+
+  #takeBack(id: string | undefined, redo: boolean): Effect.Effect<UndoOutcome, CollectionsFailed> {
+    return Effect.gen({ self: this }, function* () {
+      const entry = redo ? this.#undo.redoTarget(id) : this.#undo.undoTarget(id);
+      if (!entry)
+        return {
+          status: "refused",
+          reason: "nothing",
+          message: redo ? "There is nothing to redo." : "There is nothing to undo.",
+          keptSync: [],
+        } satisfies UndoOutcome;
+      const step = collectionsStep(entry, redo ? "undone" : "done");
+      const from = redo ? "before" : "after";
+      const matches = yield* Effect.catch(this.#matches(entry.change, from), () => Effect.succeed(false));
+      if (!matches)
+        return {
+          status: "refused",
+          reason: "conflict",
+          message: `${entry.change.table} changed since then (a bot or another edit). ${redo ? "Redo" : "Undo"} is not possible.`,
+          step,
+          keptSync: [],
+        } satisfies UndoOutcome;
+      const written = yield* Effect.result(this.#writeSide(entry.change, redo ? "after" : "before"));
+      if (Result.isFailure(written))
+        return {
+          status: "refused",
+          reason: "failed",
+          message: failureText(written.failure),
+          step,
+          keptSync: [],
+        } satisfies UndoOutcome;
+      if (redo) this.#undo.markRedone(entry);
+      else this.#undo.markUndone(entry);
+      return {
+        status: redo ? "redone" : "undone",
+        step: { ...step, state: redo ? "done" : "undone" },
+        keptSync: [],
+      } satisfies UndoOutcome;
+    });
+  }
+
+  #matches(change: CollectionsChange, side: "before" | "after"): Effect.Effect<boolean, CollectionsFailed> {
+    return Effect.gen({ self: this }, function* () {
+      const table = change.table;
+      switch (change.kind) {
+        case "cell":
+          return (yield* this.#readCell(table, change.key, change.column)) === change[side];
+        case "insert": {
+          const [row] = yield* this.#readRows(table, change.columns, [change.row.key]);
+          return side === "after" ? row !== undefined && sameRow(row, change.row) : row === undefined;
+        }
+        case "remove": {
+          const rows = yield* this.#readRows(
+            table,
+            change.columns,
+            change.rows.map((row) => row.key),
+          );
+          if (side === "after") return rows.length === 0;
+          return rows.length === change.rows.length && change.rows.every((row, index) => sameRow(rows[index], row));
+        }
+        case "meta":
+          return (yield* this.#readMeta(table, change.column)) === change[side];
+        case "addColumn": {
+          const shape = yield* this.#shape(table);
+          const exists = shape.stored.some((column) => column.name.toLowerCase() === change.column.toLowerCase());
+          if (side === "before") return !exists;
+          if (!exists) return false;
+          const used = yield* this.#check(
+            this.#tables.read(`SELECT 1 FROM ${quote(table)} WHERE ${quote(change.column)} IS NOT NULL LIMIT 1`, []),
+          );
+          return used.rows.length === 0;
+        }
+        case "views":
+          return (yield* this.#readCollectionField(table, "views")) === change[side];
+        case "icon":
+          return (yield* this.#readCollectionField(table, "icon")) === change[side];
+        case "note": {
+          const [note] = yield* this.#readNotes(table, [change.key]);
+          return (note?.body ?? null) === change[side];
+        }
+      }
+    });
+  }
+
+  #writeSide(change: CollectionsChange, side: "before" | "after"): Effect.Effect<void, CollectionsFailed> {
+    return Effect.gen({ self: this }, function* () {
+      const table = change.table;
+      const touched: AgentTablesChange = { tables: [table], source: "user" };
+      switch (change.kind) {
+        case "cell":
+          yield* this.#userWrite(`UPDATE ${quote(table)} SET ${quote(change.column)} = ? WHERE _rowid_ = ?`, [
+            change[side],
+            change.key,
+          ]);
+          return;
+        case "insert":
+          if (side === "before")
+            yield* this.#userWrite(`DELETE FROM ${quote(table)} WHERE _rowid_ = ?`, [change.row.key]);
+          else yield* this.#insertRows(table, change.columns, [change.row]);
+          return;
+        case "remove":
+          if (side === "after") {
+            for (const row of change.rows)
+              yield* this.#userWrite(`DELETE FROM ${quote(table)} WHERE _rowid_ = ?`, [row.key]);
+            for (const note of change.notes)
+              yield* this.#sidecar(
+                "DELETE FROM _openbot_entry_notes WHERE table_name = ? AND row_key = ?",
+                [table, note.key],
+                touched,
+              );
+            return;
+          }
+          yield* this.#insertRows(table, change.columns, change.rows);
+          for (const note of change.notes)
+            yield* this.#sidecar(
+              "INSERT OR REPLACE INTO _openbot_entry_notes (table_name, row_key, body, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)",
+              [table, note.key, note.body, note.updatedAt, note.updatedBy],
+              touched,
+            );
+          return;
+        case "meta":
+          yield* this.#writeMeta(table, change.column, change[side]);
+          return;
+        case "addColumn":
+          if (side === "before") {
+            yield* this.#userWrite(`ALTER TABLE ${quote(table)} DROP COLUMN ${quote(change.column)}`, []);
+            yield* this.#writeMeta(table, change.column, null);
+            return;
+          }
+          {
+            const meta = parseMeta(change.meta);
+            yield* this.#userWrite(
+              `ALTER TABLE ${quote(table)} ADD COLUMN ${quote(change.column)} ${sqlTypeFor(meta?.type ?? "text")}`,
+              [],
+            );
+            yield* this.#writeMeta(table, change.column, change.meta);
+          }
+          return;
+        case "views":
+        case "icon": {
+          const field = change.kind;
+          yield* this.#sidecar(
+            `INSERT INTO _openbot_collections (table_name, ${field}, updated_at) VALUES (?, ?, ?) ON CONFLICT (table_name) DO UPDATE SET ${field} = excluded.${field}, updated_at = excluded.updated_at`,
+            [table, change[side], new Date().toISOString()],
+            touched,
+          );
+          return;
+        }
+        case "note": {
+          const body = change[side];
+          if (body === null)
+            yield* this.#sidecar(
+              "DELETE FROM _openbot_entry_notes WHERE table_name = ? AND row_key = ?",
+              [table, change.key],
+              touched,
+            );
+          else
+            yield* this.#sidecar(
+              "INSERT INTO _openbot_entry_notes (table_name, row_key, body, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (table_name, row_key) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+              [table, change.key, body, new Date().toISOString(), COLLECTION_USER_OWNER],
+              touched,
+            );
+          return;
+        }
+      }
+    });
+  }
+
+  #writeMeta(table: string, column: string, meta: string | null) {
+    const touched: AgentTablesChange = { tables: [table], source: "user" };
+    return meta === null
+      ? this.#sidecar("DELETE FROM _openbot_columns WHERE table_name = ? AND column_name = ?", [table, column], touched)
+      : this.#sidecar(
+          "INSERT INTO _openbot_columns (table_name, column_name, meta, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (table_name, column_name) DO UPDATE SET meta = excluded.meta, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+          [table, column, meta, new Date().toISOString(), COLLECTION_USER_OWNER],
+          touched,
+        );
+  }
+
+  /** The stored columns a row snapshot keeps; `rowid` first when no INTEGER PRIMARY KEY column is the row id. */
+  #rowColumns(shape: TableShape): string[] {
+    const alias = shape.stored.some((column) => column.primaryKey && /^INTEGER$/iu.test(column.sqlType.trim()));
+    return [...(alias ? [] : ["rowid"]), ...shape.stored.map((column) => column.name)];
+  }
+
+  #readRows(
+    table: string,
+    columns: readonly string[],
+    keys: readonly number[],
+  ): Effect.Effect<CollectionsRowSnapshot[], CollectionsFailed> {
+    return Effect.gen({ self: this }, function* () {
+      const rows = new Map<number, CollectionsRowSnapshot>();
+      for (let start = 0; start < keys.length; start += DELETE_CHUNK) {
+        const chunk = keys.slice(start, start + DELETE_CHUNK);
+        const result = yield* this.#check(
+          this.#tables.read(
+            `SELECT _rowid_ AS ${KEY_COLUMN}, ${columns.map((name) => (name === "rowid" ? "rowid" : quote(name))).join(", ")} FROM ${quote(table)} WHERE _rowid_ IN (${chunk.map(() => "?").join(", ")})`,
+            chunk,
+            READ_LIMITS,
+          ),
+        );
+        for (const row of result.rows) {
+          const key = row[0];
+          if (typeof key === "number") rows.set(key, { key, values: row.slice(1).map(cellOf) });
+        }
+      }
+      return keys.flatMap((key) => {
+        const row = rows.get(key);
+        return row ? [row] : [];
+      });
+    });
+  }
+
+  #insertRows(table: string, columns: readonly string[], rows: readonly CollectionsRowSnapshot[]) {
+    return Effect.gen({ self: this }, function* () {
+      const names = columns.map((name) => (name === "rowid" ? "rowid" : quote(name))).join(", ");
+      const marks = columns.map(() => "?").join(", ");
+      for (const row of rows)
+        yield* this.#userWrite(`INSERT INTO ${quote(table)} (${names}) VALUES (${marks})`, row.values);
+    });
+  }
+
+  #readCell(table: string, key: number, column: string): Effect.Effect<CollectionCell, CollectionsFailed> {
+    return Effect.map(
+      this.#check(
+        this.#tables.read(`SELECT ${quote(column)} FROM ${quote(table)} WHERE _rowid_ = ?`, [key], READ_LIMITS),
+      ),
+      (result) => cellOf(result.rows[0]?.[0]),
+    );
+  }
+
+  #readMeta(table: string, column: string): Effect.Effect<string | null, CollectionsFailed> {
+    return Effect.map(
+      this.#check(
+        this.#tables.read(
+          "SELECT meta FROM _openbot_columns WHERE table_name = ? AND lower(column_name) = lower(?)",
+          [table, column],
+          { maxCellChars: 200_000 },
+        ),
+      ),
+      (result) => {
+        const value = result.rows[0]?.[0];
+        return typeof value === "string" ? value : null;
+      },
+    );
+  }
+
+  #readCollectionField(table: string, field: "views" | "icon"): Effect.Effect<string | null, CollectionsFailed> {
+    return Effect.map(
+      this.#check(
+        this.#tables.read(`SELECT ${field} FROM _openbot_collections WHERE table_name = ?`, [table], {
+          maxCellChars: 200_000,
+          maxResultBytes: 4_000_000,
+        }),
+      ),
+      (result) => {
+        const value = result.rows[0]?.[0];
+        return typeof value === "string" ? value : null;
+      },
+    );
+  }
+
+  #readNotes(table: string, keys: readonly number[]): Effect.Effect<CollectionsNoteSnapshot[], CollectionsFailed> {
+    return Effect.gen({ self: this }, function* () {
+      const notes: CollectionsNoteSnapshot[] = [];
+      for (let start = 0; start < keys.length; start += DELETE_CHUNK) {
+        const chunk = keys.slice(start, start + DELETE_CHUNK);
+        const result = yield* this.#check(
+          this.#tables.read(
+            `SELECT row_key, body, updated_at, updated_by FROM _openbot_entry_notes WHERE table_name = ? AND row_key IN (${chunk.map(() => "?").join(", ")})`,
+            [table, ...chunk],
+            { maxCellChars: COLLECTION_LIMITS.note, maxRows: DELETE_CHUNK },
+          ),
+        );
+        for (const row of result.rows)
+          if (typeof row[0] === "number" && typeof row[1] === "string")
+            notes.push({
+              key: row[0],
+              body: row[1],
+              updatedAt: typeof row[2] === "string" ? row[2] : new Date().toISOString(),
+              updatedBy: typeof row[3] === "string" ? row[3] : COLLECTION_USER_OWNER,
+            });
+      }
+      return notes;
     });
   }
 
@@ -831,6 +1203,19 @@ function followViews(views: CollectionViews, old: string, next: string | null): 
     };
   }
   return { ...views, layouts };
+}
+
+function sameRow(left: CollectionsRowSnapshot | undefined, right: CollectionsRowSnapshot): boolean {
+  return (
+    left !== undefined &&
+    left.values.length === right.values.length &&
+    left.values.every((value, index) => value === right.values[index])
+  );
+}
+
+function failureText(failure: CollectionsFailed): string {
+  const cause = failure.cause;
+  return cause instanceof Error ? cause.message : "The change could not be written back.";
 }
 
 function parseMeta(value: AgentDatabaseValue | undefined): CollectionPropertyMeta | null {

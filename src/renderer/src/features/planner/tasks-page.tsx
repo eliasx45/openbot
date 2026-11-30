@@ -24,6 +24,8 @@ import { actionToast } from "../../action-toast";
 import { playTaskCompletionSound } from "../../completion-sound";
 import { useNavigation } from "../../navigation";
 import { useAgents } from "../agents/agents-context";
+import { UndoHistoryButton } from "../undo/UndoHistoryButton";
+import { plannerOpenRequest } from "../undo/undo-open";
 import { createPageHeaderFrame } from "../window/page-header-frame";
 import { desktopNotesHost } from "./notes-port";
 import { desktopPlannerTasksHost, type PlannerTasksHost } from "./planner-tasks-port";
@@ -31,13 +33,6 @@ import { readPlannerTasksView, savePlannerTasksView } from "./planner-tasks-view
 
 const REFRESH_LIMIT = 400;
 const TODAY_CHECK_MS = 60_000;
-
-function isEditable(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']") !== null)
-  );
-}
 
 function runState(task: AgentTask | undefined): PlannerTaskRunState {
   if (!task) return "idle";
@@ -70,8 +65,6 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [today, setToday] = createSignal(plannerLocalDate());
   const [agentTasks, setAgentTasks] = createSignal<ReadonlyMap<string, AgentTask[]>>(new Map());
-  const undoStack: string[] = [];
-  const redoStack: string[] = [];
   let pending = new Set<string>();
   let reloadAll = false;
   let flushQueued = false;
@@ -136,17 +129,11 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
     const groupId = `tasks:${crypto.randomUUID()}`;
     const next = new Map(tasks());
     if (plannerApplyLocal(next, op)) setTasks(next);
-    host
-      .apply(op, groupId)
-      .then((result) => {
-        if (result.status !== "applied") return;
-        undoStack.push(groupId);
-        redoStack.length = 0;
-      })
-      .catch((error: unknown) => {
-        showError(error);
-        void reload();
-      });
+    // Fork (WP-UNDO): each write is one change group; the app-wide ⌘Z (features/undo) undoes it.
+    host.apply(op, groupId).catch((error: unknown) => {
+      showError(error);
+      void reload();
+    });
   };
 
   const create = async (item: PlannerTaskInput): Promise<string | null> => {
@@ -154,8 +141,6 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
     try {
       const result = await host.apply({ kind: "create", entity: "task", item: { source: "ui", ...item } }, groupId);
       if (result.status !== "applied") return null;
-      undoStack.push(groupId);
-      redoStack.length = 0;
       const ref = result.refs.find((entry) => entry.entity === "task");
       if (ref) await refresh([ref.id]);
       return ref?.id ?? null;
@@ -165,37 +150,14 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
     }
   };
 
-  const undo = async (redo: boolean) => {
-    const from = redo ? redoStack : undoStack;
-    const groupId = from.pop();
-    try {
-      const result = await host.undo(groupId === undefined ? {} : { groupId: redo ? `undo:${groupId}` : groupId });
-      if (result.status !== "applied") return;
-      const target = redo ? undoStack : redoStack;
-      target.push(redo ? result.change.groupId : (groupId ?? result.change.groupId.replace(/^undo:/u, "")));
-    } catch (error) {
-      if (groupId !== undefined) from.push(groupId);
-      showError(error);
-    }
-  };
-
   onSettled(() => {
     void reload();
     const unsubscribe = host.onChanged(queueChange);
     const timer = setInterval(() => setToday(plannerLocalDate()), TODAY_CHECK_MS);
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
-      if (event.defaultPrevented || isEditable(event.target)) return;
-      if (document.querySelector("[role=dialog], [role=menu]")) return;
-      event.preventDefault();
-      void undo(event.shiftKey);
-    };
-    window.addEventListener("keydown", onKey);
     return () => {
       alive = false;
       unsubscribe();
       clearInterval(timer);
-      window.removeEventListener("keydown", onKey);
     };
   });
 
@@ -203,6 +165,13 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
     () => view(),
     (current) => savePlannerTasksView(current),
     { defer: true },
+  );
+  // Fork (WP-UNDO): "Open" on an undo toast or History row selects the task.
+  createEffect(
+    () => plannerOpenRequest(),
+    (request) => {
+      if (request?.ref.entity === "task") setSelectedId(request.ref.id);
+    },
   );
 
   const selected = createMemo(() => {
@@ -290,6 +259,7 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
       notesHost={notesHost}
       frame={frame()}
       onBack={props.onBack}
+      headerActions={<UndoHistoryButton agents={agentList()} />}
     />
   );
 }

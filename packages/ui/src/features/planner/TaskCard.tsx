@@ -107,20 +107,11 @@ export function TaskCard(props: TaskCardProps) {
     setPicked((current) =>
       current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id].slice(-max()),
     );
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (!props.onUndo || event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.shiftKey) return;
-    if (event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable='true']"))
-      return;
-    event.preventDefault();
-    event.stopPropagation();
-    props.onUndo();
-  };
   return (
     <div
       ref={(element) => {
         root = element;
-        // ⌘Z inside the card undoes its last Accept (a listener, so the card stays a plain container).
-        element.addEventListener("keydown", onKeyDown);
+        // Fork (WP-UNDO): ⌘Z here is the app-wide undo; Accept is its newest step, so ⌘Z brings the task back.
       }}
       class="planner-task-card"
       data-done={done() ? "" : undefined}

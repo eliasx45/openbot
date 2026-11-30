@@ -1216,6 +1216,30 @@ function macQuitItem(
   };
 }
 
+/** True when the window shows the app renderer (the main window or a chat window), which has the undo manager. */
+function hasUndoManager(window: BrowserWindow): boolean {
+  try {
+    const app = appRendererUrl(process.env.ELECTRON_RENDERER_URL);
+    const shown = new URL(window.webContents.getURL());
+    return shown.origin === app.origin && shown.pathname === app.pathname;
+  } catch {
+    return false;
+  }
+}
+
+function editMenuCommand(command: "undo" | "redo", focusedWindow: Electron.BaseWindow | undefined): void {
+  const focused = focusedWindow ?? BrowserWindow.getFocusedWindow() ?? undefined;
+  if (!(focused instanceof BrowserWindow) || focused.isDestroyed()) {
+    const contents = webContents.getFocusedWebContents();
+    if (command === "undo") contents?.undo();
+    else contents?.redo();
+    return;
+  }
+  if (hasUndoManager(focused) && sendToRenderer(focused, IPC_ENDPOINTS.app.editCommand, command)) return;
+  if (command === "undo") focused.webContents.undo();
+  else focused.webContents.redo();
+}
+
 export function configureApplicationMenu(
   service: AgentService,
   updater: UpdateService,
@@ -1278,7 +1302,32 @@ export function configureApplicationMenu(
             : { role: "quit" },
         ],
       },
-      { role: "editMenu" },
+      // Fork (WP-UNDO): Undo and Redo go to the renderer's one undo manager. It undoes typing first when a text
+      // field can, else the newest planner or Collections step. Windows without it keep the native undo.
+      {
+        role: "editMenu",
+        submenu: [
+          {
+            id: "undo",
+            label: translate("menu.undo"),
+            accelerator: "CommandOrControl+Z",
+            click: (_item, focusedWindow) => editMenuCommand("undo", focusedWindow ?? getMainWindow() ?? undefined),
+          },
+          {
+            id: "redo",
+            label: translate("menu.redo"),
+            accelerator: "Shift+CommandOrControl+Z",
+            click: (_item, focusedWindow) => editMenuCommand("redo", focusedWindow ?? getMainWindow() ?? undefined),
+          },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "pasteAndMatchStyle" },
+          { role: "delete" },
+          { role: "selectAll" },
+        ],
+      },
       {
         role: "viewMenu",
         submenu: [

@@ -80,6 +80,8 @@ export interface TodayCardData {
 }
 
 export interface TodayPageProps {
+  /** Fork (WP-UNDO): extra header buttons, such as History. */
+  headerActions?: JSX.Element | undefined;
   today: string;
   selected: string;
   strip: readonly string[];
@@ -207,6 +209,7 @@ export function TodayPage(props: TodayPageProps) {
           <IconButton variant="ghost" size="icon-sm" label={t("app.today.later")} onClick={() => props.onShiftStrip(7)}>
             <ChevronRight />
           </IconButton>
+          {props.headerActions}
         </div>
       </header>
       <DayStrip

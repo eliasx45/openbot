@@ -9,6 +9,7 @@ import {
   plannerTaskIndex,
 } from "@openbot/contracts/planner-task-groups";
 import { Button, Input, LoaderCircle, Plus } from "@openbot/ui";
+import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js";
 import { FilterBarReveal } from "../../planner-motion/FilterBarReveal";
 import { SidePane } from "../../planner-motion/SidePane";
@@ -50,6 +51,8 @@ interface PlannerTasksViewProps {
   notesHost?: NotesHost | undefined;
   frame?: PageHeaderFrame | undefined;
   onBack?: (() => void) | undefined;
+  /** Fork (WP-UNDO): extra header buttons, such as History. */
+  headerActions?: JSX.Element | undefined;
 }
 
 export function PlannerTasksView(props: PlannerTasksViewProps) {
@@ -227,6 +230,7 @@ export function PlannerTasksView(props: PlannerTasksViewProps) {
           <Plus aria-hidden="true" />
         </Button>
         <TasksFunnel view={props.view} agents={props.agents} tags={tags()} onView={props.onView} />
+        {props.headerActions}
       </PageHeader>
       <div class="planner-tasks" data-layout={props.view.layout}>
         <FilterBarReveal

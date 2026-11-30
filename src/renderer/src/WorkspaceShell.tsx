@@ -42,6 +42,7 @@ import { WorkspaceServerRail } from "./features/servers/WorkspaceServerRail";
 import { useSettings } from "./features/settings/settings-context";
 import { WorkspaceSidebar } from "./features/sidebar/WorkspaceSidebar";
 import { TasksPanel } from "./features/tasks/TasksPanel";
+import { useAppUndo } from "./features/undo/use-app-undo";
 import { createHostRestartToasts, type HostRestartView, noteServerAgents } from "./features/updates/host-restart-toast";
 import { useUsage } from "./features/usage/usage-context";
 import { finishRestartedStart, startsAfterRestart } from "./features/window/restarted-start";
@@ -341,6 +342,8 @@ export function WorkspaceShell(props: {
           ]
         : [],
     );
+  // Fork (docs/fork/FEATURES.md, WP-UNDO): one undo manager per window, chat windows included.
+  useAppUndo();
   if (!chatWindow) {
     useWorkspaceShortcuts({
       newAgent: () => {

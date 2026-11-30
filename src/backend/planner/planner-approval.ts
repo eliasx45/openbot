@@ -31,9 +31,10 @@ function approvalKind(kind: PlannerOp["kind"]): PlannerApprovalKind | null {
     case "trash":
     case "delete":
       return kind;
-    case "restore":
     case "put":
       return "update";
+    // Fork (WP-UNDO): restoring from the Trash is free, as in Woday (it only brings an item back).
+    case "restore":
     case "create":
     case "draft":
     case "batch":

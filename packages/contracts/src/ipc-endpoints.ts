@@ -3,6 +3,7 @@ import type { AppAppearancePreference, SetAppAppearancePreferenceInput } from ".
 import type { AppInterfaceSizePreference, SetAppInterfaceSizePreferenceInput } from "./app-interface-size";
 import type { AppLanguagePreference, SetAppLanguagePreferenceInput } from "./app-language";
 import type { AppLogoColorPreference, SetAppLogoColorPreferenceInput } from "./app-logo-color";
+import type { PlannerTrashItem, UndoHistoryQuery, UndoOutcome, UndoState, UndoStep, UndoStepInput } from "./app-undo";
 import type { BillingPortalRequest, BillingState, BillingStorageRequest } from "./billing";
 import type { BillingDetails, BillingDetailsRequest } from "./billing-details";
 import type { MermaidRenderRequest, MermaidRenderResult } from "./chat-preview";
@@ -966,6 +967,8 @@ export const IPC_ENDPOINTS = {
     appInterfaceSizePreference: event<AppInterfaceSizePreference>()("app:interface-size-preference"),
     openSettings: event<undefined>()("app:open-settings"),
     openUpdateSettings: event<undefined>()("app:open-update-settings"),
+    // Fork (WP-UNDO): Edit › Undo and Edit › Redo from the macOS menu, for the renderer's one undo manager.
+    editCommand: event<"undo" | "redo">()("app:edit-command"),
     openExternal: request<ExternalDestination, void>()("app:open-external"),
     getSentMessageStats: request<undefined, SentMessageStats>()("app:get-sent-message-stats"),
     openUrl: request<string, void>()("app:open-url"),
@@ -2004,6 +2007,12 @@ export const IPC_ENDPOINTS = {
     // Fork (docs/fork/FEATURES.md #155): the notes list, and one note or a day's note.
     notes: request<PlannerNoteQuery, PlannerNotePage>()("planner:notes"),
     note: request<PlannerNoteLookup, PlannerNote | null>()("planner:note"),
+    // Fork (WP-UNDO): the app-wide ⌘Z over the journal, the History popover and its Trash.
+    undoState: request<undefined, UndoState>()("planner:undo-state"),
+    undoStep: request<UndoStepInput, UndoOutcome>()("planner:undo-step"),
+    redoStep: request<UndoStepInput, UndoOutcome>()("planner:redo-step"),
+    steps: request<UndoHistoryQuery, UndoStep[]>()("planner:steps"),
+    trash: request<UndoHistoryQuery, PlannerTrashItem[]>()("planner:trash"),
   },
   // Fork (docs/fork/FEATURES.md #150): `/task`, its card and the drafts of a task. This computer only.
   plannerSlash: {
@@ -2043,6 +2052,11 @@ export const IPC_ENDPOINTS = {
     entryNote: request<CollectionEntryInput, CollectionEntryNote>()("collections:entry-note"),
     setEntryNote: request<CollectionEntryNoteInput, CollectionEntryNote>()("collections:set-entry-note"),
     calendar: request<CollectionCalendarQuery, CollectionCalendarItem[]>()("collections:calendar"),
+    // Fork (WP-UNDO): ⌘Z for the user's own Collections edits.
+    undoState: request<undefined, UndoState>()("collections:undo-state"),
+    undoStep: request<UndoStepInput, UndoOutcome>()("collections:undo-step"),
+    redoStep: request<UndoStepInput, UndoOutcome>()("collections:redo-step"),
+    steps: request<UndoHistoryQuery, UndoStep[]>()("collections:steps"),
   },
   routineResults: {
     options: scopedQuery<RoutineResultConnectionOption[], "required">()("routine-results:options"),

@@ -7,6 +7,7 @@ import type { NoteMentionable, NotesHost } from "@openbot/ui/features/notes/note
 import { onScopedAgentEvent } from "../../agent-event-hub";
 import { appPort } from "../../app-port";
 import { playTaskCompletionSound } from "../../completion-sound";
+import { appUndo } from "../undo/app-undo";
 
 interface Agent {
   id: string;
@@ -40,7 +41,8 @@ export function desktopNotesHost(options: {
         ...(applyOptions?.groupId ? { groupId: applyOptions.groupId } : {}),
         ...(applyOptions?.coalesce ? { coalesce: true } : {}),
       }),
-    undo: () => planner().undo({}),
+    // Fork (WP-UNDO): the editor's history is used up, so ⌘Z goes on to the app's one undo (with its toast).
+    undo: () => appUndo.run("undo"),
     search: (text, entities) => planner().search({ text, ...(entities ? { entities } : {}), limit: 12 }),
     listTasks: (query) => planner().listTasks(query),
     // WP-VIEWS wires its saved-view list and runner here when it lands; until then the View block offers the

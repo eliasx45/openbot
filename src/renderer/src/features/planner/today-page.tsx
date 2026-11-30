@@ -1,7 +1,7 @@
 // Fork (docs/fork/FEATURES.md #151, WP-TODAY): the Today page's data. It reads this computer's planner (agenda
 // with exact counts, the day's done tasks, This week, settings), the team board and the briefing routines,
 // reads again on `planner-changed`, and writes only through `window.openbot.planner` (actor: the user).
-// "Move all" is one change; ⌘Z on the page (outside text fields) undoes the planner's last step.
+// "Move all" is one change: one step of the app-wide ⌘Z (features/undo, WP-UNDO).
 
 import type { Routine } from "@openbot/contracts/ipc";
 import type { PlannerAgenda, PlannerDayHours, PlannerTask } from "@openbot/contracts/planner";
@@ -42,6 +42,9 @@ const DayNote = lazy(() =>
   import("@openbot/ui/features/notes/LazyNotes").then((module) => ({ default: module.DayNote })),
 );
 
+import { appUndo } from "../undo/app-undo";
+import { UndoHistoryButton } from "../undo/UndoHistoryButton";
+
 const STRIP_DAYS = 14;
 const RELOAD_MS = 60;
 /** Long enough for the summary's word-by-word reveal (6 pieces × 130 ms + 100 ms). */
@@ -77,11 +80,6 @@ function readBriefingBot(): string | null {
   } catch {
     return null;
   }
-}
-
-function editableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']") !== null;
 }
 
 function timezone(): string {
@@ -226,19 +224,11 @@ export function TodayPage(props: { serverId: string }) {
       if (untrack(stripStart) === before) setStripStart(next);
       load(untrack(selected) === before ? next : untrack(selected));
     }, 30_000);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
-      if (event.shiftKey || event.altKey || editableTarget(event.target)) return;
-      event.preventDefault();
-      undo();
-    };
-    window.addEventListener("keydown", onKey);
     return () => {
       stopEvents();
       clearInterval(poll);
       clearInterval(clock);
       if (botTimer) clearTimeout(botTimer);
-      window.removeEventListener("keydown", onKey);
     };
   });
   onCleanup(() => {
@@ -256,14 +246,8 @@ export function TodayPage(props: { serverId: string }) {
     return format.date(new Date(`${target}T12:00:00`), { weekday: "long", month: "short", day: "numeric" });
   };
 
-  const undo = (groupId?: string) => {
-    void planner()
-      .undo(groupId ? { groupId } : {})
-      .then(
-        () => actionToast.success(t("app.today.undone")),
-        (error: unknown) => actionToast.warning(error instanceof Error ? error.message : t("app.today.undoFailed")),
-      );
-  };
+  // Fork (WP-UNDO): the toast's Undo goes through the app's one undo manager (it shows what was undone).
+  const undo = (groupId: string) => void appUndo.step("planner", groupId, "undo");
 
   const move = (input: { from: string; to: PlannerCarryOverTarget; ids?: string[]; includeEarlier?: boolean }) => {
     if (busy()) return;
@@ -471,6 +455,7 @@ export function TodayPage(props: { serverId: string }) {
   return (
     <div class="today-page-scroll">
       <TodayPageView
+        headerActions={<UndoHistoryButton agents={agentList()} />}
         today={today()}
         selected={selected()}
         strip={strip()}

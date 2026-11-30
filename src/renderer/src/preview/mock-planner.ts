@@ -1,5 +1,14 @@
+import type { UndoOutcome, UndoState } from "@openbot/contracts/app-undo";
 import type { OpenBotDesktopApi } from "@openbot/contracts/ipc";
 import { DEFAULT_PLANNER_SETTINGS, type PlannerSettings } from "@openbot/contracts/planner";
+
+const EMPTY_UNDO: UndoState = { undo: null, undoAt: null, redo: null, redoAt: null, lastChangeAt: null, keptSync: [] };
+const NOTHING: UndoOutcome = {
+  status: "refused",
+  reason: "nothing",
+  message: "There is nothing to undo.",
+  keptSync: [],
+};
 
 export function mockPlanner(): OpenBotDesktopApi["planner"] {
   let settings: PlannerSettings = DEFAULT_PLANNER_SETTINGS;
@@ -30,6 +39,11 @@ export function mockPlanner(): OpenBotDesktopApi["planner"] {
     carryOver: refuse,
     notes: async () => ({ notes: [], next: null, tags: [] }),
     note: async () => null,
+    undoState: async () => EMPTY_UNDO,
+    undoStep: async () => NOTHING,
+    redoStep: async () => NOTHING,
+    steps: async () => [],
+    trash: async () => [],
     items: async (refs) => refs.map(() => null),
     week: async ({ date }) => ({ from: date, to: date, tasks: [], more: 0 }),
     briefing: async ({ kind, date }) => {

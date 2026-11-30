@@ -1,5 +1,12 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import {
+  type PlannerTrashItem,
+  UNDO_HISTORY_LIMIT,
+  type UndoOutcome,
+  type UndoState,
+  type UndoStep,
+} from "@openbot/contracts/app-undo";
+import {
   DEFAULT_PLANNER_SETTINGS,
   isPlannerChange,
   isPlannerEvent,
@@ -43,9 +50,22 @@ import {
 import { isString } from "@openbot/contracts/runtime-values";
 import { withTransaction } from "../database/sqlite-transaction";
 import { plannerApproval } from "./planner-approval";
+import {
+  plannerConflicts,
+  plannerHistorySteps,
+  plannerJournalState,
+  plannerRedoGroup,
+  plannerStepChanges,
+  plannerStepOf,
+  plannerStepTargets,
+  plannerStepView,
+  plannerTrash,
+  plannerUndoGroup,
+} from "./planner-journal";
 import { findPlannerNote, listPlannerNotes, readPlannerItems } from "./planner-notes";
 import {
   newPlannerId,
+  PlannerError,
   PlannerWrite,
   parsePlannerActor,
   parsePlannerOp,
@@ -81,6 +101,7 @@ interface InternalApply extends PlannerApplyOptions {
   approvedBy?: PlannerActor;
   proposalId?: string;
   undoes?: readonly PlannerChange[];
+  redo?: boolean;
 }
 
 export interface PlannerFreeTimeQuery {
@@ -232,7 +253,9 @@ export class PlannerStore {
         groupId,
         op,
         inverse: outcome.inverse,
-        summary: firstUndone ? `undo: ${options.undoes?.map((entry) => entry.summary).join("; ")}` : outcome.summary,
+        summary: firstUndone
+          ? `${options.redo ? "redo" : "undo"}: ${options.undoes?.map((entry) => entry.summary).join("; ")}`
+          : outcome.summary,
         refs: outcome.refs,
         undoable: actor.kind !== "sync",
         ...(firstUndone ? { undoes: firstUndone.id } : {}),
@@ -400,59 +423,159 @@ export class PlannerStore {
     });
   }
 
+  /**
+   * Undo by change id, by change group (an `undo:` group redoes its step), or by default the newest step: for
+   * the user anyone's but a sync's, for an agent its own. Throws when refused; `undoStep` says why instead.
+   */
   undo(input: PlannerUndoInput, actor: unknown): PlannerApplyResult {
     const undoer = parsePlannerActor(actor);
-    const changes = this.#undoTargets(input, undoer);
-    if (changes.length === 0) throw plannerFail("missing", "There is nothing to undo.");
-    for (const change of changes) {
-      if (!change.undoable) throw plannerFail("refused", "A synced change cannot be undone here.");
-      if (undoer.kind === "agent" && (change.actor.kind !== "agent" || change.actor.agentId !== undoer.agentId))
-        throw plannerFail("refused", "You can undo only your own planner changes.");
-    }
-    const ids = new Set(changes.map((change) => change.id));
-    const firstSeq = Math.min(...changes.map((change) => change.seq));
-    const items = [...new Set(changes.flatMap((change) => change.refs.map((ref) => ref.id)))];
-    const later = this.#db
-      .prepare(
-        `SELECT DISTINCT c.change_id AS change_id FROM planner_change_refs r JOIN planner_changes c ON c.seq = r.seq
-         WHERE r.item_id IN (${items.map(() => "?").join(", ")}) AND c.seq > ? AND c.undone_by IS NULL`,
-      )
-      .all(...items, firstSeq)
-      .map((row) => String(row.change_id))
-      .filter((id) => !ids.has(id));
-    if (later.length > 0)
-      throw plannerFail("conflict", "These items changed again since then. Undo the newer change first.");
-    const inverses = changes.map((change) => change.inverse);
-    const op: PlannerOp = inverses.length === 1 && inverses[0] ? inverses[0] : { kind: "batch", ops: inverses };
-    const groupId = `undo:${changes[0]?.groupId ?? "change"}`;
-    return this.#apply(op, undoer, { groupId, undoes: changes });
+    let outcome: UndoOutcome;
+    if (input.changeId !== undefined) outcome = this.#undoChange(input.changeId, undoer);
+    else if (input.groupId !== undefined) {
+      const { step, kind } = plannerStepOf(input.groupId);
+      outcome = kind === "undo" ? this.#redo(step, undoer) : this.#undo(step, undoer);
+    } else outcome = this.undoStep({}, undoer);
+    if (outcome.status === "refused")
+      throw plannerFail(
+        outcome.reason === "nothing" ? "missing" : outcome.reason === "conflict" ? "conflict" : "refused",
+        outcome.message,
+      );
+    return this.#lastResult ?? plannerUnreachable();
   }
 
-  #undoTargets(input: PlannerUndoInput, actor: PlannerActor): PlannerChange[] {
-    const select = (where: string, ...values: SQLInputValue[]) =>
-      this.#db
-        .prepare(`SELECT change_json FROM planner_changes WHERE undone_by IS NULL AND ${where} ORDER BY seq DESC`)
-        .all(...values)
-        .map((row) => changeRow(row.change_json));
-    if (input.changeId !== undefined) {
-      const found = select("change_id = ?", input.changeId);
-      if (found.length === 0) throw plannerFail("missing", "This change is gone or undone already.");
-      return found;
+  #lastResult: PlannerApplyResult | null = null;
+
+  /** ⌘Z: undo one step (by default the newest), and say why not when it cannot. */
+  undoStep(input: { id?: string | undefined }, actor: unknown): UndoOutcome {
+    const undoer = parsePlannerActor(actor);
+    if (input.id !== undefined) return this.#undo(plannerStepOf(input.id).step, undoer);
+    const state = plannerJournalState(this.#db, this.#filter(undoer));
+    if (!state.undo)
+      return state.keptSync.length > 0
+        ? refused("sync", `There is nothing to undo. ${syncMessage(state.keptSync)}`, state.keptSync, {
+            by: syncActors(state.keptSync),
+          })
+        : refused("nothing", "There is nothing to undo.", []);
+    const outcome = this.#undo(state.undo.step, undoer);
+    return { ...outcome, keptSync: [...new Set([...outcome.keptSync, ...state.keptSync])] };
+  }
+
+  /** ⇧⌘Z: redo one undone step (by default the one undone last). */
+  redoStep(input: { id?: string | undefined }, actor: unknown): UndoOutcome {
+    const redoer = parsePlannerActor(actor);
+    if (input.id !== undefined) return this.#redo(plannerStepOf(input.id).step, redoer);
+    const state = plannerJournalState(this.#db, this.#filter(redoer));
+    if (!state.redo) return refused("nothing", "There is nothing to redo.", []);
+    return this.#redo(state.redo.step, redoer);
+  }
+
+  /** What ⌘Z and ⇧⌘Z would do now. */
+  undoState(actor: unknown = { kind: "user" }): UndoState {
+    const who = parsePlannerActor(actor);
+    const state = plannerJournalState(this.#db, this.#filter(who));
+    const view = (step: string, at: "done" | "undone") =>
+      plannerStepView(this.#db, step, plannerStepChanges(this.#db, step), at);
+    return {
+      undo: state.undo ? view(state.undo.step, "done") : null,
+      undoAt: state.undo?.at ?? null,
+      redo: state.redo ? view(state.redo.step, "undone") : null,
+      redoAt: state.redo?.at ?? null,
+      lastChangeAt: state.lastChangeAt,
+      keptSync: state.keptSync,
+    };
+  }
+
+  /** The History popover: the newest steps, each with who made it and whether it is undone. */
+  steps(limit = 50): UndoStep[] {
+    return plannerHistorySteps(this.#db, Math.min(Math.max(limit, 1), UNDO_HISTORY_LIMIT));
+  }
+
+  /** History › Trash: trashed tasks, events and notes, newest first. */
+  trash(limit = 50): PlannerTrashItem[] {
+    return plannerTrash(this.#db, Math.min(Math.max(limit, 1), UNDO_HISTORY_LIMIT));
+  }
+
+  #filter(actor: PlannerActor) {
+    return actor.kind === "agent" ? { agentId: actor.agentId } : {};
+  }
+
+  #undo(step: string, undoer: PlannerActor): UndoOutcome {
+    const changes = plannerStepChanges(this.#db, step);
+    const targets = plannerStepTargets(this.#db, step, "done");
+    const view = changes.length > 0 ? plannerStepView(this.#db, step, changes, "done") : undefined;
+    if (targets.length === 0) return refused("nothing", "This change is undone already.", [], { step: view });
+    return this.#takeBack(step, targets, undoer, view, false);
+  }
+
+  #redo(step: string, redoer: PlannerActor): UndoOutcome {
+    const changes = plannerStepChanges(this.#db, step);
+    const targets = plannerStepTargets(this.#db, step, "undone");
+    const view = changes.length > 0 ? plannerStepView(this.#db, step, changes, "undone") : undefined;
+    if (targets.length === 0) return refused("nothing", "There is nothing to redo.", [], { step: view });
+    if (redoer.kind === "agent" && !changes.every((change) => isAgent(change.actor, redoer.agentId)))
+      return refused("forbidden", "You can redo only your own planner changes.", [], { step: view });
+    return this.#takeBack(step, targets, redoer, view, true);
+  }
+
+  #undoChange(changeId: string, undoer: PlannerActor): UndoOutcome {
+    const [change] = plannerStepTargetsById(this.#db, changeId);
+    if (!change) return refused("nothing", "This change is gone or undone already.", []);
+    const { step, kind } = plannerStepOf(change.groupId);
+    // One change of a bigger step is a step of its own (`change:<id>`), so ⇧⌘Z can bring just it back.
+    const own = kind === "do" ? `change:${change.id}` : step;
+    const view = plannerStepView(this.#db, own, [change], kind === "undo" ? "undone" : "done");
+    return this.#takeBack(own, [change], undoer, view, kind === "undo");
+  }
+
+  #takeBack(
+    step: string,
+    targets: readonly PlannerChange[],
+    actor: PlannerActor,
+    view: UndoStep | undefined,
+    redo: boolean,
+  ): UndoOutcome {
+    this.#lastResult = null;
+    if (targets.some((change) => !change.undoable)) {
+      const sources = [
+        ...new Set(targets.flatMap((change) => (change.actor.kind === "sync" ? [change.actor.source] : []))),
+      ];
+      return refused("sync", syncMessage(sources), sources, { step: view, by: syncActors(sources) });
     }
-    if (input.groupId !== undefined) return select("group_id = ?", input.groupId);
-    const last =
-      actor.kind === "agent"
-        ? this.#db
-            .prepare(
-              "SELECT group_id FROM planner_changes WHERE undone_by IS NULL AND undoable = 1 AND agent_id = ? AND group_id NOT LIKE 'undo:%' ORDER BY seq DESC LIMIT 1",
-            )
-            .get(actor.agentId)
-        : this.#db
-            .prepare(
-              "SELECT group_id FROM planner_changes WHERE undone_by IS NULL AND undoable = 1 AND group_id NOT LIKE 'undo:%' ORDER BY seq DESC LIMIT 1",
-            )
-            .get();
-    return last && isString(last.group_id) ? select("group_id = ?", last.group_id) : [];
+    if (actor.kind === "agent" && !redo && targets.some((change) => !isAgent(change.actor, actor.agentId)))
+      return refused("forbidden", "You can undo only your own planner changes.", [], { step: view });
+    const conflicts = plannerConflicts(this.#db, targets);
+    if (conflicts.length > 0) {
+      const sync = [
+        ...new Set(conflicts.flatMap((change) => (change.actor.kind === "sync" ? [change.actor.source] : []))),
+      ];
+      if (sync.length > 0)
+        return refused(
+          "sync",
+          `${syncNames(sync)} changed ${sync.length === 1 ? "this" : "these"} since. Synced changes are never undone, so this cannot be ${redo ? "redone" : "undone"} here.`,
+          sync,
+          { step: view, by: syncActors(sync) },
+        );
+      return refused("conflict", "These items changed again since then. Undo the newer change first.", [], {
+        step: view,
+        by: uniqueActors(conflicts.map((change) => change.actor)),
+      });
+    }
+    const inverses = targets.map((change) => change.inverse);
+    const op: PlannerOp = inverses.length === 1 && inverses[0] ? inverses[0] : { kind: "batch", ops: inverses };
+    try {
+      const result = this.#apply(op, actor, {
+        groupId: redo ? plannerRedoGroup(step) : plannerUndoGroup(step),
+        undoes: targets,
+        redo,
+      });
+      this.#lastResult = result;
+    } catch (cause) {
+      if (cause instanceof PlannerError)
+        return refused(cause.code === "conflict" ? "conflict" : "failed", cause.message, [], { step: view });
+      throw cause;
+    }
+    const shown = view ?? plannerStepView(this.#db, step, [...targets], redo ? "undone" : "done");
+    return { status: redo ? "redone" : "undone", step: { ...shown, state: redo ? "done" : "undone" }, keptSync: [] };
   }
 
   history(query: PlannerHistoryQuery = {}): PlannerChange[] {
@@ -802,6 +925,69 @@ export class PlannerStore {
       refs: event.refs.slice(0, PLANNER_LIMITS.eventIds),
     });
   }
+}
+
+function plannerStepTargetsById(db: DatabaseSync, changeId: string): PlannerChange[] {
+  return db
+    .prepare("SELECT change_json FROM planner_changes WHERE change_id = ? AND undone_by IS NULL")
+    .all(changeId)
+    .map((row) => changeRow(row.change_json));
+}
+
+function plannerUnreachable(): never {
+  throw plannerFail("invalid", "The undo did not write.");
+}
+
+function isAgent(actor: PlannerActor, agentId: string): boolean {
+  return actor.kind === "agent" && actor.agentId === agentId;
+}
+
+function refused(
+  reason: Extract<UndoOutcome, { status: "refused" }>["reason"],
+  message: string,
+  keptSync: string[],
+  extra: { step?: UndoStep | undefined; by?: PlannerActor[] | undefined } = {},
+): UndoOutcome {
+  return {
+    status: "refused",
+    reason,
+    message,
+    keptSync,
+    ...(extra.step ? { step: extra.step } : {}),
+    ...(extra.by ? { by: extra.by } : {}),
+  };
+}
+
+function uniqueActors(actors: readonly PlannerActor[]): PlannerActor[] {
+  const seen = new Set<string>();
+  return actors.filter((actor) => {
+    const key =
+      actor.kind === "agent" ? `agent:${actor.agentId}` : actor.kind === "sync" ? `sync:${actor.source}` : "user";
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function syncActors(sources: readonly string[]): PlannerActor[] {
+  return sources.map((source) => ({ kind: "sync", source }));
+}
+
+/** "Apple Calendar", "Apple Reminders", "Google Calendar": the sync sources by name. */
+function plannerSyncName(source: string): string {
+  if (source === "apple-calendar") return "Apple Calendar";
+  if (source === "apple-reminders") return "Apple Reminders";
+  if (source.startsWith("google")) return "Google Calendar";
+  return source;
+}
+
+function syncNames(sources: readonly string[]): string {
+  const names = [...new Set(sources.map(plannerSyncName))];
+  return names.length <= 1 ? (names[0] ?? "Sync") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+function syncMessage(sources: readonly string[]): string {
+  return `A synced change from ${syncNames(sources)} is never undone here. Change it in ${syncNames(sources)} instead.`;
 }
 
 function isWeekend(date: string): boolean {

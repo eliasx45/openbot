@@ -11,8 +11,10 @@ import { CollectionsView } from "@openbot/ui/features/collections/CollectionsVie
 import type { CollectionLink } from "@openbot/ui/features/collections/collection-model";
 import { PageHeader } from "@openbot/ui/features/window/PageHeader";
 import { useText } from "@openbot/ui/text";
-import { createSignal, onSettled } from "solid-js";
+import { createEffect, createSignal, onSettled } from "solid-js";
 import { useAgents } from "../agents/agents-context";
+import { UndoHistoryButton } from "../undo/UndoHistoryButton";
+import { collectionOpenRequest } from "../undo/undo-open";
 import { collectionsApi, onSharedTablesChanged, searchPlannerLinks } from "./collections-port";
 
 const SELECTED_KEY = "openbot:fork-collections-table";
@@ -217,6 +219,14 @@ export function CollectionsScreen(props: { agents: readonly AgentProfile[] }) {
     return links;
   };
 
+  // Fork (WP-UNDO): "Open" on an undo toast or History row selects the collection.
+  createEffect(
+    () => collectionOpenRequest(),
+    (request) => {
+      if (request) select(request.table);
+    },
+  );
+
   onSettled(() => {
     refreshAll();
     const stopEvents = onSharedTablesChanged((event) => {
@@ -255,7 +265,9 @@ export function CollectionsScreen(props: { agents: readonly AgentProfile[] }) {
 
   return (
     <div class="collections-page-frame">
-      <PageHeader title={t("app.rail.collections")} />
+      <PageHeader title={t("app.rail.collections")}>
+        <UndoHistoryButton agents={props.agents} />
+      </PageHeader>
       <CollectionsView
         tables={tables()}
         ownerName={ownerName}

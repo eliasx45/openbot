@@ -1,0 +1,153 @@
+/* Fork (docs/fork/FEATURES.md, WP-UNDO): the History popover. Rows change in one frame (REPORT §3a); the
+   popover grows from its tip (AnchoredPopover) and the tab pill slides (FusedTabs). */
+
+.undo-history-popover.ui-anchored-popover {
+  width: min(360px, calc(100vw - var(--openbot-space-4)));
+  max-width: min(360px, calc(100vw - var(--openbot-space-4)));
+  padding: var(--openbot-space-2);
+}
+
+.undo-history-body {
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.undo-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: var(--openbot-space-1) 0;
+  list-style: none;
+}
+
+.undo-row-button.ui-button,
+.undo-row-plain {
+  display: flex;
+  height: auto;
+  justify-content: flex-start;
+  width: 100%;
+  align-items: center;
+  gap: var(--openbot-space-2);
+  border: 0;
+  border-radius: var(--openbot-radius-sm);
+  background: transparent;
+  padding: var(--openbot-space-1) var(--openbot-space-2);
+  color: var(--openbot-text-primary);
+  font: inherit;
+  text-align: start;
+}
+
+.undo-row-button.ui-button {
+  cursor: pointer;
+}
+
+.undo-row-button:hover {
+  background: var(--openbot-bg-control-hover);
+}
+
+.undo-row-button:focus-visible {
+  outline: 0;
+  box-shadow: var(--openbot-focus-ring);
+}
+
+.undo-row[data-actor="sync"] .undo-row-button {
+  cursor: default;
+}
+
+.undo-row-button[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.undo-actor {
+  display: inline-flex;
+  width: var(--openbot-control-xs);
+  height: var(--openbot-control-xs);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-control);
+  color: var(--openbot-text-muted);
+  overflow: hidden;
+}
+
+.undo-actor > svg {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+}
+
+.undo-actor[data-actor="agent"] {
+  background: transparent;
+}
+
+.undo-actor > .agent-avatar {
+  width: 100%;
+  height: 100%;
+}
+
+.undo-row-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.undo-row-label {
+  overflow: hidden;
+  font-size: var(--openbot-text-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo-row-meta {
+  overflow: hidden;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo-row[data-state="undone"] .undo-row-label {
+  color: var(--openbot-text-muted);
+  text-decoration: line-through;
+}
+
+.undo-row-action {
+  display: inline-flex;
+  flex: none;
+  color: var(--openbot-text-muted);
+  opacity: 0;
+}
+
+.undo-row-button:hover .undo-row-action,
+.undo-row-button:focus-visible .undo-row-action {
+  opacity: 1;
+}
+
+.undo-row-action svg {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+}
+
+.undo-empty {
+  margin: 0;
+  padding: var(--openbot-space-4) var(--openbot-space-2);
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  text-align: center;
+}
+
+/* The undo toast: long explanations wrap under the title; the buttons never break. */
+.undo-toast.ui-fade-toast {
+  max-width: min(440px, calc(100vw - var(--openbot-space-4)));
+}
+
+.undo-toast .ui-fade-toast-item {
+  white-space: normal;
+}
+
+.undo-toast .ui-fade-toast-action {
+  flex: none;
+  white-space: nowrap;
+}

@@ -191,6 +191,20 @@ export function mockCollections(
     return position;
   };
   return {
+    undoState: async () => ({ undo: null, undoAt: null, redo: null, redoAt: null, lastChangeAt: null, keptSync: [] }),
+    undoStep: async () => ({
+      status: "refused",
+      reason: "nothing",
+      message: "There is nothing to undo.",
+      keptSync: [],
+    }),
+    redoStep: async () => ({
+      status: "refused",
+      reason: "nothing",
+      message: "There is nothing to redo.",
+      keptSync: [],
+    }),
+    steps: async () => [],
     list: async () =>
       tables.map((table) => ({
         name: table.name,

@@ -79,6 +79,8 @@ export interface CalendarWorkingHours {
 }
 
 export interface CalendarGridProps extends CalendarNavigation {
+  /** Fork (WP-UNDO): extra header buttons, such as History. */
+  headerActions?: JSX.Element | undefined;
   items: readonly CalendarItem[];
   now: Date;
   weekStartsOn?: number;
@@ -609,7 +611,9 @@ export function CalendarGrid(props: CalendarGridProps) {
         }}
         data-tint-weekends={props.tintWeekends ? "" : undefined}
       >
-        <PageHeader title={t("app.calendar.title")} headingId="cal-heading" frame={props.frame} />
+        <PageHeader title={t("app.calendar.title")} headingId="cal-heading" frame={props.frame}>
+          {props.headerActions}
+        </PageHeader>
         <div class="cal-toolbar">
           <div class="cal-title">
             <p class="cal-range" aria-live="polite">

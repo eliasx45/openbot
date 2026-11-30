@@ -11,6 +11,7 @@
     "./fork-channel-webhooks": "./src/fork-channel-webhooks.ts",
     "./fork-saved-apps": "./src/fork-saved-apps.ts",
     "./fork-team-board": "./src/fork-team-board.ts",
+    "./app-undo": "./src/app-undo.ts",
     "./planner": "./src/planner.ts",
     "./planner-task-groups": "./src/planner-task-groups.ts",
     "./planner-quick-add": "./src/planner-quick-add.ts",
