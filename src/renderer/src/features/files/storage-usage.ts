@@ -16,6 +16,7 @@ import { actionToast } from "../../action-toast";
 import { toAgentProfile } from "../../app-message-projection";
 import { serverRoleCanAdminister, serverSupportsCapability } from "../servers/server-capabilities";
 import { type FilesPort, filesPort } from "./files-port";
+import { clearLibraryFolderCache } from "./library-folders";
 
 export function serverHasStorage(server: ServerSummary | undefined): server is ServerSummary {
   return Boolean(server && (server.kind === "local" || serverSupportsCapability(server, STORAGE_CAPABILITY)));
@@ -74,10 +75,13 @@ interface StorageUsageState {
 }
 
 const USAGE_CACHE_LIMIT = 16;
+/** A cached answer is refreshed this long after it shows (after a page's entry, `--motion-in`). */
+const REFRESH_AFTER_CACHED_MS = 250;
 const usageCache = new Map<string, StorageUsage>();
 
 export function clearStorageUsageCache(): void {
   usageCache.clear();
+  clearLibraryFolderCache();
 }
 
 export interface StorageFileHandlers {
@@ -156,7 +160,18 @@ export function createStorageUsage(target: () => StorageTarget | null, calls: ()
         draft.usage = cached ?? null;
         draft.loaded = cached !== undefined;
       });
-      void untrack(() => refresh());
+      if (!cached) {
+        void untrack(() => refresh());
+        return;
+      }
+      // Fork (perf-pages): with the last answer on screen, the fresh one (a Library of 2,000 files takes 70-80 ms
+      // of the main thread to receive) waits until the page's entry has played, so it never drops its frames.
+      const run = request;
+      const later = () => {
+        if (run === request) void untrack(() => refresh());
+      };
+      const timer = setTimeout(later, REFRESH_AFTER_CACHED_MS);
+      return () => clearTimeout(timer);
     },
   );
 

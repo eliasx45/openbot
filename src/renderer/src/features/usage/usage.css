@@ -5,17 +5,69 @@
   min-height: 0;
 }
 .app-frame-page-open .app-frame-panes {
-  visibility: hidden;
   pointer-events: none;
 }
 
-.app-frame.app-frame-page-open .app-frame-panes * {
-  visibility: hidden;
+/* Fork (perf-pages): the chat under a shown page is skipped (`content-visibility: hidden`) rather than hidden
+   element by element (`visibility` on every descendant): hiding and showing it again no longer restyles each of
+   its thousands of elements (55-70 ms each way for a long chat), and it keeps its layout and scroll place. */
+.app-frame-page-open .app-frame-panes:not([data-under-page]) > * {
+  content-visibility: hidden;
 }
 .window-page {
   z-index: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Fork (perf-pages): a page crossfades with the chat and the sidebar list (WorkspaceFrame.tsx): it rises in over
+   them while they fade out, and fades out over them while they fade back in. Opacity and translate only. Every
+   motion starts a little in (a negative delay), so the frame after the click already shows the change. The chat's
+   and sidebar's state sits on them (`data-under-page`), not on the frame: a frame attribute that reaches every
+   element restyled the whole page too (a calendar page: 60-80 ms per change). */
+.app-frame {
+  --window-page-lead: -20ms;
+}
+
+.app-frame > .window-page {
+  transition:
+    opacity var(--motion-in) var(--motion-ease-enter) var(--window-page-lead),
+    translate var(--motion-in) var(--motion-ease-enter) var(--window-page-lead);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 var(--motion-shift);
+  }
+}
+
+.app-frame > .window-page[data-presence="closed"] {
+  opacity: 0;
+  translate: 0 var(--motion-shift-sm);
+  transition-duration: var(--motion-out);
+  transition-timing-function: var(--motion-ease-exit);
+  pointer-events: none;
+}
+
+.app-frame > .app-frame-panes[data-under-page="enter"] > *,
+.app-frame > .sidebar[data-under-page="enter"] > :not(.sidebar-topbar) {
+  animation: window-page-under-out var(--motion-out-fast) var(--motion-ease-exit) var(--window-page-lead) forwards;
+}
+
+.app-frame > .app-frame-panes[data-under-page="leave"] > *,
+.app-frame > .sidebar[data-under-page="leave"] > :not(.sidebar-topbar) {
+  animation: window-page-under-in var(--motion-in) var(--motion-ease-enter) var(--window-page-lead);
+}
+
+@keyframes window-page-under-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes window-page-under-in {
+  from {
+    opacity: 0;
+  }
 }
 .agent-usage {
   container-type: inline-size;

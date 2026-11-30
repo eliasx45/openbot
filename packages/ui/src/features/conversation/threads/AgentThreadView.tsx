@@ -93,6 +93,7 @@ import {
   createSignal,
   createStore,
   For,
+  flush,
   onCleanup,
   onSettled,
   Show,
@@ -127,6 +128,12 @@ const MARKER_ROW_KINDS: ReadonlySet<ChatActionMarkerModel["kind"]> = new Set([
 ]);
 const NEAR_SCROLL_VIEWS = 2;
 const OLDER_PRELOAD_VIEWS = 1;
+/**
+ * Fork (perf-pages): a thread opens with its latest rows drawn, this many; earlier ones are drawn a batch at a
+ * time as the reader scrolls near the top (above the view, kept in place). A side thread of 31 rows with tables and
+ * charts drew every row in the click's task: 160-180 ms before its first frame, on every open.
+ */
+export const THREAD_ROW_BATCH = 10;
 
 function shownInThread(message: AgentMessage): boolean {
   if (message.kind === "thinking" || message.kind === "memory-changes") return false;
@@ -320,6 +327,10 @@ export function AgentThreadView(props: AgentThreadViewProps) {
     older.onLoad();
   }
   function loadOlderNearTop(element: HTMLElement): void {
+    if (untrack(hiddenRows) > 0) {
+      if (element.scrollTop <= element.clientHeight * OLDER_PRELOAD_VIEWS) revealEarlier(element);
+      return;
+    }
     const older = untrack(() => props.olderMessages);
     if (!older || older.loading) return;
     if (element.scrollTop > element.clientHeight * OLDER_PRELOAD_VIEWS) {
@@ -379,6 +390,13 @@ export function AgentThreadView(props: AgentThreadViewProps) {
       loadOlderNearTop(element);
     };
     const follow = new ResizeObserver(() => {
+      const revealed = revealAnchor;
+      if (revealed && untrack(drawnRows)[0]?.id !== revealed.firstId) {
+        revealAnchor = undefined;
+        if (revealed.content.isConnected) element.scrollTop += contentTop(revealed.content, element) - revealed.top;
+        loadOlderNearTop(element);
+        return;
+      }
       const anchor = olderAnchor;
       if (anchor && untrack(() => props.messages[0]?.id) !== anchor.firstId) {
         olderAnchor = undefined;
@@ -397,7 +415,9 @@ export function AgentThreadView(props: AgentThreadViewProps) {
     };
   });
   function showMessage(messageId: string): boolean {
-    const message = scroller?.querySelector<HTMLElement>(`[data-chat-search-message="${CSS.escape(messageId)}"]`);
+    const selector = `[data-chat-search-message="${CSS.escape(messageId)}"]`;
+    if (!scroller?.querySelector(selector) && untrack(hiddenRows) > 0) revealAll();
+    const message = scroller?.querySelector<HTMLElement>(selector);
     const row = message?.closest<HTMLElement>(".virtual-chat-row");
     if (!row || !scroller) return false;
     atEnd = false;
@@ -651,6 +671,47 @@ export function AgentThreadView(props: AgentThreadViewProps) {
   const shownRow = (message: AgentMessage) =>
     shownInThread(message) || (message.kind === "thinking" && props.stepsAbove?.(message.id) !== undefined);
   const shownRows = createMemo(() => props.messages.filter(shownRow));
+  // Fork (perf-pages): rows before the drawn ones (THREAD_ROW_BATCH). Set when a thread opens; new rows at either
+  // end leave it as it is, so a live reply or a loaded older page shows as before.
+  // Decided once per thread, when its first rows are there; `reveals` counts the batches drawn since.
+  const hiddenAtOpen = createMemo<{ task: string | undefined; hidden: number | null }>((previous) => {
+    const task = props.task?.id;
+    if (previous && previous.task === task && previous.hidden !== null) return previous;
+    const count = shownRows().length;
+    return { task, hidden: count === 0 ? null : Math.max(0, count - THREAD_ROW_BATCH) };
+  });
+  const [reveals, setReveals] = createSignal<{ task: string | undefined; count: number }>({
+    task: undefined,
+    count: 0,
+  });
+  const hiddenRows = createMemo(() => {
+    const { task, hidden } = hiddenAtOpen();
+    const revealed = reveals().task === task ? reveals().count * THREAD_ROW_BATCH : 0;
+    return Math.max(0, (hidden ?? 0) - revealed);
+  });
+  const setHiddenRows = (next: (hidden: number) => number) => {
+    const task = untrack(hiddenAtOpen).task;
+    const hidden = next(untrack(hiddenRows));
+    const base = untrack(hiddenAtOpen).hidden ?? 0;
+    setReveals({ task, count: Math.ceil((base - hidden) / THREAD_ROW_BATCH) });
+  };
+  const drawnRows = createMemo(() => {
+    const rows = shownRows();
+    const hidden = Math.min(hiddenRows(), rows.length);
+    return hidden > 0 ? rows.slice(hidden) : rows;
+  });
+  let revealAnchor: { firstId: string | undefined; content: HTMLElement; top: number } | undefined;
+  function revealEarlier(element: HTMLElement): void {
+    if (revealAnchor) return;
+    const row = firstVisibleRow(element);
+    const content = row?.lastElementChild instanceof HTMLElement ? row.lastElementChild : row;
+    if (content) revealAnchor = { firstId: untrack(drawnRows)[0]?.id, content, top: contentTop(content, element) };
+    setHiddenRows((hidden) => Math.max(0, hidden - THREAD_ROW_BATCH));
+  }
+  function revealAll(): void {
+    setHiddenRows(() => 0);
+    flush();
+  }
   const turnOutputShown = (turnId: string | null | undefined) =>
     turnId != null &&
     shownRows().some(
@@ -824,19 +885,19 @@ export function AgentThreadView(props: AgentThreadViewProps) {
                   variant="ghost"
                   size="xs"
                   disabled={older().loading}
-                  onClick={() => loadOlder(older())}
+                  onClick={() => (hiddenRows() > 0 && scroller ? revealEarlier(scroller) : loadOlder(older()))}
                 >
                   {older().loading ? t("chat.history.loadingOlder") : t("conversation.threads.view.loadOlder")}
                 </Button>
               </div>
             )}
           </Show>
-          <Show when={props.task?.origin === "agent" && !props.olderMessages}>
+          <Show when={props.task?.origin === "agent" && !props.olderMessages && hiddenRows() === 0}>
             <p class="agent-thread-origin">
               {t("conversation.threads.view.startedByAgent", { name: props.agent.name })}
             </p>
           </Show>
-          <For each={shownRows()} keyed={(message) => message.id}>
+          <For each={drawnRows()} keyed={(message) => message.id}>
             {(message, index) => {
               const card = createMemo(() => props.messageCard?.(message(), quoteSelection));
               const subagentGroup = () =>
@@ -884,7 +945,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
                 },
               );
               const nextOpensRun = () => {
-                const next = shownRows()[index() + 1];
+                const next = drawnRows()[index() + 1];
                 return next ? runOpeners[next.id] : undefined;
               };
               return (

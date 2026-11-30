@@ -1415,7 +1415,7 @@ textarea {
 }
 
 .sidebar-compact .dev-worktree-label,
-.app-frame-edge:not([data-window-page-kind="agents"]) > .sidebar .dev-worktree-label {
+.app-frame-edge:not([data-window-page-kind="agents"], [data-window-page-motion]) > .sidebar .dev-worktree-label {
   display: none;
 }
 

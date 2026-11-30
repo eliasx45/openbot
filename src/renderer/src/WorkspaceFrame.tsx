@@ -2,8 +2,21 @@ import type { ServerSummary } from "@openbot/contracts/ipc";
 import { RemoteCompatibilityScreen } from "@openbot/ui/features/remote-desktop/RemoteCompatibilityScreen";
 import { type ServerPaywall, ServerPaywallScreen } from "@openbot/ui/features/servers/ServerPaywall";
 import { ServerPlanEndedScreen, serverPlanScreenShown } from "@openbot/ui/features/servers/ServerPlanEnd";
+import { MOTION } from "@openbot/ui/motion-tokens";
+import { createPresence } from "@openbot/ui/presence";
+import { prefersReducedMotion } from "@openbot/ui/utils";
 import type { JSX } from "@solidjs/web";
-import { createEffect, omit, onSettled, type ParentProps, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  omit,
+  onCleanup,
+  onSettled,
+  type ParentProps,
+  Show,
+  untrack,
+} from "solid-js";
 import { type WindowPage, windowPageKind } from "./features/window/window-page-context";
 import { useLayout } from "./layout";
 import { LEFT_PANEL_COMPACT } from "./layout-constants";
@@ -33,6 +46,26 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
   const platform = usePlatform();
   const layout = useLayout();
   const pageOpen = () => windowPageKind(props.windowPage) !== "agents";
+  // Fork (perf-pages): a page slides and fades in over the chat and out of it (crossfade). While it closes it stays
+  // mounted with the frame's page attributes (its own layout), and the chat and sidebar list under it are drawn
+  // again at once in their usual look (`data-window-page-motion`), fading in; while it opens they fade out under it.
+  const page = createPresence(pageOpen);
+  const shownPage = createMemo<WindowPage>((previous) =>
+    pageOpen() || !page.present() || previous === undefined ? props.windowPage : previous,
+  );
+  const [motion, setMotion] = createSignal<"enter" | "leave" | null>(null);
+  let motionTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(motionTimer));
+  createEffect(pageOpen, (open, wasOpen) => {
+    clearTimeout(motionTimer);
+    if (wasOpen === undefined || open === wasOpen || prefersReducedMotion()) {
+      setMotion(null);
+      return;
+    }
+    setMotion(open ? "enter" : "leave");
+    // The old content is hidden (open) or the page gone (close) once the motion has played.
+    motionTimer = setTimeout(() => setMotion(null), open ? MOTION.inMs : MOTION.outMs + 50);
+  });
   const rest = omit(
     props,
     "compact",
@@ -68,6 +101,12 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
   // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): the sidebar's columns change once and
   // the chat slides with `transform`. The open width is kept for the next close.
   let frame: HTMLDivElement | undefined;
+  // The sidebar is the `left` slot's: its state is set on it here (see usage.css).
+  createEffect(motion, (state) => {
+    const sidebar = frame?.querySelector(":scope > .sidebar");
+    if (state) sidebar?.setAttribute("data-under-page", state);
+    else sidebar?.removeAttribute("data-under-page");
+  });
   let openWidth = 0;
   onSettled(() => {
     const sidebar = frame?.querySelector(":scope > .sidebar");
@@ -108,8 +147,9 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
         frame = element;
         platform.setAppFrameElement(element);
       }}
-      data-window-page={props.windowPage}
-      data-window-page-kind={windowPageKind(props.windowPage)}
+      data-window-page={shownPage()}
+      data-window-page-kind={windowPageKind(shownPage())}
+      data-window-page-motion={motion() ?? undefined}
       class={[
         "app-frame",
         props.class,
@@ -118,7 +158,7 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
           "app-frame-sidebar-closed": layout.sidebarClosed(),
           "app-frame-edge": platform.appInfo() !== null,
           "app-frame-with-server-rail": layout.serverRailVisible(),
-          "app-frame-page-open": pageOpen(),
+          "app-frame-page-open": windowPageKind(shownPage()) !== "agents",
           "app-frame-platform-darwin": platform.appInfo()?.platform === "darwin",
         },
       ]}
@@ -131,6 +171,7 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
       </Show>
       <div
         class="app-frame-panes server-connection-workspace"
+        data-under-page={motion() ?? undefined}
         inert={pageOpen()}
         aria-hidden={pageOpen() ? "true" : undefined}
       >
@@ -141,8 +182,10 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
           </Show>
         </div>
       </div>
-      <Show when={pageOpen()}>
-        <div class="conversation-panel window-page">{props.page}</div>
+      <Show when={page.present()}>
+        <div class="conversation-panel window-page" ref={page.ref}>
+          {props.page}
+        </div>
       </Show>
       {props.after}
     </div>

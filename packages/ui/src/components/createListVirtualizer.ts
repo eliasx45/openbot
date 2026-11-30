@@ -33,6 +33,17 @@ export interface ListVirtualizer {
 const SMOOTH_SCROLL_SCREENS = 2;
 const FALLBACK_RECT = { width: 0, height: 400 };
 
+/**
+ * Fork (perf-pages): a list whose box grows with its rows up to a max-height (the search's results) is drawn for
+ * that max-height at once. Drawn for its current height, it grew a few rows per frame: the search dialog opened
+ * over 6-8 frames, its height animating and laying out on every one of them.
+ */
+function viewRect(element: HTMLElement | null, rect: { width: number; height: number }) {
+  const most = element ? Number.parseFloat(getComputedStyle(element).maxHeight) : Number.NaN;
+  const height = Number.isFinite(most) ? Math.max(rect.height, most) : rect.height;
+  return height > 0 ? { width: rect.width, height } : FALLBACK_RECT;
+}
+
 export function createListVirtualizer(options: ListVirtualizerOptions): ListVirtualizer {
   const [items, setItems] = createSignal<VirtualItem[]>([]);
   const [totalSize, setTotalSize] = createSignal(0);
@@ -46,7 +57,7 @@ export function createListVirtualizer(options: ListVirtualizerOptions): ListVirt
     estimateSize: (index) => rows[index]?.size ?? 0,
     getItemKey: (index) => rows[index]?.key ?? index,
     observeElementRect: (instance, callback) =>
-      observeElementRect(instance, (rect) => callback(rect.height > 0 ? rect : FALLBACK_RECT)),
+      observeElementRect(instance, (rect) => callback(viewRect(instance.scrollElement, rect))),
     observeElementOffset,
     scrollToFn: elementScroll,
     overscan: options.overscan,

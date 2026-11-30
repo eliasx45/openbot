@@ -45,6 +45,7 @@ import { TasksPanel } from "./features/tasks/TasksPanel";
 import { useAppUndo } from "./features/undo/use-app-undo";
 import { createHostRestartToasts, type HostRestartView, noteServerAgents } from "./features/updates/host-restart-toast";
 import { useUsage } from "./features/usage/usage-context";
+import { preloadPagesWhenIdle } from "./features/window/preload-pages";
 import { finishRestartedStart, startsAfterRestart } from "./features/window/restarted-start";
 import { WindowBackdrop } from "./features/window/WindowBackdrop";
 import { WindowPageView } from "./features/window/WindowPageView";
@@ -363,6 +364,8 @@ export function WorkspaceShell(props: {
       },
     });
     createHostRestartToasts(() => remoteHosts().filter((host) => !followsServerUpdate(host.id)));
+    // Fork (perf-pages): the pages' code loads while idle, so a first open shows the page at once.
+    if (!platform.landingPreview) preloadPagesWhenIdle();
     createRoutineTimezonePrompt(() => desktopRoutineZoneTargets(servers()));
   }
 

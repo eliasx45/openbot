@@ -11,6 +11,25 @@ import { createEffect, createSignal, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { type FilesPort, filesPort } from "./files-port";
 
+// Fork (perf-pages): the last folder answer per server, so a Library opened again draws at once from it (and
+// refreshes) instead of waiting for the read before drawing anything.
+const FOLDER_CACHE_LIMIT = 8;
+const folderCache = new Map<string, LibraryFoldersSnapshot | null>();
+
+function remember(server: string, snapshot: LibraryFoldersSnapshot | null): void {
+  folderCache.delete(server);
+  folderCache.set(server, snapshot);
+  while (folderCache.size > FOLDER_CACHE_LIMIT) {
+    const oldest = folderCache.keys().next().value;
+    if (oldest === undefined) break;
+    folderCache.delete(oldest);
+  }
+}
+
+export function clearLibraryFolderCache(): void {
+  folderCache.clear();
+}
+
 export function createLibraryFolders(
   serverId: () => string,
   context: () => LibraryFolderContext,
@@ -52,6 +71,7 @@ export function createLibraryFolders(
       }
       if (id !== run) return;
       host = answer;
+      remember(server, answer);
       if (pending === 0) show(answer);
       setReady(true);
     });
@@ -61,9 +81,10 @@ export function createLibraryFolders(
     run += 1;
     pending = 0;
     readWaits = false;
-    host = null;
-    show(null);
-    setReady(false);
+    const cached = folderCache.get(server);
+    host = cached ?? null;
+    show(host);
+    setReady(cached !== undefined);
     read();
     return untrack(calls).onLibraryFoldersChanged?.(server, read);
   });
@@ -102,6 +123,7 @@ export function createLibraryFolders(
         if (id !== run) return;
         pending -= 1;
         host = answer;
+        remember(server, answer);
         if (pending === 0) show(answer);
       } catch (error) {
         if (id === run) fail(error);

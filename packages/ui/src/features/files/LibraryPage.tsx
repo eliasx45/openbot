@@ -32,6 +32,7 @@ import { AgentPicker } from "../agents/AgentPicker";
 import { type AttachmentMediaSource, fileBadge } from "../conversation/AttachmentCards";
 import { attachmentReferenceBadge, attachmentReferenceTone } from "../conversation/AttachmentReference";
 import { ImageLightbox, type ImageLightboxOpening, isLightboxImage } from "../conversation/ImageLightbox";
+import { rememberedMediaSize, rememberMediaSize } from "../conversation/media-size-memory";
 import {
   FileDeleteDialog,
   FileList,
@@ -75,6 +76,7 @@ import {
 } from "./library-folders-view";
 import { createLibraryMosaic } from "./library-mosaic";
 import { createLibraryPictureLoader } from "./library-picture-loader";
+import { createLibraryTileWindow } from "./library-tile-window";
 import { createMarqueeSelection } from "./marquee-selection";
 
 export type { LibraryLocation } from "./library-folders-view";
@@ -126,6 +128,10 @@ const NO_FILES: readonly StoredFileRow[] = [];
 
 function isPicture(file: StoredFileRow): boolean {
   return isLightboxImage(file) && file.status !== "failed";
+}
+
+function keepPictureSize(fileId: string, image: HTMLImageElement): void {
+  rememberMediaSize(fileId, { width: image.naturalWidth, height: image.naturalHeight });
 }
 
 export function LibraryPage(props: LibraryPageProps) {
@@ -324,6 +330,11 @@ export function LibraryPage(props: LibraryPageProps) {
   });
   const searched = createMemo(() => queryFiles(scope(), { search: search(), type: "all", sort: "newest" }));
   const shown = createMemo(() => queryFiles(scope(), { search: search(), type: type(), sort: "newest" }));
+  // Fork (perf-pages): tiles are drawn a batch at a time, see library-tile-window.ts.
+  const tiles = createLibraryTileWindow({
+    items: shown,
+    restart: () => [place(), search(), type(), view()],
+  });
   const typeCounts = createMemo(() => fileTypeCounts(searched()));
   const filtered = () => search().trim() !== "" || type() !== "all";
   const emptyHere = () => folderMode() && !filtered() && scope().length === 0;
@@ -1066,6 +1077,7 @@ export function LibraryPage(props: LibraryPageProps) {
         ref={(element) => {
           marquee.attach(element);
           pictures.attach(element);
+          tiles.attach(element);
         }}
       >
         <Show when={!folderMode()}>
@@ -1154,9 +1166,12 @@ export function LibraryPage(props: LibraryPageProps) {
               }
             >
               <ul ref={mosaic.attach} class="library-grid" data-layout={view()}>
-                <For each={shown()} keyed={(file) => file.id}>
+                <For each={tiles.visible()} keyed={(file) => file.id}>
                   {(file) => {
                     const id = untrack(() => file().id);
+                    // Fork (perf-pages): a picture whose size is known keeps its box from the first frame, so the
+                    // mosaic does not move the tiles when it loads.
+                    const pictureSize = rememberedMediaSize(id);
                     onCleanup(() => thumbnails.delete(id));
                     return (
                       <li
@@ -1211,7 +1226,15 @@ export function LibraryPage(props: LibraryPageProps) {
                                 ref={(element) => thumbnails.set(id, element)}
                                 onClick={(event) => activate(file(), event)}
                               >
-                                <img src={pictureUrl(file()) ?? ""} alt="" loading="lazy" draggable="false" />
+                                <img
+                                  src={pictureUrl(file()) ?? ""}
+                                  alt=""
+                                  loading="lazy"
+                                  draggable="false"
+                                  width={pictureSize?.width}
+                                  height={pictureSize?.height}
+                                  onLoad={(event) => keepPictureSize(id, event.currentTarget)}
+                                />
                               </Button>
                             </Show>
                           }
