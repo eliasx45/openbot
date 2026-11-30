@@ -3,6 +3,7 @@ import { attachmentReferenceAt } from "./attachment-references";
 import { blockChatMath, chatMathBlockStart, chatMathStart, inlineChatMath } from "./chat-math";
 import { tokenizeTableWithMath } from "./chat-table-math";
 import { chatTagReferences, expandChatTagReferences } from "./chat-tag-references";
+import { chatTermFenceId } from "./chat-terms";
 import { texPreviewText } from "./tex-preview-text";
 
 const markdown = new Marked({
@@ -65,6 +66,9 @@ function plainText(token: Token, lineBreak = " ", math: MathText = texSource): s
       return "";
     case "br":
       return lineBreak;
+    case "code":
+      // Fork #166: a term chip's definition block is no reading text; the chip's label is.
+      return chatTermFenceId(token.lang) === null ? token.text : "";
     case "html":
       return token.raw.replace(/<[^>]*>/gu, " ");
     case "inlineMath":

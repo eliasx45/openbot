@@ -9,6 +9,7 @@ import {
   limitedQuoteText,
   serializeChatTagReference,
 } from "@openbot/contracts/chat-tag-references";
+import { withoutChatTermMarkup } from "@openbot/contracts/chat-terms";
 import type { ConversationReaction, InstalledSkill, MessageReaction } from "@openbot/contracts/ipc";
 import type { AgentMessage } from "@openbot/ui/data";
 import { currentText } from "@openbot/ui/text";
@@ -182,7 +183,7 @@ export function createMessageActions(deps: MessageActionsDeps) {
         .map((skill) => [skill.skillId, skill.name]),
     );
     return expandAttachmentReferences(
-      expandChatTagReferences(message.body, (reference) =>
+      expandChatTagReferences(withoutChatTermMarkup(message.body), (reference) =>
         reference.kind === "agent" ? agentNames.get(reference.id) : skillNames.get(reference.id),
       ),
       (reference) => attachmentNames.get(reference.attachmentId),

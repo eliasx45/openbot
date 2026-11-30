@@ -1542,6 +1542,121 @@
   }
 }
 
+/* Fork (docs/fork/FEATURES.md, "Term chips"): a term with a definition is a quiet inline chip; its definition opens in a popover
+ * above the chat. The chip's padding is given back by a negative margin, so a term that turns into a chip when
+ * its definition streams in keeps its place in the line. */
+.message-term:not([data-term-state="pending"]) {
+  margin-inline: -0.15em;
+  border-radius: var(--openbot-radius-xs);
+  outline: 0;
+  background: color-mix(in srgb, var(--openbot-accent) 9%, transparent);
+  padding-inline: 0.15em;
+  text-decoration: underline dotted color-mix(in srgb, var(--openbot-accent) 60%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color var(--motion-in-fast) var(--motion-ease-enter);
+}
+
+.message-term:is([data-term-state="open"], [data-term-state="pinned"]),
+.message-term:not([data-term-state="pending"]):hover {
+  background: color-mix(in srgb, var(--openbot-accent) 18%, transparent);
+}
+
+.message-term:not([data-term-state="pending"]):focus-visible {
+  outline: 2px solid var(--openbot-border-focus);
+  outline-offset: 0;
+}
+
+[data-slot="bubble"][data-author="user"] .message-term:not([data-term-state="pending"]) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  text-decoration-color: color-mix(in srgb, currentColor 60%, transparent);
+}
+
+.message-term-popover {
+  --message-term-shift: calc(var(--motion-shift-sm) * -1);
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--openbot-layer-tooltip);
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  width: max-content;
+  max-width: min(420px, calc(100vw - var(--openbot-space-4)));
+  border-radius: var(--openbot-radius-card);
+  /* Opaque: a definition is text over text. */
+  background: var(--openbot-bg-sheet);
+  box-shadow: var(--ui-menu-panel-shadow);
+  color: var(--openbot-text-primary);
+  transform-origin: top left;
+  animation: message-term-in var(--motion-in-fast) var(--motion-ease-enter) both;
+}
+
+.message-term-popover[data-placement="top"] {
+  --message-term-shift: var(--motion-shift-sm);
+  transform-origin: bottom left;
+}
+
+.message-term-popover:not([data-ready]) {
+  visibility: hidden;
+}
+
+/* The hover bridge: the gap between the chip and the popover still counts as the popover. */
+.message-term-popover::before {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: var(--openbot-space-2);
+  content: "";
+}
+
+.message-term-popover[data-placement="top"]::before {
+  top: 100%;
+  bottom: auto;
+}
+
+.message-term-popover[data-presence="closed"] {
+  pointer-events: none;
+  animation: message-term-out var(--motion-out-fast) var(--motion-ease-exit) both;
+}
+
+.message-term-definition.message-copy {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--openbot-space-3) var(--openbot-space-3);
+  font-size: var(--openbot-text-md);
+  line-height: var(--openbot-leading-md);
+}
+
+@keyframes message-term-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--message-term-shift)) scale(var(--motion-scale-from));
+  }
+}
+
+@keyframes message-term-out {
+  to {
+    opacity: 0;
+    transform: scale(var(--motion-scale-from));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-term:not([data-term-state="pending"]) {
+    transition: none;
+  }
+
+  .message-term-popover,
+  .message-term-popover[data-presence="closed"] {
+    animation: none;
+  }
+}
+
 :is(
   .message-file-reference,
   .composer-file-reference,

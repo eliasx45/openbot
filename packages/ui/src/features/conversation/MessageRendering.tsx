@@ -3,6 +3,7 @@ import { attachmentMimeTypeForName, playableMediaKind } from "@openbot/contracts
 import { removeAttachmentReferences } from "@openbot/contracts/attachment-references";
 import { chatPreviewKind } from "@openbot/contracts/chat-preview";
 import { fileQuoteId } from "@openbot/contracts/chat-tag-references";
+import { chatTermFenceId, chatTermFencePrefix } from "@openbot/contracts/chat-terms";
 import type { AttachmentSummary, InstalledSkill, MessageReaction } from "@openbot/contracts/ipc";
 import { canPreviewAttachment, MESSAGE_REACTIONS, MORE_MESSAGE_REACTIONS } from "@openbot/contracts/ipc";
 import { markdownImageName } from "@openbot/contracts/markdown-preview-text";
@@ -83,6 +84,7 @@ import {
   sameStreamingTailOffsets,
   streamingTrailReach,
 } from "./streamingReveal";
+import { createChatTerms } from "./TermChip";
 import { VideoGeneration } from "./VideoGeneration";
 
 const CONTENT_BLOCK_CACHE_LIMIT = 16;
@@ -352,6 +354,14 @@ function textBlockTailOffsets(body: string, blocks: readonly MessageContentBlock
 const comparisonTableContent = (block: MessageContentBlock) => (block.type === "comparison-table" ? block : undefined);
 const dataTableContent = (block: MessageContentBlock) => (block.type === "table" ? block : undefined);
 const codeContent = (block: MessageContentBlock) => (block.type === "code" ? block : undefined);
+/**
+ * Fork #166: a ```term block is a chip's definition and never shows; while the reply streams, neither does the
+ * opening of a fence that may still become one.
+ */
+const hiddenTermBlock = (block: MessageContentBlock, streaming: boolean) =>
+  block.type === "code" &&
+  (chatTermFenceId(block.language) !== null ||
+    (streaming && block.code === "" && !block.filename && chatTermFencePrefix(block.language)));
 const textContent = (block: MessageContentBlock) => (block.type === "text" ? block : undefined);
 const imageFileKeys = (files: readonly MessageImageFile[]) =>
   files.map((file) => `${file.kind}:${file.path}`).join("\n");
@@ -641,6 +651,8 @@ export function MessageBody(props: {
         : [],
     { equals: sameStreamingTailOffsets },
   );
+  // Fork #166: term chips in any block of the reply find their definitions anywhere in it.
+  const chatTerms = createChatTerms(fullText, () => !streamingBody.revealing());
   const lastTextBlockIndex = createMemo(() => {
     const blocks = contentBlocks();
     for (let index = blocks.length - 1; index >= 0; index -= 1) {
@@ -731,6 +743,7 @@ export function MessageBody(props: {
       checkFileChip={fileChipCheck()}
       previewFileChip={props.previewFileChip}
       remoteContent={props.remoteContent}
+      terms={chatTerms}
     />
   );
 
@@ -864,6 +877,7 @@ export function MessageBody(props: {
                   return (
                     <MessageBlockBoundary raw={contentBlockRaw(block())}>
                       <Switch>
+                        <Match when={hiddenTermBlock(block(), blockStreaming())}>{null}</Match>
                         <Match when={comparisonTableContent(block())}>
                           {(table) => (
                             // Fork: the id lets the selection actions open for text selected in the cells.
@@ -945,6 +959,7 @@ export function MessageBody(props: {
                                 streaming={blockStreaming()}
                                 streamingTailAfter={textTailAfter()[index]}
                                 remoteContent={props.remoteContent}
+                                terms={chatTerms}
                               />
                             </div>
                           )}

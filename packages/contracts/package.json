@@ -56,6 +56,7 @@
     "./promotion-code": "./src/promotion-code.ts",
     "./referral": "./src/referral.ts",
     "./chat-math": "./src/chat-math.ts",
+    "./chat-terms": "./src/chat-terms.ts",
     "./chat-table-math": "./src/chat-table-math.ts",
     "./tex-preview-text": "./src/tex-preview-text.ts",
     "./chat-preview": "./src/chat-preview.ts",

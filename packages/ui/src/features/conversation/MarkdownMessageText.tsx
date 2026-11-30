@@ -9,6 +9,7 @@ import {
 } from "@openbot/contracts/chat-math";
 import { chatPreviewKind } from "@openbot/contracts/chat-preview";
 import { tokenizeTableWithMath } from "@openbot/contracts/chat-table-math";
+import { chatTermFenceId, chatTermFencePrefix, chatTermId } from "@openbot/contracts/chat-terms";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { markdownImageName } from "@openbot/contracts/markdown-preview-text";
 import { Button, Checkbox, Image as ImageIcon } from "@openbot/ui";
@@ -36,6 +37,7 @@ import {
   streamingTrailReach,
   useStreamingReveal,
 } from "./streamingReveal";
+import { type ChatTerms, ChatTermsContext, createChatTerms, TermChip, useChatTerms } from "./TermChip";
 
 type MarkdownMessageTextProps = Omit<RichMessageTextProps, "showCitationFooter"> & {
   showCitationFooter?: boolean;
@@ -48,11 +50,13 @@ type MarkdownMessageTextProps = Omit<RichMessageTextProps, "showCitationFooter">
     | ((file: MessageImageFile, page: number, signal: AbortSignal) => Promise<FileChipPeek | null>)
     | undefined;
   document?: boolean | undefined;
+  /** Fork #166: the definitions of the whole reply, when this text is one block of it. */
+  terms?: ChatTerms | undefined;
 };
 
 type MarkdownContentProps = Omit<
   MarkdownMessageTextProps,
-  "body" | "showCitationFooter" | "streaming" | "streamingTailAfter" | "document"
+  "body" | "showCitationFooter" | "streaming" | "streamingTailAfter" | "document" | "terms"
 > & {
   fileDirectory: FileDirectoryContext | null;
 };
@@ -297,6 +301,14 @@ function lexInlineTokens(body: string): Token[] {
 }
 
 export function MarkdownMessageText(props: MarkdownMessageTextProps) {
+  // Fork #166: a reply passes the definitions of all its blocks; a lone Markdown text reads its own.
+  const terms =
+    untrack(() => props.terms) ??
+    useChatTerms() ??
+    createChatTerms(
+      () => props.body,
+      () => props.streaming !== true,
+    );
   let streamed: StreamedTokens | undefined;
   const tokens = createMemo(() => {
     const body = props.body;
@@ -342,7 +354,7 @@ export function MarkdownMessageText(props: MarkdownMessageTextProps) {
   );
 
   return (
-    <>
+    <ChatTermsContext value={terms}>
       <MarkdownBlocks
         tokens={shownTokens()}
         linkDefinitions={JSON.stringify(shownTokens().links)}
@@ -353,7 +365,7 @@ export function MarkdownMessageText(props: MarkdownMessageTextProps) {
       <Show when={props.showCitationFooter !== false && (props.citations?.length ?? 0) > 0}>
         <RichMessageText {...contentProps()} body="" />
       </Show>
-    </>
+    </ChatTermsContext>
   );
 }
 
@@ -381,7 +393,18 @@ export function MarkdownInlineText(
     remoteContent: props.remoteContent,
     fileDirectory: messageFileDirectory(props.body),
   });
-  return <MarkdownInline tokens={tokens()} content={contentProps()} />;
+  const terms =
+    untrack(() => props.terms) ??
+    useChatTerms() ??
+    createChatTerms(
+      () => props.body,
+      () => true,
+    );
+  return (
+    <ChatTermsContext value={terms}>
+      <MarkdownInline tokens={tokens()} content={contentProps()} />
+    </ChatTermsContext>
+  );
 }
 
 interface RenderedToken {
@@ -462,6 +485,7 @@ function MarkdownBlocks(props: {
 }
 
 export function markdownBlockShape(token: Token, excerpt: boolean | undefined, streaming: boolean): string {
+  if (hiddenTermMarkup(token, streaming)) return "";
   switch (token.type) {
     case "space":
     case "def":
@@ -489,6 +513,18 @@ export function markdownBlockShape(token: Token, excerpt: boolean | undefined, s
     default:
       return `raw:${token.type}`;
   }
+}
+
+/**
+ * Fork #166: a ```term block is the definition of a chip, so it never shows. While a reply streams, the start of
+ * a fence that may still become one (``, ```, ```ter) shows nothing either, so no raw markup flashes.
+ */
+function hiddenTermMarkup(token: Token, streaming: boolean): boolean {
+  if (tokenIs(token, "code")) {
+    if (chatTermFenceId(token.lang) !== null) return true;
+    return streaming && token.text === "" && chatTermFencePrefix(token.lang) && !isClosedFencedCode(token.raw);
+  }
+  return streaming && tokenIs(token, "paragraph") && /^ {0,3}`{1,2}\s*$/u.test(token.raw);
 }
 
 function MarkdownBlock(props: {
@@ -792,7 +828,10 @@ function MarkdownInline(props: {
   streaming?: boolean | undefined;
   streamingTailAfter?: number | undefined;
 }) {
-  const tokens = createMemo(() => repairEscapedLocalFileLinkTokens(props.tokens));
+  const tokens = createMemo(() => {
+    const repaired = repairEscapedLocalFileLinkTokens(props.tokens);
+    return props.streaming === true ? withoutPartialLinkTail(repaired) : repaired;
+  });
   const tailAfter = createTailOffsets(tokens, () => props.streamingTailAfter);
   const renderedTokens = createMemo<RenderedInlineToken[]>((previous = []) => {
     const values = tokens();
@@ -931,6 +970,28 @@ function MarkdownInlineToken(props: {
       return <MathFormula tex={token.text} raw={token.raw} display={token.display} />;
     case "link": {
       if (!tokenIs(token, "link")) return token.raw;
+      const termId = chatTermId(token.href);
+      if (termId !== null)
+        return (
+          <TermChip
+            id={termId}
+            renderDefinition={(markdown) => (
+              <MarkdownMessageText
+                {...props.content}
+                body={markdown}
+                citations={undefined}
+                showCitationFooter={false}
+                excerpt={false}
+              />
+            )}
+          >
+            <MarkdownInline
+              tokens={token.tokens}
+              content={{ ...props.content, onOpenImage: undefined }}
+              streamingTailAfter={tailInside(token, token.tokens, after())}
+            />
+          </TermChip>
+        );
       if (item.semanticTag) {
         return <RichText body={item.semanticTag} content={props.content} streamingTailAfter={after()} />;
       }
@@ -1054,6 +1115,29 @@ function MarkdownInlineToken(props: {
     default:
       return <RichText body={token.raw} content={props.content} streamingTailAfter={after()} />;
   }
+}
+
+/**
+ * Fork #166: the end of a streaming paragraph that is still a link being written, `[label`, `[label]` or
+ * `[label](target`, shows as its label, so `[`, `](` and the target never flash before the link (or term chip)
+ * closes. A `[` right after a letter or digit, as in `a[0`, and a lone backtick line (a fence on its way) are left
+ * to the rules above.
+ */
+const PARTIAL_LINK_TAIL = /(?<![\p{L}\p{N}\\!\]])\[([^[\]\n]*)(?:\](?:\([^()\n]*)?)?$/u;
+const PARTIAL_FENCE_LINE = /(?:^|\n) {0,3}`{1,2}$/u;
+
+function withoutPartialLinkTail(tokens: Token[]): Token[] {
+  const last = tokens.at(-1);
+  if (!last || (!last.raw.includes("[") && !last.raw.includes("]") && !last.raw.endsWith("`"))) return tokens;
+  const raw = tokens.map((token) => token.raw).join("");
+  const masked = tokens.map(maskProtectedMarkdownToken).join("");
+  const fence = PARTIAL_FENCE_LINE.exec(masked);
+  if (fence) return lexInlineTokens(raw.slice(0, fence.index));
+  const link = PARTIAL_LINK_TAIL.exec(masked);
+  if (!link) return tokens;
+  const labelStart = link.index + 1;
+  const label = raw.slice(labelStart, labelStart + (link[1]?.length ?? 0));
+  return lexInlineTokens(`${raw.slice(0, link.index)}${label}`);
 }
 
 function tokensDirection(tokens: readonly Token[]): "ltr" | "rtl" | undefined {
