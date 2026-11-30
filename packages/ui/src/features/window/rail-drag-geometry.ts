@@ -57,7 +57,7 @@ function center(slot: RailSlot | undefined): number {
   return slot ? (slot.top + slot.bottom) / 2 : Number.POSITIVE_INFINITY;
 }
 
-export function railPlaceOfId(resolved: ResolvedRail, id: string): { place: RailPlace; index: number } | null {
+function railPlaceOfId(resolved: ResolvedRail, id: string): { place: RailPlace; index: number } | null {
   for (const place of ["top", "bottom", "server"] as const) {
     const index = resolved[place].indexOf(id);
     if (index >= 0) return { place, index };

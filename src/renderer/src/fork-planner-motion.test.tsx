@@ -146,7 +146,13 @@ describe("AnchoredPopover", () => {
         <button ref={setAnchor} type="button" onClick={() => setOpen((value) => !value)}>
           Billing
         </button>
-        <AnchoredPopover open={open()} onOpenChange={setOpen} anchor={anchor()} label="Billing" size={props.size}>
+        <AnchoredPopover
+          open={open()}
+          onOpenChange={setOpen}
+          anchor={anchor()}
+          label="Billing"
+          {...(props.size ? { size: props.size } : {})}
+        >
           <button type="button" onClick={() => setOpen(false)}>
             Monthly
           </button>
