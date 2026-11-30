@@ -127,8 +127,16 @@ export function useMotionHolds(): Record<MotionHold, Accessor<boolean>> {
 
 /** A looping animation this close to the window's edge keeps running, so it is moving when it shows. */
 const OFFSCREEN_MARGIN = "96px";
-/** Above this many watched elements, the ones that left the document are dropped. */
+/** Past this many kinds, the "loops forever?" answers are cleared. */
 const SWEEP_AT = 400;
+/**
+ * Fork (perf-idle): every this many newly watched elements, and once no new loop started for a while,
+ * the watched elements that left the document are dropped. A removed element that was out of view gets
+ * no IntersectionObserver entry, so before, up to 400 removed elements (each holding its whole removed
+ * row or working tray, avatars included) stayed in memory for the rest of the session.
+ */
+export const OFFSCREEN_SWEEP_EVERY = 16;
+export const OFFSCREEN_SWEEP_IDLE_MS = 4_000;
 
 type Styled = Element & ElementCSSInlineStyle;
 
@@ -221,15 +229,24 @@ export function pauseOffscreenLoops(root: Document = document): () => void {
     loopsByKind.set(kind, loops);
     if (loops) watch(element);
   };
+  let watchedSinceSweep = 0;
+  let idleSweep: ReturnType<typeof setTimeout> | undefined;
+  const sweep = () => {
+    watchedSinceSweep = 0;
+    if (idleSweep !== undefined) clearTimeout(idleSweep);
+    idleSweep = undefined;
+    for (const old of watched) if (!old.isConnected) forget(old);
+  };
   const watch = (element: Element) => {
-    if (watched.size >= SWEEP_AT) {
-      for (const old of watched) if (!old.isConnected) forget(old);
-    }
     watched.add(element);
     observer.observe(element);
+    watchedSinceSweep += 1;
+    if (watchedSinceSweep >= OFFSCREEN_SWEEP_EVERY) sweep();
+    else idleSweep ??= setTimeout(sweep, OFFSCREEN_SWEEP_IDLE_MS);
   };
   root.addEventListener("animationstart", started, { capture: true, passive: true });
   return () => {
+    if (idleSweep !== undefined) clearTimeout(idleSweep);
     root.removeEventListener("animationstart", started, { capture: true });
     for (const element of watched) show(element);
     observer.disconnect();

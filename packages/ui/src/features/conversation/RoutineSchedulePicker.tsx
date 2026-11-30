@@ -91,12 +91,15 @@ function queueFit(picker: HTMLElement) {
 
 let fitObserver: ResizeObserver | undefined;
 
+// Module-level, so the shared observer's callback does not keep the first picker's scope alive.
+function noteFitResizes(entries: ResizeObserverEntry[]): void {
+  for (const { target } of entries) {
+    if (target instanceof HTMLElement && target.clientWidth !== fitWidths.get(target)) queueFit(target);
+  }
+}
+
 function observeFit(picker: HTMLElement) {
-  fitObserver ??= new ResizeObserver((entries) => {
-    for (const { target } of entries) {
-      if (target instanceof HTMLElement && target.clientWidth !== fitWidths.get(target)) queueFit(target);
-    }
-  });
+  fitObserver ??= new ResizeObserver(noteFitResizes);
   fitObserver.observe(picker);
   return () => fitObserver?.unobserve(picker);
 }

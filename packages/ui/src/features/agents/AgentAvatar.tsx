@@ -50,6 +50,12 @@ const HOVER_FACES: readonly HoverFace[] = [
   { state: "idle", expression: "curieux" },
 ];
 
+/**
+ * Fork (perf-idle): a hovered face plays its hover look this long, then rests on it (paused, settled).
+ * A pointer left resting on a sidebar row kept the face moving at 80 fps for as long as it stayed there.
+ */
+export const HOVER_PLAY_MS = 2_400;
+
 const WORKING_FACE_MIN_MS = 700;
 const WORKING_FACE_MAX_MS = 3200;
 
@@ -183,6 +189,8 @@ function GeneratedAvatar(props: {
 }) {
   let element: HTMLSpanElement | undefined;
   const [interacting, setInteracting] = createSignal(false);
+  // True for HOVER_PLAY_MS after the pointer (or keyboard focus) arrives: only then does a hover animate.
+  const [hoverPlaying, setHoverPlaying] = createSignal(false);
   const [prefersReduced, setPrefersReduced] = createSignal(prefersReducedMotion());
   const [onScreen, setOnScreen] = createSignal(true);
   const reducedMotion = () => prefersReduced() || documentStillFaces();
@@ -251,11 +259,12 @@ function GeneratedAvatar(props: {
     (props.followPointer && documentFocused() && onScreen()) ||
     (plushMood().busy && ambientMotion()) ||
     (!STATIC_MOTIONS.has(props.motion) && documentFocused()) ||
-    interacting();
+    hoverPlaying();
   const frameRate = () =>
     interacting() || props.followPointer || !STATIC_MOTIONS.has(props.motion) ? AVATAR_FPS : BACKGROUND_AVATAR_FPS;
   // Fork: cut-transition avatars stay frozen whenever idle so chat switches and sidebar hovers skip PlushBot's 450ms hold loop.
-  const frozen = () => reducedMotion() || (props.transition === "cut" && !animated());
+  // A hovered one stays live (paused once its hover played) so it settles on the hover face instead of cutting to it.
+  const frozen = () => reducedMotion() || (props.transition === "cut" && !animated() && !interacting());
 
   createEffect(
     () => cyclesFaces() && !reducedMotion() && ambientMotion() && onScreen(),
@@ -285,15 +294,29 @@ function GeneratedAvatar(props: {
 
     const group = element?.closest<HTMLElement>(`${HOVER_GROUP}, [tabindex]`);
     const interactionTarget = group?.matches(HOVER_GROUP) ? group : element;
+    let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+    const endHoverPlay = () => {
+      if (hoverTimer !== undefined) clearTimeout(hoverTimer);
+      hoverTimer = undefined;
+      setHoverPlaying(false);
+    };
     const startInteraction = () => {
       // Fork (docs/fork/FEATURES.md, "Sidebar updates cost near zero while bots stream"): rows that pass
       // under a still pointer while their list scrolls show no hover face; each one swapped its frozen
       // face for a live one and back, two avatar mounts per row per scroll frame.
       if (interactionTarget?.closest(SCROLLING_LIST)) return;
-      if (!interacting()) setHoverFace((previous) => randomHoverFace(previous, restingExpression()));
+      if (!interacting()) {
+        setHoverFace((previous) => randomHoverFace(previous, restingExpression()));
+        if (hoverTimer !== undefined) clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(endHoverPlay, HOVER_PLAY_MS);
+        setHoverPlaying(true);
+      }
       setInteracting(true);
     };
-    const stopInteraction = () => setInteracting(false);
+    const stopInteraction = () => {
+      endHoverPlay();
+      setInteracting(false);
+    };
     const startFocusInteraction = (event: FocusEvent) => {
       if (event.target instanceof Element && event.target.matches(":focus-visible")) startInteraction();
     };
@@ -309,6 +332,7 @@ function GeneratedAvatar(props: {
     interactionTarget?.addEventListener("focusout", stopFocusInteraction);
 
     return () => {
+      if (hoverTimer !== undefined) clearTimeout(hoverTimer);
       stopObservingVisibility?.();
       media?.removeEventListener?.("change", syncReducedMotion);
       interactionTarget?.removeEventListener("pointerenter", startInteraction);
@@ -390,6 +414,8 @@ function GeneratedAvatar(props: {
       data-avatar="generated"
       data-mood={props.mood}
       data-breathe={flatBreathe()}
+      data-animated={animated() ? "" : undefined}
+      data-frozen={frozen() ? "" : undefined}
       aria-hidden="true"
     >
       <Show when={flat()} fallback={plushAvatar()}>

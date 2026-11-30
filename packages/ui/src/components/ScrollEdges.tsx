@@ -274,21 +274,27 @@ const NEAR_MARGIN = "400px";
 let nearObserver: IntersectionObserver | undefined;
 const watched = new WeakMap<Element, EdgesJob>();
 
+// Fork (perf-idle): module-level, so the shared observer's callback does not hold the scope of the first
+// block ever watched (a closure made inside `watchVisibility` kept that block, and the chat row around it,
+// in memory for the whole session).
+function noteNear(entries: IntersectionObserverEntry[]): void {
+  for (const entry of entries) {
+    const watchedJob = watched.get(entry.target);
+    if (!watchedJob) continue;
+    watchedJob.visible = entry.isIntersecting;
+    if (watchedJob.visible && watchedJob.dirty) queueEdges(watchedJob);
+  }
+}
+
+// `scrollMargin` also widens the chat scroller's clip, so a block comes "near" before it scrolls into view.
+const NEAR_INIT: IntersectionObserverInit & { scrollMargin?: string } = {
+  rootMargin: NEAR_MARGIN,
+  scrollMargin: NEAR_MARGIN,
+};
+
 function watchVisibility(element: HTMLElement, job: EdgesJob): () => void {
   if (typeof IntersectionObserver === "undefined") return () => undefined;
-  // `scrollMargin` also widens the chat scroller's clip, so a block comes "near" before it scrolls into view.
-  const init: IntersectionObserverInit & { scrollMargin?: string } = {
-    rootMargin: NEAR_MARGIN,
-    scrollMargin: NEAR_MARGIN,
-  };
-  nearObserver ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      const watchedJob = watched.get(entry.target);
-      if (!watchedJob) continue;
-      watchedJob.visible = entry.isIntersecting;
-      if (watchedJob.visible && watchedJob.dirty) queueEdges(watchedJob);
-    }
-  }, init);
+  nearObserver ??= new IntersectionObserver(noteNear, NEAR_INIT);
   watched.set(element, job);
   nearObserver.observe(element);
   return () => {
