@@ -25,6 +25,11 @@ interface ChatVirtualizerOptions<TScrollElement extends Element, TItemElement ex
   keptIndexes?: () => readonly number[];
   stickToLatest?: () => boolean;
   followLatest?: (element: TScrollElement) => void;
+  /**
+   * Fork (hyper-smooth): the chat placed the view itself in this frame (a new reply at its start). It
+   * places it again with the final layout instead of a kept-view restore; true when it did.
+   */
+  placesView?: (element: TScrollElement) => boolean;
   onChange?: (virtualizer: Virtualizer<TScrollElement, TItemElement>) => void;
   drawsAllRows?: () => boolean;
   drawsRowsInViewGradually?: () => boolean;
@@ -47,6 +52,12 @@ export interface ChatVirtualizer<TItemElement extends Element> {
   hasWaitingRowsInView: () => boolean;
   scrollToIndex: (index: number, options?: { smooth?: boolean }) => void;
   scrollToOffset: (offset: number) => void;
+  /**
+   * Fork (hyper-smooth): the chat moved `scrollTop` itself in this layout (a new reply placed at its
+   * start). The virtualizer takes that offset as its own, so a kept-view restore in the same frame does
+   * not move the chat back before the scroll event arrives.
+   */
+  noteScrolledTo: (offset: number) => void;
 }
 
 const INITIAL_VIEW_HEIGHT = 600;
@@ -222,6 +233,10 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     viewKeptSinceRefresh = false;
     const target = virtualizer.scrollOffset;
     if (!element || target === null || options.stickToLatest?.()) return;
+    if (options.placesView?.(element)) {
+      virtualizer.scrollOffset = element.scrollTop;
+      return;
+    }
     if (Math.abs(element.scrollTop - target) > 1) element.scrollTop = target;
   };
   let refreshQueued = false;
@@ -539,6 +554,11 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       pendingFollowLatest = false;
       pendingOpenScroll = undefined;
       virtualizer.scrollToOffset(offset, { align: "start", behavior: "auto" });
+    },
+    noteScrolledTo: (offset) => {
+      pendingFollowLatest = false;
+      viewKeptSinceRefresh = false;
+      virtualizer.scrollOffset = offset;
     },
   };
 }

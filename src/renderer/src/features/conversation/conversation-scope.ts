@@ -49,8 +49,10 @@ import { serverSupportsCapability } from "../servers/server-capabilities";
 import { codexLiveAccess } from "../speech/codex-live-access";
 import { followDictatedChannelReply } from "../speech/speech-replies";
 import { insideOverlay } from "../window/workspace-shortcuts";
+import { createAnswerStartPlacement } from "./answer-start-placement";
 import { createAttachmentImportSounds } from "./attachment-import-sounds";
 import { createChangeMarkerActions } from "./change-marker-actions";
+import { createBottomDropTracker, createBottomSlide } from "./chat-bottom-slide";
 import { onlyLastMessageChanged } from "./chat-follow-inputs";
 import { chatOpeningLook } from "./chat-opening-look";
 import { captureScrollAnchor, followAnchorScroll, type ScrollAnchor, scrollAnchorShift } from "./chat-scroll-anchor";
@@ -136,11 +138,12 @@ function newAnswerAtEnd(
   return undefined;
 }
 
-function answerStartOffset(element: HTMLDivElement, messageId: string): number | undefined {
+function answerStartOffset(element: HTMLDivElement, messageId: string, slideOffset = 0): number | undefined {
   const marker = element.querySelector<HTMLElement>(`[data-chat-search-message="${CSS.escape(messageId)}"]`);
   const row = marker?.closest<HTMLElement>(".virtual-chat-row") ?? marker;
   if (!row) return undefined;
-  const top = row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+  // A bottom slide draws the rows shifted (chat-bottom-slide.ts); the layout place is without it.
+  const top = row.getBoundingClientRect().top - slideOffset - element.getBoundingClientRect().top + element.scrollTop;
   return Math.max(0, top - ANSWER_START_GAP_PX);
 }
 
@@ -919,6 +922,7 @@ export function createConversationViewScope(props: ConversationProps) {
       followLatest: (element) => pinConversationBottom(element),
       openAt: () => readingOpenAt(),
       openedAt: () => noteReadingOpenedAt(),
+      placesView: (element) => answerStart.place(element),
     },
   });
   const {
@@ -1706,7 +1710,31 @@ export function createConversationViewScope(props: ConversationProps) {
   let openingFrame: number | undefined;
   let lastConversationIdentity: string | undefined;
   let sentMessagePinUntil = 0;
-  let answerStartFrame: number | undefined;
+  const bottomSlide = createBottomSlide(() => [
+    virtualRoot,
+    scrollElement?.querySelector<HTMLElement>(":scope > .conversation-live") ?? undefined,
+  ]);
+  const bottomDrop = createBottomDropTracker(bottomSlide);
+  const answerStart = createAnswerStartPlacement<HTMLDivElement>({
+    scrollElement: () => scrollElement,
+    offset: (element, messageId) => answerStartOffset(element, messageId, bottomSlide.offset()),
+    readerMoved: (since) => readerDragging || sentMessagePinUntil > since || (readerIntent.at() ?? 0) >= since,
+    cardWaits: (element) => requiredInteractionScrollTop(element) !== undefined,
+    readerLeftLatest: () => readerLeftLatest,
+    stickToLatest: () => stickToLatest,
+    canFollow: () => !unreadOpening.holding && !readerDragging,
+    leaveLatest: () => leaveLatest(),
+    returnToLatest: () => setStickToLatest(true),
+    follow: (element) => followConversationBottom(element),
+    placed: (element) => {
+      if (element !== scrollElement) return;
+      if (!stickToLatest) messageVirtualizer.noteScrolledTo(element.scrollTop);
+      lastScrollTop = element.scrollTop;
+      lastMaxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+      updateScrollFade(element);
+      updateUnreadDividerVisibility();
+    },
+  });
   function followSentMessage(): void {
     setStickToLatest(true);
     sentMessagePinUntil = performance.now() + SENT_MESSAGE_PIN_MS;
@@ -1728,6 +1756,8 @@ export function createConversationViewScope(props: ConversationProps) {
   function followConversationBottom(element: HTMLDivElement, target = latestScrollTop(element)): void {
     if (Math.abs(element.scrollTop - target) >= 0.5) element.scrollTop = target;
     if (element === scrollElement) {
+      // The rows moved down with the pin (content at the bottom got shorter): slide, don't jump.
+      if (stickToLatest && !isChatOpening) bottomDrop.moved(lastScrollTop, element.scrollTop, element.clientHeight);
       lastScrollTop = element.scrollTop;
       lastMaxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
       followAnchorScroll(scrollAnchor, element);
@@ -1738,7 +1768,13 @@ export function createConversationViewScope(props: ConversationProps) {
    * `virtualRoot` and `agentActivitySlot` stay locked together with zero lag, glide, or bounce.
    */
   function pinConversationBottom(element: HTMLDivElement): void {
-    if (answerStartFrame !== undefined || !stickToLatest || unreadOpening.holding || readerDragging) return;
+    // Fork (docs/fork/FEATURES.md, "Hyper-smooth chat updates"): a new reply waits to be placed. Place it
+    // here, in the same frame its row is laid out (this runs from the resize observer and the
+    // virtualizer), not one frame later: a frame with the reply drawn but not yet placed showed the
+    // reply and the status line pushed down, then a jump.
+    if (element === scrollElement) noteNewAnswerBeforePin();
+    if (answerStart.place(element)) return;
+    if (!stickToLatest || unreadOpening.holding || readerDragging) return;
     followConversationBottom(element);
   }
   let lastPanelAgentId: string | undefined;
@@ -2308,39 +2344,40 @@ export function createConversationViewScope(props: ConversationProps) {
       rows: timelineMessages(),
       drawn: timelineIndexById(),
     }),
-    ({ identity, loaded, live, rows, drawn }) => {
-      const before = drawnRows;
-      drawnRows = loaded ? { identity, live, drawn } : undefined;
-      if (before?.identity !== identity || !before.live || !live) return;
-      if (!stickToLatest || readerLeftLatest || unreadOpening.holding) return;
-      const answer = newAnswerAtEnd(rows, before.drawn, (row) => handedOverRowKeys().get(row.id) ?? row.id);
-      if (answer) showAnswerStart(answer.id);
-    },
+    ({ identity, loaded, live, rows, drawn }) => noteDrawnRows(identity, loaded, live, rows, drawn),
   );
+  function noteDrawnRows(
+    identity: string,
+    loaded: boolean,
+    live: boolean,
+    rows: readonly AgentMessage[],
+    drawn: ReadonlyMap<VirtualItem["key"], number>,
+  ): void {
+    const before = drawnRows;
+    if (before?.drawn === drawn && before.identity === identity && loaded) return;
+    drawnRows = loaded ? { identity, live, drawn } : undefined;
+    if (before?.identity !== identity || !before.live || !live) return;
+    if (!stickToLatest || readerLeftLatest || unreadOpening.holding) return;
+    const answer = newAnswerAtEnd(rows, before.drawn, (row) => untrack(handedOverRowKeys).get(row.id) ?? row.id);
+    if (answer) showAnswerStart(answer.id);
+  }
+  /**
+   * Fork (docs/fork/FEATURES.md, "Hyper-smooth chat updates"): the bottom pin runs in the layout that
+   * draws a new reply, which can come before the effect above sees the reply. Look for it here too, so
+   * the reply is placed in that same layout.
+   */
+  function noteNewAnswerBeforePin(): void {
+    if (!drawnRows) return;
+    noteDrawnRows(
+      `${props.server?.id ?? "local"}:${conversationOwnerId(props) ?? ""}`,
+      props.loaded,
+      !props.discontinuous,
+      untrack(timelineMessages),
+      untrack(timelineIndexById),
+    );
+  }
   function showAnswerStart(messageId: string): void {
-    const revealedAt = performance.now();
-    const readerMoved = () =>
-      readerDragging || sentMessagePinUntil > revealedAt || (readerIntent.at() ?? 0) >= revealedAt;
-    const place = (settle: boolean) => {
-      if (answerStartFrame !== undefined) cancelAnimationFrame(answerStartFrame);
-      answerStartFrame = requestAnimationFrame(() => {
-        answerStartFrame = undefined;
-        const element = scrollElement;
-        if (!element) return;
-        const cardWaits = requiredInteractionScrollTop(element) !== undefined;
-        const start = readerMoved() || cardWaits ? undefined : answerStartOffset(element, messageId);
-        if (settle) {
-          if (!stickToLatest && start !== undefined) element.scrollTop = start;
-        } else if (start !== undefined && !readerLeftLatest && start < element.scrollHeight - element.clientHeight) {
-          leaveLatest();
-          element.scrollTop = start;
-          place(true);
-        } else if (stickToLatest) pinConversationBottom(element);
-        updateScrollFade(element);
-        updateUnreadDividerVisibility();
-      });
-    };
-    place(false);
+    answerStart.show(messageId);
   }
   /**
    * Fork (docs/fork/FEATURES.md #144): a chat that opens stays hidden until the rows in view keep their
@@ -2402,6 +2439,7 @@ export function createConversationViewScope(props: ConversationProps) {
     setChatOpening(false);
     finishReadingPositionRestore();
     if (scrollElement) {
+      lastScrollTop = scrollElement.scrollTop;
       updateScrollFade(scrollElement);
       updateUnreadDividerVisibility();
     }
@@ -2411,7 +2449,8 @@ export function createConversationViewScope(props: ConversationProps) {
     settleStartup(); // Fork (docs/fork/FEATURES.md #164): the first chat is in; deferred start-up work may run.
   }
   onCleanup(() => {
-    if (answerStartFrame !== undefined) cancelAnimationFrame(answerStartFrame);
+    answerStart.dispose();
+    bottomSlide.finish();
     if (openingFrame !== undefined) cancelAnimationFrame(openingFrame);
   });
 
@@ -2861,6 +2900,7 @@ export function createConversationViewScope(props: ConversationProps) {
   }
   function stopFollowingLatest() {
     stickToLatest = false;
+    bottomSlide.finish();
     unreadOpening.holding = false;
     if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
     latestScrollFrame = undefined;
@@ -2916,6 +2956,7 @@ export function createConversationViewScope(props: ConversationProps) {
   };
   function noteReaderIntent(up: boolean) {
     readerIntent.note(up);
+    bottomSlide.finish();
   }
   function readerWheel(event: WheelEvent) {
     if (event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;

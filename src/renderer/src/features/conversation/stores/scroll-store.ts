@@ -67,6 +67,8 @@ interface ScrollStickyState {
   /** Fork (docs/fork/FEATURES.md #165): the row (and how far into it) a chat opens at when the reader left it higher up. */
   openAt?: () => { index: number; offset: number } | undefined;
   openedAt?: () => void;
+  /** Fork (hyper-smooth): re-places a new reply at its start instead of a kept-view restore. */
+  placesView?: (element: HTMLDivElement) => boolean;
 }
 
 export interface ScrollStoreDeps {
@@ -473,6 +475,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     followLatest: deps.sticky.followLatest,
     openAt: deps.sticky.openAt,
     openedAt: deps.sticky.openedAt,
+    ...(deps.sticky.placesView ? { placesView: deps.sticky.placesView } : {}),
     drawsAllRows: deps.drawsAllRows,
     drawsRowsInViewGradually: deps.drawsRowsInViewGradually,
     onChange: (instance) => {
