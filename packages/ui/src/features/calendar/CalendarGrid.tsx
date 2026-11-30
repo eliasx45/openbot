@@ -25,7 +25,7 @@ import {
 import { PageHeader, type PageHeaderFrame } from "@openbot/ui/features/window/PageHeader";
 import { SidePane } from "@openbot/ui/planner-motion/SidePane";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { useText } from "../../text";
 import { MenuMark } from "../sidebar/SidebarFilterMenu";
 import { CalendarDayPane } from "./CalendarDayPane";
@@ -93,6 +93,8 @@ export interface CalendarGridProps extends CalendarNavigation {
   state?: "ready" | "loading" | "error";
   errorText?: string;
   inbox?: readonly CalendarItem[] | undefined;
+  /** Fork (ux sweep): the Inbox's first read has not answered: no "Nothing in the Inbox" before the tasks. */
+  inboxLoading?: boolean | undefined;
   inboxTotal?: number;
   inboxOpen?: boolean;
   frame?: PageHeaderFrame | undefined;
@@ -207,6 +209,13 @@ export function CalendarGrid(props: CalendarGridProps) {
         ),
       ),
   );
+  // Fork (ux sweep): the grid stays hidden until its first read answers, so the empty week never shows a frame
+  // before the items and the all-day row never pushes the hours down. Later reloads (a week switch) keep it shown.
+  const [readyOnce, setReadyOnce] = createSignal(false);
+  const shownOnce = () => readyOnce() || props.state !== "loading";
+  createEffect(shownOnce, (shown) => {
+    if (shown) setReadyOnce(true);
+  });
   /** The side pane's content key: an item, a day, the Inbox, or nothing. */
   const paneKey = createMemo(() => props.pane ?? (props.inbox !== undefined && props.inboxOpen ? "inbox" : null));
   const paneItem = createMemo(() => {
@@ -889,7 +898,7 @@ export function CalendarGrid(props: CalendarGridProps) {
         </div>
 
         <div class="cal-body">
-          <div class="cal-main">
+          <div class="cal-main" data-first-load={shownOnce() ? undefined : ""}>
             <Show
               when={props.state !== "error"}
               fallback={
@@ -939,6 +948,7 @@ export function CalendarGrid(props: CalendarGridProps) {
                 <Match when={key === "inbox"}>
                   <CalendarInbox
                     items={props.inbox ?? []}
+                    loading={props.inboxLoading}
                     total={props.inboxTotal}
                     onCreate={props.onCreateInboxTask}
                   />

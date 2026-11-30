@@ -528,6 +528,11 @@
   padding: var(--openbot-space-2) var(--openbot-space-6) var(--openbot-space-8);
 }
 
+/* Fork (ux sweep): hidden until the first month answers, so empty tiles never jump down under the real ones. */
+.analytics-body[data-first-load] {
+  visibility: hidden;
+}
+
 .analytics-error {
   margin: 0;
   color: var(--openbot-danger-text);

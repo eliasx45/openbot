@@ -186,6 +186,8 @@ export function CalendarPage(props: { serverId: string }) {
   const [settings, setSettings] = createSignal<PlannerSettings | null>(null);
   const [inboxTasks, setInboxTasks] = createSignal<readonly PlannerTask[]>([]);
   const [inboxTotal, setInboxTotal] = createSignal(0);
+  // Fork (ux sweep): false until the Inbox's first read answers (or fails).
+  const [inboxRead, setInboxRead] = createSignal(false);
   const headerFrame = createPageHeaderFrame();
   // Fork (WP-UNDO): "Open" on an undo toast or History row shows the item's day.
   createEffect(
@@ -401,6 +403,7 @@ export function CalendarPage(props: { serverId: string }) {
     } catch {
       // The Inbox is a helper; the grid's own error covers a planner that is down.
     }
+    setInboxRead(true);
   }
 
   let statusAt = 0;
@@ -766,6 +769,7 @@ export function CalendarPage(props: { serverId: string }) {
         tags={tags()}
         state={phase()}
         inbox={inbox()}
+        inboxLoading={!inboxRead()}
         inboxTotal={Math.max(inboxTotal(), inboxTasks().length)}
         inboxOpen={inboxOpen()}
         frame={headerFrame()}

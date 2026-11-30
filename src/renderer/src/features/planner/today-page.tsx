@@ -119,6 +119,8 @@ export function TodayPage(props: { serverId: string }) {
   const [done, setDone] = createSignal<PlannerTask[]>([]);
   const [week, setWeek] = createSignal<PlannerWeek | null>(null);
   const [todayAgenda, setTodayAgenda] = createSignal<PlannerAgenda | null>(null);
+  // Fork (ux sweep): true until the first read answers (or fails), so the body never shows an empty day first.
+  const [firstRead, setFirstRead] = createSignal(true);
   const [day, setDay] = createSignal<PlannerDayHours>(DEFAULT_PLANNER_DAY);
   const [hidden, setHidden] = createSignal<Hidden>(readHidden());
   const [busy, setBusy] = createSignal(false);
@@ -163,8 +165,9 @@ export function TodayPage(props: { serverId: string }) {
         setDay(plannerDayHours(settings));
         setWaiting(ready.tasks);
         setDoneIds(new Set<string>());
+        setFirstRead(false);
       },
-      () => undefined,
+      () => setFirstRead(false),
     );
   };
   let reloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -478,6 +481,7 @@ export function TodayPage(props: { serverId: string }) {
         selected={selected()}
         strip={strip()}
         agenda={agenda()}
+        loading={firstRead()}
         done={done()}
         week={week()}
         summary={summary()}

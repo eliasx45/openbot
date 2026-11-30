@@ -87,6 +87,11 @@ export interface TodayPageProps {
   strip: readonly string[];
   /** The loaded day; it may lag `selected` for the length of one read. */
   agenda: PlannerAgenda | null;
+  /**
+   * Fork (ux sweep): the first read has not answered yet. The body stays hidden until it does, so the page never
+   * shows "nothing planned" for a frame and then jumps to the real day.
+   */
+  loading?: boolean | undefined;
   done: readonly PlannerTask[];
   week: PlannerWeek | null;
   summary: { lead: string; empty: string; chips: readonly PlannerSummaryChip[] };
@@ -223,6 +228,7 @@ export function TodayPage(props: TodayPageProps) {
         class="today-body"
         ref={body}
         data-day={loadedDay()}
+        data-first-load={props.loading ? "" : undefined}
         aria-busy={props.agenda?.from !== props.selected ? "true" : "false"}
       >
         <section class="today-card today-summary-card">

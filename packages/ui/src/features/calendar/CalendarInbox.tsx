@@ -12,6 +12,8 @@ import type { CalendarItem } from "./calendar-model";
 export function CalendarInbox(props: {
   items: readonly CalendarItem[];
   total?: number | undefined;
+  /** Fork (ux sweep): the first read has not answered; no count and no empty note yet. */
+  loading?: boolean | undefined;
   onCreate?: ((title: string) => void) | undefined;
 }) {
   const { t, format } = useText();
@@ -27,7 +29,7 @@ export function CalendarInbox(props: {
     >
       <h3 id="cal-inbox-heading" class="cal-inbox-title">
         {t("app.calendar.inbox")}
-        <span class="cal-inbox-count">{format.number(props.total ?? props.items.length)}</span>
+        <span class="cal-inbox-count">{props.loading ? "" : format.number(props.total ?? props.items.length)}</span>
       </h3>
       <Show when={props.onCreate}>
         {(create) => (
@@ -51,7 +53,14 @@ export function CalendarInbox(props: {
           </form>
         )}
       </Show>
-      <Show when={props.items.length > 0} fallback={<p class="cal-inbox-empty">{t("app.calendar.inboxEmpty")}</p>}>
+      <Show
+        when={props.items.length > 0}
+        fallback={
+          <Show when={!props.loading}>
+            <p class="cal-inbox-empty">{t("app.calendar.inboxEmpty")}</p>
+          </Show>
+        }
+      >
         <ul class="cal-inbox-list">
           <For each={props.items} keyed={(item) => item.key}>
             {(item) => (

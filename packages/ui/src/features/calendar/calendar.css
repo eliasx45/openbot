@@ -341,6 +341,11 @@
   flex-direction: column;
 }
 
+/* Fork (ux sweep): hidden until the first read answers (CalendarGrid), never an empty week first. */
+.cal-main[data-first-load] {
+  visibility: hidden;
+}
+
 .cal-error {
   margin-block: var(--openbot-space-4);
 }

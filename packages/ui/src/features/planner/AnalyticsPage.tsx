@@ -106,7 +106,11 @@ export function AnalyticsPage(props: AnalyticsPageProps) {
         </IconButton>
       </PageHeader>
       <div class="analytics-scroll">
-        <div class="analytics-body" aria-busy={props.stats?.month !== props.month ? "true" : "false"}>
+        <div
+          class="analytics-body"
+          data-first-load={props.stats || props.error ? undefined : ""}
+          aria-busy={props.stats?.month !== props.month ? "true" : "false"}
+        >
           <Show when={props.error}>{(error) => <p class="analytics-error">{error()}</p>}</Show>
           <section class="analytics-tiles" aria-label={t("app.analytics.overview")}>
             <For each={props.stats?.tiles ?? []} keyed={(tile) => tile.key}>
