@@ -1,3 +1,4 @@
+import { AGENT_TASK_LIMIT_MAX } from "../ipc-agent-tasks";
 import { type AdminDecoder, adminRoute, fields, identifier, nullable, type OptionalRouteCodec } from "./admin-wire";
 
 export const AGENT_TASK_LIMIT_CAPABILITY = "agent-task-limit-v1";
@@ -8,7 +9,7 @@ export const AGENT_TASK_LIMIT_ROUTES = {
 } as const;
 
 const limit: AdminDecoder = (input) => {
-  if (typeof input !== "number" || !Number.isInteger(input) || input < 1 || input > 4)
+  if (typeof input !== "number" || !Number.isInteger(input) || input < 1 || input > AGENT_TASK_LIMIT_MAX)
     throw new Error("Invalid agent task limit.");
   return input;
 };

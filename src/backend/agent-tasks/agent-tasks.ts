@@ -46,7 +46,7 @@ const logger = createOpenBotLogger("agent-tasks");
 
 const PROGRESS_PUBLISH_MS = 150;
 
-const AGENT_STARTED_UNFINISHED_TASKS = 8;
+const AGENT_STARTED_UNFINISHED_TASKS = 20;
 
 const AGENT_STARTED_FINISHED_KEPT = 8;
 
@@ -62,7 +62,7 @@ const TASK_REPORT_ANSWER_LIMIT = 6000;
 
 const TASK_REPORT_ERROR_LIMIT = 500;
 
-const TASK_REPORT_RUNNING_LIMIT = 8;
+const TASK_REPORT_RUNNING_LIMIT = 20;
 
 export const startTaskToolSchema = z.strictObject({
   title: z.string().trim().min(1).max(INPUT_LIMITS.agentTaskTitle),

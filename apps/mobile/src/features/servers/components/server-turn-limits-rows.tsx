@@ -44,6 +44,7 @@ const AGENT_TASK_LIMIT_CHOICES: readonly AgentTaskLimitChoice[] = [
   4,
   8,
   16,
+  20,
   32,
   HOST_AGENT_TASK_LIMIT_MAX,
 ];

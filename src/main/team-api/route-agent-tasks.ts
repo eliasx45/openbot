@@ -1,10 +1,5 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import {
-  AGENT_TASK_LIMIT_MAX,
-  type AgentTask,
-  type AgentTasksSnapshot,
-  type TeamMemberSummary,
-} from "@openbot/contracts/ipc";
+import type { AgentTask, AgentTasksSnapshot, TeamMemberSummary } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { AGENT_TASKS_CAPABILITY, AGENT_TASKS_ROUTES } from "@openbot/contracts/team-protocol/agent-tasks-v1";
 import { QUEUE_HOLD_SIGN_IN_CAPABILITY } from "@openbot/contracts/team-protocol/queue-hold-v1";
@@ -29,6 +24,8 @@ export function agentTaskWire(task: AgentTask, capabilities: ReadonlySet<string>
     : task;
 }
 
+const AGENT_TASKS_V1_LIMIT_MAX = 4;
+
 export function agentTasksWireSnapshot(
   snapshot: AgentTasksSnapshot,
   capabilities: ReadonlySet<string>,
@@ -36,7 +33,7 @@ export function agentTasksWireSnapshot(
   return {
     ...snapshot,
     tasks: snapshot.tasks.map((task) => agentTaskWire(task, capabilities)),
-    limit: Math.min(snapshot.limit, AGENT_TASK_LIMIT_MAX),
+    limit: Math.min(snapshot.limit, AGENT_TASKS_V1_LIMIT_MAX),
   };
 }
 

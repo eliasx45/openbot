@@ -23,6 +23,7 @@ import {
   type AccountUsageLimit,
   AGENT_PROVIDERS,
   AGENT_RUNTIME_SNAPSHOT_BYTES_LIMIT,
+  AGENT_TASK_LIMIT_MAX,
   type AgentAccessLevel,
   type AgentEvent,
   type AgentModelId,
@@ -4465,7 +4466,7 @@ try {
     );
     const tooHigh = await call("POST", AGENT_TASK_LIMIT_ROUTES.update, {
       token: adaToken,
-      json: { agentId: "agent-ada", taskLimit: 5 },
+      json: { agentId: "agent-ada", taskLimit: AGENT_TASK_LIMIT_MAX + 1 },
       capabilities: limitCapabilities,
     });
     const zero = await call("POST", AGENT_TASK_LIMIT_ROUTES.update, {
@@ -4474,13 +4475,13 @@ try {
       capabilities: limitCapabilities,
     });
     check(
-      "the host refuses a task limit outside 1 to 4, and writes nothing",
+      `the host refuses a task limit outside 1 to ${AGENT_TASK_LIMIT_MAX}, and writes nothing`,
       tooHigh.status === 400 && zero.status === 400 && callsOf("updateAgent").length === writes,
       [summary(tooHigh), summary(zero)],
     );
     const adminSet = await call("POST", AGENT_TASK_LIMIT_ROUTES.update, {
       token: adaToken,
-      json: { agentId: "agent-ada", taskLimit: 3 },
+      json: { agentId: "agent-ada", taskLimit: AGENT_TASK_LIMIT_MAX },
       capabilities: limitCapabilities,
     });
     const readBack = await call("POST", AGENT_TASK_LIMIT_ROUTES.settings, {
@@ -4491,9 +4492,9 @@ try {
     check(
       "an admin sets the task limit through the agent writer and reads it back",
       adminSet.status === 200 &&
-        isDeepStrictEqual(adminSet.body, { taskLimit: 3 }) &&
-        isDeepStrictEqual(readBack.body, { taskLimit: 3 }) &&
-        isDeepStrictEqual(callsOf("updateAgent").at(-1), [{ agentId: "agent-ada", taskLimit: 3 }]),
+        isDeepStrictEqual(adminSet.body, { taskLimit: AGENT_TASK_LIMIT_MAX }) &&
+        isDeepStrictEqual(readBack.body, { taskLimit: AGENT_TASK_LIMIT_MAX }) &&
+        isDeepStrictEqual(callsOf("updateAgent").at(-1), [{ agentId: "agent-ada", taskLimit: AGENT_TASK_LIMIT_MAX }]),
       [summary(adminSet), summary(readBack)],
     );
     const adminClear = await call("POST", AGENT_TASK_LIMIT_ROUTES.update, {

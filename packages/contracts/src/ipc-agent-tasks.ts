@@ -10,7 +10,7 @@ import {
 import { isQueueDelivery, type QueueDelivery } from "./ipc-queue";
 import { isDynamicRecord, isOneOf } from "./runtime-values";
 
-export const AGENT_TASK_LIMIT_MAX = 4;
+export const AGENT_TASK_LIMIT_MAX = 20;
 export const HOST_AGENT_TASK_LIMIT_MAX = 64;
 export const AGENT_TASK_LIMIT_DEFAULT = 4;
 
