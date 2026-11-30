@@ -21,7 +21,7 @@ const IDLE_CLOSE_MS = 120_000;
 const TIMED_OUT = Symbol("timed-out");
 
 /** Seconds of CPU time the process has used since it started, or undefined when unknown. */
-export type ProcessCpuSeconds = (pid: number) => number | undefined;
+type ProcessCpuSeconds = (pid: number) => number | undefined;
 
 export interface MermaidRenderWindowOptions {
   developmentUrl?: string | undefined;
@@ -54,7 +54,7 @@ function within<T>(work: Promise<T>, milliseconds: number): Promise<T | typeof T
  * `wallLimitMs` (`wallLimitWithoutCpuMs` when the CPU time can't be read). A draw that waits for the CPU on a
  * busy machine uses no CPU time, so it isn't cut short.
  */
-export function withinCpuBudget<T>(
+function withinCpuBudget<T>(
   work: Promise<T>,
   limits: {
     cpuSeconds: () => number | undefined;
