@@ -341,7 +341,7 @@ export function SidebarPinnedAvatar(props: {
 }) {
   return (
     <span class="agent-row-avatar sidebar-pinned-avatar">
-      <AgentAvatar agent={props.agent} motion="idle" mood={props.mood} workingFaces />
+      <AgentAvatar agent={props.agent} motion="idle" mood={props.mood} transition="cut" workingFaces />
       <SidebarAgentIndicator state={props.agentState} />
     </span>
   );

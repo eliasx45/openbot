@@ -183,7 +183,8 @@ describe("a long chat", () => {
     expect(drawn()).toEqual(["alpha-19"]);
     expect(hasWaitingInView()).toBe(true);
 
-    // Even if rAF's frameStart is already past the 8ms budget, opening rows still draw without skipping frames.
+    // First rAF lets the initial row paint cleanly; the next rAF draws remaining opening rows without skipping frames.
+    nextFrame();
     nextFrame(performance.now() - 25);
     await settle();
     expect(drawn().length).toBeGreaterThanOrEqual(VIEW / ROW);
@@ -199,6 +200,7 @@ describe("a long chat", () => {
     expect(drawn()).toEqual(["beta-199"]);
     expect(hasWaitingInView()).toBe(true);
 
+    nextFrame();
     nextFrame(performance.now() - 25);
     await settle();
     expect(drawn()).toContain("beta-194");

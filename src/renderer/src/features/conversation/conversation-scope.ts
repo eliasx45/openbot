@@ -885,11 +885,13 @@ export function createConversationViewScope(props: ConversationProps) {
     },
   );
   // Fork (docs/fork/FEATURES.md #144): the chat is hidden while it opens (`beginOpening`).
+  // Keep a synchronous mirror alongside the Solid 2 signal so effects in the same batch see opening immediately.
+  let isChatOpening = false;
   const [chatOpening, setChatOpening] = createSignal(false);
   const scroll = createScrollStore({
     props,
     drawsAllRows: () => chatSearchOpen() && !props.onSearchMessages,
-    drawsRowsInViewGradually: chatOpening,
+    drawsRowsInViewGradually: () => isChatOpening || chatOpening(),
     markingRead,
     setMarkingRead,
     setComposerError: setScopedComposerError,
@@ -1873,6 +1875,11 @@ export function createConversationViewScope(props: ConversationProps) {
     let viewportHeight = scrollElement?.clientHeight ?? 0;
     let viewportWidth = scrollElement?.clientWidth ?? 0;
     scrollResizeObserver = new ResizeObserver(() => {
+      if (isChatOpening) {
+        if (scrollElement && stickToLatest) followConversationBottom(scrollElement);
+        else if (scrollElement && unreadOpening.holding) scrollToUnreadDivider(scrollElement);
+        return;
+      }
       updateVirtualScrollMargin();
       // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): a new chat width (a side panel or
       // the sidebar opening) re-wraps every row; the latest message stays put instead of gliding back.
@@ -1881,11 +1888,6 @@ export function createConversationViewScope(props: ConversationProps) {
       if (viewportWidthChanged) mediaLoaded();
       const viewportGrowth = scrollElement ? scrollElement.clientHeight - viewportHeight : 0;
       viewportHeight = scrollElement?.clientHeight ?? 0;
-      if (untrack(chatOpening)) {
-        if (scrollElement && stickToLatest) followConversationBottom(scrollElement);
-        else if (scrollElement && unreadOpening.holding) scrollToUnreadDivider(scrollElement);
-        return;
-      }
       if (scrollElement && stickToLatest && viewportGrowth < 0) {
         scrollElement.scrollTop -= viewportGrowth;
         followAnchorScroll(scrollAnchor, scrollElement);
@@ -2192,7 +2194,7 @@ export function createConversationViewScope(props: ConversationProps) {
       latestScrollSettleFrame = undefined;
       // While the chat opens, `beginOpening` snaps to the latest once loaded and `endOpening` refreshes
       // fades and unread state; skipping synchronous layout reads here avoids forcing layout during click.
-      if (untrack(chatOpening)) return;
+      if (isChatOpening) return;
       const followLatest = stickToLatest;
       // Fork (docs/fork/FEATURES.md #144): unread messages open at the NEW line, unless the agent works.
       const opensAtLatest = unreadCount === 0 || Boolean(untrack(() => props.activeTurnId));
@@ -2269,6 +2271,7 @@ export function createConversationViewScope(props: ConversationProps) {
    */
   function beginOpening(identity: string): void {
     if (openingFrame !== undefined) cancelAnimationFrame(openingFrame);
+    isChatOpening = true;
     setChatOpening(true);
     const started = performance.now();
     let loadedAt: number | undefined;
@@ -2303,6 +2306,7 @@ export function createConversationViewScope(props: ConversationProps) {
     openingFrame = requestAnimationFrame(step);
   }
   function endOpening(how: string, ms: number): void {
+    isChatOpening = false;
     setChatOpening(false);
     if (scrollElement) {
       updateScrollFade(scrollElement);
@@ -2727,7 +2731,7 @@ export function createConversationViewScope(props: ConversationProps) {
   const setScrollElement = (element: HTMLDivElement) => {
     scrollElement = element;
     scrollFades.adopt(element);
-    updateVirtualScrollMargin();
+    if (!isChatOpening) updateVirtualScrollMargin();
   };
   function setStickToLatest(value: boolean) {
     if (!value) {
@@ -2856,7 +2860,7 @@ export function createConversationViewScope(props: ConversationProps) {
   }
   const setVirtualRootElement = (element: HTMLDivElement) => {
     virtualRoot = element;
-    if (!untrack(chatOpening)) updateVirtualScrollMargin();
+    if (!isChatOpening) updateVirtualScrollMargin();
     scrollResizeObserver?.observe(element);
   };
   const setUnreadMessagesDividerElement = (element: HTMLDivElement) => {

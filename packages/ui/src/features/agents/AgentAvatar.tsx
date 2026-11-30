@@ -252,15 +252,8 @@ function GeneratedAvatar(props: {
     interacting();
   const frameRate = () =>
     interacting() || props.followPointer || !STATIC_MOTIONS.has(props.motion) ? AVATAR_FPS : BACKGROUND_AVATAR_FPS;
-  // Fork: cut-transition avatars stay frozen until animated so chat switches skip PlushBot's 450ms mount hold loop.
-  const [motionActivated, setMotionActivated] = createSignal(false);
-  createEffect(
-    () => animated(),
-    (active) => {
-      if (active) setMotionActivated(true);
-    },
-  );
-  const frozen = () => reducedMotion() || (props.transition === "cut" && !animated() && !motionActivated());
+  // Fork: cut-transition avatars stay frozen whenever idle so chat switches and sidebar hovers skip PlushBot's 450ms hold loop.
+  const frozen = () => reducedMotion() || (props.transition === "cut" && !animated());
 
   createEffect(
     () => cyclesFaces() && !reducedMotion() && ambientMotion() && onScreen(),
@@ -305,6 +298,7 @@ function GeneratedAvatar(props: {
     };
     interactionTarget?.addEventListener("pointerenter", startInteraction);
     interactionTarget?.addEventListener("pointerleave", stopInteraction);
+    interactionTarget?.addEventListener("pointerdown", stopInteraction);
     interactionTarget?.addEventListener("focusin", startFocusInteraction);
     interactionTarget?.addEventListener("focusout", stopFocusInteraction);
 
@@ -313,6 +307,7 @@ function GeneratedAvatar(props: {
       media?.removeEventListener?.("change", syncReducedMotion);
       interactionTarget?.removeEventListener("pointerenter", startInteraction);
       interactionTarget?.removeEventListener("pointerleave", stopInteraction);
+      interactionTarget?.removeEventListener("pointerdown", stopInteraction);
       interactionTarget?.removeEventListener("focusin", startFocusInteraction);
       interactionTarget?.removeEventListener("focusout", stopFocusInteraction);
     };

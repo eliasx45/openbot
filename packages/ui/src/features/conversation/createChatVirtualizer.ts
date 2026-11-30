@@ -48,7 +48,7 @@ const OVERSCAN_ROWS = 1;
 const ROW_FRAME_BUDGET_MS = 8;
 const MAX_SKIPPED_FRAMES = 2;
 const OPENING_INITIAL_ROWS = 1;
-const OPENING_BATCH_ROWS = 2;
+const OPENING_BATCH_ROWS = 1;
 const MAX_ITEM_SIZE_CACHE = 4096;
 
 export function createChatVirtualizer<TScrollElement extends Element, TItemElement extends Element>(
@@ -288,8 +288,18 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       virtualizer.getTotalSize() ||
         estimatedTotalSize(count, (index) => estimateCachedSize(index, virtualizer.scrollRect?.width ?? 0)),
     );
-    if (waitingRows > 0) waitingFrame ??= requestAnimationFrame(drawWaitingRows);
-    else stopDrawingWaitingRows();
+    if (waitingRows > 0) {
+      if (waitingFrame === undefined) {
+        if (effectiveRoom > 0 && room === 0) {
+          // Let the initial row paint on the next frame before drawing the remaining visible rows.
+          waitingFrame = requestAnimationFrame(() => {
+            waitingFrame = requestAnimationFrame(drawWaitingRows);
+          });
+        } else {
+          waitingFrame = requestAnimationFrame(drawWaitingRows);
+        }
+      }
+    } else stopDrawingWaitingRows();
   };
 
   const scheduleRefresh = (): void => {

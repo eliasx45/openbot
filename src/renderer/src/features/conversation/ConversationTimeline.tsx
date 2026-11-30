@@ -959,6 +959,7 @@ export function ConversationTimeline() {
           if (scrollFollowUpFrame !== undefined) return;
           scrollFollowUpFrame = requestAnimationFrame(() => {
             scrollFollowUpFrame = undefined;
+            if (untrack(chatOpening)) return;
             updateScrollFade(element);
             updateUnreadDividerVisibility();
             replyJump.updateReturnVisibility();
