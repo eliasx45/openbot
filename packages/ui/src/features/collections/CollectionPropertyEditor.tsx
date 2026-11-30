@@ -77,7 +77,7 @@ const REPEAT_LABEL = {
   year: "app.collections.repeat.year",
 } as const satisfies Record<CollectionRepeatUnit | "never", AppTextKey>;
 
-export const COLOR_LABEL = {
+const COLOR_LABEL = {
   gray: "app.collections.color.gray",
   red: "app.collections.color.red",
   orange: "app.collections.color.orange",

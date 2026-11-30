@@ -45,7 +45,7 @@ export interface CollectionLayoutProps {
 
 type Item = { kind: "group"; group: CollectionGroup } | { kind: "row"; row: CollectionRow };
 
-export const TABLE_ROW_HEIGHT = 36;
+const TABLE_ROW_HEIGHT = 36;
 const ENTRY_DRAG_TYPE = "application/x-openbot-entry";
 const LIST_ROW_HEIGHT = 40;
 const CARD_HEIGHT = 148;
@@ -113,7 +113,7 @@ function CellButton(props: {
   );
 }
 
-export function GroupLabel(props: { group: CollectionGroup; column: CollectionColumn | null }): JSX.Element {
+function GroupLabel(props: { group: CollectionGroup; column: CollectionColumn | null }): JSX.Element {
   const { t } = useText();
   const label = () => {
     if (isNoValueGroup(props.group)) return t("app.collections.group.none", { name: props.column?.name ?? "" });

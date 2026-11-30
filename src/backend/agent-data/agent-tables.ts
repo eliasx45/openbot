@@ -52,7 +52,7 @@ export interface AgentTablesChange {
   agentId?: string;
 }
 
-export const SIDECAR_SCHEMA = [
+const SIDECAR_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS _openbot_columns (table_name TEXT NOT NULL, column_name TEXT NOT NULL, meta TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY (table_name, column_name))",
   "CREATE TABLE IF NOT EXISTS _openbot_collections (table_name TEXT PRIMARY KEY, icon TEXT, title_column TEXT, views TEXT, updated_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS _openbot_entry_notes (table_name TEXT NOT NULL, row_key INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY (table_name, row_key))",

@@ -102,7 +102,7 @@ function cellOf(value: AgentDatabaseValue | undefined): CollectionCell {
   return value;
 }
 
-export function sqlTypeFor(type: CollectionPropertyType) {
+function sqlTypeFor(type: CollectionPropertyType) {
   if (type === "number" || type === "price") return "REAL";
   if (type === "checkbox") return "INTEGER";
   return "TEXT";

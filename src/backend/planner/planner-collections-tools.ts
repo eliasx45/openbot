@@ -8,6 +8,7 @@ import {
   COLLECTION_REPEAT_UNITS,
   COLLECTION_SUMMARIES,
   type CollectionDescription,
+  type CollectionFilter,
   type CollectionPropertyMeta,
   type CollectionViewConfig,
 } from "@openbot/contracts/collections";
@@ -122,7 +123,7 @@ export const COLLECTION_TOOL_DEFINITIONS = [
   },
 ] as const;
 
-export const COLLECTION_TOOL_NAMES: ReadonlySet<string> = new Set(COLLECTION_TOOL_DEFINITIONS.map((tool) => tool.name));
+const COLLECTION_TOOL_NAMES: ReadonlySet<string> = new Set(COLLECTION_TOOL_DEFINITIONS.map((tool) => tool.name));
 
 const WRITE_HINTS: Record<string, string> = {
   price: "a number in the column currency, or text such as '12.50 EUR' for another currency",
@@ -157,6 +158,14 @@ function described(description: CollectionDescription) {
 }
 
 class CollectionInputError extends Error {}
+
+function filterOf(filter: z.infer<typeof filterSchema>): CollectionFilter {
+  const result: CollectionFilter = { column: filter.column, op: filter.op };
+  if (filter.value !== undefined) result.value = filter.value;
+  if (filter.value2 !== undefined) result.value2 = filter.value2;
+  if (filter.values !== undefined) result.values = filter.values;
+  return result;
+}
 
 function parse<T>(schema: z.ZodType<T>, args: unknown): Effect.Effect<T, CollectionInputError> {
   const parsed = schema.safeParse(args ?? {});
@@ -217,7 +226,7 @@ export const handleCollectionTool = Effect.fn("CollectionTools.handle")(function
         const current = yield* collections.describe(input.table);
         const before = current.views.layouts[input.layout];
         const next: CollectionViewConfig = {
-          filters: input.filters ?? before.filters,
+          filters: input.filters?.map(filterOf) ?? before.filters,
           match: input.match ?? before.match,
           groupBy: input.groupBy === undefined ? before.groupBy : input.groupBy,
           sort: input.sort === undefined ? before.sort : input.sort,
