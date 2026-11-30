@@ -1,5 +1,5 @@
-/* Fork (docs/fork/FEATURES.md #151, WP-TODAY): the Today page and the chat's planner item cards.
-   Motion per REPORT §3: hover and press change in one frame; the selected day's red cross-fades in 100 ms;
+/* Fork (docs/fork/FEATURES.md, fork 151, WP-TODAY): the Today page and the chat's planner item cards.
+   Motion per REPORT §3: hover and press change in one frame; the selected day's fill cross-fades in 100 ms;
    ticking a task fills its ring in 67 ms; the first-load summary reveals word by word. No list or page tweens. */
 
 .today-page {
@@ -67,15 +67,18 @@
   gap: 1px;
   padding: 7px 0 6px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: var(--openbot-radius-lg);
   background: transparent;
   color: var(--openbot-text-primary);
   font: inherit;
   cursor: pointer;
   transition: color 100ms var(--motion-ease-enter);
+  height: auto;
+  padding-inline: 0;
+  line-height: normal;
 }
 
-/* The selected red is its own layer, so the old day's red fades out while the new day's fades in. */
+/* The selected fill is its own layer, so the old day's fill fades out while the new day's fades in. */
 .today-day::before {
   position: absolute;
   z-index: 0;
@@ -103,7 +106,7 @@
 }
 
 .today-day[aria-pressed="true"] {
-  color: var(--openbot-text-on-accent, #fff);
+  color: var(--openbot-text-on-accent);
 }
 
 .today-day[aria-pressed="true"]::before {
@@ -123,7 +126,7 @@
 }
 
 .today-day-weekday {
-  font-size: 11px;
+  font-size: var(--openbot-text-sm);
   opacity: 0.7;
 }
 
@@ -272,6 +275,8 @@
 .today-card-heading {
   display: flex;
   width: 100%;
+  height: auto;
+  justify-content: flex-start;
   align-items: center;
   padding: 0;
   border: 0;
@@ -318,7 +323,7 @@
   min-height: 34px;
   align-items: center;
   padding: 4px 4px 4px 2px;
-  border-radius: 8px;
+  border-radius: var(--openbot-radius-md);
   contain-intrinsic-size: auto 44px;
   content-visibility: auto;
   gap: 10px;
@@ -359,9 +364,9 @@
   border-radius: var(--openbot-radius-xs, 4px);
   background: var(--openbot-bg-control);
   color: var(--openbot-text-secondary);
-  font-size: 11px;
+  font-size: var(--openbot-text-sm);
   gap: 3px;
-  line-height: 18px;
+  line-height: 20px;
 }
 
 .today-badge svg {
@@ -418,7 +423,7 @@
   height: 8px;
   flex: none;
   margin: 0 5px;
-  border-radius: 50%;
+  border-radius: var(--openbot-radius-pill);
   background: var(--today-red, var(--openbot-file-red));
 }
 
@@ -463,6 +468,7 @@
 
 .today-bot-button {
   display: flex;
+  height: auto;
   align-items: center;
   padding: 6px 10px 6px 6px;
   border: 1px solid var(--openbot-border);
@@ -498,7 +504,7 @@
 
 .today-bot-state {
   color: var(--openbot-text-muted);
-  font-size: 11px;
+  font-size: var(--openbot-text-sm);
 }
 
 .today-bot[data-activity="working"] .today-bot-state {
@@ -510,7 +516,7 @@
   border-radius: var(--openbot-radius-pill);
   background: var(--openbot-accent-soft);
   color: var(--openbot-accent-text);
-  font-size: 11px;
+  font-size: var(--openbot-text-sm);
 }
 
 .today-briefings-text {
@@ -525,15 +531,6 @@
   margin-bottom: 8px;
   font-size: var(--openbot-text-sm);
   gap: 8px;
-}
-
-.today-select {
-  padding: 4px 8px;
-  border: 1px solid var(--openbot-border);
-  border-radius: var(--openbot-radius-sm);
-  background: var(--openbot-bg-control);
-  color: inherit;
-  font: inherit;
 }
 
 .today-briefings-list {

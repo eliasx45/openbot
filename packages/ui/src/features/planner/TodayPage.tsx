@@ -13,7 +13,21 @@ import type {
   PlannerSummaryChip,
   PlannerWeek,
 } from "@openbot/contracts/planner-today";
-import { Bot, Button, ChevronLeft, ChevronRight, IconButton, Input, Sun, SwitchField } from "@openbot/ui";
+import {
+  Bot,
+  Button,
+  ChevronLeft,
+  ChevronRight,
+  IconButton,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Sun,
+  SwitchField,
+} from "@openbot/ui";
 import type { AgentProfile } from "@openbot/ui/data";
 import { AgentAvatar } from "@openbot/ui/features/agents/AgentAvatar";
 import { MOTION } from "@openbot/ui/motion-tokens";
@@ -331,8 +345,9 @@ function ThisWeekCard(
   const total = () => props.week.tasks.length + props.week.more;
   return (
     <section class="today-card today-week" data-open={open() ? "" : undefined}>
-      <button
+      <Button
         type="button"
+        variant="ghost"
         class="today-card-heading"
         aria-expanded={open() ? "true" : "false"}
         onClick={() => {
@@ -342,7 +357,7 @@ function ThisWeekCard(
         <span>{t("app.today.week.title")}</span>
         <span class="today-count">{total()}</span>
         <ChevronRight class="today-card-chevron" aria-hidden="true" />
-      </button>
+      </Button>
       <Show when={open()}>
         <Show when={props.week.tasks.length > 0} fallback={<p class="today-empty">{t("app.today.week.empty")}</p>}>
           <ul class="today-list">
@@ -389,8 +404,9 @@ function BotsToday(props: { bots: readonly TodayBot[] | null; onOpenBot: (agentI
               <For each={bots()} keyed={(bot) => bot.agentId}>
                 {(bot) => (
                   <li class="today-bot" data-activity={bot().activity}>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
                       class="today-bot-button"
                       aria-label={t("app.today.bots.open", { name: bot().name })}
                       onClick={() => props.onOpenBot(bot().agentId)}
@@ -415,7 +431,7 @@ function BotsToday(props: { bots: readonly TodayBot[] | null; onOpenBot: (agentI
                           {t("app.today.bots.waiting", { count: bot().waiting.length })}
                         </span>
                       </Show>
-                    </button>
+                    </Button>
                   </li>
                 )}
               </For>
@@ -440,6 +456,7 @@ function Briefings(
   >,
 ) {
   const { t } = useText();
+  const botName = (id: string) => props.botChoices.find((choice) => choice.id === id)?.name ?? id;
   return (
     <section class="today-briefings" aria-label={t("app.today.briefings.title")}>
       <h2 class="today-section-title">
@@ -448,17 +465,25 @@ function Briefings(
       </h2>
       <p class="today-briefings-text">{t("app.today.briefings.description")}</p>
       <Show when={props.botChoices.length > 0} fallback={<p class="today-empty">{t("app.today.briefings.noBot")}</p>}>
-        <label class="today-briefings-bot">
+        <div class="today-briefings-bot">
           <span>{t("app.today.briefings.bot")}</span>
-          <select
+          <Select<string>
             class="today-select"
-            value={props.briefingBot ?? ""}
+            options={props.botChoices.map((choice) => choice.id)}
+            value={props.briefingBot ?? props.botChoices[0]?.id ?? ""}
             disabled={props.briefingBusy}
-            onChange={(event) => props.onBriefingBot(event.currentTarget.value)}
+            onChange={(value) => value && value !== props.briefingBot && props.onBriefingBot(value)}
+            placement="bottom-start"
+            itemComponent={(selectProps) => (
+              <SelectItem item={selectProps.item}>{botName(selectProps.item.rawValue)}</SelectItem>
+            )}
           >
-            <For each={props.botChoices}>{(choice) => <option value={choice.id}>{choice.name}</option>}</For>
-          </select>
-        </label>
+            <SelectTrigger size="sm" aria-label={t("app.today.briefings.bot")}>
+              <SelectValue<string>>{(state) => botName(state.selectedOption())}</SelectValue>
+            </SelectTrigger>
+            <SelectContent />
+          </Select>
+        </div>
         <div class="today-briefings-list">
           <For each={props.briefings}>
             {(briefing) => (

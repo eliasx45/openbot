@@ -3,6 +3,7 @@
 // old day to the new one in 100 ms, with no slide (today.css). Arrow keys move along the strip.
 
 import { plannerWeekday } from "@openbot/contracts/planner-today";
+import { Button } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { For } from "solid-js";
 
@@ -39,8 +40,9 @@ export function DayStrip(props: DayStripProps) {
     <div class="today-strip" role="toolbar" aria-label={props.label} ref={strip}>
       <For each={props.days}>
         {(day, index) => (
-          <button
+          <Button
             type="button"
+            variant="ghost"
             class="today-day"
             data-day={day}
             data-today={day === props.today ? "" : undefined}
@@ -53,7 +55,7 @@ export function DayStrip(props: DayStripProps) {
           >
             <span class="today-day-number">{format.date(dateOf(day), { day: "numeric" })}</span>
             <span class="today-day-weekday">{format.date(dateOf(day), { weekday: "short" })}</span>
-          </button>
+          </Button>
         )}
       </For>
     </div>
