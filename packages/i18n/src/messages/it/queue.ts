@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "In modifica",
   "queue.item.steerLabel": "Indirizza il messaggio in coda {position}",
   "queue.item.steerTooltip": "Indirizza il messaggio",
-  "queue.item.steering": "Indirizzamento",
   "queue.item.steer": "Indirizza",
   "queue.item.sendNowLabel": "Ferma l’agente e invia ora il messaggio in coda {position}",
   "queue.item.sendNowTooltip": "Ferma l’agente e invia ora questo messaggio",

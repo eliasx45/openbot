@@ -118,6 +118,33 @@
 
 .agent-queue-item-steering {
   color: var(--openbot-text-muted);
+  cursor: default;
+}
+
+/*
+ * Fork (docs/fork/FEATURES.md, "Smart steer", steer chip): a row the host already steers into the running turn (or starts) waits
+ * for the agent's next step. It shows that state, with a soft pulse, instead of the Steer button.
+ */
+.agent-queue-pending {
+  display: inline-flex;
+  height: 26px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  line-height: 18px;
+  white-space: nowrap;
+  animation: queue-pending-in var(--motion-in-fast) var(--motion-ease-enter) both;
+}
+
+.agent-queue-pending-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-text-muted);
+  animation: queue-pending-pulse 1.4s var(--motion-ease-move) infinite alternate;
 }
 
 .agent-queue-item-editing {
@@ -252,6 +279,10 @@
 }
 
 @media (max-width: 620px) {
+  .agent-queue-pending-text {
+    display: none;
+  }
+
   .agent-queue-steer {
     width: 26px;
     padding: 0;
@@ -281,5 +312,32 @@
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes queue-pending-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes queue-pending-pulse {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.3;
+    transform: scale(0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-queue-pending,
+  .agent-queue-pending-dot {
+    animation: none;
   }
 }

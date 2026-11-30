@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "编辑中",
   "queue.item.steerLabel": "引导排队消息 {position}",
   "queue.item.steerTooltip": "引导消息",
-  "queue.item.steering": "引导中",
   "queue.item.steer": "引导",
   "queue.item.sendNowLabel": "停止代理并立即发送队列中的消息 {position}",
   "queue.item.sendNowTooltip": "停止代理并立即发送此消息",

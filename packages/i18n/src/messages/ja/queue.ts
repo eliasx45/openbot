@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "編集中",
   "queue.item.steerLabel": "キューのメッセージ {position} で方向を修正",
   "queue.item.steerTooltip": "メッセージで方向を修正",
-  "queue.item.steering": "修正中",
   "queue.item.steer": "方向を修正",
   "queue.item.sendNowLabel": "エージェントを停止して、キューのメッセージ {position} を今すぐ送信",
   "queue.item.sendNowTooltip": "エージェントを停止して、このメッセージを今すぐ送信",

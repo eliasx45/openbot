@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "In Bearbeitung",
   "queue.item.steerLabel": "Nachricht {position} aus der Warteschlange steuern",
   "queue.item.steerTooltip": "Nachricht steuern",
-  "queue.item.steering": "Wird gesteuert",
   "queue.item.steer": "Steuern",
   "queue.item.sendNowLabel": "Agent stoppen und Nachricht {position} aus der Warteschlange jetzt senden",
   "queue.item.sendNowTooltip": "Agent stoppen und diese Nachricht jetzt senden",

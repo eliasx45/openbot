@@ -21,6 +21,11 @@ interface QueuePanelProps {
   editingDeliveryId?: string | null | undefined;
   canSteer: boolean;
   onSteer?: ((deliveryId: string) => void) | undefined;
+  /**
+   * Fork (docs/fork/FEATURES.md #141): the running turn was started by the person's own message. The host
+   * keeps other agents' messages out of such a turn, so they wait for it to end; their rows say so.
+   */
+  personTurn?: boolean | undefined;
   sendsNow?: boolean | undefined;
   routineRuns?: boolean | undefined;
   onRunAsTask?: ((deliveryId: string) => void) | undefined;
@@ -498,6 +503,16 @@ export function QueuePanel(props: QueuePanelProps) {
                 const editing = () => editedElsewhere(delivery());
                 const sending = () => props.sendingIds?.has(delivery().id) === true;
                 const actionable = () => delivery().status === "queued" && !editing() && !sending();
+                // Fork (docs/fork/FEATURES.md #141): the host already steers (or starts) this row and waits for
+                // the agent's next step; it shows that state instead of a Steer button it no longer needs.
+                const pending = () => delivery().status === "starting" && !sending();
+                const afterPersonTurn = () =>
+                  Boolean(props.personTurn) &&
+                  !props.sendsNow &&
+                  delivery().status === "queued" &&
+                  delivery().sender.kind === "agent" &&
+                  !delivery().steerFallback &&
+                  !editing();
                 return (
                   <fieldset
                     class={[
@@ -507,7 +522,7 @@ export function QueuePanel(props: QueuePanelProps) {
                         "agent-queue-item-drag-over": dragOverId() === delivery().id,
                         "agent-queue-item-entering": enteringIds().has(delivery().id),
                         "agent-queue-item-removing": removing(),
-                        "agent-queue-item-steering": delivery().status === "starting",
+                        "agent-queue-item-steering": pending(),
                         "agent-queue-item-editing": editing(),
                         "agent-queue-item-has-attachment": Boolean(firstAttachment()),
                       },
@@ -554,7 +569,9 @@ export function QueuePanel(props: QueuePanelProps) {
                     })}
                   >
                     <span class="agent-queue-icon" aria-hidden="true">
-                      <QueueIcon />
+                      <Show when={pending()} fallback={<QueueIcon />}>
+                        <SteerIcon />
+                      </Show>
                     </span>
                     <Show when={firstAttachment()}>
                       {(attachment) => (
@@ -591,92 +608,106 @@ export function QueuePanel(props: QueuePanelProps) {
                           );
                         }}
                       </Show>
-                      <Show when={props.onSteer}>
-                        {(steer) => (
-                          <LabelTooltip
-                            content={t(
-                              props.sendsNow
-                                ? "queue.item.sendNowTooltip"
-                                : props.routineRuns && !props.canSteer
-                                  ? "queue.item.steerFallback.routineRun"
-                                  : "queue.item.steerTooltip",
-                            )}
+                      <Show when={afterPersonTurn()}>
+                        <span class="agent-queue-editing-badge" title={t("queue.item.afterPersonTurnDetail")}>
+                          {t("queue.item.afterPersonTurn")}
+                          <span class="sr-only"> {t("queue.item.afterPersonTurnDetail")}</span>
+                        </span>
+                      </Show>
+                      <Show when={pending()}>
+                        <span
+                          class="agent-queue-pending"
+                          role="status"
+                          title={delivery().turnId === null ? undefined : t("queue.item.steeringInDetail")}
+                        >
+                          <span class="agent-queue-pending-dot" aria-hidden="true" />
+                          {/* Fork (docs/fork/FEATURES.md #132): the drain starts a row with no turn yet. */}
+                          <span class="agent-queue-pending-text">
+                            {t(delivery().turnId === null ? "queue.item.starting" : "queue.item.steeringIn")}
+                          </span>
+                        </span>
+                      </Show>
+                      <Show when={!pending()}>
+                        <Show when={props.onSteer}>
+                          {(steer) => (
+                            <LabelTooltip
+                              content={t(
+                                props.sendsNow
+                                  ? "queue.item.sendNowTooltip"
+                                  : props.routineRuns && !props.canSteer
+                                    ? "queue.item.steerFallback.routineRun"
+                                    : "queue.item.steerTooltip",
+                              )}
+                            >
+                              <LabelTooltipTrigger
+                                as={Button}
+                                variant="ghost"
+                                type="button"
+                                class="agent-queue-steer"
+                                disabled={!props.canSteer || !actionable() || headEdited()}
+                                aria-label={t(props.sendsNow ? "queue.item.sendNowLabel" : "queue.item.steerLabel", {
+                                  position: delivery().position ?? "",
+                                })}
+                                onClick={() => steer()(delivery().id)}
+                              >
+                                <SteerIcon />
+                                <span>{props.sendsNow ? t("queue.item.sendNow") : t("queue.item.steer")}</span>
+                              </LabelTooltipTrigger>
+                            </LabelTooltip>
+                          )}
+                        </Show>
+                        <Show when={props.onRunAsTask}>
+                          {(runAsTask) => (
+                            <LabelTooltip content={t("queue.item.runAsTask")}>
+                              <LabelTooltipTrigger
+                                as={Button}
+                                variant="ghost"
+                                type="button"
+                                class="agent-queue-icon-button agent-queue-run-as-task"
+                                disabled={!actionable()}
+                                aria-label={t("queue.item.runAsTaskLabel", { position: delivery().position ?? "" })}
+                                onClick={() => runAsTask()(delivery().id)}
+                              >
+                                <Plus aria-hidden="true" />
+                              </LabelTooltipTrigger>
+                            </LabelTooltip>
+                          )}
+                        </Show>
+                        <LabelTooltip content={t("queue.item.deleteTooltip")}>
+                          <LabelTooltipTrigger
+                            as={Button}
+                            variant="destructive-ghost"
+                            type="button"
+                            class="agent-queue-icon-button agent-queue-delete"
+                            disabled={delivery().status !== "queued" || sending()}
+                            data-cuelume-tap="close"
+                            aria-label={t("queue.item.deleteLabel", { position: delivery().position ?? "" })}
+                            onClick={(event) => {
+                              // Fork (docs/fork/FEATURES.md #132): the row a click deletes stops taking
+                              // clicks at once, so the second click of a fast double-click falls on the
+                              // row below; it must not delete that one too.
+                              if (event.detail > 1) return;
+                              if (editing()) setDeleteHeldId(delivery().id);
+                              else requestCancel(delivery().id);
+                            }}
                           >
-                            <LabelTooltipTrigger
-                              as={Button}
-                              variant="ghost"
-                              type="button"
-                              class="agent-queue-steer"
-                              disabled={!props.canSteer || !actionable() || headEdited()}
-                              aria-label={t(props.sendsNow ? "queue.item.sendNowLabel" : "queue.item.steerLabel", {
-                                position: delivery().position ?? "",
-                              })}
-                              onClick={() => steer()(delivery().id)}
-                            >
-                              <SteerIcon />
-                              <span>
-                                {props.sendsNow
-                                  ? t("queue.item.sendNow")
-                                  : delivery().status === "starting"
-                                    ? // Fork (docs/fork/FEATURES.md #132): the drain starts a row with no turn yet.
-                                      t(delivery().turnId === null ? "queue.item.starting" : "queue.item.steering")
-                                    : t("queue.item.steer")}
-                              </span>
-                            </LabelTooltipTrigger>
-                          </LabelTooltip>
-                        )}
+                            <TrashIcon />
+                          </LabelTooltipTrigger>
+                        </LabelTooltip>
+                        <LabelTooltip content={t("queue.item.editTooltip")}>
+                          <LabelTooltipTrigger
+                            as={Button}
+                            variant="ghost"
+                            type="button"
+                            class="agent-queue-icon-button agent-queue-edit"
+                            disabled={!actionable()}
+                            aria-label={t("queue.item.editLabel", { position: delivery().position ?? "" })}
+                            onClick={() => props.onEdit(delivery())}
+                          >
+                            <EditIcon />
+                          </LabelTooltipTrigger>
+                        </LabelTooltip>
                       </Show>
-                      <Show when={props.onRunAsTask}>
-                        {(runAsTask) => (
-                          <LabelTooltip content={t("queue.item.runAsTask")}>
-                            <LabelTooltipTrigger
-                              as={Button}
-                              variant="ghost"
-                              type="button"
-                              class="agent-queue-icon-button agent-queue-run-as-task"
-                              disabled={!actionable()}
-                              aria-label={t("queue.item.runAsTaskLabel", { position: delivery().position ?? "" })}
-                              onClick={() => runAsTask()(delivery().id)}
-                            >
-                              <Plus aria-hidden="true" />
-                            </LabelTooltipTrigger>
-                          </LabelTooltip>
-                        )}
-                      </Show>
-                      <LabelTooltip content={t("queue.item.deleteTooltip")}>
-                        <LabelTooltipTrigger
-                          as={Button}
-                          variant="destructive-ghost"
-                          type="button"
-                          class="agent-queue-icon-button agent-queue-delete"
-                          disabled={delivery().status !== "queued" || sending()}
-                          data-cuelume-tap="close"
-                          aria-label={t("queue.item.deleteLabel", { position: delivery().position ?? "" })}
-                          onClick={(event) => {
-                            // Fork (docs/fork/FEATURES.md #132): the row a click deletes stops taking
-                            // clicks at once, so the second click of a fast double-click falls on the
-                            // row below; it must not delete that one too.
-                            if (event.detail > 1) return;
-                            if (editing()) setDeleteHeldId(delivery().id);
-                            else requestCancel(delivery().id);
-                          }}
-                        >
-                          <TrashIcon />
-                        </LabelTooltipTrigger>
-                      </LabelTooltip>
-                      <LabelTooltip content={t("queue.item.editTooltip")}>
-                        <LabelTooltipTrigger
-                          as={Button}
-                          variant="ghost"
-                          type="button"
-                          class="agent-queue-icon-button agent-queue-edit"
-                          disabled={!actionable()}
-                          aria-label={t("queue.item.editLabel", { position: delivery().position ?? "" })}
-                          onClick={() => props.onEdit(delivery())}
-                        >
-                          <EditIcon />
-                        </LabelTooltipTrigger>
-                      </LabelTooltip>
                     </div>
                   </fieldset>
                 );

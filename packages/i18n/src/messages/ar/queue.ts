@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "قيد التعديل",
   "queue.item.steerLabel": "توجيه الرسالة المنتظرة {position}",
   "queue.item.steerTooltip": "توجيه الرسالة",
-  "queue.item.steering": "جارٍ التوجيه",
   "queue.item.steer": "توجيه",
   "queue.item.sendNowLabel": "أوقف الوكيل وأرسل الرسالة {position} من قائمة الانتظار الآن",
   "queue.item.sendNowTooltip": "أوقف الوكيل وأرسل هذه الرسالة الآن",

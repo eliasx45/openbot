@@ -12,6 +12,7 @@
   .image-generation-glow,
   .media-generation-label[data-shine],
   .computer-control-dot,
+  .agent-queue-pending-dot,
   .trace-row[data-running] .trace-span-name,
   .trace-bar[data-running],
   .task-list-item[data-state="active"] .task-list-item-text,

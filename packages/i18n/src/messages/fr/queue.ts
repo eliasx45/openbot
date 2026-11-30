@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "Modification",
   "queue.item.steerLabel": "Orienter le message en attente {position}",
   "queue.item.steerTooltip": "Orienter le message",
-  "queue.item.steering": "Orientation",
   "queue.item.steer": "Orienter",
   "queue.item.sendNowLabel": "Arrêter l’agent et envoyer maintenant le message en file {position}",
   "queue.item.sendNowTooltip": "Arrêter l’agent et envoyer ce message maintenant",

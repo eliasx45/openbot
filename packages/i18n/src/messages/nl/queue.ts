@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "Bewerken",
   "queue.item.steerLabel": "Bijsturen met bericht in wachtrij {position}",
   "queue.item.steerTooltip": "Bijsturen met bericht",
-  "queue.item.steering": "Bijsturen",
   "queue.item.steer": "Bijsturen",
   "queue.item.sendNowLabel": "Stop de agent en verzend wachtrijbericht {position} nu",
   "queue.item.sendNowTooltip": "Stop de agent en verzend dit bericht nu",

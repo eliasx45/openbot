@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "Düzenleniyor",
   "queue.item.steerLabel": "Kuyruktaki mesajı yönlendir {position}",
   "queue.item.steerTooltip": "Mesajı yönlendir",
-  "queue.item.steering": "Yönlendiriliyor",
   "queue.item.steer": "Yönlendir",
   "queue.item.sendNowLabel": "Ajanı durdur ve sıradaki {position}. mesajı şimdi gönder",
   "queue.item.sendNowTooltip": "Ajanı durdur ve bu mesajı şimdi gönder",

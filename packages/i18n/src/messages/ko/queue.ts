@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "편집 중",
   "queue.item.steerLabel": "대기 중인 메시지 {position}에 방향 지시",
   "queue.item.steerTooltip": "메시지로 방향 지시",
-  "queue.item.steering": "방향 지시 중",
   "queue.item.steer": "방향 지시",
   "queue.item.sendNowLabel": "에이전트를 멈추고 대기 중인 메시지 {position}을(를) 지금 보내기",
   "queue.item.sendNowTooltip": "에이전트를 멈추고 이 메시지를 지금 보내기",

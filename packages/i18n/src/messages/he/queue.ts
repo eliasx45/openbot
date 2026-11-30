@@ -14,7 +14,6 @@ export const messages = {
   "queue.item.editing": "בעריכה",
   "queue.item.steerLabel": "הכוונת הודעה בתור {position}",
   "queue.item.steerTooltip": "הכוונת ההודעה",
-  "queue.item.steering": "מכוון",
   "queue.item.steer": "הכוונה",
   "queue.item.sendNowLabel": "עצור את הסוכן ושלח עכשיו את ההודעה {position} מהתור",
   "queue.item.sendNowTooltip": "עצור את הסוכן ושלח את ההודעה הזו עכשיו",

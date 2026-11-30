@@ -84,6 +84,22 @@ export function routineRunsTurn(
   );
 }
 
+/**
+ * Fork (docs/fork/FEATURES.md #141): whether only the person's own messages started (or joined) the running
+ * turn. The host keeps other agents' messages out of such a turn (`#personTurn` in the agent service), so
+ * they wait for it to end instead of steering in.
+ */
+export function personRunsTurn(
+  deliveries: readonly QueueDelivery[] | undefined,
+  turnId: string | null | undefined,
+): boolean {
+  if (!turnId) return false;
+  const turn = (deliveries ?? []).filter(
+    (delivery) => (delivery.status === "starting" || delivery.status === "running") && delivery.turnId === turnId,
+  );
+  return turn.length > 0 && turn.every((delivery) => delivery.sender.kind === "user");
+}
+
 export function isQueueDelivery(value: unknown): value is QueueDelivery {
   return (
     isDynamicRecord(value) &&
