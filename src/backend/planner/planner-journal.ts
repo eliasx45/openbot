@@ -284,7 +284,11 @@ function opVerbs(op: PlannerOp, into: Set<UndoVerb>): void {
       into.add(op.done ? "complete" : "reopen");
       return;
     case "put":
+    case "habit_log": // Fork (WP-HABITS)
       into.add("restore");
+      return;
+    case "habit": // Fork (WP-HABITS): a habit day ticked or unticked.
+      into.add(op.done ? "complete" : "reopen");
       return;
     case "update":
       // Ticking a box in a table is an update of the status: say what the user did.

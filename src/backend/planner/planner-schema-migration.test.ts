@@ -15,6 +15,7 @@ const PLANNER_TABLES = [
   "planner_change_refs",
   "planner_changes",
   "planner_events",
+  "planner_habit_log", // Fork (WP-HABITS)
   "planner_magic_answers",
   "planner_magic_usage",
   "planner_notes",

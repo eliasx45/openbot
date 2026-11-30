@@ -817,6 +817,14 @@ import type {
   PlannerUndoInput,
   PlannerView,
 } from "./planner";
+import type {
+  PlannerHabitHistory,
+  PlannerHabitHistoryQuery,
+  PlannerHabitList,
+  PlannerHabitListQuery,
+  PlannerMonthStats,
+  PlannerStatsQuery,
+} from "./planner-habits";
 import type { MagicRates } from "./planner-magic-calc";
 import type {
   MagicAskInput,
@@ -2030,6 +2038,10 @@ export const IPC_ENDPOINTS = {
     // Fork (WP-VIEWS): saved views and their runs (a saved view, or one with temporary edits).
     listViews: request<PlannerViewListQuery, PlannerView[]>()("planner:list-views"),
     runView: request<PlannerViewRunInput, PlannerViewRun>()("planner:run-view"),
+    // Fork (WP-HABITS): the Habits page, a habit's history strip, and the Analytics page.
+    habits: request<PlannerHabitListQuery, PlannerHabitList>()("planner:habits"),
+    habitHistory: request<PlannerHabitHistoryQuery, PlannerHabitHistory>()("planner:habit-history"),
+    stats: request<PlannerStatsQuery, PlannerMonthStats>()("planner:stats"),
   },
   // Fork (docs/fork/FEATURES.md #150): `/task`, its card and the drafts of a task. This computer only.
   plannerSlash: {

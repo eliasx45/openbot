@@ -99,6 +99,20 @@ const viewRun = z.strictObject({
   offset: z.number().int().min(0).max(1_000_000).optional(),
   limit: z.number().int().min(1).max(PLANNER_VIEW_RUN_LIMIT).optional(),
 });
+const habits = z.strictObject({
+  ids: z.array(id).min(1).max(PLANNER_LIMITS.page).optional(),
+  tag: z.string().min(1).max(PLANNER_LIMITS.tag).optional(),
+  includeEnded: z.boolean().optional(),
+});
+const habitHistory = z
+  .strictObject({ id, from: date, to: date })
+  .refine((query) => query.from <= query.to, "The range ends before it starts.");
+const stats = z.strictObject({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/u)
+    .optional(),
+});
 const decide = z.strictObject({ proposalId: id, approve: z.boolean(), alwaysAllow: z.boolean().optional() });
 
 function decoder<T>(schema: z.ZodType<T>, label: string) {
@@ -188,6 +202,10 @@ export function plannerIpcHandlers(dependencies: {
       // Fork (WP-VIEWS): saved views, and one run (a saved view by id, or a spec with temporary edits).
       listViews: payloadHandler(decoder(viewList, "views"), (query) => planner().listViews(query)),
       runView: payloadHandler(decoder(viewRun, "view run"), (input) => runPlannerViewRequest(planner(), input)),
+      // Fork (WP-HABITS): read-only; ticks and back-fills go through `apply`.
+      habits: payloadHandler(decoder(habits, "habits"), (query) => planner().habits(query)),
+      habitHistory: payloadHandler(decoder(habitHistory, "habit history"), (query) => planner().habitHistory(query)),
+      stats: payloadHandler(decoder(stats, "stats"), (query) => planner().stats(query)),
     },
   };
 }

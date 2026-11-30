@@ -1,4 +1,5 @@
-import type { PlannerOp, PlannerTask, PlannerTaskInput } from "@openbot/contracts/planner";
+import type { PlannerOp, PlannerRepeatRule, PlannerTask, PlannerTaskInput } from "@openbot/contracts/planner";
+import { habitRepeatPatch } from "@openbot/contracts/planner-habits";
 import {
   plannerDropOp,
   plannerGroupCreateDefaults,
@@ -28,6 +29,7 @@ import {
   plannerTagsFrom,
   plannerTaskRows,
 } from "./planner-tasks-model";
+import { RepeatEditor } from "./RepeatEditor";
 import { TaskDetailPane } from "./TaskDetailPane";
 import { TaskList, type TaskRowActions } from "./TaskList";
 import { TasksBoard } from "./TasksBoard";
@@ -66,6 +68,7 @@ export function PlannerTasksView(props: PlannerTasksViewProps) {
   const { t } = useText();
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set());
   const [subtaskFocus, setSubtaskFocus] = createSignal(0);
+  const [repeatFor, setRepeatFor] = createSignal<{ id: string; rect: DOMRect } | null>(null);
   const index = createMemo(() => plannerTaskIndex(props.tasks));
   const bots = createMemo(() => props.agents.map((agent) => agent.id));
   const shownTasks = createMemo(() => {
@@ -166,6 +169,19 @@ export function PlannerTasksView(props: PlannerTasksViewProps) {
       props.onSelect(task.id);
       setSubtaskFocus((value) => value + 1);
     },
+    // Fork (WP-HABITS): turn a task into a habit (the repeat editor) and back.
+    // The editor opens once the ⋯ menu has closed and given the focus back, or that focus move would close it.
+    onRepeat: (task, anchor) => {
+      const rect = anchor.getBoundingClientRect();
+      requestAnimationFrame(() => requestAnimationFrame(() => setRepeatFor({ id: task.id, rect })));
+    },
+    onStopHabit: (task) =>
+      props.onApply({ kind: "update", entity: "task", id: task.id, patch: habitRepeatPatch(task, null, props.today) }),
+  };
+  const saveRepeat = (id: string, rule: PlannerRepeatRule | null) => {
+    setRepeatFor(null);
+    const task = index().byId.get(id);
+    if (task) props.onApply({ kind: "update", entity: "task", id, patch: habitRepeatPatch(task, rule, props.today) });
   };
 
   const createIn = async (groupKey: string, title: string, dateText: string) => {
@@ -355,6 +371,8 @@ export function PlannerTasksView(props: PlannerTasksViewProps) {
                     onOpenRun: props.onOpenRun,
                     onQuickMove: rowActions.onQuickMove,
                     onTrash: rowActions.onTrash,
+                    onRepeat: rowActions.onRepeat,
+                    onStopHabit: rowActions.onStopHabit,
                   }}
                 />
               )}
@@ -362,6 +380,19 @@ export function PlannerTasksView(props: PlannerTasksViewProps) {
           )}
         </SidePane>
       </div>
+      <Show when={repeatFor()} keyed>
+        {(current) => (
+          <RepeatEditor
+            open
+            anchor={undefined}
+            anchorRect={current.rect}
+            rule={index().byId.get(current.id)?.repeat}
+            onSave={(rule) => saveRepeat(current.id, rule)}
+            onStop={() => saveRepeat(current.id, null)}
+            onClose={() => setRepeatFor(null)}
+          />
+        )}
+      </Show>
     </div>
   );
 }

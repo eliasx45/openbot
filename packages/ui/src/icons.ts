@@ -203,6 +203,7 @@ export { default as Timer } from "lucide-solid/icons/timer";
 export { default as ToggleLeft } from "lucide-solid/icons/toggle-left";
 export { default as Trash2 } from "lucide-solid/icons/trash-2";
 export { default as TriangleAlert } from "lucide-solid/icons/triangle-alert";
+export { default as Trophy } from "lucide-solid/icons/trophy";
 export { default as Type } from "lucide-solid/icons/type";
 export { default as Undo2 } from "lucide-solid/icons/undo-2";
 export { default as Ungroup } from "lucide-solid/icons/ungroup";

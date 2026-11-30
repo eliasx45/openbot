@@ -17,10 +17,10 @@ import {
   taskRowOf,
 } from "./planner-tasks-model";
 import { captureRows, playCollapse } from "./planner-tasks-motion";
-import { TaskActionsMenu } from "./TaskActionsMenu";
+import { TaskActionsMenu, type TaskHabitActions } from "./TaskActionsMenu";
 import { TaskBotAvatar, TaskCheck, TaskMeta } from "./TaskParts";
 
-export interface TaskRowActions {
+export interface TaskRowActions extends TaskHabitActions {
   onSelect: (id: string) => void;
   onToggleDone: (task: PlannerTask, done: boolean) => void;
   onToggleGroup: (key: string) => void;
@@ -98,7 +98,10 @@ function TaskListRow(props: {
   actions: TaskRowActions;
 }) {
   const { t } = useText();
-  const [hot, setHot] = createSignal(false);
+  const [pointerOn, setHot] = createSignal(false);
+  // Fork (WP-HABITS): moving onto the open ⋯ menu leaves the row; keep its buttons (and so the menu) meanwhile.
+  const [menuOpen, setMenuOpen] = createSignal(false);
+  const hot = () => pointerOn() || menuOpen();
   let row: HTMLDivElement | undefined;
   return (
     <div
@@ -135,7 +138,7 @@ function TaskListRow(props: {
           >
             <Plus aria-hidden="true" />
           </Button>
-          <TaskActionsMenu task={props.task} actions={props.actions} />
+          <TaskActionsMenu task={props.task} actions={props.actions} onOpenChange={setMenuOpen} />
           <Button
             variant="ghost"
             size="icon-xs"

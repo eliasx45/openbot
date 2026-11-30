@@ -105,13 +105,25 @@ export interface PlannerDue {
   period?: PlannerDuePeriod | undefined;
 }
 
+/**
+ * How a task repeats (a repeating task is a habit). Fork (WP-HABITS, docs/fork/FEATURES.md "Habits and
+ * Analytics"): `weekdays` are 0 (Sunday) to 6; with `every: "day"` they replace the every-N rhythm, with
+ * `every: "week"` they are the days of every N-th week (Monday starts a week). `monthDay` is the day of a
+ * monthly rule (a shorter month uses its last day; default the anchor's day). `start` is the day the habit
+ * began: history, rates and the every-N rhythm count from it. `count` ends the habit after that many
+ * completions, `until` after that day. `habit.target` is a completion goal ("12/100"), `habit.remindAt` a
+ * daily `HH:MM` notification on the days it is due, and `habit.agentCanComplete` lets agents tick it without
+ * asking.
+ */
 export interface PlannerRepeatRule {
   every: "day" | "week" | "month" | "year";
   interval: number;
   weekdays?: number[] | undefined;
+  monthDay?: number | undefined;
+  start?: string | undefined;
   until?: string | undefined;
   count?: number | undefined;
-  habit?: { target?: number | undefined; agentCanComplete?: boolean | undefined };
+  habit?: PlannerHabitOptions | undefined;
   /** Fork (WP-CALENDAR): occurrences left out, by their start date (`YYYY-MM-DD`): "this one" was moved or deleted. */
   exceptDates?: string[] | undefined;
 }
@@ -187,6 +199,21 @@ export function plannerOccurrences(
     out.push(day);
   }
   return out;
+}
+
+export interface PlannerHabitOptions {
+  target?: number | undefined;
+  agentCanComplete?: boolean | undefined;
+  remindAt?: string | undefined;
+}
+
+/** Fork (WP-HABITS): one day of a habit's history. `late`: checked off after its day (starts a new streak). */
+export interface PlannerHabitEntry {
+  date: string;
+  at: string;
+  late?: boolean | undefined;
+  /** The agent that ticked it, if one did. */
+  agentId?: string | undefined;
 }
 
 export type PlannerLink =
@@ -542,7 +569,14 @@ export type PlannerOp =
   | { kind: "put"; entity: "event"; items: PlannerEvent[] }
   | { kind: "put"; entity: "note"; items: PlannerNote[] }
   | { kind: "put"; entity: "view"; items: PlannerView[] }
-  | { kind: "batch"; ops: PlannerOp[] };
+  | { kind: "batch"; ops: PlannerOp[] }
+  /**
+   * Fork (WP-HABITS): tick or untick one day of a habit (back-fill a missed day, or fix a wrong one). Ticking
+   * the day the habit is due on (or a later one, up to today) also moves it to its next day.
+   */
+  | { kind: "habit"; id: string; date: string; done: boolean }
+  /** Fork (WP-HABITS): a habit's history rows as they were (the journal's inverse of a tick); no rules run. */
+  | { kind: "habit_log"; id: string; set: PlannerHabitEntry[]; unset: string[] };
 export type PlannerOpKind = PlannerOp["kind"];
 
 export interface PlannerItemRef {

@@ -28,6 +28,7 @@ function proposalTaskIds(op: PlannerProposal["op"]): string[] {
     case "update":
       return op.entity === "task" ? [op.id] : [];
     case "complete":
+    case "habit": // Fork (WP-HABITS): an agent ticking a habit day.
       return [op.id];
     case "draft":
       return [op.taskId];

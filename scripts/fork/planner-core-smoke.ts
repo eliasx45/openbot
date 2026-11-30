@@ -97,6 +97,9 @@ try {
     else if (name === "Today") await page.locator(".today-page").waitFor({ timeout: 10_000 });
     else if (name === "Tasks") await page.getByRole("textbox", { name: "New task" }).waitFor({ timeout: 10_000 });
     else if (name === "Calendar") await page.locator(".cal").waitFor({ timeout: 10_000 });
+    // Fork (WP-HABITS): Habits and Analytics are built.
+    else if (name === "Habits") await page.locator(".habits-page").waitFor({ timeout: 10_000 });
+    else if (name === "Analytics") await page.locator(".analytics-page").waitFor({ timeout: 10_000 });
     else await page.getByRole("status").filter({ hasText: "Coming soon" }).waitFor({ timeout: 10_000 });
     pass(`${name} opens from the rail and shows its page`, true);
     await shot(`${String(index + 3).padStart(2, "0")}-${name.toLowerCase()}`);

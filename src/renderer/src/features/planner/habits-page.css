@@ -1,0 +1,16 @@
+/* Fork (docs/fork/FEATURES.md "Habits and Analytics", WP-HABITS): the Habits and Analytics pages fill the window
+   page. In the main window the window page lets clicks through except where a page takes them (as Tasks and
+   Calendar do); the page header sits in the window's top row. */
+@media (min-width: 721px) {
+  .app-frame-edge[data-window-page-kind="titled"] > .window-page > :is(.habits-page, .analytics-page) {
+    grid-template-rows: var(--left-header-height) minmax(0, 1fr);
+  }
+}
+
+.app-frame-edge[data-window-page-kind="titled"]
+  > .window-page
+  > :is(.habits-page, .analytics-page)
+  > :is(.habits-body, .analytics-scroll),
+.app-frame-edge[data-window-page-kind="titled"] > .window-page > :is(.habits-page, .analytics-page) > .page-header > * {
+  pointer-events: auto;
+}

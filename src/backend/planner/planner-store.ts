@@ -49,9 +49,17 @@ import {
   type PlannerView,
   plannerDayHours,
 } from "@openbot/contracts/planner";
+import type {
+  PlannerHabitHistory,
+  PlannerHabitHistoryQuery,
+  PlannerHabitList,
+  PlannerHabitListQuery,
+  PlannerMonthStats,
+  PlannerStatsQuery,
+} from "@openbot/contracts/planner-habits";
 import { isString } from "@openbot/contracts/runtime-values";
 import { withTransaction } from "../database/sqlite-transaction";
-import { plannerApproval } from "./planner-approval";
+import { plannerApproval, plannerHabitTick } from "./planner-approval";
 import {
   plannerConflicts,
   plannerHistorySteps,
@@ -78,6 +86,7 @@ import {
   readPlannerItem,
   readPlannerTask,
 } from "./planner-ops";
+import { plannerHabitHistory, plannerHabits, plannerMonthStats } from "./planner-stats";
 
 export interface PlannerStoreOptions {
   db: () => DatabaseSync;
@@ -243,6 +252,7 @@ export class PlannerStore {
         at,
         settings,
         undo: options.undoes !== undefined,
+        today: this.today(),
       }).run(op);
       const folded = options.coalesce ? this.#foldInto(op, actor, groupId, at, outcome.refs) : null;
       if (folded) return { status: "applied", change: folded, refs: outcome.refs };
@@ -404,14 +414,24 @@ export class PlannerStore {
         proposalId: proposal.id,
       });
       if (result.status === "applied") decide("approved", result.change.id);
-      if (input.alwaysAllow) this.#allowAlways(proposal);
+      if (input.alwaysAllow) this.#allowAlways(proposal, decider);
       return result;
     });
   }
 
-  #allowAlways(proposal: PlannerProposal): void {
+  #allowAlways(proposal: PlannerProposal, decider: PlannerActor): void {
     const shape = plannerOpShape(proposal.op);
     if (shape.existing.length > 1) return;
+    // Fork (WP-HABITS): "Always allow" on a habit tick lets agents tick that habit (`agentCanComplete`).
+    const [ref] = shape.existing;
+    const habit = ref?.entity === "task" ? this.task(ref.id) : null;
+    if (habit?.repeat && plannerHabitTick(shape)) {
+      const repeat = { ...habit.repeat, habit: { ...habit.repeat.habit, agentCanComplete: true } };
+      this.#apply({ kind: "update", entity: "task", id: habit.id, patch: { repeat } }, decider, {
+        groupId: proposal.groupId,
+      });
+      return;
+    }
     const settings = this.settings();
     const kinds = new Set(settings.approvals.alwaysAllow[proposal.agentId] ?? []);
     for (const kind of shape.kinds)
@@ -845,6 +865,23 @@ export class PlannerStore {
     };
   }
 
+  /** Fork (WP-HABITS): every habit with its streak, best, month rate, dots and state (the Habits page). */
+  habits(query: PlannerHabitListQuery = {}, timezone?: string): PlannerHabitList {
+    return plannerHabits(this.#db, this.today(timezone), query);
+  }
+
+  /** Fork (WP-HABITS): a habit's checked-off days in a range (the detail pane's history strip). */
+  habitHistory(query: PlannerHabitHistoryQuery): PlannerHabitHistory {
+    if (!this.task(query.id)?.repeat) throw plannerFail("missing", `No habit ${query.id}.`);
+    return plannerHabitHistory(this.#db, query);
+  }
+
+  /** Fork (WP-HABITS): one month of the planner for the Analytics page and `plan_stats`. */
+  stats(query: PlannerStatsQuery = {}, timezone?: string): PlannerMonthStats {
+    const today = this.today(timezone);
+    return plannerMonthStats(this.#db, query.month ?? today.slice(0, 7), today, timezone);
+  }
+
   findFreeTime(query: PlannerFreeTimeQuery): PlannerFreeSlot[] {
     // Fork (WP-CALENDAR): by default inside the user's day, the hours the calendar shows untinted.
     const hours = plannerDayHours(this.settings());
@@ -1070,5 +1107,9 @@ function describeOp(op: PlannerOp): string {
       return `${op.kind} ${op.ids.length} ${op.entity}(s)`;
     case "put":
       return `restore ${op.items.length} ${op.entity}(s)`;
+    case "habit":
+      return `${op.done ? "tick" : "untick"} ${op.date} of habit ${op.id}`;
+    case "habit_log":
+      return `restore the history of habit ${op.id}`;
   }
 }

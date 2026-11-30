@@ -14,6 +14,7 @@ import {
   isPlannerTaskPage,
   type PlannerApplyResult,
 } from "@openbot/contracts/planner";
+import { isPlannerHabitHistory, isPlannerHabitList, isPlannerMonthStats } from "@openbot/contracts/planner-habits";
 import { isMagicRates } from "@openbot/contracts/planner-magic-calc";
 import {
   isMagicAskResult,
@@ -82,3 +83,7 @@ export const decodeMagicBot = guardedDecoder(isMagicBotOrNull, "Magic Lines bot 
 export const decodeMagicPresets = guardedDecoder(isMagicPresetInfoList, "Magic Lines presets response");
 export const decodeMagicSettings = guardedDecoder(isMagicLinesSettings, "Magic Lines settings response");
 export const decodeMagicRates = guardedDecoder(isMagicRates, "Magic Lines rates response");
+// Fork (WP-HABITS): the Habits and Analytics pages.
+export const decodePlannerHabits = guardedDecoder(isPlannerHabitList, "planner habits response");
+export const decodePlannerHabitHistory = guardedDecoder(isPlannerHabitHistory, "planner habit history response");
+export const decodePlannerStats = guardedDecoder(isPlannerMonthStats, "planner stats response");

@@ -8,12 +8,12 @@ import { TaskNote } from "../notes/LazyNotes";
 import type { NotesHost } from "../notes/notes-host";
 import { BadgeRow } from "./BadgeRow";
 import { type PlannerTaskAgent, type PlannerTaskRun, plannerAgentName, RUN_STATE_LABEL } from "./planner-tasks-model";
-import { TaskActionsMenu } from "./TaskActionsMenu";
+import { TaskActionsMenu, type TaskHabitActions } from "./TaskActionsMenu";
 import { TaskCheck } from "./TaskParts";
 
 const NOTE_SAVE_MS = 800;
 
-interface TaskDetailActions {
+interface TaskDetailActions extends TaskHabitActions {
   onClose: () => void;
   onApply: (op: PlannerOp) => void;
   onSelect: (id: string) => void;

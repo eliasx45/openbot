@@ -32,7 +32,10 @@ function approvalKind(kind: PlannerOp["kind"]): PlannerApprovalKind | null {
     case "delete":
       return kind;
     case "put":
+    case "habit_log":
       return "update";
+    case "habit":
+      return "complete";
     // Fork (WP-UNDO): restoring from the Trash is free, as in Woday (it only brings an item back).
     case "restore":
     case "create":
@@ -50,11 +53,17 @@ function isTask(item: PlannerItem): item is PlannerTask {
   return "status" in item && "drafts" in item;
 }
 
+/** Fork (WP-HABITS): whether an op only ticks or unticks habit days (a `complete` or `habit` op). */
+export function plannerHabitTick(shape: PlannerOpShape): boolean {
+  return [...shape.kinds].every((kind) => kind === "complete" || kind === "habit" || kind === "batch");
+}
+
 /**
  * Agents read and create freely. A change to an existing item asks the user first, unless the agent owns the
  * item (completing also needs an autonomy that lets the owner complete). A change to more than one existing
  * item always asks. People and sync never ask. The per-agent "Ask before changes" switch and "Always allow"
- * (per agent and kind) skip the card for single-item changes.
+ * (per agent and kind) skip the card for single-item changes. A habit tick asks unless the habit is marked
+ * `agentCanComplete` (Fork, WP-HABITS); "Always allow" on its card sets that mark.
  */
 export function plannerApproval(input: PlannerApprovalInput): PlannerApprovalDecision {
   const { actor, shape, existing, settings } = input;
@@ -77,6 +86,15 @@ export function plannerApproval(input: PlannerApprovalInput): PlannerApprovalDec
   if (settings.approvals.askBeforeChanges[agentId] === false) return { needed: false };
   const allowed = new Set(settings.approvals.alwaysAllow[agentId] ?? []);
   const item = existing[0];
+  // Fork (WP-HABITS): ticking a habit asks first, even for its owner, unless the habit lets agents tick it.
+  if (item && isTask(item) && item.repeat && plannerHabitTick(shape)) {
+    if (item.repeat.habit?.agentCanComplete) return { needed: false };
+    return {
+      needed: true,
+      kinds: ["complete"],
+      reason: `Ticking the habit "${item.title}" waits for the user, unless they let agents tick it.`,
+    };
+  }
   const owner = item !== undefined && ownedBy(item, agentId);
   const pending = kinds.filter((kind) => {
     if (allowed.has(kind)) return false;

@@ -131,6 +131,7 @@ import {
 import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
 import { handlePlannerCalendarTool, PLANNER_CALENDAR_TOOL_NAMES } from "../planner/planner-calendar-tools";
 import { handleCollectionTool } from "../planner/planner-collections-tools";
+import { handlePlannerHabitsTool, PLANNER_HABITS_TOOL_NAMES } from "../planner/planner-habits-tools";
 import { handlePlannerMagicTool, PLANNER_MAGIC_TOOL_NAMES } from "../planner/planner-magic-tools";
 import { handlePlannerNotesTool, PLANNER_NOTES_TOOL_NAMES } from "../planner/planner-notes-tools";
 import { PLANNER_ANALYSIS_REFUSAL, plannerAnalysisAllowsTool } from "../planner/planner-slash";
@@ -2622,14 +2623,15 @@ export class OpenBotToolRouter {
       if (draftResult) return draftResult;
     }
 
-    // Fork (docs/fork/FEATURES.md #146, #151, WP-CALENDAR, WP-VIEWS): the planner tools. A team member's message cannot reach the user's planner.
+    // Fork (docs/fork/FEATURES.md #146, #151, WP-CALENDAR, WP-VIEWS, WP-HABITS): the planner tools. A team member's message cannot reach the user's planner.
     if (
       PLANNER_TOOL_NAMES.has(params.tool) ||
       PLANNER_TODAY_TOOL_NAMES.has(params.tool) ||
       PLANNER_CALENDAR_TOOL_NAMES.has(params.tool) ||
       PLANNER_NOTES_TOOL_NAMES.has(params.tool) || // Fork (docs/fork/FEATURES.md #155)
       PLANNER_UNDO_TOOL_NAMES.has(params.tool) || // Fork (WP-UNDO)
-      PLANNER_VIEWS_TOOL_NAMES.has(params.tool)
+      PLANNER_VIEWS_TOOL_NAMES.has(params.tool) ||
+      PLANNER_HABITS_TOOL_NAMES.has(params.tool) // Fork (WP-HABITS)
     ) {
       if (this.#fromRemoteMember(senderAgentId, params.turnId))
         return openBotToolFailure("A team member's message cannot use the user's planner.");
@@ -2647,7 +2649,8 @@ export class OpenBotToolRouter {
         (yield* handlePlannerCalendarTool(params.tool, params.arguments, plannerContext)) ??
         (yield* handlePlannerNotesTool(params.tool, params.arguments, plannerContext)) ??
         (yield* handlePlannerUndoTool(params.tool, params.arguments, plannerContext)) ??
-        (yield* handlePlannerViewsTool(params.tool, params.arguments, plannerContext));
+        (yield* handlePlannerViewsTool(params.tool, params.arguments, plannerContext)) ??
+        (yield* handlePlannerHabitsTool(params.tool, params.arguments, plannerContext));
       if (plannerResult) return plannerResult;
     }
     // Fork (WP-MAGIC, "Magic Lines ✦"): plan_line_answers, plan_line_answer, plan_magic_lines, plan_magic_presets.

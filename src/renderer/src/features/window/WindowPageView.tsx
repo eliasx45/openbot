@@ -14,6 +14,8 @@ import {
 import { SkillsMarketplace } from "../../WorkspaceOverlays";
 import { CalendarPage } from "../calendar/calendar-page";
 import { CollectionsPage } from "../collections/CollectionsPage";
+import { AnalyticsPage } from "../planner/analytics-page";
+import { HabitsPage } from "../planner/habits-page";
 import { PlannerStubPage } from "../planner/PlannerStubPage";
 import { TodayPage } from "../planner/today-page";
 import { PlannerViewsPage } from "../planner/views-page";
@@ -111,6 +113,14 @@ export function WindowPageView() {
               <Match when={usage.state.view === "views"}>
                 {/* Fork (docs/fork/FEATURES.md, WP-VIEWS): not lazy, so the page shows in the click's frame. */}
                 <PlannerViewsPage />
+              </Match>
+              <Match when={usage.state.view === "habits"}>
+                {/* Fork (WP-HABITS): not lazy, so the page shows in the click's frame. */}
+                <HabitsPage />
+              </Match>
+              <Match when={usage.state.view === "analytics"}>
+                {/* Fork (WP-HABITS) */}
+                <AnalyticsPage />
               </Match>
               <Match when={isOneOf(PLANNER_PAGES, usage.state.view) && usage.state.view}>
                 {(page) => <PlannerStubPage page={page()} />}

@@ -112,6 +112,7 @@ describe("planner views schema", () => {
     // Version 1's views table, with a view written before the place columns existed.
     old.exec(`CREATE TABLE planner_views (view_id TEXT PRIMARY KEY, name TEXT NOT NULL, sort_order REAL NOT NULL DEFAULT 0,
       trashed_at TEXT, updated_at TEXT NOT NULL, item_json TEXT NOT NULL)`);
+    old.exec("CREATE TABLE planner_tasks (task_id TEXT PRIMARY KEY, item_json TEXT NOT NULL)");
     old
       .prepare("INSERT INTO planner_views (view_id, name, updated_at, item_json) VALUES ('v1', 'Tab', 'x', ?)")
       .run(JSON.stringify({ scope: "page", page: "planner-tasks" }));

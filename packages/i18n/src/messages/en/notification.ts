@@ -40,6 +40,7 @@ export const messages = defineMessages("notification", {
   "notification.machineAlert.body": "It passed the alert level of {level}. See Server settings > Storage.",
   "notification.test": "Notifications are working.",
   "notification.welcome": "OpenBot will tell you here when an agent needs you.",
+  "notification.habitReminder": "Habit · {rule} · {streak} in a row",
   "notification.toast.region": "Notifications",
   "notification.toast.close": "Close notification",
 });

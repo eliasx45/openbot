@@ -17,6 +17,7 @@
     "./planner-quick-add": "./src/planner-quick-add.ts",
     "./planner-slash": "./src/planner-slash.ts",
     "./planner-today": "./src/planner-today.ts",
+    "./planner-habits": "./src/planner-habits.ts",
     "./planner-sync": "./src/planner-sync.ts",
     "./collections": "./src/collections.ts",
     "./collection-values": "./src/collection-values.ts",

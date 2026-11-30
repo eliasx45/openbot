@@ -171,6 +171,7 @@ import { MessageLinkRelay, openMessageLink } from "./message-link-relay";
 import { recoverFromNewerDatabase } from "./newer-database-recovery";
 import { removeOrcaPaneEnvironment } from "./orca-pane-environment";
 import { forwardOwnerTransferReloads } from "./owner-transfer-reloads";
+import { startPlannerHabitReminders } from "./planner-habit-reminders";
 import { flushMainLog, startMainLog } from "./provider-log";
 import { notifyRemoteControlStarted } from "./remote-control-question";
 import { watchRemoteHostDirectory } from "./remote-server-host-directory";
@@ -1972,6 +1973,24 @@ if (!hasSingleInstanceLock) {
       // Fork ("Planner calendar sync"): Google and Apple refresh on wake and when OpenBot gets the focus.
       powerMonitor.on("resume", () => forkHub.plannerSync?.notify("wake"));
       app.on("browser-window-focus", () => forkHub.plannerSync?.notify("focus"));
+      // Fork (WP-HABITS): habit reminders as OpenBot notifications, at each habit's "Remind me at" time.
+      const stopHabitReminders = startPlannerHabitReminders({
+        habits: () => forkHub.planner?.habits({ includeEnded: false }) ?? null,
+        enabled: () => services?.notificationPreference.get().desktopNotifications ?? true,
+        notify: ({ task, stats }) => {
+          if (!Notification.isSupported()) return;
+          const translate = services?.language.translate ?? translateFor("en");
+          const notification = new Notification({
+            title: task.title,
+            body: translate("notification.habitReminder", { rule: stats.rule, streak: stats.streak }),
+          });
+          notification.on("click", () => {
+            if (!mainWindow.isDestroyed()) showMainWindow(mainWindow);
+          });
+          showRetainedNotification(notification);
+        },
+      });
+      teardown.push(0, "habit reminders", stopHabitReminders);
       powerMonitor.on("resume", () => built.messaging.resume());
       powerMonitor.on("resume", renewHostSignal);
       const routineWake = new RoutineWake({ routines: service, isOnline: () => net.isOnline() });

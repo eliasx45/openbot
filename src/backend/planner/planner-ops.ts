@@ -23,6 +23,7 @@ import {
   type PlannerActor,
   type PlannerEntity,
   type PlannerEvent,
+  type PlannerHabitEntry,
   type PlannerItem,
   type PlannerItemRef,
   type PlannerItems,
@@ -40,15 +41,22 @@ import {
 } from "@openbot/contracts/planner";
 import { MAGIC_LEVELS, MAGIC_LIMITS, MAGIC_PRESET_IDS } from "@openbot/contracts/planner-magic-lines";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
-import { Schema } from "effect";
 import { z } from "zod";
 
-export class PlannerError extends Schema.TaggedError<PlannerError>()("PlannerError", {
-  code: Schema.Literals(["invalid", "missing", "refused", "conflict"]),
-  message: Schema.String,
-}) {}
+// Fork (WP-HABITS): the error lives in its own module so `planner-repeat.ts` can use it without a cycle.
+import { plannerFail } from "./planner-errors";
+import {
+  deleteHabitEntry,
+  type HabitLog,
+  habitDays,
+  markHabitDay,
+  readHabitEntry,
+  tickHabit,
+  untickHabit,
+  writeHabitEntry,
+} from "./planner-repeat";
 
-export const plannerFail = (code: PlannerError["code"], message: string) => new PlannerError({ code, message });
+export { PlannerError, plannerFail } from "./planner-errors";
 
 const ID_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/u;
 export const plannerId = z.string().regex(ID_PATTERN, "Use a planner id.");
@@ -72,6 +80,9 @@ const repeatSchema = z.strictObject({
   every: z.enum(["day", "week", "month", "year"]),
   interval: z.number().int().min(1).max(366),
   weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  // Fork (WP-HABITS): monthly day, the habit's first day, and its reminder time.
+  monthDay: z.number().int().min(1).max(31).optional(),
+  start: date.optional(),
   until: date.optional(),
   count: z.number().int().min(1).max(10_000).optional(),
   // Fork (WP-CALENDAR): occurrences left out ("this one" moved or deleted).
@@ -80,6 +91,7 @@ const repeatSchema = z.strictObject({
     .strictObject({
       target: z.number().int().min(1).max(100_000).optional(),
       agentCanComplete: z.boolean().optional(),
+      remindAt: time.optional(),
     })
     .optional(),
 });
@@ -318,6 +330,13 @@ const moveTarget = z
   })
   .refine((to) => Object.values(to).some((value) => value !== undefined), "Say where to move.");
 
+const habitEntrySchema = z.strictObject({
+  date,
+  at: timestamp,
+  late: z.boolean().optional(),
+  agentId: plannerId.optional(),
+});
+
 const putOp = (name: PlannerEntity, record: z.ZodType) =>
   z.strictObject({
     kind: z.literal("put"),
@@ -346,6 +365,14 @@ const opSchema: z.ZodType = z.lazy(() =>
     putOp("note", noteRecord),
     putOp("view", viewRecord),
     z.strictObject({ kind: z.literal("batch"), ops: z.array(opSchema).min(1).max(PLANNER_LIMITS.batch) }),
+    // Fork (WP-HABITS): a habit's day, and its raw history rows (the inverse).
+    z.strictObject({ kind: z.literal("habit"), id: plannerId, date, done: z.boolean() }),
+    z.strictObject({
+      kind: z.literal("habit_log"),
+      id: plannerId,
+      set: z.array(habitEntrySchema).max(PLANNER_LIMITS.batch),
+      unset: z.array(date).max(PLANNER_LIMITS.batch),
+    }),
   ]),
 );
 
@@ -520,6 +547,8 @@ export interface PlannerWriteContext {
   readonly at: string;
   readonly settings: PlannerSettings;
   readonly undo: boolean;
+  /** Fork (WP-HABITS): the user's local date, for habits ("today"). Default: the date of `at`. */
+  readonly today?: string | undefined;
 }
 
 interface Touched {
@@ -542,6 +571,8 @@ type UpdateOp = Extract<PlannerOp, { kind: "update" }>;
 export class PlannerWrite {
   readonly #context: PlannerWriteContext;
   readonly #touched = new Map<string, Touched>();
+  /** Fork (WP-HABITS): habit history rows changed, with what they were before (for the inverse). */
+  readonly #habitRows = new Map<string, { taskId: string; date: string; before: PlannerHabitEntry | null }>();
   readonly #summary: string[] = [];
 
   constructor(context: PlannerWriteContext) {
@@ -621,6 +652,7 @@ export class PlannerWrite {
           this.#writable(op.entity, item);
           if (op.entity === "task") this.#refuseOrphans(id, new Set(op.ids));
           this.#touch(op.entity, id);
+          if (op.entity === "task") for (const day of habitDays(this.#db, id)) this.#habitLog(id).unset(day);
           deletePlannerItem(this.#db, op.entity, id);
         }
         this.#summary.push(`delete ${op.ids.length} ${op.entity}${op.ids.length === 1 ? "" : "s"}`);
@@ -633,7 +665,67 @@ export class PlannerWrite {
         }
         this.#summary.push(`restore ${op.items.length} ${op.entity}${op.items.length === 1 ? "" : "s"}`);
         break;
+      case "habit":
+        this.#habitDay(op.id, op.date, op.done);
+        break;
+      case "habit_log": {
+        const task = this.#readTask(op.id);
+        this.#touch("task", task.id);
+        const log = this.#habitLog(op.id);
+        for (const day of op.unset) log.unset(day);
+        for (const entry of op.set) log.set(entry);
+        this.#summary.push(`restore the history of habit "${task.title}"`);
+        break;
+      }
     }
+  }
+
+  get #today(): string {
+    return this.#context.today ?? this.#context.at.slice(0, 10);
+  }
+
+  #habitContext() {
+    const actor = this.#context.actor;
+    return { today: this.#today, at: this.#context.at, ...(actor.kind === "agent" ? { agentId: actor.agentId } : {}) };
+  }
+
+  /** One habit's history, recording each row's state before its first change in this write. */
+  #habitLog(taskId: string): HabitLog {
+    const db = this.#db;
+    const remember = (date: string) => {
+      const key = `${taskId}\n${date}`;
+      if (!this.#habitRows.has(key))
+        this.#habitRows.set(key, { taskId, date, before: readHabitEntry(db, taskId, date) });
+    };
+    return {
+      get: (date) => readHabitEntry(db, taskId, date),
+      set: (entry) => {
+        remember(entry.date);
+        writeHabitEntry(db, taskId, entry);
+      },
+      unset: (date) => {
+        remember(date);
+        deleteHabitEntry(db, taskId, date);
+      },
+      count: () =>
+        Number(db.prepare("SELECT count(*) AS count FROM planner_habit_log WHERE task_id = ?").get(taskId)?.count ?? 0),
+      latest: (onOrBefore) => {
+        const row = db
+          .prepare("SELECT day FROM planner_habit_log WHERE task_id = ? AND day <= ? ORDER BY day DESC LIMIT 1")
+          .get(taskId, onOrBefore);
+        return row ? readHabitEntry(db, taskId, String(row.day)) : null;
+      },
+    };
+  }
+
+  #habitDay(id: string, date: string, done: boolean): void {
+    const task = this.#readTask(id);
+    this.#writable("task", task);
+    if (!task.repeat) throw plannerFail("invalid", `"${task.title}" does not repeat, so it has no days to tick.`);
+    this.#touch("task", id);
+    const next = markHabitDay(task, this.#habitLog(id), date, done, this.#habitContext());
+    if (next !== task) this.#save({ entity: "task", item: next });
+    this.#summary.push(`${done ? "tick" : "untick"} ${date} of habit "${task.title}"`);
   }
 
   #trash(entity: PlannerEntity, id: string, trash: boolean): void {
@@ -806,6 +898,15 @@ export class PlannerWrite {
   #complete(id: string, done: boolean): void {
     const task = this.#readTask(id);
     this.#writable("task", task);
+    // Fork (WP-HABITS): a repeating task logs the day and moves on to its next day instead of closing.
+    if (task.repeat && !this.#context.undo) {
+      this.#touch("task", id);
+      const log = this.#habitLog(id);
+      const next = done ? tickHabit(task, log, this.#habitContext()) : untickHabit(task, log, this.#habitContext());
+      this.#save({ entity: "task", item: next });
+      this.#summary.push(`${done ? "check off" : "uncheck"} habit "${task.title}"`);
+      return;
+    }
     const next: PlannerTask = { ...task, updatedAt: this.#context.at, status: done ? "done" : "todo" };
     this.#taskTransition(task, next);
     this.#save({ entity: "task", item: next });
@@ -872,6 +973,14 @@ export class PlannerWrite {
     if (events.length > 0) ops.push({ kind: "put", entity: "event", items: events });
     if (notes.length > 0) ops.push({ kind: "put", entity: "note", items: notes });
     if (views.length > 0) ops.push({ kind: "put", entity: "view", items: views });
+    const rows = new Map<string, { set: PlannerHabitEntry[]; unset: string[] }>();
+    for (const row of this.#habitRows.values()) {
+      const entry = rows.get(row.taskId) ?? { set: [], unset: [] };
+      if (row.before) entry.set.push(row.before);
+      else entry.unset.push(row.date);
+      rows.set(row.taskId, entry);
+    }
+    for (const [id, entry] of rows) ops.push({ kind: "habit_log", id, ...entry });
     const [only] = ops;
     return ops.length === 1 && only ? only : { kind: "batch", ops };
   }
@@ -929,6 +1038,10 @@ export function plannerOpShape(op: PlannerOp): PlannerOpShape {
         break;
       case "put":
         for (const item of inner.items) add(inner.entity, item.id);
+        break;
+      case "habit":
+      case "habit_log":
+        add("task", inner.id);
         break;
     }
   };

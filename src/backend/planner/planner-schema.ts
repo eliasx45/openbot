@@ -147,6 +147,25 @@ const PLANNER_V4_MAGIC_LINES_SQL = `
   ) WITHOUT ROWID;
 `;
 
+/**
+ * Fork (docs/fork/FEATURES.md "Habits and Analytics", WP-HABITS): one row per day a habit was checked off.
+ * Written only by `PlannerStore.apply` (the `complete`, `habit` and `habit_log` ops), so it is journaled and
+ * undone with its task. `planner_tasks_repeat` finds the habits among thousands of tasks without parsing each.
+ */
+const PLANNER_V5_HABITS_SQL = `
+  CREATE TABLE IF NOT EXISTS planner_habit_log (
+    task_id TEXT NOT NULL CHECK(length(task_id) BETWEEN 1 AND 128),
+    day TEXT NOT NULL CHECK(length(day) = 10),
+    done_at TEXT NOT NULL,
+    late INTEGER NOT NULL DEFAULT 0 CHECK(late IN (0, 1)),
+    agent_id TEXT CHECK(agent_id IS NULL OR length(agent_id) BETWEEN 1 AND 128),
+    PRIMARY KEY (task_id, day)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS planner_habit_log_day ON planner_habit_log(day);
+  CREATE INDEX IF NOT EXISTS planner_tasks_repeat ON planner_tasks(task_id)
+    WHERE json_extract(item_json, '$.repeat') IS NOT NULL;
+`;
+
 interface PlannerSchemaMigration {
   readonly version: number;
   readonly name: string;
@@ -158,6 +177,7 @@ const PLANNER_SCHEMA_MIGRATIONS: readonly PlannerSchemaMigration[] = [
   { version: 2, name: "planner-sync", sql: PLANNER_V2_SYNC_SQL },
   { version: 3, name: "planner-views", sql: PLANNER_V3_VIEWS_SQL },
   { version: 4, name: "planner-magic-lines", sql: PLANNER_V4_MAGIC_LINES_SQL },
+  { version: 5, name: "planner-habits", sql: PLANNER_V5_HABITS_SQL },
 ];
 
 export const PLANNER_SCHEMA_VERSION = PLANNER_SCHEMA_MIGRATIONS.at(-1)?.version ?? 0;

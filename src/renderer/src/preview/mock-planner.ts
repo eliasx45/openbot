@@ -43,6 +43,9 @@ export function mockPlanner(): OpenBotDesktopApi["planner"] {
       offset: 0,
       more: false,
     }),
+    habits: async () => ({ today: new Date().toISOString().slice(0, 10), habits: [], dueToday: 0, doneToday: 0 }),
+    habitHistory: async (query) => ({ ...query, entries: [] }),
+    stats: refuse,
     setSettings: async (next) => {
       settings = next;
       return settings;
