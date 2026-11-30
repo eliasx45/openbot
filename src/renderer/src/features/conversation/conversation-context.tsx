@@ -8,12 +8,13 @@ import {
   type ConversationSnapshot,
   LOCAL_SERVER_ID,
   openExchangesOutside,
+  type PinnedMessagesSnapshot,
 } from "@openbot/contracts/ipc";
 import { THREAD_MESSAGE_SEARCH_PAGE_LIMIT } from "@openbot/contracts/team-protocol/thread-message-search-v1";
 import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
 import type { AgentMessage, ComposerThreadMessageMatch } from "@openbot/ui/data";
 import { currentText } from "@openbot/ui/text";
-import { createEffect, createMemo, createStore, onCleanup, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, onCleanup, untrack } from "solid-js";
 import { onScopedAgentEvent } from "../../agent-event-hub";
 import { noteAgentRequest } from "../../agent-requests";
 import { desktopAnalytics } from "../../analytics";
@@ -76,9 +77,31 @@ type ConversationDeltaEvent = Extract<AgentEvent, { type: "conversation-delta" }
 
 const LATEST_PAGE_SIZE = 50;
 const REMOTE_LATEST_PAGE_SIZE = 24;
+const INACTIVE_PRUNE_THRESHOLD = 100;
+const PREFETCH_CACHE_LIMIT = 24;
 const INACTIVE_SNAPSHOT_TAIL = LATEST_PAGE_SIZE * 4;
 // Fork (docs/fork/FEATURES.md #132): the agent chat shows a delivery only once its provider took it.
 const HOLD_STARTING = { holdStarting: true } as const;
+
+interface PrefetchedConversationPage {
+  page: ConversationPage;
+  limit: number;
+}
+
+interface InFlightPrefetch {
+  serverId: string;
+  limit: number;
+  promise: Promise<ConversationPage>;
+}
+
+function latestRealMessageId(messages: readonly AgentMessage[] | undefined): string | null {
+  if (!messages) return null;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message && !message.id.startsWith("thinking:") && !message.id.startsWith("ui-")) return message.id;
+  }
+  return null;
+}
 
 function trimToLatestPage(conversation: ConversationState): void {
   if (conversation.messages.length <= LATEST_PAGE_SIZE) return;
@@ -115,6 +138,7 @@ function pageReferences(page: ConversationPage): Record<string, AgentMessage> {
 
 interface ConversationState {
   messages: AgentMessage[];
+  threadId?: string | null;
   loaded?: boolean;
   loading?: boolean;
   loadError?: string | null;
@@ -170,7 +194,11 @@ const Conversation = createSimpleContext({
     } = useTurns();
     const { clearUiErrors } = useUiErrors();
     const { centralAuth } = useAuth();
-    const prefetchedConversationPages = new Map<string, ConversationPage>();
+    const prefetchedConversationPages = new Map<string, PrefetchedConversationPage>();
+    const inFlightPrefetches = new Map<string, InFlightPrefetch>();
+    const staleLocalConversations = new Set<string>();
+    const cachedPinnedMessages = new Map<string, PinnedMessagesSnapshot>();
+    const [forcedRefreshRevision, setForcedRefreshRevision] = createSignal(0);
     const signedInAccount = createMemo(() => {
       const auth = centralAuth();
       return auth.status === "signed_in" ? auth.user.id : null;
@@ -178,6 +206,9 @@ const Conversation = createSimpleContext({
     createEffect(signedInAccount, (account, previous) => {
       if (previous === undefined || account === previous) return;
       prefetchedConversationPages.clear();
+      inFlightPrefetches.clear();
+      staleLocalConversations.clear();
+      cachedPinnedMessages.clear();
       if (account) clearUiErrors(currentText().t("chat.errorStatus.readState"));
     });
 
@@ -254,11 +285,123 @@ const Conversation = createSimpleContext({
       return [...messages, ...(uiErrors()[agentConversationKey(activeServerId(), agent.id)] ?? [])];
     });
 
+    function currentAgentThreadId(agentId: string): string | null | undefined {
+      const agent = untrack(agentList).find((candidate) => candidate.id === agentId);
+      return agent ? (agent.threadId ?? null) : undefined;
+    }
+
+    function applyOpenReadState(
+      agentId: string,
+      serverId: string,
+      trackingKey: string,
+      readState: ConversationReadState | undefined,
+      latestMessageId: string | null,
+      latestIncomingMessageId: string | null,
+    ): void {
+      agentChatsRetriedOnOpen.delete(agentId);
+      const markReadOnOpen = agentChatsToMarkRead.delete(trackingKey);
+      if (markReadOnOpen && (readState?.unreadCount ?? 0) > 0) {
+        void markAgentMessagesRead(agentId, latestMessageId, serverId).catch((error) =>
+          reportAutomaticReadFailure(agentId, error, serverId),
+        );
+      } else if (
+        agentChatsToRetryRead.has(trackingKey) &&
+        (readState?.unreadCount ?? 0) > 0 &&
+        isAgentChatReadable(agentId)
+      ) {
+        if (latestIncomingMessageId) autoMarkAgentMessageRead(agentId, latestIncomingMessageId);
+      }
+    }
+
+    function canReuseLoadedLocalConversation(agentId: string, expectedThreadId: string | null | undefined): boolean {
+      const existing = conversations[agentId];
+      if (existing?.loaded !== true || existing.loading === true || existing.loadError) return false;
+      if (existing.windowMode !== "latest") return false;
+      if (lacksOlderCursor(existing.page)) return false;
+      if (staleLocalConversations.has(agentId)) return false;
+      if (expectedThreadId !== undefined && existing.threadId !== expectedThreadId) return false;
+      return true;
+    }
+
+    function storePrefetchedPage(agentId: string, entry: PrefetchedConversationPage): void {
+      prefetchedConversationPages.delete(agentId);
+      prefetchedConversationPages.set(agentId, entry);
+      while (prefetchedConversationPages.size > PREFETCH_CACHE_LIMIT) {
+        const oldest = prefetchedConversationPages.keys().next().value;
+        if (oldest === undefined) break;
+        prefetchedConversationPages.delete(oldest);
+      }
+    }
+
+    function startConversationPrefetch(agentId: string, serverId: string, remote: boolean): Promise<void> {
+      if (!scopeIsCurrent() || !agentId || agentId === untrack(activeAgentId)) return Promise.resolve();
+      const existing = untrack(() => conversations[agentId]);
+      if (existing?.loaded === true && !staleLocalConversations.has(agentId) && !lacksOlderCursor(existing.page)) {
+        return Promise.resolve();
+      }
+      if (prefetchedConversationPages.has(agentId)) return Promise.resolve();
+      const running = inFlightPrefetches.get(agentId);
+      if (running && running.serverId === serverId) {
+        return running.promise.then(
+          () => undefined,
+          () => undefined,
+        );
+      }
+      const limit = untrack(() => latestPageSize(agentId, remote));
+      const requestAtStart = conversationPageRequests.get(agentId);
+      const promise = conversationPort().agent.readConversationPage(
+        { agentId, anchor: { type: "latest" }, limit },
+        serverId,
+      );
+      const entry: InFlightPrefetch = { serverId, limit, promise };
+      inFlightPrefetches.set(agentId, entry);
+      return promise
+        .then((page) => {
+          if (
+            scopeIsCurrent() &&
+            untrack(activeServerId) === serverId &&
+            conversationPageRequests.get(agentId) === requestAtStart &&
+            !untrack(() => conversations[agentId]?.loaded) &&
+            !staleLocalConversations.has(agentId)
+          ) {
+            storePrefetchedPage(agentId, { page, limit });
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (inFlightPrefetches.get(agentId) === entry) inFlightPrefetches.delete(agentId);
+        });
+    }
+
+    function prefetchAgentConversation(agentId: string): void {
+      const server = untrack(activeServer);
+      if (!server || !agentId || agentId === untrack(activeAgentId)) return;
+      if (server.kind === "remote" && (server.state !== "online" || !untrack(signedInAccount))) return;
+      void startConversationPrefetch(agentId, server.id, server.kind === "remote");
+    }
+
+    function invalidateConversation(agentId: string, revision: number): void {
+      const prefetched = prefetchedConversationPages.get(agentId);
+      if (prefetched && revision > prefetched.page.revision) {
+        prefetchedConversationPages.delete(agentId);
+      }
+      const existing = conversations[agentId];
+      if (existing && revision > (existing.revision ?? -1)) {
+        staleLocalConversations.add(agentId);
+      }
+    }
+
+    function noteQueueChanged(agentId: string): void {
+      prefetchedConversationPages.delete(agentId);
+      if (conversations[agentId]?.loaded) staleLocalConversations.add(agentId);
+    }
+
     createEffect(
       () => ({
         agentId: activeAgentId(),
         agentPhase: agentStatus().phase,
         openRevision: agentChatOpenRevision(),
+        retryRevision: forcedRefreshRevision(),
         serverState: activeServer()?.state,
         sequence: activeServer()?.connectionSequence,
       }),
@@ -268,6 +411,7 @@ const Conversation = createSimpleContext({
           next.agentId === previous.agentId &&
           next.agentPhase === previous.agentPhase &&
           next.openRevision === previous.openRevision &&
+          next.retryRevision === previous.retryRevision &&
           next.serverState === previous.serverState &&
           next.sequence === previous.sequence
         ) {
@@ -277,29 +421,83 @@ const Conversation = createSimpleContext({
         if (!agentId) return;
         const serverId = untrack(activeServerId);
         const trackingKey = agentConversationKey(serverId, agentId);
-        const pageRequest = (conversationPageRequests.get(agentId) ?? 0) + 1;
-        conversationPageRequests.set(agentId, pageRequest);
         const server = untrack(activeServer);
         if (server?.kind === "remote" && server.state !== "online") return;
+        const forceRefresh =
+          previous !== undefined &&
+          (next.retryRevision !== previous.retryRevision ||
+            next.agentPhase !== previous.agentPhase ||
+            next.serverState !== previous.serverState ||
+            next.sequence !== previous.sequence);
+        const expectedThreadId = currentAgentThreadId(agentId);
+
+        flushConversationDeltas();
+        const pendingSnapshot = pendingConversationSnapshots.get(agentId);
+        if (pendingSnapshot) {
+          pendingConversationSnapshots.delete(agentId);
+          applyConversation(pendingSnapshot, false);
+        }
+
+        // Fork (perf sw2x-prefetch): on a local server, live conversation/delta/invalidated events
+        // keep loaded latest pages current, so revisiting a loaded chat skips the redundant IPC.
+        if (
+          server?.kind === "local" &&
+          !forceRefresh &&
+          untrack(() => canReuseLoadedLocalConversation(agentId, expectedThreadId))
+        ) {
+          const existing = untrack(() => conversations[agentId]);
+          const messages = existing?.messages;
+          applyOpenReadState(
+            agentId,
+            serverId,
+            trackingKey,
+            existing?.read,
+            latestRealMessageId(messages),
+            latestVisibleAgentMessageId(messages),
+          );
+          return;
+        }
+
+        const pageRequest = (conversationPageRequests.get(agentId) ?? 0) + 1;
+        conversationPageRequests.set(agentId, pageRequest);
+        const neededLimit = untrack(() => latestPageSize(agentId, server?.kind === "remote"));
         const prefetched = prefetchedConversationPages.get(agentId);
         if (prefetched) {
           prefetchedConversationPages.delete(agentId);
-          if (untrack(() => prefetchedPageIsCurrent(prefetched)))
-            applyConversationPage(prefetched, "replace", "latest");
+          if (untrack(() => prefetchedPageIsCurrent(prefetched.page, expectedThreadId))) {
+            const applied = applyConversationPage(prefetched.page, "replace", "latest");
+            if (server?.kind === "local" && !forceRefresh && applied && prefetched.limit >= neededLimit) {
+              applyOpenReadState(
+                agentId,
+                serverId,
+                trackingKey,
+                prefetched.page.readState ?? untrack(() => conversations[agentId]?.read),
+                prefetched.page.messages.at(-1)?.id ?? null,
+                latestIncomingConversationMessage(prefetched.page.messages)?.id ?? null,
+              );
+              return;
+            }
+          }
         }
+
+        const runningPrefetch = !forceRefresh ? inFlightPrefetches.get(agentId) : undefined;
+        const pagePromise =
+          runningPrefetch && runningPrefetch.serverId === serverId && runningPrefetch.limit >= neededLimit
+            ? runningPrefetch.promise
+            : conversationPort().agent.readConversationPage(
+                {
+                  agentId,
+                  anchor: { type: "latest" },
+                  limit: neededLimit,
+                },
+                serverId,
+              );
+
         updateConversation(agentId, (conversation) => {
           conversation.loading = true;
           conversation.loadError = null;
         });
-        void conversationPort()
-          .agent.readConversationPage(
-            {
-              agentId,
-              anchor: { type: "latest" },
-              limit: untrack(() => latestPageSize(agentId, server?.kind === "remote")),
-            },
-            serverId,
-          )
+        void pagePromise
           .then((page) => {
             if (!scopeIsCurrent() || conversationPageRequests.get(agentId) !== pageRequest) return;
             updateConversation(agentId, (conversation) => {
@@ -310,7 +508,7 @@ const Conversation = createSimpleContext({
               if (agentChatsToMarkRead.has(trackingKey)) {
                 if (!agentChatsRetriedOnOpen.has(agentId)) {
                   agentChatsRetriedOnOpen.add(agentId);
-                  setAgentChatOpenRevision((current) => current + 1);
+                  setForcedRefreshRevision((current) => current + 1);
                 } else {
                   agentChatsToMarkRead.delete(trackingKey);
                   markLatestVisibleAgentMessageRead(agentId, serverId);
@@ -318,20 +516,14 @@ const Conversation = createSimpleContext({
               }
               return;
             }
-            agentChatsRetriedOnOpen.delete(agentId);
-            const markReadOnOpen = agentChatsToMarkRead.delete(trackingKey);
-            if (markReadOnOpen && (page.readState?.unreadCount ?? 0) > 0) {
-              void markAgentMessagesRead(agentId, page.messages.at(-1)?.id ?? null, serverId).catch((error) =>
-                reportAutomaticReadFailure(agentId, error, serverId),
-              );
-            } else if (
-              agentChatsToRetryRead.has(trackingKey) &&
-              (page.readState?.unreadCount ?? 0) > 0 &&
-              isAgentChatReadable(agentId)
-            ) {
-              const latestIncomingMessage = latestIncomingConversationMessage(page.messages);
-              if (latestIncomingMessage) autoMarkAgentMessageRead(agentId, latestIncomingMessage.id);
-            }
+            applyOpenReadState(
+              agentId,
+              serverId,
+              trackingKey,
+              page.readState,
+              page.messages.at(-1)?.id ?? null,
+              latestIncomingConversationMessage(page.messages)?.id ?? null,
+            );
           })
           .catch(() => {
             if (!scopeIsCurrent() || conversationPageRequests.get(agentId) !== pageRequest) return;
@@ -344,9 +536,12 @@ const Conversation = createSimpleContext({
       },
     );
 
-    function prefetchedPageIsCurrent(page: ConversationPage): boolean {
+    function prefetchedPageIsCurrent(page: ConversationPage, expectedThreadId?: string | null): boolean {
       const conversation = conversations[page.agentId];
       if (conversation?.loaded) return false;
+      if (staleLocalConversations.has(page.agentId)) return false;
+      if (expectedThreadId !== undefined && page.threadId !== expectedThreadId) return false;
+      if (page.revision < (conversation?.revision ?? -1)) return false;
       const pageMessageIds = new Set(page.messages.map((message) => message.id));
       if (conversation?.messages.some((message) => !pageMessageIds.has(message.id))) return false;
       const pageTurnId = completedTurnByAgent.get(page.agentId) === page.activeTurnId ? null : page.activeTurnId;
@@ -364,18 +559,21 @@ const Conversation = createSimpleContext({
       const server = activeServer();
       const agentId = activeAgentId();
       const account = signedInAccount();
-      if (!account || server?.kind !== "remote" || server.state !== "online" || !agentId) return "";
+      if (!server || !agentId) return "";
+      if (server.kind === "remote" && (!account || server.state !== "online")) return "";
       if (conversations[agentId]?.loaded !== true) return "";
       const ids = agentList()
         .map((agent) => agent.id)
         .join("\0");
-      return `${account}\n${server.id}\n${agentId}\n${ids}`;
+      return `${account ?? "local"}\n${server.kind}\n${server.id}\n${agentId}\n${ids}`;
     });
 
     createEffect(prefetchKey, (key) => {
       if (!key || typeof window.requestIdleCallback !== "function") return;
-      const [, serverId, agentId, ids = ""] = key.split("\n");
+      const [, serverKind, serverId, agentId, ids = ""] = key.split("\n");
       if (!serverId || !agentId || !ids) return;
+      const targetServerId = serverId;
+      const remote = serverKind === "remote";
 
       const listedIds = ids.split("\0");
       const listed = new Set(listedIds);
@@ -383,13 +581,19 @@ const Conversation = createSimpleContext({
         if (!listed.has(cachedId) || untrack(() => conversations[cachedId]?.loaded))
           prefetchedConversationPages.delete(cachedId);
       }
-      const freeSlots = Math.max(0, 20 - prefetchedConversationPages.size);
+      const freeSlots = Math.max(0, PREFETCH_CACHE_LIMIT - prefetchedConversationPages.size);
       if (freeSlots === 0) return;
 
+      const updatedById = new Map(untrack(agentList).map((agent) => [agent.id, agent.updatedAt ?? ""]));
       const candidates = listedIds
         .filter(
-          (id) => id !== agentId && !prefetchedConversationPages.has(id) && !untrack(() => conversations[id]?.loaded),
+          (id) =>
+            id !== agentId &&
+            !prefetchedConversationPages.has(id) &&
+            !inFlightPrefetches.has(id) &&
+            !untrack(() => conversations[id]?.loaded),
         )
+        .sort((left, right) => (updatedById.get(right) ?? "").localeCompare(updatedById.get(left) ?? ""))
         .slice(0, freeSlots);
       let stopped = false;
       let idle: number | undefined;
@@ -398,21 +602,8 @@ const Conversation = createSimpleContext({
         const id = candidates.shift();
         if (stopped || !id) return;
         idle = window.requestIdleCallback(() => {
-          const request = conversationPageRequests.get(id);
-          void conversationPort()
-            .agent.readConversationPage({ agentId: id, anchor: { type: "latest" }, limit: 24 }, serverId)
-            .then((page) => {
-              if (
-                !stopped &&
-                scopeIsCurrent() &&
-                conversationPageRequests.get(id) === request &&
-                !untrack(() => conversations[id]?.loaded)
-              ) {
-                prefetchedConversationPages.set(id, page);
-              }
-            })
-            .catch(() => undefined)
-            .finally(next);
+          if (stopped || !scopeIsCurrent()) return;
+          void startConversationPrefetch(id, targetServerId, remote).finally(next);
         });
       }
 
@@ -437,6 +628,9 @@ const Conversation = createSimpleContext({
       pendingConversationSnapshots.delete(agentId);
       conversationPageRequests.delete(agentId);
       prefetchedConversationPages.delete(agentId);
+      inFlightPrefetches.delete(agentId);
+      staleLocalConversations.delete(agentId);
+      cachedPinnedMessages.delete(agentId);
       agentChatsRetriedOnOpen.delete(agentId);
     }
 
@@ -465,6 +659,13 @@ const Conversation = createSimpleContext({
           current[agentId] ??= { messages: [] };
           current[agentId].messages = next[agentId] ?? [];
           if (agentId !== activeAgentId()) trimToLatestPage(current[agentId]);
+          const prefetched = prefetchedConversationPages.get(agentId);
+          if (prefetched) {
+            const ids = new Set(prefetched.page.messages.map((message) => message.id));
+            if ((current[agentId].messages ?? []).some((message) => !ids.has(message.id))) {
+              prefetchedConversationPages.delete(agentId);
+            }
+          }
         }
       });
     }
@@ -688,6 +889,7 @@ const Conversation = createSimpleContext({
         applyConversation(pendingSnapshot, isAgentChatReadable(event.agentId));
       }
       const messageKey = agentMessageKey(event.agentId, event.messageId);
+      prefetchedConversationPages.delete(event.agentId);
       const animate = conversations[event.agentId]?.loaded === true;
       let appended = false;
       updateConversation(event.agentId, (conversation) => {
@@ -753,6 +955,8 @@ const Conversation = createSimpleContext({
     function applyConversation(snapshot: ConversationSnapshot, markNewMessagesRead = false) {
       const agentId = snapshot.agentId;
       if (snapshot.revision < (conversations[agentId]?.revision ?? -1)) return;
+      prefetchedConversationPages.delete(agentId);
+      staleLocalConversations.delete(agentId);
       const initialLoad = conversations[agentId]?.loaded !== true;
       const inactive = agentId !== activeAgentId();
       const windowMode = conversations[agentId]?.windowMode ?? "latest";
@@ -763,6 +967,7 @@ const Conversation = createSimpleContext({
       const activeTurnId = completedTurnByAgent.get(agentId) === snapshot.activeTurnId ? null : snapshot.activeTurnId;
       const liveCards = liveWorkCards(snapshot.messages, snapshot.agentId);
       updateConversation(agentId, (conversation) => {
+        conversation.threadId = snapshot.threadId;
         conversation.revision = snapshot.revision;
         conversation.loaded = true;
         const previousCards = conversation.liveCards ?? [];
@@ -892,6 +1097,8 @@ const Conversation = createSimpleContext({
         if (requestedMerge !== "older") keepOlderHistoryPlace(page);
         return false;
       }
+      prefetchedConversationPages.delete(page.agentId);
+      if (requestedMerge !== "older") staleLocalConversations.delete(page.agentId);
       // Fork ("Replies stay in a long turn"): a snapshot that waits for the next frame and is not newer
       // than this page applies first, so the page meets the messages that the host sent before it.
       const pendingSnapshot = pendingConversationSnapshots.get(page.agentId);
@@ -936,6 +1143,7 @@ const Conversation = createSimpleContext({
         };
         if (!keepsOlder) conversation.page = page.pageInfo;
         if (windowMode && !keepsWindow) conversation.windowMode = windowMode;
+        conversation.threadId = page.threadId;
         conversation.revision = page.revision;
         conversation.loaded = true;
       });
@@ -1062,7 +1270,7 @@ const Conversation = createSimpleContext({
     function pruneInactiveAgentHistory(agentId: string): void {
       flushConversationDeltas();
       const messages = conversations[agentId]?.messages;
-      if (!messages || messages.length <= LATEST_PAGE_SIZE) return;
+      if (!messages || messages.length <= INACTIVE_PRUNE_THRESHOLD) return;
       updateConversation(agentId, trimToLatestPage);
     }
 
@@ -1338,9 +1546,40 @@ const Conversation = createSimpleContext({
       }
     }
 
+    const unsubscribePinCache = onScopedAgentEvent(conversationPort().agent, (scoped) => {
+      if (scoped.serverId === activeServerId() && scoped.event.type === "message-pins-changed") {
+        cachedPinnedMessages.delete(scoped.event.agentId);
+      }
+    });
+
     const messagePins: ConversationMessagePins = {
-      list: (agentId) => conversationPort().agent.listPinnedMessages(agentId, activeServerId()),
-      set: (input) => conversationPort().agent.setMessagePinned(input, activeServerId()),
+      list: (agentId) => {
+        const server = untrack(activeServer);
+        const serverId = untrack(activeServerId);
+        if (server?.kind === "local") {
+          const cached = cachedPinnedMessages.get(agentId);
+          if (cached) return Promise.resolve(cached);
+        }
+        return conversationPort()
+          .agent.listPinnedMessages(agentId, serverId)
+          .then((snapshot) => {
+            if (scopeIsCurrent() && untrack(activeServer)?.kind === "local" && untrack(activeServerId) === serverId) {
+              cachedPinnedMessages.set(agentId, snapshot);
+            }
+            return snapshot;
+          });
+      },
+      set: (input) => {
+        const serverId = untrack(activeServerId);
+        return conversationPort()
+          .agent.setMessagePinned(input, serverId)
+          .then((snapshot) => {
+            if (scopeIsCurrent() && untrack(activeServer)?.kind === "local" && untrack(activeServerId) === serverId) {
+              cachedPinnedMessages.set(snapshot.agentId, snapshot);
+            }
+            return snapshot;
+          });
+      },
       subscribe: (agentId, changed) => {
         const serverId = activeServerId();
         return onScopedAgentEvent(conversationPort().agent, (scoped) => {
@@ -1348,8 +1587,10 @@ const Conversation = createSimpleContext({
             scoped.serverId === serverId &&
             scoped.event.type === "message-pins-changed" &&
             scoped.event.agentId === agentId
-          )
+          ) {
+            cachedPinnedMessages.delete(agentId);
             changed();
+          }
         });
       },
     };
@@ -1463,13 +1704,17 @@ const Conversation = createSimpleContext({
     document.addEventListener("visibilitychange", applyPendingConversations);
     onCleanup(() => {
       document.removeEventListener("visibilitychange", applyPendingConversations);
+      unsubscribePinCache();
       cancelConversationFrame?.();
       cancelDeltaFrame?.();
     });
 
     return {
       conversations,
-      retryConversation: () => setAgentChatOpenRevision((current) => current + 1),
+      retryConversation: () => setForcedRefreshRevision((current) => current + 1),
+      prefetchAgentConversation,
+      invalidateConversation,
+      noteQueueChanged,
       unreadReplies,
       agentUnreadReplies,
       recentReplies,

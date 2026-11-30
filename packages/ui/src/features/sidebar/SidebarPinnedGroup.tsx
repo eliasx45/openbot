@@ -1,6 +1,6 @@
 import { coordinatorText } from "@openbot/contracts/coordinator-text";
 import { Badge, buttonVariants, ContextMenu } from "@openbot/ui";
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
 import { useText } from "../../text";
 import { ChannelAvatar } from "../channels/ChannelAvatar";
 import { SidebarAgentContextMenu } from "./SidebarAgentContextMenu";
@@ -59,6 +59,18 @@ export function SidebarPinnedGroup() {
               const active = () => chatIsActive(item.chat);
               const fileDrop = createFileDropTarget(() => ({ kind: item.chat.kind, id: item.chat.id }));
               const [menuOpen, setMenuOpen] = createSignal(false);
+              let hoverPrefetchTimer: number | undefined;
+              const cancelHoverPrefetch = () => {
+                if (hoverPrefetchTimer !== undefined) {
+                  window.clearTimeout(hoverPrefetchTimer);
+                  hoverPrefetchTimer = undefined;
+                }
+              };
+              onCleanup(cancelHoverPrefetch);
+              const prefetchPinnedAgent = () => {
+                cancelHoverPrefetch();
+                if (item.chat.kind === "agent" && !active()) props.onPrefetchAgent?.(item.chat.id);
+              };
               const pinnedPreview = () => {
                 if (item.chat.kind === "agent") return item.chat.agent.preview;
                 const lastMessage = item.chat.channel.lastMessage;
@@ -142,6 +154,15 @@ export function SidebarPinnedGroup() {
                         title={props.compact ? undefined : stateLabel() || undefined}
                         aria-pressed={active() ? "true" : "false"}
                         data-cuelume-navigate=""
+                        onPointerDown={(event: PointerEvent) => {
+                          if (event.button === 0) prefetchPinnedAgent();
+                        }}
+                        onPointerEnter={() => {
+                          if (item.chat.kind !== "agent" || active() || !props.onPrefetchAgent) return;
+                          cancelHoverPrefetch();
+                          hoverPrefetchTimer = window.setTimeout(prefetchPinnedAgent, 60);
+                        }}
+                        onPointerLeave={cancelHoverPrefetch}
                         onClick={() => selectChat(item.chat)}
                       >
                         <Switch>

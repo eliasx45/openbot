@@ -130,6 +130,8 @@ export function AgentEventBridge() {
     applyConversationDelta,
     flushConversationDeltas,
     applyConversationPage,
+    invalidateConversation,
+    noteQueueChanged,
     markReplyCompleted,
     clearRecentReply,
   } = useConversation();
@@ -262,6 +264,7 @@ export function AgentEventBridge() {
         return;
       case "conversation-invalidated":
         {
+          invalidateConversation(event.agentId, event.revision);
           const request = ++readRefresh;
           const serverId = activeServerId();
           void agentsPort()
@@ -305,14 +308,17 @@ export function AgentEventBridge() {
         });
         return;
       }
-      case "queue-changed":
+      case "queue-changed": {
         queueSnapshotRequests.set(event.snapshot.agentId, (queueSnapshotRequests.get(event.snapshot.agentId) ?? 0) + 1);
-        setQueues((current) =>
-          sameData(current[event.snapshot.agentId], event.snapshot)
-            ? current
-            : { ...current, [event.snapshot.agentId]: event.snapshot },
-        );
+        let changed = false;
+        setQueues((current) => {
+          if (sameData(current[event.snapshot.agentId], event.snapshot)) return current;
+          changed = true;
+          return { ...current, [event.snapshot.agentId]: event.snapshot };
+        });
+        if (changed) noteQueueChanged(event.snapshot.agentId);
         return;
+      }
       case "waits-changed":
         waitSnapshotRequests.set(event.snapshot.agentId, (waitSnapshotRequests.get(event.snapshot.agentId) ?? 0) + 1);
         setWaits((current) =>

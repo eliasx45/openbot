@@ -281,6 +281,15 @@ export class OpenBotDatabase {
     return this.#conversations.conversationHasAfter(threadId, messageId, options);
   }
 
+  readConversationLatestWindow(
+    agentId: string,
+    threadId: string | null,
+    requestedLimit = 100,
+    options: ConversationMarkerExclusions = {},
+  ): ConversationSnapshot {
+    return this.#conversations.readConversationLatestWindow(agentId, threadId, requestedLimit, options);
+  }
+
   readConversationPage(
     agentId: string,
     threadId: string | null,

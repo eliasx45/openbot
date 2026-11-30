@@ -1,6 +1,6 @@
 import { AppWindow, Badge, buttonVariants, Clock3, ContextMenu, Lock } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
-import { createSignal, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import type { AgentProfile } from "../../data";
 import { useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
@@ -66,6 +66,18 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
       : "";
   };
   const routineLabel = () => (state()?.kind === "routine" || limit() ? stateLabel() : "");
+  let hoverPrefetchTimer: number | undefined;
+  const cancelHoverPrefetch = () => {
+    if (hoverPrefetchTimer !== undefined) {
+      window.clearTimeout(hoverPrefetchTimer);
+      hoverPrefetchTimer = undefined;
+    }
+  };
+  onCleanup(cancelHoverPrefetch);
+  const prefetchRow = () => {
+    cancelHoverPrefetch();
+    if (props.activeAgentId !== rowProps.agent.id) props.onPrefetchAgent?.(rowProps.agent.id);
+  };
   const row = (): JSX.Element => (
     <ContextMenu.Root modal={false} onOpenChange={setMenuOpen}>
       <ContextMenu.Trigger
@@ -85,6 +97,15 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
         title={props.compact ? undefined : routineLabel() || undefined}
         aria-pressed={props.activeAgentId === rowProps.agent.id ? "true" : "false"}
         data-cuelume-navigate=""
+        onPointerDown={(event: PointerEvent) => {
+          if (event.button === 0) prefetchRow();
+        }}
+        onPointerEnter={() => {
+          if (props.activeAgentId === rowProps.agent.id || !props.onPrefetchAgent) return;
+          cancelHoverPrefetch();
+          hoverPrefetchTimer = window.setTimeout(prefetchRow, 60);
+        }}
+        onPointerLeave={cancelHoverPrefetch}
         onClick={(event: MouseEvent) => {
           if (!sidebarClickIsSuppressed(event)) props.onSelectAgent(rowProps.agent.id);
         }}

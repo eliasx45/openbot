@@ -8,6 +8,7 @@ import {
   requiredNumberColumn,
   requiredStringColumn,
 } from "./database-rows";
+import { cachedStatement } from "./statement-cache";
 
 export interface PinnedThreadMessage {
   threadId: string;
@@ -22,19 +23,20 @@ export function pinnedThreadMessages(
   limit: number,
 ): PinnedThreadMessage[] {
   if (threadIds.length === 0) return [];
+  // Fork (perf sw2x-prefetch): CROSS JOIN forces SQLite to drive from the tiny pinned table instead
+  // of scanning every message in every thread of the agent via thread_messages_ordinal.
   return databaseRows(
-    db
-      .prepare(
-        `SELECT pins.thread_id, pins.pinned_at, pins.pinned_by_kind, pins.pinned_by_id, pins.pinned_by_name,
-           messages.message_json
-         FROM projection_pinned_thread_messages AS pins
-         JOIN projection_thread_messages AS messages
-           ON messages.thread_id = pins.thread_id AND messages.message_id = pins.message_id
-         WHERE pins.thread_id IN (SELECT value FROM json_each(?))
-         ORDER BY pins.pinned_at DESC, pins.rowid DESC
-         LIMIT ?`,
-      )
-      .all(JSON.stringify(threadIds), limit),
+    cachedStatement(
+      db,
+      `SELECT pins.thread_id, pins.pinned_at, pins.pinned_by_kind, pins.pinned_by_id, pins.pinned_by_name,
+         messages.message_json
+       FROM projection_pinned_thread_messages AS pins
+       CROSS JOIN projection_thread_messages AS messages
+         ON messages.thread_id = pins.thread_id AND messages.message_id = pins.message_id
+       WHERE pins.thread_id IN (SELECT value FROM json_each(?))
+       ORDER BY pins.pinned_at DESC, pins.rowid DESC
+       LIMIT ?`,
+    ).all(JSON.stringify(threadIds), limit),
   ).map((row) => ({
     threadId: requiredStringColumn(row, "thread_id"),
     message: decodeConversationMessageJson(requiredStringColumn(row, "message_json")),
@@ -45,27 +47,25 @@ export function pinnedThreadMessages(
 
 export function pinnedThreadMessageCount(db: DatabaseSync, threadId: string): number {
   const row = databaseRow(
-    db
-      .prepare(
-        `SELECT COUNT(*) AS pins
-         FROM projection_pinned_thread_messages AS pins
-         JOIN projection_thread_messages AS messages
-           ON messages.thread_id = pins.thread_id AND messages.message_id = pins.message_id
-         WHERE pins.thread_id = ?`,
-      )
-      .get(threadId),
+    cachedStatement(
+      db,
+      `SELECT COUNT(*) AS pins
+       FROM projection_pinned_thread_messages AS pins
+       CROSS JOIN projection_thread_messages AS messages
+         ON messages.thread_id = pins.thread_id AND messages.message_id = pins.message_id
+       WHERE pins.thread_id = ?`,
+    ).get(threadId),
   );
   return row ? requiredNumberColumn(row, "pins") : 0;
 }
 
 export function threadMessagePinner(db: DatabaseSync, threadId: string, messageId: string): MessagePinner | null {
   const row = databaseRow(
-    db
-      .prepare(
-        `SELECT pinned_by_kind, pinned_by_id, pinned_by_name FROM projection_pinned_thread_messages
-         WHERE thread_id = ? AND message_id = ?`,
-      )
-      .get(threadId, messageId),
+    cachedStatement(
+      db,
+      `SELECT pinned_by_kind, pinned_by_id, pinned_by_name FROM projection_pinned_thread_messages
+       WHERE thread_id = ? AND message_id = ?`,
+    ).get(threadId, messageId),
   );
   return row ? pinner(row) : null;
 }

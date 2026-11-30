@@ -365,6 +365,7 @@ export class MailboxStore {
   #keptDeliveriesByMessage: KeptIndex<StoredDelivery, Map<string, StoredDelivery[]>> | undefined;
   #keptOpenDeliveries: OpenDeliveryIndex | undefined;
   #idempotencyRevision = 0;
+  #stateRevision = 0;
   #savedIdempotency: IdempotencyMark | undefined;
   #keptTurnIds: { mark: IdempotencyMark; turnIds: Map<string, string | undefined> } | undefined;
   #initialized = false;
@@ -380,6 +381,11 @@ export class MailboxStore {
     this.#statePath = join(userDataPath, "mailbox.json");
     this.#files = new AttachmentFiles({ userDataPath, sharedRoot });
     this.#database = database;
+  }
+
+  /** Monotonic revision of persisted mailbox state; -1 while unsaved mutations are in progress. */
+  get stateRevision(): number {
+    return this.#hasUnsavedChanges() ? -1 : this.#stateRevision;
   }
 
   initialize = Effect.fn("MailboxStore.initialize")(function* (
@@ -430,6 +436,7 @@ export class MailboxStore {
         .resetDrafts([...retainedDrafts.map((draft) => draft.id), ...skippedDraftIds])
         .pipe(Effect.mapError(({ cause }) => new StoredStateFailure({ cause })));
       yield* this.#drainFileDeletionOutboxEffect();
+      this.#stateRevision += 1;
       this.#initialized = true;
     } catch (cause) {
       return yield* new StoredStateFailure({ cause });
@@ -2087,6 +2094,7 @@ export class MailboxStore {
 
   #idempotencyChanged(): void {
     this.#idempotencyRevision += 1;
+    this.#stateRevision += 1;
     this.#keptConversationIndex = undefined;
   }
 
@@ -3106,6 +3114,7 @@ export class MailboxStore {
 
   restorePersistedState(): void {
     this.#state = normalizeStoredState(readStoredMailboxState(this.#database.readMailboxState()).state);
+    this.#stateRevision += 1;
     this.#keptConversationIndex = undefined;
     if (!this.#database.connection.isTransaction) this.#clearChanges();
   }
@@ -4445,6 +4454,7 @@ export class MailboxStore {
     fileDeletions: string[] = [],
     replaceAll = false,
   ): void {
+    this.#stateRevision += 1;
     this.#keptConversationIndex = undefined;
     const ownsTransaction = !this.#database.connection.isTransaction;
     const idempotency = this.#idempotencyMark();
@@ -4469,6 +4479,7 @@ export class MailboxStore {
   };
 
   #clearChanges(): void {
+    this.#stateRevision += 1;
     if (this.#keptOpenDeliveries?.source === this.#state.deliveries) this.#openDeliveryIndex();
     else this.#keptOpenDeliveries = undefined;
     for (const keys of Object.values(this.#changes)) keys.clear();

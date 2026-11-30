@@ -53,12 +53,15 @@ const SIDE_THREAD_EXCLUSION = `${CHANNEL_THREAD_EXCLUSION}
 const ARCHIVED_SIDE_THREAD_EXCLUSION = `${CHANNEL_THREAD_EXCLUSION}
              AND message.thread_id NOT IN (SELECT thread_id FROM projection_agent_threads WHERE archived_at IS NOT NULL)`;
 
+const OLDER_BOUNDS_CACHE_LIMIT = 256;
+
 export class ConversationQueries {
   readonly #core: DatabaseCore;
   readonly #latestReplies = new Map<
     string,
     { agentId: string; revision: number; message: ConversationMessage | null }
   >();
+  readonly #olderBounds = new Map<string, { revision: number; count: number; oldestAt: string | null }>();
 
   constructor(options: ConversationQueriesOptions) {
     this.#core = options.core;
@@ -180,9 +183,10 @@ export class ConversationQueries {
   readConversationRevision(agentId: string, threadId: string | null): number {
     if (!threadId) return 0;
     const row = databaseRow(
-      this.#core.connection
-        .prepare("SELECT last_event_sequence FROM projection_threads WHERE thread_id = ? AND agent_id = ?")
-        .get(threadId, agentId),
+      cachedStatement(
+        this.#core.connection,
+        "SELECT last_event_sequence FROM projection_threads WHERE thread_id = ? AND agent_id = ?",
+      ).get(threadId, agentId),
     );
     return row ? requiredNumberColumn(row, "last_event_sequence") : 0;
   }
@@ -298,6 +302,45 @@ export class ConversationQueries {
     return rows.map((row) => decodeConversationMessageJson(requiredStringColumn(row, "message_json")));
   }
 
+  readConversationLatestWindow(
+    agentId: string,
+    threadId: string | null,
+    requestedLimit = 100,
+    options: ConversationMarkerExclusions = {},
+  ): ConversationSnapshot {
+    const emptySnapshot: ConversationSnapshot = {
+      agentId,
+      threadId,
+      activeTurnId: null,
+      revision: 0,
+      messages: [],
+    };
+    if (!threadId) return emptySnapshot;
+    const limit = pageLimit(requestedLimit);
+    const thread = decodeConversationThreadRow(
+      cachedStatement(
+        this.#core.connection,
+        `SELECT active_turn_id, last_event_sequence
+         FROM projection_threads WHERE thread_id = ? AND agent_id = ?`,
+      ).get(threadId, agentId),
+    );
+    if (!thread) return emptySnapshot;
+    const { rows } = this.#conversationPageRows(
+      threadId,
+      { type: "latest" },
+      limit,
+      options,
+      thread.active_turn_id ?? null,
+    );
+    return {
+      agentId,
+      threadId,
+      activeTurnId: thread.active_turn_id ?? null,
+      revision: thread.last_event_sequence ?? 0,
+      messages: rows.map((row) => decodeConversationMessageJson(requiredStringColumn(row, "message_json"))),
+    };
+  }
+
   readConversationPage(
     agentId: string,
     threadId: string | null,
@@ -317,15 +360,21 @@ export class ConversationQueries {
     if (!threadId) return emptyPage;
     const limit = pageLimit(requestedLimit);
     const thread = decodeConversationThreadRow(
-      this.#core.connection
-        .prepare(
-          `SELECT active_turn_id, last_event_sequence
-           FROM projection_threads WHERE thread_id = ? AND agent_id = ?`,
-        )
-        .get(threadId, agentId),
+      cachedStatement(
+        this.#core.connection,
+        `SELECT active_turn_id, last_event_sequence
+         FROM projection_threads WHERE thread_id = ? AND agent_id = ?`,
+      ).get(threadId, agentId),
     );
     if (!thread) return emptyPage;
-    const rows = this.#conversationPageRows(threadId, anchor, limit, options, thread.active_turn_id ?? null);
+    const revision = thread.last_event_sequence ?? 0;
+    const { rows, hasOlderKnownFalse } = this.#conversationPageRows(
+      threadId,
+      anchor,
+      limit,
+      options,
+      thread.active_turn_id ?? null,
+    );
     const messages = rows.map((row) => decodeConversationMessageJson(requiredStringColumn(row, "message_json")));
     const messageIds = new Set(messages.map((message) => message.id));
     const referenceIdSet = new Set<string>();
@@ -353,15 +402,17 @@ export class ConversationQueries {
       }
     }
     const first = rows[0];
-    const older = first
-      ? this.#conversationRowsBefore(threadId, conversationRowCursor(first), options)
-      : { count: 0, oldestAt: null };
+    const older = !first
+      ? { count: 0, oldestAt: null }
+      : hasOlderKnownFalse
+        ? { count: 0, oldestAt: oldestCreatedAt(rows) }
+        : this.#conversationRowsBeforeCached(threadId, revision, conversationRowCursor(first), options);
     const hasOlder = older.count > 0;
     return {
       agentId,
       threadId,
       activeTurnId: thread?.active_turn_id ?? null,
-      revision: thread?.last_event_sequence ?? 0,
+      revision,
       messages,
       references,
       pageInfo: {
@@ -577,9 +628,9 @@ export class ConversationQueries {
     limit: number,
     exclusions: ConversationMarkerExclusions,
     activeTurnId: string | null,
-  ): DynamicRecord[] {
-    const rows = this.#conversationPageKeys(threadId, anchor, limit, exclusions, activeTurnId);
-    if (rows.length === 0) return [];
+  ): { rows: DynamicRecord[]; hasOlderKnownFalse: boolean } {
+    const { rows, hasOlderKnownFalse } = this.#conversationPageKeys(threadId, anchor, limit, exclusions, activeTurnId);
+    if (rows.length === 0) return { rows: [], hasOlderKnownFalse };
     const json = new Map(
       databaseRows(
         this.#core.connection
@@ -590,7 +641,10 @@ export class ConversationQueries {
           .all(threadId, ...rows.map((row) => requiredStringColumn(row, "message_id"))),
       ).map((row) => [requiredStringColumn(row, "message_id"), requiredStringColumn(row, "message_json")]),
     );
-    return rows.map((row) => ({ ...row, message_json: json.get(requiredStringColumn(row, "message_id")) }));
+    return {
+      rows: rows.map((row) => ({ ...row, message_json: json.get(requiredStringColumn(row, "message_id")) })),
+      hasOlderKnownFalse,
+    };
   }
 
   #conversationPageKeys(
@@ -599,58 +653,58 @@ export class ConversationQueries {
     limit: number,
     exclusions: ConversationMarkerExclusions,
     activeTurnId: string | null,
-  ): DynamicRecord[] {
+  ): { rows: DynamicRecord[]; hasOlderKnownFalse: boolean } {
     const routineFilter = conversationMarkerSqlFilter(exclusions);
     const cuttable = this.#cutGroup(threadId, routineFilter, activeTurnId);
     if (anchor.type === "latest") {
       const rows = databaseRows(
-        this.#core.connection
-          .prepare(
-            `${ORDERED_THREAD_MESSAGES}
-             SELECT ${ORDER_KEY_COLUMNS} FROM ordered
-             WHERE 1 = 1 ${routineFilter}
-             ORDER BY ${ORDER_KEY_DESC} LIMIT ?`,
-          )
-          .all(threadId, PAGE_MESSAGE_LIMIT + 1),
+        cachedStatement(
+          this.#core.connection,
+          `${ORDERED_THREAD_MESSAGES}
+           SELECT ${ORDER_KEY_COLUMNS} FROM ordered
+           WHERE 1 = 1 ${routineFilter}
+           ORDER BY ${ORDER_KEY_DESC} LIMIT ?`,
+        ).all(threadId, PAGE_MESSAGE_LIMIT + 1),
       );
-      return wholeGroups(rows, limit, PAGE_MESSAGE_LIMIT, cuttable).reverse();
+      const taken = wholeGroups(rows, limit, PAGE_MESSAGE_LIMIT, cuttable).reverse();
+      return {
+        rows: taken,
+        hasOlderKnownFalse: rows.length <= PAGE_MESSAGE_LIMIT && taken.length === rows.length,
+      };
     }
     if (anchor.type === "before") {
       const cursor = this.#pageCursor(threadId, anchor.cursor);
       const rows = databaseRows(
-        this.#core.connection
-          .prepare(
-            `${ORDERED_THREAD_MESSAGES}
-             SELECT ${ORDER_KEY_COLUMNS} FROM ordered
-             WHERE (${ORDER_KEY_COLUMNS}) < (?, ?, ?, ?, ?, ?, ?)
-             ${routineFilter}
-             ORDER BY ${ORDER_KEY_DESC} LIMIT ?`,
-          )
-          .all(threadId, ...pageKeyValues(cursor), PAGE_MESSAGE_LIMIT + 1),
+        cachedStatement(
+          this.#core.connection,
+          `${ORDERED_THREAD_MESSAGES}
+           SELECT ${ORDER_KEY_COLUMNS} FROM ordered
+           WHERE (${ORDER_KEY_COLUMNS}) < (?, ?, ?, ?, ?, ?, ?)
+           ${routineFilter}
+           ORDER BY ${ORDER_KEY_DESC} LIMIT ?`,
+        ).all(threadId, ...pageKeyValues(cursor), PAGE_MESSAGE_LIMIT + 1),
       );
-      return wholeGroups(rows, limit, PAGE_MESSAGE_LIMIT, cuttable).reverse();
+      return { rows: wholeGroups(rows, limit, PAGE_MESSAGE_LIMIT, cuttable).reverse(), hasOlderKnownFalse: false };
     }
     const anchorRow = databaseRow(
-      this.#core.connection
-        .prepare(
-          `${ORDERED_THREAD_MESSAGES}
-           SELECT ${ORDER_KEY_COLUMNS} FROM ordered
-           WHERE message_id = ? ${routineFilter}`,
-        )
-        .get(threadId, anchor.messageId),
+      cachedStatement(
+        this.#core.connection,
+        `${ORDERED_THREAD_MESSAGES}
+         SELECT ${ORDER_KEY_COLUMNS} FROM ordered
+         WHERE message_id = ? ${routineFilter}`,
+      ).get(threadId, anchor.messageId),
     );
-    if (!anchorRow) return [];
+    if (!anchorRow) return { rows: [], hasOlderKnownFalse: false };
     const anchorKey = pageKeyValues(conversationRowCursor(anchorRow));
     const newerRows = databaseRows(
-      this.#core.connection
-        .prepare(
-          `${ORDERED_THREAD_MESSAGES}
-           SELECT ${ORDER_KEY_COLUMNS} FROM ordered
-           WHERE (${ORDER_KEY_COLUMNS}) > (?, ?, ?, ?, ?, ?, ?)
-           ${routineFilter}
-           ORDER BY ${ORDER_KEY_COLUMNS} LIMIT ?`,
-        )
-        .all(threadId, ...anchorKey, PAGE_MESSAGE_LIMIT + 1),
+      cachedStatement(
+        this.#core.connection,
+        `${ORDERED_THREAD_MESSAGES}
+         SELECT ${ORDER_KEY_COLUMNS} FROM ordered
+         WHERE (${ORDER_KEY_COLUMNS}) > (?, ?, ?, ?, ?, ?, ?)
+         ${routineFilter}
+         ORDER BY ${ORDER_KEY_COLUMNS} LIMIT ?`,
+      ).all(threadId, ...anchorKey, PAGE_MESSAGE_LIMIT + 1),
     );
     const anchorGroupId = requiredStringColumn(anchorRow, "group_id");
     const rowsAfterInTurn = newerRows.findIndex((row) => requiredStringColumn(row, "group_id") !== anchorGroupId);
@@ -660,21 +714,23 @@ export class ConversationQueries {
     );
     const olderCap = PAGE_MESSAGE_LIMIT - reserved;
     const olderRows = databaseRows(
-      this.#core.connection
-        .prepare(
-          `${ORDERED_THREAD_MESSAGES}
-           SELECT ${ORDER_KEY_COLUMNS} FROM ordered
-           WHERE (${ORDER_KEY_COLUMNS}) <= (?, ?, ?, ?, ?, ?, ?)
-           ${routineFilter}
-           ORDER BY ${ORDER_KEY_DESC} LIMIT ?`,
-        )
-        .all(threadId, ...anchorKey, olderCap + 1),
+      cachedStatement(
+        this.#core.connection,
+        `${ORDERED_THREAD_MESSAGES}
+         SELECT ${ORDER_KEY_COLUMNS} FROM ordered
+         WHERE (${ORDER_KEY_COLUMNS}) <= (?, ?, ?, ?, ?, ?, ?)
+         ${routineFilter}
+         ORDER BY ${ORDER_KEY_DESC} LIMIT ?`,
+      ).all(threadId, ...anchorKey, olderCap + 1),
     );
     const older = wholeGroups(olderRows, Math.floor(limit / 2) + 1, olderCap, cuttable).reverse();
-    return [
-      ...older,
-      ...wholeGroups(newerRows, Math.max(limit - older.length, 1), PAGE_MESSAGE_LIMIT - older.length, cuttable),
-    ];
+    return {
+      rows: [
+        ...older,
+        ...wholeGroups(newerRows, Math.max(limit - older.length, 1), PAGE_MESSAGE_LIMIT - older.length, cuttable),
+      ],
+      hasOlderKnownFalse: false,
+    };
   }
 
   /**
@@ -723,6 +779,35 @@ export class ConversationQueries {
     };
   }
 
+  #conversationRowsBeforeCached(
+    threadId: string,
+    revision: number,
+    cursor: ConversationPageCursor,
+    exclusions: ConversationMarkerExclusions,
+  ): { count: number; oldestAt: string | null } {
+    const cacheable = !this.#core.connection.isTransaction;
+    const routineFilter = conversationMarkerSqlFilter(exclusions);
+    const key = cacheable ? `${threadId}\0${routineFilter}\0${pageKeyValues(cursor).join("\0")}` : "";
+    if (cacheable) {
+      const known = this.#olderBounds.get(key);
+      if (known?.revision === revision) {
+        this.#olderBounds.delete(key);
+        this.#olderBounds.set(key, known);
+        return { count: known.count, oldestAt: known.oldestAt };
+      }
+    }
+    const result = this.#conversationRowsBefore(threadId, cursor, exclusions);
+    if (cacheable) {
+      this.#olderBounds.delete(key);
+      this.#olderBounds.set(key, { revision, ...result });
+      if (this.#olderBounds.size > OLDER_BOUNDS_CACHE_LIMIT) {
+        const oldest = this.#olderBounds.keys().next().value;
+        if (oldest !== undefined) this.#olderBounds.delete(oldest);
+      }
+    }
+    return result;
+  }
+
   #conversationRowsBefore(
     threadId: string,
     cursor: ConversationPageCursor,
@@ -730,23 +815,31 @@ export class ConversationQueries {
   ): { count: number; oldestAt: string | null } {
     const routineFilter = conversationMarkerSqlFilter(exclusions);
     const row = databaseRow(
-      this.#core.connection
-        .prepare(
-          `${ORDERED_THREAD_MESSAGES}
-           SELECT COUNT(*) AS older_count,
-             (SELECT created_at FROM projection_thread_messages WHERE thread_id = ? ${routineFilter}
-              ORDER BY created_at, ordinal, message_id LIMIT 1) AS oldest_at
-           FROM ordered
-           WHERE (${ORDER_KEY_COLUMNS}) < (?, ?, ?, ?, ?, ?, ?)
-           ${routineFilter}`,
-        )
-        .get(threadId, threadId, ...pageKeyValues(cursor)),
+      cachedStatement(
+        this.#core.connection,
+        `${ORDERED_THREAD_MESSAGES}
+         SELECT COUNT(*) AS older_count,
+           (SELECT created_at FROM projection_thread_messages WHERE thread_id = ? ${routineFilter}
+            ORDER BY created_at, ordinal, message_id LIMIT 1) AS oldest_at
+         FROM ordered
+         WHERE (${ORDER_KEY_COLUMNS}) < (?, ?, ?, ?, ?, ?, ?)
+         ${routineFilter}`,
+      ).get(threadId, threadId, ...pageKeyValues(cursor)),
     );
     return {
       count: row ? requiredNumberColumn(row, "older_count") : 0,
       oldestAt: row ? optionalStringColumn(row, "oldest_at") : null,
     };
   }
+}
+
+function oldestCreatedAt(rows: readonly DynamicRecord[]): string | null {
+  let oldest: string | null = null;
+  for (const row of rows) {
+    const createdAt = requiredStringColumn(row, "created_at");
+    if (oldest === null || createdAt < oldest) oldest = createdAt;
+  }
+  return oldest;
 }
 
 export const ORDERED_THREAD_MESSAGES = `WITH ordered AS (

@@ -95,6 +95,7 @@ export interface SidebarProps {
   onReorderPinned: (items: SidebarPinnedItem[]) => void;
   onReorderPeople: (memberIds: string[]) => void;
   onSelectAgent: (agentId: string) => void;
+  onPrefetchAgent?: ((agentId: string) => void) | undefined;
   /**
    * Files were dropped on the row of an agent or a channel. Without it, a row does not take files.
    * The desktop preload imports the files; this names the chat that gets them.

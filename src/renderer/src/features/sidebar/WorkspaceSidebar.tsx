@@ -105,7 +105,13 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
   const hideAllowed = () =>
     activeServerSupportsCapability(AGENT_HIDDEN_CAPABILITY) && serverRoleCanAdminister(activeServer());
   const { pendingPrompts, approvals } = useTurns();
-  const { agentUnreadReplies, markAgentChatRead, markAgentChatUnread, markAllAgentMessagesRead } = useConversation();
+  const {
+    agentUnreadReplies,
+    markAgentChatRead,
+    markAgentChatUnread,
+    markAllAgentMessagesRead,
+    prefetchAgentConversation,
+  } = useConversation();
   const { directPeople, teamPresence } = usePresence();
   const { activeDirectMember, activeDirectMemberId, directThreads } = useDirectMessages();
   const { selectAgent, selectDirectMember, setGlobalSearchVisibility, chatHistory } = useNavigation();
@@ -388,6 +394,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
         onReorderPinned={reorderPinnedSidebarItems}
         onReorderPeople={reorderSidebarPeople}
         onSelectAgent={selectSidebarAgent}
+        onPrefetchAgent={prefetchAgentConversation}
         onDropFiles={platform.chatWindow ? undefined : dropFilesOnChat}
         onSelectPerson={(memberId) => void selectDirectMember(memberId)}
         onPreloadDirectConversation={props.peopleEnabled ? () => void DirectConversation.preload() : undefined}
