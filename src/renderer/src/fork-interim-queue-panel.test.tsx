@@ -46,13 +46,16 @@ describe("the queue panel", () => {
         onReorder={vi.fn()}
       />
     ));
+    const initialRow = screen.getByRole("group");
     expect(screen.getByRole("button", { name: /Delete queued message/u })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Edit queued message/u })).toBeDisabled();
 
     setHandoffs(new Map([["d1", "pending:c1"]]));
     setDeliveries([delivery("d1", 1)]);
     flush();
-    expect(screen.getAllByRole("group", { hidden: true })).toHaveLength(1);
+    const groups = screen.getAllByRole("group", { hidden: true });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toBe(initialRow);
     expect(screen.getByRole("button", { name: "Delete queued message 1" })).toBeEnabled();
   });
 

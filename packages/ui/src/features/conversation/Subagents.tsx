@@ -213,12 +213,19 @@ export function LiveLine(props: { subagent: ConversationSubagent }) {
     const subagent = props.subagent;
     if (subagent.status === "failed") return subagent.error ?? t(STATE_LABEL.failed);
     const step = shown();
-    return step ? readableStep(step.kind, step.text) : t(STATE_LABEL[subagent.status]);
+    const value = step ? readableStep(step.kind, step.text).trim() : "";
+    return value || t(STATE_LABEL[subagent.status]);
   };
   return (
     <span class="subagents-live" data-state={props.subagent.status}>
       <Show when={shown()}>{(step) => <StepGlyph kind={step().kind} class="subagents-live-glyph" />}</Show>
-      <span class={["subagents-live-text", { "agent-activity-label": props.subagent.status === "running" }]}>
+      <span
+        class={["subagents-live-text", { "agent-activity-label": props.subagent.status === "running" }]}
+        style={{
+          "-webkit-line-clamp": "1",
+          "line-height": "var(--openbot-leading-sm)",
+        }}
+      >
         {text()}
         <Show when={props.subagent.status === "running"}>
           <ActivityShine text={text()} />

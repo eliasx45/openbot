@@ -110,6 +110,12 @@ export function QueuePanel(props: QueuePanelProps) {
     renderedDeliveries().filter((delivery) => delivery.id !== hiddenEditingId()),
   );
   let knownSourceIds = new Set(initialSourceDeliveries.map((delivery) => delivery.id));
+  // Preserve the DOM node across optimistic sending -> host delivery hand-off so rows update in-place
+  // without unmounting/remounting focus, hover, or attachment preview images.
+  const stableRowKeys = new Map<string, string>();
+  const stableRowKey = (deliveryId: string): string => stableRowKeys.get(deliveryId) ?? deliveryId;
+  const agentNames = createMemo(() => new Map((props.agents ?? []).map((agent) => [agent.id, agent.name])));
+  const skillNames = createMemo(() => new Map((props.skills ?? []).map((skill) => [skill.skillId, skill.name])));
 
   const editedElsewhere = (delivery: QueueDelivery) =>
     Boolean(delivery.editing) && delivery.id !== props.editingDeliveryId;
@@ -193,6 +199,7 @@ export function QueuePanel(props: QueuePanelProps) {
         if (sendingId && current.some((item) => item.id === sendingId)) {
           handedOver.add(sendingId);
           handedOver.add(delivery.id);
+          stableRowKeys.set(delivery.id, stableRowKeys.get(sendingId) ?? sendingId);
         }
       }
       const addedIds = deliveries
@@ -245,6 +252,10 @@ export function QueuePanel(props: QueuePanelProps) {
       const nextRendered = [...deliveries];
       for (const { delivery, index } of retainedExits) {
         nextRendered.splice(Math.min(index, nextRendered.length), 0, delivery);
+      }
+      const renderedIds = new Set(nextRendered.map((delivery) => delivery.id));
+      for (const id of stableRowKeys.keys()) {
+        if (!renderedIds.has(id)) stableRowKeys.delete(id);
       }
       setRenderedDeliveries(nextRendered);
 
@@ -431,12 +442,12 @@ export function QueuePanel(props: QueuePanelProps) {
   }
 
   function messagePreview(delivery: QueueDelivery): string {
-    const agentNames = new Map((props.agents ?? []).map((agent) => [agent.id, agent.name]));
-    const skillNames = new Map((props.skills ?? []).map((skill) => [skill.skillId, skill.name]));
+    const agents = agentNames();
+    const skills = skillNames();
     const text = expandAttachmentReferences(
       expandChatTagReferences(delivery.text.trim(), (reference) => {
         if (reference.kind === "quote") return `“${reference.name}”`;
-        return reference.kind === "agent" ? agentNames.get(reference.id) : skillNames.get(reference.id);
+        return reference.kind === "agent" ? agents.get(reference.id) : skills.get(reference.id);
       }),
     );
     return text || delivery.attachments.map((attachment) => attachment.name).join(", ") || t("queue.attachment");
@@ -491,7 +502,7 @@ export function QueuePanel(props: QueuePanelProps) {
         {/* Fork (perf F9): the list's height changes once per row (no height animation); rows fade and slide. */}
         <div class="agent-queue-panel-resize">
           <div class="agent-queue-panel-list" ref={(element) => (queueList = element)}>
-            <For each={visibleDeliveries()} keyed={(delivery) => delivery.id}>
+            <For each={visibleDeliveries()} keyed={(delivery) => stableRowKey(delivery.id)}>
               {(delivery) => {
                 const firstAttachment = () => delivery().attachments[0];
                 const removing = () => removingIds().has(delivery().id) || editingExitId() === delivery().id;

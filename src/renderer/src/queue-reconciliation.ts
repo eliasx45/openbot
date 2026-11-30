@@ -43,10 +43,12 @@ export function presentQueueDeliveries(input: {
 }): QueueDelivery[] {
   const snapshot = input.snapshot;
   if (!snapshot) return [];
+  const rendered = (delivery: QueueDelivery) =>
+    input.renderedMessageIds.has(delivery.id) || input.renderedMessageIds.has(delivery.messageId);
   const queued = queuedDeliveriesInOrder(snapshot).filter(
     (delivery) =>
       (!input.activeTurnId || delivery.turnId !== input.activeTurnId) &&
-      !input.renderedMessageIds.has(delivery.id) &&
+      !rendered(delivery) &&
       !isQueuedAgentReply(delivery),
   );
   // Fork (docs/fork/FEATURES.md #132): a row the host is starting (drain, turnId null) or steering into
@@ -55,7 +57,7 @@ export function presentQueueDeliveries(input: {
     (delivery) =>
       deliveryWaitsForProvider(delivery) &&
       (delivery.turnId === null || (Boolean(input.activeTurnId) && delivery.turnId === input.activeTurnId)) &&
-      !input.renderedMessageIds.has(delivery.id),
+      !rendered(delivery),
   );
   return [...queued, ...steering];
 }

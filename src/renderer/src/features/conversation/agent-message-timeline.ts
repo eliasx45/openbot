@@ -57,7 +57,9 @@ export function markOpenAgentMessages(
     const marker = message.actionMarker;
     if (marker?.kind !== "agent-message") return message;
     if (message.body.trim() === "" && !answers.has(marker.messageId)) return message;
-    return { ...message, actionMarker: { ...marker, expanded: open.has(marker.messageId) } };
+    const expanded = open.has(marker.messageId);
+    if (marker.expanded === expanded) return message;
+    return { ...message, actionMarker: { ...marker, expanded } };
   });
 }
 

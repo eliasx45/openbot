@@ -20,7 +20,7 @@ export function ConversationQuestionPrompt(props: {
       cachedPrompt = null;
       return null;
     }
-    const key = JSON.stringify([prompt.turnId, String(prompt.requestId)]);
+    const key = JSON.stringify([prompt.agentId, prompt.turnId, String(prompt.requestId)]);
     if (cachedPrompt?.key === key) return cachedPrompt;
     cachedPrompt = { key, prompt };
     return cachedPrompt;

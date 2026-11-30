@@ -53,29 +53,67 @@ export function queueSendingRows(input: {
   for (const send of input.sends) {
     if (!send.queued || send.state === "failed") continue;
     const deliveryId = send.messageId ?? input.matched.get(send.clientMessageId);
+    if (deliveryId && input.messageIds.has(deliveryId)) continue;
     if (deliveryId && listed.has(deliveryId)) {
       handoffs.set(deliveryId, `${PENDING_SEND_ID_PREFIX}${send.clientMessageId}`);
       continue;
     }
-    if (deliveryId && input.messageIds.has(deliveryId)) continue;
     rows.push(sendingQueueRow(send, input.agentId));
   }
   return { rows, handoffs };
 }
 
+function sameIdSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left.size !== right.size) return false;
+  for (const id of left) if (!right.has(id)) return false;
+  return true;
+}
+
+function sameDeliveries(left: readonly QueueDelivery[], right: readonly QueueDelivery[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index];
+    const b = right[index];
+    if (
+      a === undefined ||
+      b === undefined ||
+      a.id !== b.id ||
+      a.status !== b.status ||
+      a.position !== b.position ||
+      a.turnId !== b.turnId ||
+      a.text !== b.text ||
+      a.editing !== b.editing ||
+      a.steerFallback !== b.steerFallback ||
+      a.error !== b.error ||
+      a.attachments.length !== b.attachments.length
+    )
+      return false;
+  }
+  return true;
+}
+
 export function createQueueStore(deps: QueueStoreDeps) {
   const activeDeliveries = createMemo(() => activeQueueDeliveries(deps.props.queue, deps.props.activeTurnId));
   const orderedQueuedDeliveries = createMemo(() => queuedDeliveriesInOrder(deps.props.queue));
-  const presentedQueueDeliveries = createMemo(() => {
-    const presented = presentQueueDeliveries({
-      snapshot: deps.props.queue,
-      activeTurnId: deps.props.activeTurnId,
-      renderedMessageIds: new Set(deps.props.messages.map((message) => message.id)),
-    });
-    if (deps.props.queue?.hold) return presented;
-    const starting = deps.startingDeliveryIds();
-    return starting.size ? presented.filter((delivery) => !starting.has(delivery.id)) : presented;
-  });
+  // Memoize rendered message IDs by set equality so streaming token updates (which replace
+  // `props.messages` without changing IDs) do not recompute queue rows or trigger QueuePanel effects.
+  const renderedMessageIds = createMemo<ReadonlySet<string>>(
+    () => new Set(deps.props.messages.map((message) => message.id)),
+    { equals: sameIdSet },
+  );
+  const presentedQueueDeliveries = createMemo(
+    () => {
+      const presented = presentQueueDeliveries({
+        snapshot: deps.props.queue,
+        activeTurnId: deps.props.activeTurnId,
+        renderedMessageIds: renderedMessageIds(),
+      });
+      if (deps.props.queue?.hold) return presented;
+      const starting = deps.startingDeliveryIds();
+      return starting.size ? presented.filter((delivery) => !starting.has(delivery.id)) : presented;
+    },
+    { equals: sameDeliveries },
+  );
   // Fork (docs/fork/FEATURES.md #132): a queued send shows in the panel at once, as a row that waits for
   // the host, never as a chat bubble. When the host lists its delivery, that row takes the same place.
   const sendingRows = createMemo(() => {
@@ -86,15 +124,20 @@ export function createQueueStore(deps: QueueStoreDeps) {
       agentId,
       sends,
       deliveries: deps.props.queue?.deliveries ?? [],
-      messageIds: new Set(deps.props.messages.map((message) => message.id)),
+      messageIds: renderedMessageIds(),
       matched: deps.queuedSendDeliveryIds?.() ?? new Map<string, string>(),
     });
   });
-  const panelDeliveries = createMemo(() => {
-    const sending = sendingRows().rows;
-    return sending.length ? [...presentedQueueDeliveries(), ...sending] : presentedQueueDeliveries();
+  const panelDeliveries = createMemo(
+    () => {
+      const sending = sendingRows().rows;
+      return sending.length ? [...presentedQueueDeliveries(), ...sending] : presentedQueueDeliveries();
+    },
+    { equals: sameDeliveries },
+  );
+  const sendingQueueIds = createMemo<ReadonlySet<string>>(() => new Set(sendingRows().rows.map((row) => row.id)), {
+    equals: sameIdSet,
   });
-  const sendingQueueIds = createMemo(() => new Set(sendingRows().rows.map((row) => row.id)));
   const queueHandoffs = createMemo(() => sendingRows().handoffs);
   const awaitingReplies = createMemo(() => {
     const hidden = deps.hiddenAwaitingReplyIds();

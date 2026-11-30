@@ -97,8 +97,12 @@ export function createSubagentDock(deps: SubagentDockDeps) {
     },
     { equals: (left, right) => sameValue(left, right) },
   );
+  const combined = createMemo(
+    (): readonly LiveWorkItem[] => (deps.hidden() ? [] : [...(deps.waiting?.() ?? []), ...items()]),
+    { equals: (left, right) => sameValue(left, right) },
+  );
   return {
     update: () => {},
-    items: (): readonly LiveWorkItem[] => (deps.hidden() ? [] : [...(deps.waiting?.() ?? []), ...items()]),
+    items: combined,
   };
 }

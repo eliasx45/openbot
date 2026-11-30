@@ -87,8 +87,12 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
   const [open, setOpen] = createSignal(false);
   const [focused, setFocused] = createSignal<string>();
   let list: HTMLUListElement | undefined;
-  const waiting = () => props.items.flatMap((item): WaitingWork[] => (item.kind === "waiting" ? [item] : []));
-  const subagents = () => props.items.flatMap((item): SubagentWork[] => (item.kind === "subagent" ? [item] : []));
+  const waiting = createMemo(() =>
+    props.items.flatMap((item): WaitingWork[] => (item.kind === "waiting" ? [item] : [])),
+  );
+  const subagents = createMemo(() =>
+    props.items.flatMap((item): SubagentWork[] => (item.kind === "subagent" ? [item] : [])),
+  );
   /** One group per agent, in the order its work started, with its plan first. */
   const groups = createMemo(() => {
     const byAgent = new Map<string, AgentWork>();
@@ -118,11 +122,19 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
     if (!request || !groups().some((entry) => entry.agentId === request.agentId)) return;
     setOpen(true);
     setFocused(request.agentId);
-    requestAnimationFrame(() =>
-      list
-        ?.querySelector(`[data-agent="${CSS.escape(request.agentId)}"]`)
-        ?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
-    );
+    requestAnimationFrame(() => {
+      if (!list) return;
+      const target = list.querySelector<HTMLElement>(`[data-agent="${CSS.escape(request.agentId)}"]`);
+      if (!target) return;
+      const listRect = list.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      if (targetRect.top >= listRect.top && targetRect.bottom <= listRect.bottom) return;
+      const nextTop =
+        targetRect.top < listRect.top
+          ? list.scrollTop + (targetRect.top - listRect.top)
+          : list.scrollTop + (targetRect.bottom - listRect.bottom);
+      list.scrollTo({ top: Math.max(0, nextTop), behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    });
     const timer = window.setTimeout(() => setFocused(undefined), 1600);
     return () => window.clearTimeout(timer);
   });
@@ -183,7 +195,12 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
                         <Show when={entry().plan?.plan.current}>
                           {(current) => (
                             <span class="subagents-live">
-                              <span class="subagents-live-text agent-activity-label">{current()}</span>
+                              <span
+                                class="subagents-live-text agent-activity-label"
+                                style={{ "-webkit-line-clamp": "1", "line-height": "var(--openbot-leading-sm)" }}
+                              >
+                                {current()}
+                              </span>
                             </span>
                           )}
                         </Show>
@@ -223,7 +240,15 @@ export function LiveWorkDock(props: LiveWorkDockProps) {
                                 >
                                   {(current) => (
                                     <span class="subagents-live">
-                                      <span class="subagents-live-text agent-activity-label">{current()}</span>
+                                      <span
+                                        class="subagents-live-text agent-activity-label"
+                                        style={{
+                                          "-webkit-line-clamp": "1",
+                                          "line-height": "var(--openbot-leading-sm)",
+                                        }}
+                                      >
+                                        {current()}
+                                      </span>
                                     </span>
                                   )}
                                 </Show>
@@ -354,8 +379,10 @@ function createPillRow(subagents: () => readonly SubagentWork[]) {
   let more: HTMLElement | undefined;
   const pillElements = new Map<string, HTMLElement>();
   const places = new Map<string, { left: number; top: number; elapsed: string; subagent: ConversationSubagent }>();
+  const slideAnimations = new Map<string, Animation>();
   const leaveTimers = new Set<number>();
   let frame: number | undefined;
+  let slideFrame: number | undefined;
   let slideAfterMeasure = false;
   const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => schedule());
 
@@ -397,15 +424,21 @@ function createPillRow(subagents: () => readonly SubagentWork[]) {
           subagent: item.subagent,
         });
     }
+    const previousMeasured = measured;
     measured = next;
     setShown(next);
     setReady(true);
-    if (slide && !prefersReducedMotion()) slidePills(before, next);
+    if (slide && !prefersReducedMotion()) slidePills(before, next, previousMeasured !== next);
   }
 
   /** Pills that stay on the line slide from where they were to where the change put them. */
-  function slidePills(before: ReadonlyMap<string, { left: number; top: number }>, count: number): void {
-    requestAnimationFrame(() => {
+  function slidePills(
+    before: ReadonlyMap<string, { left: number; top: number }>,
+    count: number,
+    waitForOverflowUpdate: boolean,
+  ): void {
+    const animate = () => {
+      slideFrame = undefined;
       drawn()
         .slice(0, count)
         .forEach((item) => {
@@ -415,12 +448,30 @@ function createPillRow(subagents: () => readonly SubagentWork[]) {
           const dx = from.left - element.offsetLeft;
           const dy = from.top - element.offsetTop;
           if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-          element.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
-            duration: PILL_SLIDE_MS,
-            easing: "cubic-bezier(0.23, 1, 0.32, 1)",
-          });
+          slideAnimations.get(item.key)?.cancel();
+          const animation = element.animate(
+            [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
+            {
+              duration: PILL_SLIDE_MS,
+              easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+            },
+          );
+          slideAnimations.set(item.key, animation);
+          const clear = () => {
+            if (slideAnimations.get(item.key) === animation) slideAnimations.delete(item.key);
+          };
+          animation.finished?.then(clear, clear);
         });
-    });
+    };
+    if (slideFrame !== undefined) {
+      cancelAnimationFrame(slideFrame);
+      slideFrame = undefined;
+    }
+    if (waitForOverflowUpdate) {
+      slideFrame = requestAnimationFrame(animate);
+    } else {
+      animate();
+    }
   }
 
   createEffect(
@@ -485,6 +536,9 @@ function createPillRow(subagents: () => readonly SubagentWork[]) {
 
   onCleanup(() => {
     if (frame !== undefined) cancelAnimationFrame(frame);
+    if (slideFrame !== undefined) cancelAnimationFrame(slideFrame);
+    for (const animation of slideAnimations.values()) animation.cancel();
+    slideAnimations.clear();
     for (const timer of leaveTimers) window.clearTimeout(timer);
     observer?.disconnect();
   });

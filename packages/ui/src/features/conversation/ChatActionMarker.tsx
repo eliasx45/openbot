@@ -23,7 +23,7 @@ import {
 } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
-import { createSignal, createUniqueId, For, Show, untrack } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 import { avatarHeadColor } from "../../bloub-avatar";
 import type {
   AgentMessageMarkerModel,
@@ -294,7 +294,7 @@ function AgentMessageGroupMarker(
   },
 ) {
   const { t, format } = useText();
-  const agentIds = () => [
+  const agentIds = createMemo(() => [
     ...new Set(
       props.group.messages.flatMap(({ marker }) =>
         marker.direction === "incoming"
@@ -302,8 +302,8 @@ function AgentMessageGroupMarker(
           : marker.targetDeliveries.map((delivery) => delivery.agentId),
       ),
     ),
-  ];
-  const agents = () => agentIds().map((agentId) => props.agents.find((agent) => agent.id === agentId));
+  ]);
+  const agents = createMemo(() => agentIds().map((agentId) => props.agents.find((agent) => agent.id === agentId)));
   const label = () => t("chat.marker.messageGroup", { count: props.group.messages.length });
   const agentsLabel = () => {
     const ids = agentIds();
