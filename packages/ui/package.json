@@ -219,6 +219,8 @@
     "./features/conversation/ComposerStackCard": "./src/features/conversation/ComposerStackCard.tsx",
     "./features/conversation/ComposerReplyPreview": "./src/features/conversation/ComposerReplyPreview.tsx",
     "./features/conversation/ComposerSelectionNotes": "./src/features/conversation/ComposerSelectionNotes.tsx",
+    "./features/conversation/video-review/video-comment-frames": "./src/features/conversation/video-review/video-comment-frames.ts",
+    "./features/conversation/video-review/video-review-context": "./src/features/conversation/video-review/video-review-context.ts",
     "./features/conversation/ContextUsage": "./src/features/conversation/ContextUsage.tsx",
     "./features/conversation/ConversationIcons": "./src/features/conversation/ConversationIcons.tsx",
     "./features/conversation/TabShape": "./src/features/conversation/TabShape.tsx",

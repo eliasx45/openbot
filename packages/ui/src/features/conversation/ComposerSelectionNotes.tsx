@@ -3,6 +3,7 @@ import { Button, Input } from "@openbot/ui";
 import { createSignal, For, Show } from "solid-js";
 import { useText } from "../../text";
 import { CloseIcon } from "./ConversationIcons";
+import { videoCommentThumb } from "./video-review/video-comment-frames";
 
 /**
  * Fork: the notes about selected text that wait above the message box. Each one shows the start of
@@ -35,7 +36,15 @@ export function ComposerSelectionNotes(props: {
       <ul>
         <For each={props.notes} keyed={(item) => item.id}>
           {(item) => (
-            <li class="composer-selection-note">
+            <li class="composer-selection-note" data-video={item().video ? "" : undefined}>
+              {/* Fork (docs/fork/FEATURES.md, "video-comments"): a video comment shows its annotated frame. */}
+              <Show when={item().video}>
+                <span class="composer-video-note-frame">
+                  <Show when={videoCommentThumb(item().id)}>
+                    {(url) => <img src={url()} alt={t("composer.notes.frame")} />}
+                  </Show>
+                </span>
+              </Show>
               <div>
                 <q>{item().quote}</q>
                 <Show
@@ -50,7 +59,7 @@ export function ComposerSelectionNotes(props: {
                       disabled={props.disabled}
                       onClick={() => startEdit(item())}
                     >
-                      {item().note}
+                      {item().note || (item().video ? t("chat.videoReview.drawingOnly") : "")}
                     </Button>
                   }
                 >

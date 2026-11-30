@@ -5,6 +5,7 @@ import { AgentFolderDropOverlay, createAgentFolders } from "@openbot/ui/features
 import { MessageSelectionActions } from "@openbot/ui/features/conversation/SelectionActions";
 import { SideThreadsStrip } from "@openbot/ui/features/conversation/threads/SideThreadsStrip";
 import { CoveredVoiceRecording } from "@openbot/ui/features/conversation/VoiceRecordingMorph";
+import { VideoReviewContext } from "@openbot/ui/features/conversation/video-review/video-review-context";
 import { useText } from "@openbot/ui/text";
 import { Portal } from "@solidjs/web";
 import { createEffect, createMemo, Show } from "solid-js";
@@ -171,12 +172,15 @@ export function ConversationView(props: ConversationProps) {
           {(threads) => <SideThreadsStrip threads={threads().header.threads} onOpen={threads().header.onOpen} />}
         </Show>
 
-        <Show when={props.channel?.feed?.shown() && props.channel.feed} fallback={<ConversationTimeline />}>
-          {(feed) => {
-            const FeedView = feed().View;
-            return <FeedView />;
-          }}
-        </Show>
+        {/* Fork (docs/fork/FEATURES.md, "video-comments"): full-screen chat videos add frame comments to the pile. */}
+        <VideoReviewContext value={scope.videoReview}>
+          <Show when={props.channel?.feed?.shown() && props.channel.feed} fallback={<ConversationTimeline />}>
+            {(feed) => {
+              const FeedView = feed().View;
+              return <FeedView />;
+            }}
+          </Show>
+        </VideoReviewContext>
         <ConversationComposer />
         <Show when={sideThreadOpen()}>
           <ConversationThread />

@@ -23,6 +23,7 @@
 @import "./styles/timeline.css";
 @import "./styles/scroll-rail.css";
 @import "./styles/messages.css";
+@import "./styles/video-review.css";
 @import "./styles/agent-steps.css";
 @import "./styles/trace-waterfall.css";
 @import "./styles/agent-chat-empty.css";

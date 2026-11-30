@@ -1,6 +1,7 @@
 import { rewriteAttachmentReferences } from "@openbot/contracts/attachment-references";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { SelectionNote } from "@openbot/contracts/selection-instruction";
+import { decodeVideoCommentFrame } from "@openbot/contracts/video-comments";
 import { createEffect, onCleanup } from "solid-js";
 import { EMPTY_DRAFT } from "./composer-draft";
 import { composerDraftKey } from "./conversation-keys";
@@ -138,10 +139,25 @@ function decodeNotes(value: unknown): { selectionNotes?: SelectionNote[] } {
   if (!Array.isArray(value)) return {};
   const notes = value.flatMap((item): SelectionNote[] =>
     isDynamicRecord(item) && isString(item.id) && isString(item.quoteId) && isString(item.quote) && isString(item.note)
-      ? [{ id: item.id, quoteId: item.quoteId, quote: item.quote, note: item.note }]
+      ? [
+          {
+            id: item.id,
+            quoteId: item.quoteId,
+            quote: item.quote,
+            note: item.note,
+            // Fork (docs/fork/FEATURES.md, "video-comments"): a comment on a video frame keeps its frame and drawing.
+            ...videoComment(item.video),
+          },
+        ]
       : [],
   );
   return notes.length > 0 ? { selectionNotes: notes } : {};
+}
+
+function videoComment(value: unknown): Pick<SelectionNote, "video"> {
+  if (value === undefined) return {};
+  const video = decodeVideoCommentFrame(value);
+  return video ? { video } : {};
 }
 
 function decodeThreadDrafts(value: unknown): Drafts {

@@ -1,4 +1,6 @@
+import { serializeAttachmentReference } from "./attachment-references";
 import { limitedQuoteText, serializeChatTagReference } from "./chat-tag-references";
+import type { VideoCommentFrame } from "./video-comments";
 
 export const SELECTION_ACTION_INSTRUCTIONS = {
   Explain: "Explain this selected text.",
@@ -38,18 +40,41 @@ export interface SelectionNote {
   quoteId: string;
   quote: string;
   note: string;
+  /**
+   * Fork (docs/fork/FEATURES.md, "video-comments"): a comment on a video frame. `quote` is then
+   * "name @ timecode (frame N)" and `quoteId` the video's file quote id; the note may be empty when
+   * the frame has a drawing.
+   */
+  video?: VideoCommentFrame | undefined;
+}
+
+/** Fork (video-comments): the annotated frame that goes with a video comment, as a draft attachment. */
+export interface SelectionNoteImage {
+  attachmentId: string;
+  name: string;
 }
 
 /**
  * Fork: the message that the composer sends with its notes. Each note is a quote tag, the same marker
  * that Quote puts in the composer, and then the note. The provider reads each tag as a block quote.
- * The text that the user typed comes last.
+ * A video comment's annotated frame follows its note as an attachment reference. The text that the
+ * user typed comes last.
  */
-export function serializeSelectionNotes(notes: readonly SelectionNote[], text: string): string {
-  const parts = notes.map(
-    (item) =>
-      `${serializeChatTagReference("quote", limitedQuoteText(item.quote.trim()), item.quoteId)}\n\n${item.note.trim()}`,
-  );
+export function serializeSelectionNotes(
+  notes: readonly SelectionNote[],
+  text: string,
+  images?: ReadonlyMap<string, SelectionNoteImage>,
+): string {
+  const parts = notes.map((item) => {
+    const image = images?.get(item.id);
+    return [
+      serializeChatTagReference("quote", limitedQuoteText(item.quote.trim()), item.quoteId),
+      item.note.trim(),
+      image ? serializeAttachmentReference(image.name, image.attachmentId) : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  });
   if (text.trim()) parts.push(text.trim());
   return parts.join("\n\n");
 }

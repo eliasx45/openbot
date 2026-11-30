@@ -94,6 +94,7 @@ export const messages = {
   "composer.notes.count": { one: "{count} commentaire", other: "{count} commentaires" },
   "composer.notes.edit": "Modifier le commentaire",
   "composer.notes.remove": "Retirer le commentaire",
+  "composer.notes.frame": "Image annotée",
   "composer.attachment.remove": "Retirer {name}",
   "composer.attachment.adding": "Ajout de {name}",
   "composer.placeholder.hostSetup": "Terminez la configuration du fournisseur sur votre hôte pour commencer",

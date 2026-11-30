@@ -14,6 +14,15 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, createStore, onCleanup, Show } from "solid-js";
 import { useText } from "../../text";
 import { PlaybackSpeedControl } from "./PlaybackSpeedControl";
+import {
+  VideoReviewCommentButton,
+  VideoReviewLayer,
+  VideoReviewMarkers,
+  VideoReviewSteps,
+  VideoReviewTimecode,
+} from "./video-review/VideoReview";
+import { useVideoReview, type VideoReviewSource } from "./video-review/video-review-context";
+import { createVideoReviewSession } from "./video-review/video-review-session";
 import { startVideoScrub, type VideoScrub } from "./video-scrub";
 
 const SEEK_STEP_SECONDS = 1 / 30;
@@ -33,8 +42,13 @@ export interface VideoPlayerProps {
   fullControls?: boolean | undefined;
   speed?: "bar" | "stage" | undefined;
   onDownload?: (() => void) | undefined;
+  /** Fork (docs/fork/FEATURES.md, "video-comments"): the chat attachment, to comment on its frames in full screen. */
+  review?: VideoReviewSource | undefined;
   children?: JSX.Element;
 }
+
+/** Fork (video-comments): app attachment videos load with CORS, so a commented frame can be exported. */
+const CORS_VIDEO_URL = /^(?:openbot-attachment|openbot-remote-attachment|blob):/u;
 
 interface VideoPlayerState {
   playing: boolean;
@@ -103,12 +117,26 @@ export function VideoPlayer(props: VideoPlayerProps) {
     frame?.hidePopover();
   };
   onCleanup(() => window.removeEventListener("keydown", onEscape));
+  // Fork (docs/fork/FEATURES.md, "video-comments"): frame comments and drawing in full screen.
+  const reviewApi = useVideoReview();
+  const reviewing = () => Boolean(player.fullScreen && props.src && props.review && reviewApi?.available());
+  const review = createVideoReviewSession({
+    api: () => reviewApi,
+    source: () => props.review,
+    src: () => props.src,
+    video: videoElement,
+    dragged: () => player.dragged,
+    duration: length,
+  });
+  const compose = () => void review.compose();
 
   return (
     <div
       ref={frame}
       class="media-generation-player"
       data-playing={player.playing ? "" : undefined}
+      data-review={reviewing() ? "" : undefined}
+      tabindex={player.fullScreen ? -1 : undefined}
       aria-busy={waiting() || props.loading ? "true" : undefined}
       popover={props.fullControls ? "manual" : undefined}
       onToggle={(event) => {
@@ -129,6 +157,7 @@ export function VideoPlayer(props: VideoPlayerProps) {
               props.ref?.(element);
             }}
             src={url()}
+            crossorigin={props.review && CORS_VIDEO_URL.test(url()) ? "anonymous" : undefined}
             playsinline
             preload={props.preload ?? "metadata"}
             autoplay={props.autoplay}
@@ -203,6 +232,9 @@ export function VideoPlayer(props: VideoPlayerProps) {
         >
           {player.playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
         </Button>
+        <Show when={reviewing()}>
+          <VideoReviewSteps session={review} />
+        </Show>
         <SeekSlider
           class="media-generation-seek"
           label={t("chat.video.position")}
@@ -238,10 +270,21 @@ export function VideoPlayer(props: VideoPlayerProps) {
             style={{ "--media-generation-seek": `${length() > 0 ? (elapsed() / length()) * 100 : 0}%` }}
             aria-hidden="true"
           />
+          <Show when={reviewing()}>
+            <VideoReviewMarkers session={review} duration={length()} />
+          </Show>
         </SeekSlider>
-        <span class="media-generation-time" aria-hidden="true">
-          {t("chat.video.time", { elapsed: clock(elapsed()), duration: clock(length()) })}
-        </span>
+        <Show
+          when={reviewing()}
+          fallback={
+            <span class="media-generation-time" aria-hidden="true">
+              {t("chat.video.time", { elapsed: clock(elapsed()), duration: clock(length()) })}
+            </span>
+          }
+        >
+          <VideoReviewTimecode session={review} />
+          <VideoReviewCommentButton session={review} onCompose={compose} />
+        </Show>
         <Show when={props.speed === "bar" || (props.speed === "stage" && player.fullScreen)}>
           <PlaybackSpeedControl video={videoElement()} />
         </Show>
@@ -283,6 +326,9 @@ export function VideoPlayer(props: VideoPlayerProps) {
         </Show>
         {props.children}
       </div>
+      <Show when={reviewing()}>
+        <VideoReviewLayer session={review} video={videoElement()} playing={player.playing} host={frame} />
+      </Show>
     </div>
   );
 }

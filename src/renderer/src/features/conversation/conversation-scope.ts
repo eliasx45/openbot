@@ -110,6 +110,7 @@ import { createSideQuestionStore } from "./stores/side-question-store";
 import { createSkillsStore } from "./stores/skills-store";
 import { createThreadComposerActions } from "./stores/thread-composer-actions";
 import { createThreadQueue } from "./stores/thread-queue-edit";
+import { createVideoCommentActions } from "./stores/video-comment-actions";
 import { createVoiceConversation } from "./stores/voice-conversation-store";
 import { createVoiceStore } from "./stores/voice-store";
 import { claimVoiceLanguageNotice } from "./voice-language-notice";
@@ -1403,6 +1404,15 @@ export function createConversationViewScope(props: ConversationProps) {
     editPendingSend,
     dismissPendingSend,
   } = actions;
+  // Fork (docs/fork/FEATURES.md, "video-comments"): frame comments of full-screen chat videos, in the pile.
+  const videoReview = createVideoCommentActions({
+    channel: Boolean(channel),
+    drafts,
+    currentTarget,
+    currentDraft,
+    setDrafts,
+    currentEditingDeliveryId,
+  });
   createEffect(
     () => {
       const deliveryId = currentEditingDeliveryId();
@@ -3374,6 +3384,7 @@ export function createConversationViewScope(props: ConversationProps) {
     queueSelectionNote,
     removeSelectionNote,
     editSelectionNote,
+    videoReview,
     sendMessageSelection,
     sendCardMessage,
     sendCardFile,

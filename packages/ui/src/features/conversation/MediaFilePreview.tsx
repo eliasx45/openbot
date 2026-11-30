@@ -67,6 +67,7 @@ export function MediaFilePreview(props: {
             speed={menu() ? "stage" : "bar"}
             ref={setVideo}
             onDownload={props.onDownload}
+            review={props.attachmentId ? { attachmentId: props.attachmentId, name: props.name } : undefined}
             onMetadata={(video) => {
               const next = { width: video.videoWidth, height: video.videoHeight };
               if (next.width <= 0 || next.height <= 0) return;

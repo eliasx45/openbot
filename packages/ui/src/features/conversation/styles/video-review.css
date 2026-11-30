@@ -1,0 +1,431 @@
+/* Fork (docs/fork/FEATURES.md, "video-comments"): frame comments and drawing on a full-screen chat video. */
+
+/* The frame sits between the drawing tools (top) and the bar (bottom), so neither covers the picture. */
+.media-generation-player[data-review]:popover-open video {
+  position: absolute;
+  inset: 52px 0 64px;
+  height: calc(100% - 116px);
+}
+
+.media-generation-player[data-review] .ui-button.media-generation-play,
+.media-generation-player[data-review] .media-generation-wait {
+  display: none;
+}
+
+.media-generation-player[data-review] .media-generation-bar {
+  height: 64px;
+  gap: 2px;
+  background: var(--openbot-bg-control);
+  padding: 0 12px;
+  opacity: 1;
+}
+
+.media-generation-player[data-review] .media-generation-seek .ui-seek-slider-track,
+.media-generation-player[data-review] .media-generation-seek .ui-seek-slider-picture {
+  height: 28px;
+}
+
+.media-generation-player[data-review]:focus {
+  outline: none;
+}
+
+.video-review-timecode {
+  display: inline-flex;
+  min-width: 112px;
+  align-items: baseline;
+  gap: 6px;
+  margin-inline: 4px;
+  color: var(--openbot-media-control-text);
+  font-size: var(--openbot-text-md);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.video-review-timecode small {
+  color: var(--openbot-media-control-muted);
+  font-size: var(--openbot-text-xs);
+}
+
+.media-generation-bar .ui-button.video-review-comment-button {
+  gap: 6px;
+  padding-inline: 10px;
+  color: var(--openbot-media-control-text);
+}
+
+.media-generation-bar .ui-button.video-review-comment-button[aria-pressed="true"] {
+  background: var(--openbot-media-control-hover);
+}
+
+.video-review-count {
+  min-width: 18px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-accent);
+  padding: 0 5px;
+  color: var(--openbot-accent-text);
+  font-size: var(--openbot-text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------ markers on the seek track */
+
+/* above the playhead, so a marker under it can still be clicked */
+.video-review-markers {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ui-button.video-review-marker {
+  position: absolute;
+  top: 2px;
+  width: 10px;
+  height: 10px;
+  min-width: 0;
+  min-height: 0;
+  margin-left: -5px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-accent);
+  padding: 0;
+  box-shadow: 0 0 0 2px var(--openbot-bg-control);
+  pointer-events: auto;
+  transition: transform var(--openbot-duration-fast) var(--openbot-ease-out);
+}
+
+/* a wider hit area than the dot */
+.ui-button.video-review-marker::after {
+  position: absolute;
+  inset: -7px -5px;
+  content: "";
+}
+
+.ui-button.video-review-marker:hover:not(:disabled) {
+  background: var(--openbot-accent);
+  transform: scale(1.3);
+}
+
+.ui-button.video-review-marker[data-active] {
+  background: var(--openbot-media-control-text);
+  box-shadow:
+    0 0 0 2px var(--openbot-bg-control),
+    0 0 0 3.5px var(--openbot-accent);
+}
+
+.ui-button.video-review-marker[data-new] {
+  animation: video-review-marker-in var(--openbot-duration-slow) var(--openbot-ease-out);
+}
+
+@keyframes video-review-marker-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.4);
+  }
+}
+
+.video-review-range {
+  position: absolute;
+  bottom: 3px;
+  height: 3px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-accent);
+  opacity: 0.55;
+}
+
+.video-review-range[data-pending] {
+  background: var(--openbot-media-control-text);
+  opacity: 0.7;
+}
+
+.video-review-marker-card {
+  position: absolute;
+  bottom: 30px;
+  display: grid;
+  width: 220px;
+  gap: 6px;
+  translate: -50% 0;
+  border-radius: var(--openbot-radius-md);
+  background: var(--openbot-bg-control);
+  padding: 6px;
+  box-shadow: 0 8px 24px var(--openbot-shadow-popover-ambient);
+  color: var(--openbot-media-control-text);
+  font-size: var(--openbot-text-sm);
+  pointer-events: none;
+  animation: video-review-fade-in var(--openbot-duration-fast) var(--openbot-ease-out);
+}
+
+.video-review-marker-card img {
+  width: 100%;
+  border-radius: var(--openbot-radius-sm);
+}
+
+.video-review-marker-card span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.video-review-marker-card b {
+  margin-inline-end: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------ the drawing layer */
+
+.video-review-layer {
+  position: absolute;
+  inset: 0 0 64px;
+  pointer-events: none;
+}
+
+.video-review-layer > * {
+  pointer-events: auto;
+}
+
+.video-review-canvas {
+  position: absolute;
+  touch-action: none;
+}
+
+.video-review-canvas[data-tool] {
+  cursor: crosshair;
+}
+
+.video-review-canvas[data-tool="select"] {
+  cursor: default;
+}
+
+.video-review-canvas[data-tool="text"] {
+  cursor: text;
+}
+
+.ui-textarea.video-review-text-input {
+  position: absolute;
+  width: auto;
+  min-width: 120px;
+  min-height: 0;
+  height: auto;
+  field-sizing: content;
+  resize: none;
+  border: 1px dashed var(--openbot-media-control-muted);
+  border-radius: var(--openbot-radius-xs);
+  background: transparent;
+  padding: 0;
+  color: var(--video-review-ink);
+  font-size: var(--video-review-text-size);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.video-review-toolbar {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  translate: -50% 0;
+  border-radius: var(--openbot-radius-lg);
+  background: var(--openbot-media-control-surface);
+  padding: 4px;
+  box-shadow: 0 6px 20px var(--openbot-shadow-popover-ambient);
+  color: var(--openbot-media-control-text);
+  backdrop-filter: blur(12px);
+  animation: video-review-slide-down var(--openbot-duration-normal) var(--openbot-ease-out);
+}
+
+.video-review-toolbar .ui-button {
+  color: var(--openbot-media-control-text);
+}
+
+.video-review-toolbar .ui-button:hover:not(:disabled) {
+  background: var(--openbot-media-control-hover);
+  color: var(--openbot-media-control-text);
+}
+
+.video-review-toolbar .ui-button[aria-pressed="true"] {
+  background: var(--openbot-media-control-surface-hover);
+}
+
+.video-review-toolbar .ui-button > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.video-review-toolbar-gap {
+  width: 1px;
+  height: 20px;
+  margin-inline: 4px;
+  background: var(--openbot-media-control-track);
+}
+
+.video-review-toolbar .ui-button.video-review-swatch::before {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--video-review-swatch);
+  box-shadow: inset 0 0 0 1px var(--openbot-media-control-track);
+  content: "";
+}
+
+.video-review-toolbar .ui-button.video-review-swatch[aria-pressed="true"]::before {
+  box-shadow:
+    0 0 0 2px var(--openbot-media-control-surface),
+    0 0 0 3.5px var(--openbot-media-control-text);
+}
+
+.video-review-sizes {
+  display: inline-flex;
+}
+
+.video-review-sizes .ui-button {
+  min-width: 26px;
+  padding-inline: 6px;
+  font-size: var(--openbot-text-xs);
+}
+
+.video-review-note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 300px;
+  gap: 6px;
+  border-radius: var(--openbot-radius-lg);
+  background: var(--openbot-bg-control);
+  padding: 10px;
+  box-shadow: 0 10px 30px var(--openbot-shadow-popover-ambient);
+  color: var(--openbot-text-primary);
+  transition: transform var(--openbot-duration-normal) var(--openbot-ease-out);
+  animation: video-review-fade-in var(--openbot-duration-normal) var(--openbot-ease-out);
+}
+
+.video-review-note header {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--openbot-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.video-review-note header span {
+  color: var(--openbot-text-muted);
+}
+
+.video-review-note .video-review-note-range {
+  margin-inline-start: auto;
+}
+
+.ui-textarea.video-review-note-text {
+  min-height: 52px;
+  resize: none;
+}
+
+.video-review-note footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.video-review-note-hint {
+  flex: 1 0 100%;
+  margin-bottom: 2px;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-xs);
+  line-height: 1.25;
+}
+
+.video-review-notice {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  translate: -50% 0;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-media-control-surface);
+  padding: 6px 12px;
+  color: var(--openbot-media-control-text);
+  font-size: var(--openbot-text-sm);
+  pointer-events: none;
+  animation: video-review-notice 1800ms var(--openbot-ease-out) forwards;
+}
+
+@keyframes video-review-notice {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  10%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes video-review-notice-plain {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes video-review-fade-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@keyframes video-review-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+/* ------------------------------------------------------------ the comment pile above the message box */
+
+.composer-video-note-frame {
+  display: block;
+  width: 56px;
+  height: 32px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: var(--openbot-radius-xs);
+  background: var(--openbot-border);
+}
+
+.composer-video-note-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-button.video-review-marker,
+  .video-review-note {
+    transition: none;
+  }
+
+  .ui-button.video-review-marker[data-new],
+  .video-review-marker-card,
+  .video-review-toolbar,
+  .video-review-note {
+    animation: none;
+  }
+
+  .video-review-notice {
+    animation-name: video-review-notice-plain;
+  }
+}

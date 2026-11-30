@@ -90,6 +90,7 @@ export const messages = defineMessages("composer", {
   "composer.notes.count": { one: "{count} comment", other: "{count} comments" },
   "composer.notes.edit": "Edit comment",
   "composer.notes.remove": "Remove comment",
+  "composer.notes.frame": "Annotated frame",
   "composer.attachment.remove": "Remove {name}",
   "composer.attachment.adding": "Adding {name}",
   "composer.placeholder.hostSetup": "Complete provider setup on your host to start",

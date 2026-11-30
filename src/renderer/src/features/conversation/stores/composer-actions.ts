@@ -45,6 +45,7 @@ import { conversationRuntime } from "../conversation-runtime";
 import type { ComposerDraft, ConversationProps, ConversationTarget } from "../conversation-types";
 import { conversationOwnerId } from "./composer-store";
 import type { PendingSend, PendingSendStore } from "./pending-send-store";
+import { importVideoCommentFrames, isVideoCommentFrameAttachment } from "./video-comment-actions";
 
 const { t, errorMessage } = currentText();
 
@@ -796,9 +797,19 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     const agentId = targetOverride?.agentId ?? conversationOwnerId(deps.props);
     const target = targetOverride ?? (agentId ? { agentId, serverId: deps.props.server?.id ?? "local" } : undefined);
     const draft = copyComposerDraft(draftOverride ?? deps.currentDraft());
+    // Fork (docs/fork/FEATURES.md, "video-comments"): each video comment's annotated frame goes along.
+    const framed =
+      target && draft.selectionNotes?.some((note) => note.video)
+        ? await importVideoCommentFrames(draft, (files, attached) =>
+            importPastedFiles(files, attached, (data) =>
+              conversationRuntime(deps.props).agent.importAttachmentData(data, target.serverId),
+            ),
+          )
+        : { draft, images: undefined };
+    if (!framed) return false;
     // Fork: the waiting notes about selected text go first, each a quote and its note.
     const text = draft.selectionNotes?.length
-      ? serializeSelectionNotes(draft.selectionNotes, expandComposerMentions(draft.text))
+      ? serializeSelectionNotes(draft.selectionNotes, expandComposerMentions(draft.text), framed.images)
       : expandComposerMentions(draft.text);
     const promptAnswer = promptAnswerFor(draft, target);
     if (promptAnswer && target) {
@@ -841,7 +852,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     stopTeamTyping();
     deps.setComposerError(null, target);
     deps.clearConversationError(target);
-    queueSend(target, draft, text, voice, steer, queue);
+    queueSend(target, framed.draft, text, voice, steer, queue);
     deps.clearSubmittedDraft(target, submittedSnapshot ?? draft);
     return true;
   }
@@ -936,7 +947,12 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     const removed = deps.pendingSends.remove(target, clientMessageId);
     if (!removed) return;
     discardVoiceRecording(removed);
-    deps.setDrafts((drafts) => ({ ...drafts, [composerDraftKey(target)]: removed.draft }));
+    // Fork (video-comments): the frames are made again at the next send, from the comments.
+    const draft = {
+      ...removed.draft,
+      attachments: removed.draft.attachments.filter((attachment) => !isVideoCommentFrameAttachment(attachment.id)),
+    };
+    deps.setDrafts((drafts) => ({ ...drafts, [composerDraftKey(target)]: draft }));
     deps.setComposerFocusRequest((value) => value + 1);
   }
 
