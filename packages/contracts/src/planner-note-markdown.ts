@@ -639,6 +639,17 @@ export function noteBodyTags(blocks: readonly NoteBlock[]): string[] {
 }
 
 /** The title a day note gets: "Tue, 1 Dec 2026". */
+export function plainTextNoteMarkdown(text: string): string {
+  return serializeNoteMarkdown(
+    text
+      .replace(/\r\n?/gu, "\n")
+      .split("\n")
+      .map(
+        (line): NoteBlock => ({ type: "paragraph", indent: 0, content: line ? [{ type: "text", text: line }] : [] }),
+      ),
+  );
+}
+
 export function noteDayTitle(date: string): string {
   return new Intl.DateTimeFormat("en-GB", {
     weekday: "short",

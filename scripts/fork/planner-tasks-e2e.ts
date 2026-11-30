@@ -181,6 +181,12 @@ const app = await launchPerfApp({
   environment: { OPENBOT_CODEX_PATH: join(codexRoot, "codex"), CODEX_HOME: join(codexRoot, "codex-home") },
 });
 const { page } = app;
+const consoleLines: string[] = [];
+page.on("console", (message) => {
+  if (message.type() === "error" || message.type() === "warning")
+    consoleLines.push(`${message.type()}: ${message.text()}`);
+});
+page.on("pageerror", (error) => consoleLines.push(`pageerror: ${error.message}`));
 
 const shot = async (name: string) => {
   const path = join(OUT, `${name}.png`);
@@ -241,6 +247,15 @@ async function frameStats<T>(action: () => Promise<T>) {
       over50ms: times.filter((time) => time > 50).length,
     };
   });
+}
+
+async function until(check: () => Promise<boolean>, timeout: number): Promise<void> {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    if (await check()) return;
+    if (Date.now() > deadline) throw new Error(`Timed out after ${timeout} ms waiting for a planner state.`);
+    await pause(100);
+  }
 }
 
 async function task(id: string) {
@@ -331,9 +346,11 @@ try {
     .catch(() => undefined);
   await dismissWhatsNew(page);
   await dismissPromotions(page);
-  const invisible = await app.inspector?.evaluate(
-    `(() => { const { BrowserWindow, app } = require("electron"); return JSON.stringify({ dock: app.dock?.isVisible?.() ?? null, windows: BrowserWindow.getAllWindows().map((w) => ({ opacity: w.getOpacity(), focusable: w.isFocusable(), focused: w.isFocused() })) }); })()`,
-  );
+  const invisible = await app.inspector
+    ?.evaluate(
+      `(() => { const { BrowserWindow, app } = require("electron"); return JSON.stringify({ dock: app.dock?.isVisible?.() ?? null, windows: BrowserWindow.getAllWindows().map((w) => ({ opacity: w.getOpacity(), focusable: w.isFocusable(), focused: w.isFocused() })) }); })()`,
+    )
+    .catch((error: unknown) => `not read: ${String(error)}`);
   report.checks.push({ name: "invisible test copy", passed: true, detail: invisible });
 
   const agents = await page.evaluate(async () =>
@@ -402,6 +419,7 @@ try {
         { title: "Anchor inbox card", status: "inbox" },
         { title: "Anchor table row one", due: { date: local(1) } },
         { title: "Anchor table row two", due: { date: local(1) } },
+        { title: "Legacy note task", notes: "Legacy plain note line\n- [ ] stays text, not a subtask" },
       ];
       await window.openbot.planner.apply({
         op: { kind: "batch", ops: anchors.map((item) => ({ kind: "create", entity: "task", item })) },
@@ -504,11 +522,14 @@ try {
   report.metrics.dragProfile = dragProfile;
   report.metrics.boardDrag = drag;
   pass("Dragging a card across the board stays smooth (p95 frame ≤ 25 ms)", drag.p95 <= 25, drag);
-  await page.waitForFunction(
-    async ({ id, date }) =>
-      (await window.openbot.planner.listTasks({ ids: [id], includeDone: true })).tasks[0]?.due?.date === date,
-    { id: anchor.id, date: tomorrow },
-    { timeout: 5_000 },
+  await until(
+    () =>
+      page.evaluate(
+        async ({ id, date }) =>
+          (await window.openbot.planner.listTasks({ ids: [id], includeDone: true })).tasks[0]?.due?.date === date,
+        { id: anchor.id, date: tomorrow },
+      ),
+    5_000,
   );
   const dropped = await task(anchor.id);
   pass("Dropping a card on Tomorrow sets its date", dropped?.due?.date === tomorrow, dropped?.due);
@@ -528,11 +549,14 @@ try {
     .click({ position: { x: 5, y: 300 } })
     .catch(() => undefined);
   await page.keyboard.press("Meta+z");
-  await page.waitForFunction(
-    async (id) =>
-      (await window.openbot.planner.listTasks({ ids: [id], includeDone: true })).tasks[0]?.due === undefined,
-    anchor.id,
-    { timeout: 5_000 },
+  await until(
+    () =>
+      page.evaluate(
+        async (id) =>
+          (await window.openbot.planner.listTasks({ ids: [id], includeDone: true })).tasks[0]?.due === undefined,
+        anchor.id,
+      ),
+    5_000,
   );
   const undone = await task(anchor.id);
   pass("⌘Z reverts the drop", JSON.stringify(undone) === JSON.stringify(before), {
@@ -579,21 +603,25 @@ try {
   );
   pass("Tab moves to the date cell, which holds the group's day", dateValue === tomorrow, dateValue);
   await page.keyboard.press("Enter");
-  await page.waitForFunction(
-    async () =>
-      (await window.openbot.planner.listTasks({ text: "Anchor entry one", includeDone: true })).tasks.length === 1,
-    undefined,
-    { timeout: 5_000 },
+  await until(
+    () =>
+      page.evaluate(
+        async () =>
+          (await window.openbot.planner.listTasks({ text: "Anchor entry one", includeDone: true })).tasks.length === 1,
+      ),
+    5_000,
   );
   const focusedTitle = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
   pass("Return saves the row and opens the next one", focusedTitle === "Task title", focusedTitle);
   await page.keyboard.type("Anchor entry two", { delay: 15 });
   await page.keyboard.press("Enter");
-  await page.waitForFunction(
-    async () =>
-      (await window.openbot.planner.listTasks({ text: "Anchor entry two", includeDone: true })).tasks.length === 1,
-    undefined,
-    { timeout: 5_000 },
+  await until(
+    () =>
+      page.evaluate(
+        async () =>
+          (await window.openbot.planner.listTasks({ text: "Anchor entry two", includeDone: true })).tasks.length === 1,
+      ),
+    5_000,
   );
   const entries = [...(await findTask("Anchor entry one")), ...(await findTask("Anchor entry two"))];
   pass(
@@ -613,11 +641,14 @@ try {
   const grip = await centerOf(`.planner-table-row[data-task-id="${rowTwo.id}"] .planner-grip`);
   const targetRow = await centerOf(`.planner-table-row[data-task-id="${rowOne.id}"]`);
   await dragTo(grip, { x: targetRow.x - 100, y: targetRow.y }, 20);
-  await page.waitForFunction(
-    async ({ id, parent }) =>
-      (await window.openbot.planner.listTasks({ ids: [id], includeDone: true })).tasks[0]?.parentId === parent,
-    { id: rowTwo.id, parent: rowOne.id },
-    { timeout: 5_000 },
+  await until(
+    () =>
+      page.evaluate(
+        async ({ id, parent }) =>
+          (await window.openbot.planner.listTasks({ ids: [id], includeDone: true })).tasks[0]?.parentId === parent,
+        { id: rowTwo.id, parent: rowOne.id },
+      ),
+    5_000,
   );
   pass("Dropping a row on a row makes it a subtask", (await task(rowTwo.id))?.parentId === rowOne.id);
   await page.locator(`.planner-table-row[data-task-id="${rowOne.id}"] .planner-subtask-toggle`).click();
@@ -653,7 +684,7 @@ try {
     .locator(".planner-list-row", { hasText: "Agent live task from the chat" })
     .locator(".planner-row-open")
     .click();
-  await page.locator(".planner-pane").waitFor();
+  await page.locator(".ui-cross-blur-layer:not([data-leaving]) .planner-pane").waitFor();
   await pause(800);
   const badges = await page.locator(".planner-badges .planner-badge-text").allTextContents();
   pass(
@@ -663,13 +694,91 @@ try {
   );
   const runs = await page.locator(".planner-run").allTextContents();
   pass("The agent's chat thread shows as a run in the pane", runs.length >= 1, runs);
-  await page.getByRole("textbox", { name: "Note" }).fill("Plain-text note until the block editor lands.");
-  await page.locator(".planner-pane-heading").first().click();
-  await pause(1_000);
+  await caption("Task note: the block editor; a to-do line becomes a real subtask");
+  const editor = page.locator(".planner-task-note .ProseMirror");
+  await editor.waitFor({ timeout: 10_000 });
+  await editor.click();
+  await page.keyboard.type("Before the trip:", { delay: 20 });
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("[] Book the flight", { delay: 20 });
+  const [liveTask] = await findTask("Agent live task from the chat");
+  if (!liveTask) throw new Error("No live task");
+  await until(
+    () =>
+      page.evaluate(
+        async (parentId) =>
+          (await window.openbot.planner.listTasks({ parentId, includeDone: true })).tasks.some(
+            (child) => child.title === "Book the flight",
+          ),
+        liveTask.id,
+      ),
+    10_000,
+  );
+  await until(
+    () =>
+      page.evaluate(
+        async (id) =>
+          Boolean((await window.openbot.planner.listTasks({ ids: [id], includeDone: true })).tasks[0]?.noteId),
+        liveTask.id,
+      ),
+    10_000,
+  );
+  const noted = await task(liveTask.id);
+  pass("The pane's note is the block editor; a to-do typed there becomes a subtask", Boolean(noted?.noteId), {
+    noteId: noted?.noteId,
+  });
+  await pause(800);
   await shot("10-detail-pane");
 
+  await caption("A plain note from before the block editor loads as text");
+  await setSearch("Legacy note task");
+  await page.locator(".planner-list-row", { hasText: "Legacy note task" }).locator(".planner-row-open").click();
+  const legacyEditor = page.locator(".ui-cross-blur-layer:not([data-leaving]) .planner-task-note .ProseMirror");
+  await legacyEditor.filter({ hasText: "Legacy plain note line" }).waitFor({ timeout: 10_000 });
+  const legacyText = await legacyEditor.innerText();
+  pass(
+    "A plain task note loads in the editor as text, the to-do-looking line stays text",
+    legacyText.includes("Legacy plain note line") && legacyText.includes("- [ ] stays text, not a subtask"),
+    legacyText,
+  );
+  const [legacy] = await findTask("Legacy note task");
+  if (!legacy) throw new Error("No legacy task");
+  await legacyEditor.click();
+  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Added in the block editor", { delay: 20 });
+  await until(
+    () =>
+      page.evaluate(async (id) => {
+        const current = (await window.openbot.planner.listTasks({ ids: [id], includeDone: true })).tasks[0];
+        if (!current?.noteId || current.notes !== undefined) return false;
+        const note = await window.openbot.planner.note({ id: current.noteId });
+        return Boolean(
+          note?.bodyMd.includes("Legacy plain note line") && note.bodyMd.includes("Added in the block editor"),
+        );
+      }, legacy.id),
+    10_000,
+  );
+  const children = await page.evaluate(
+    async (parentId) => (await window.openbot.planner.listTasks({ parentId, includeDone: true })).tasks.length,
+    legacy.id,
+  );
+  pass("On the first edit the plain note moves into the block note, with no subtasks made from it", children === 0, {
+    children,
+  });
+  await pause(600);
+  await shot("12-legacy-note");
+  await page.locator(".planner-list-row", { hasText: "Legacy note task" }).locator(".planner-row-open").waitFor();
+  await setSearch("Agent live task");
+  await page
+    .locator(".planner-list-row", { hasText: "Agent live task from the chat" })
+    .locator(".planner-row-open")
+    .click();
+  await page.locator(".ui-cross-blur-layer:not([data-leaving]) .planner-pane").waitFor();
+  await pause(400);
+
   await caption("Checkbox (#9): fills in 67 ms, strike on the click frame");
-  await page.locator(".planner-pane-head .ui-checkbox-input").click();
+  await page.locator(".ui-cross-blur-layer:not([data-leaving]) .planner-pane-head .ui-checkbox-input").click();
   await pause(600);
   await shot("11-completed");
   await caption("");
@@ -686,6 +795,7 @@ try {
   }
   await app.stop();
   writeFileSync(join(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(join(OUT, "console.log"), `${consoleLines.join("\n")}\n`);
   if (report.passed) {
     for (const file of [...report.screenshots, join(OUT, "planner-tasks.mp4"), join(OUT, "report.json")])
       if (existsSync(file)) execFileSync("cp", [file, SHARE]);

@@ -8,8 +8,9 @@ import {
   type PlannerTasksViewState,
   plannerApplyLocal,
 } from "@openbot/ui/features/planner/planner-tasks-model";
-import { createMemo, createSignal } from "solid-js";
+import { createMemo, createSignal, untrack } from "solid-js";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
+import { memoryNotesHost } from "../src/features/planner/notes-memory-host";
 import { STORY_AGENTS } from "./fixtures";
 
 const AGENTS: PlannerTaskAgent[] = STORY_AGENTS.slice(0, 4).map((agent) => ({
@@ -51,10 +52,23 @@ function fakeTasks(count: number, today: string): PlannerTask[] {
   });
 }
 
-function TasksStory(props: { count: number; view?: Partial<PlannerTasksViewState>; selectFirst?: boolean }) {
+function TasksStory(props: {
+  count: number;
+  view?: Partial<PlannerTasksViewState>;
+  selectFirst?: boolean;
+  blockNote?: boolean;
+}) {
+  const notesHost = untrack(() => props.blockNote) ? memoryNotesHost() : undefined;
   const today = plannerLocalDate();
   const [tasks, setTasks] = createSignal<ReadonlyMap<string, PlannerTask>>(
-    new Map(fakeTasks(props.count, today).map((task) => [task.id, task])),
+    new Map(
+      fakeTasks(props.count, today).map((task) => [
+        task.id,
+        task.id === "story-task-4"
+          ? { ...task, notes: "A plain note from before the block editor.\n- [ ] stays text" }
+          : task,
+      ]),
+    ),
   );
   const [view, setView] = createSignal<PlannerTasksViewState>({ ...DEFAULT_PLANNER_TASKS_VIEW, ...props.view });
   const [selected, setSelected] = createSignal<string | null>(props.selectFirst ? "story-task-4" : null);
@@ -120,6 +134,7 @@ function TasksStory(props: { count: number; view?: Partial<PlannerTasksViewState
         }}
         onCreate={create}
         onOpenRun={() => undefined}
+        notesHost={notesHost}
       />
     </div>
   );
@@ -144,5 +159,6 @@ export const BoardByStatus: Story = {
 export const Table: Story = { render: () => <TasksStory count={60} view={{ layout: "table" }} /> };
 export const FilterBar: Story = { render: () => <TasksStory count={60} view={{ pills: true }} /> };
 export const DetailPane: Story = { render: () => <TasksStory count={60} selectFirst /> };
+export const DetailPaneBlockNote: Story = { render: () => <TasksStory count={60} selectFirst blockNote /> };
 export const FiveThousandTasks: Story = { render: () => <TasksStory count={5_000} /> };
 export const Empty: Story = { render: () => <TasksStory count={0} /> };

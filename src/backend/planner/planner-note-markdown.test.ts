@@ -7,6 +7,7 @@ import {
   noteReferences,
   parseNoteInline,
   parseNoteMarkdown,
+  plainTextNoteMarkdown,
   serializeNoteInline,
   serializeNoteMarkdown,
 } from "@openbot/contracts/planner-note-markdown";
@@ -242,5 +243,26 @@ describe("planner note markdown", () => {
     const parsed = parseNoteMarkdown(markdown);
     expect(performance.now() - started).toBeLessThan(500);
     expect(parsed).toEqual(blocks);
+  });
+});
+
+describe("plain task notes from before the block editor", () => {
+  it("load as text paragraphs: no line becomes a task, heading, list or mention", () => {
+    const plain = "Call Anna first\r\n- [ ] not a to-do\n\n# not a heading\n@task:abc 1. *literal*";
+    const blocks = parseNoteMarkdown(plainTextNoteMarkdown(plain));
+    expect(blocks.map((block) => block.type)).toEqual([
+      "paragraph",
+      "paragraph",
+      "paragraph",
+      "paragraph",
+      "paragraph",
+    ]);
+    expect(blocks.map((block) => ("content" in block ? noteLineTitle(block.content) : ""))).toEqual([
+      "Call Anna first",
+      "- [ ] not a to-do",
+      "",
+      "# not a heading",
+      "@task:abc 1. *literal*",
+    ]);
   });
 });

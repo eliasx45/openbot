@@ -4,6 +4,8 @@ import { Button, IconButton, Input, Play, Textarea, X } from "@openbot/ui";
 import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import { useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
+import { TaskNote } from "../notes/LazyNotes";
+import type { NotesHost } from "../notes/notes-host";
 import { BadgeRow } from "./BadgeRow";
 import { type PlannerTaskAgent, type PlannerTaskRun, plannerAgentName, RUN_STATE_LABEL } from "./planner-tasks-model";
 import { TaskActionsMenu } from "./TaskActionsMenu";
@@ -83,6 +85,7 @@ export function TaskDetailPane(props: {
   agents: readonly PlannerTaskAgent[];
   runs: readonly PlannerTaskRun[];
   subtaskFocus: number;
+  notesHost?: NotesHost | undefined;
   actions: TaskDetailActions;
 }) {
   const { t } = useText();
@@ -146,18 +149,31 @@ export function TaskDetailPane(props: {
           onApply={props.actions.onApply}
           onSelect={props.actions.onSelect}
         />
-        <Show when={props.task.id} keyed>
-          <NoteArea
-            task={props.task}
-            onSave={(notes) =>
-              props.actions.onApply({
-                kind: "update",
-                entity: "task",
-                id: props.task.id,
-                patch: { notes: notes === "" ? null : notes },
-              })
-            }
-          />
+        <Show
+          when={props.notesHost}
+          fallback={
+            <Show when={props.task.id} keyed>
+              <NoteArea
+                task={props.task}
+                onSave={(notes) =>
+                  props.actions.onApply({
+                    kind: "update",
+                    entity: "task",
+                    id: props.task.id,
+                    patch: { notes: notes === "" ? null : notes },
+                  })
+                }
+              />
+            </Show>
+          }
+        >
+          {(host) => (
+            <Show when={props.task.id} keyed>
+              <div class="planner-task-note">
+                <TaskNote host={host()} task={props.task} onOpenTask={props.actions.onSelect} />
+              </div>
+            </Show>
+          )}
         </Show>
         <section class="planner-pane-section" aria-label={t("app.planner.tasks.subtasksTitle")}>
           <h3 class="planner-pane-heading">{t("app.planner.tasks.subtasksTitle")}</h3>

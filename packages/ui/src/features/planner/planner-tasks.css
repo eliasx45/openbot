@@ -786,6 +786,11 @@
   width: 200px;
 }
 
+.planner-task-note .note-editor-compact {
+  margin-left: 0;
+  padding-left: 40px;
+}
+
 .planner-note {
   min-height: 120px;
   resize: vertical;

@@ -25,6 +25,7 @@ import { playTaskCompletionSound } from "../../completion-sound";
 import { useNavigation } from "../../navigation";
 import { useAgents } from "../agents/agents-context";
 import { createPageHeaderFrame } from "../window/page-header-frame";
+import { desktopNotesHost } from "./notes-port";
 import { desktopPlannerTasksHost, type PlannerTasksHost } from "./planner-tasks-port";
 import { readPlannerTasksView, savePlannerTasksView } from "./planner-tasks-view-storage";
 
@@ -62,6 +63,7 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
   const { agentList } = useAgents();
   const { selectAgent } = useNavigation();
   const frame = createPageHeaderFrame();
+  const notesHost = desktopNotesHost({ agents: agentList, selectAgent: (id) => selectAgent(id) });
   const [tasks, setTasks] = createSignal<ReadonlyMap<string, PlannerTask>>(new Map());
   const [loaded, setLoaded] = createSignal(false);
   const [view, setView] = createSignal<PlannerTasksViewState>(readPlannerTasksView());
@@ -285,6 +287,7 @@ export function PlannerTasksPage(props: { host?: PlannerTasksHost; onBack?: () =
       onCreate={create}
       onOpenRun={openRun}
       onTaskCompleted={() => playTaskCompletionSound()}
+      notesHost={notesHost}
       frame={frame()}
       onBack={props.onBack}
     />

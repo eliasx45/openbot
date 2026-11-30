@@ -5,7 +5,7 @@
  * - Day notes: the first note pinned to the day; its to-dos are due that day, its event lines are on it.
  */
 import type { PlannerNote, PlannerOp, PlannerTask } from "@openbot/contracts/planner";
-import { noteDayTitle } from "@openbot/contracts/planner-note-markdown";
+import { noteDayTitle, plainTextNoteMarkdown } from "@openbot/contracts/planner-note-markdown";
 import type { AppTextKey } from "@openbot/i18n";
 import { createSignal, onSettled, Show } from "solid-js";
 import { currentText } from "../../text";
@@ -26,6 +26,7 @@ function LazyNote(props: {
   host: NotesHost;
   find: () => Promise<PlannerNote | null>;
   create: (id: string) => PlannerOp;
+  emptyBodyMd?: string | undefined;
   date?: string | undefined;
   taskId?: string | undefined;
   placeholder: AppTextKey;
@@ -54,7 +55,7 @@ function LazyNote(props: {
       <NoteEditor
         host={props.host}
         noteId={note()?.id ?? null}
-        bodyMd={note()?.bodyMd ?? ""}
+        bodyMd={note()?.bodyMd ?? props.emptyBodyMd ?? ""}
         tags={note()?.tags ?? []}
         date={props.date}
         taskId={props.taskId}
@@ -85,6 +86,7 @@ export function TaskNote(props: {
     <LazyNote
       host={props.host}
       find={find}
+      emptyBodyMd={props.task.notes ? plainTextNoteMarkdown(props.task.notes) : ""}
       taskId={props.task.id}
       placeholder={TASK_NOTE_PLACEHOLDER}
       decorators={props.decorators}
@@ -105,7 +107,12 @@ export function TaskNote(props: {
               links: [{ kind: "task", id: props.task.id }],
             },
           },
-          { kind: "update", entity: "task", id: props.task.id, patch: { noteId: id } },
+          {
+            kind: "update",
+            entity: "task",
+            id: props.task.id,
+            patch: props.task.notes ? { noteId: id, notes: null } : { noteId: id },
+          },
         ],
       })}
     />

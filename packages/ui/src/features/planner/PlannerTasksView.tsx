@@ -13,6 +13,7 @@ import { createMemo, createSignal, Match, Show, Switch } from "solid-js";
 import { FilterBarReveal } from "../../planner-motion/FilterBarReveal";
 import { SidePane } from "../../planner-motion/SidePane";
 import { useText } from "../../text";
+import type { NotesHost } from "../notes/notes-host";
 import { PageHeader, type PageHeaderFrame } from "../window/PageHeader";
 import { createPlannerTaskDrag, type PlannerDropTarget } from "./planner-task-drag";
 import {
@@ -46,6 +47,7 @@ interface PlannerTasksViewProps {
   onCreate: (item: PlannerTaskInput) => Promise<string | null>;
   onOpenRun: (run: PlannerTaskRun) => void;
   onTaskCompleted?: (() => void) | undefined;
+  notesHost?: NotesHost | undefined;
   frame?: PageHeaderFrame | undefined;
   onBack?: (() => void) | undefined;
 }
@@ -321,6 +323,7 @@ export function PlannerTasksView(props: PlannerTasksViewProps) {
                   agents={props.agents}
                   runs={props.runs}
                   subtaskFocus={subtaskFocus()}
+                  notesHost={props.notesHost}
                   actions={{
                     onClose: () => props.onSelect(null),
                     onApply: props.onApply,
