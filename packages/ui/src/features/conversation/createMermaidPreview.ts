@@ -72,7 +72,10 @@ export function createMermaidPreview(options: {
     if (old.key !== untrack(shown)?.key) unhold(old);
   };
 
-  const show = (next: MermaidDiagram) => {
+  const sameDiagramSource = (left: ReadyMermaidDiagram, right: ReadyMermaidDiagram): boolean =>
+    left.key.slice(left.key.indexOf("\n") + 1) === right.key.slice(right.key.indexOf("\n") + 1);
+
+  const show = (next: MermaidDiagram, instant = false) => {
     if (next.status !== "ready") {
       setFailure(next);
       return;
@@ -82,7 +85,7 @@ export function createMermaidPreview(options: {
     if (current?.key === next.key) return;
     hold(next);
     settleLeaving();
-    const animate = !prefersReducedMotion();
+    const animate = !instant && !prefersReducedMotion();
     if (current && animate && untrack(viewport).visible) setLeaving(current);
     else if (current) unhold(current);
     setEnteringKey(animate ? next.key : undefined);
@@ -109,7 +112,9 @@ export function createMermaidPreview(options: {
       const cached = cachedMermaidDiagram(request.source, request.scheme);
       if (cached) {
         dropTicket();
-        show(cached);
+        const current = untrack(shown);
+        const themeCrossfade = cached.status === "ready" && current !== undefined && sameDiagramSource(current, cached);
+        show(cached, !themeCrossfade);
         return;
       }
       if (!request.near) {

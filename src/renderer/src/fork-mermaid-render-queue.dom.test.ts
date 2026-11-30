@@ -1,4 +1,5 @@
 import type { MermaidRenderRequest, MermaidRenderResult } from "@openbot/contracts/chat-preview";
+import { createRoot, createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type DiagramModule = typeof import("../../../packages/ui/src/features/conversation/mermaid-diagram");
@@ -144,5 +145,153 @@ describe("chat diagram render queue (fork perf F1)", () => {
     expect(await ticket.promise).toEqual({ status: "invalid", message: "Parse error on line 1" });
     await diagrams.requestMermaidDiagram("graph TD; A-->", "dark").promise;
     expect(fake.calls).toHaveLength(1);
+  });
+
+  it("dispatches visible host renders on a microtask without waiting for setTimeout(0)", async () => {
+    const fake = fakeHost();
+    diagrams.setMermaidRenderHost(fake.host);
+    const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    try {
+      const first = diagrams.requestMermaidDiagram("graph TD; V1-->V2", "dark", diagrams.MERMAID_PRIORITY.visible);
+      const second = diagrams.requestMermaidDiagram("graph TD; V3-->V4", "dark", diagrams.MERMAID_PRIORITY.visible);
+      // One microtask lets both same-tick requests batch, then starts immediately with no setTimeout(0).
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(fake.waiting()).toBe(1);
+      expect(fake.calls).toEqual(["graph TD; V3-->V4"]);
+      expect(timeoutSpy.mock.calls.some(([, delay]) => delay === 0)).toBe(false);
+      fake.finishNext();
+      await second.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(fake.waiting()).toBe(1);
+      expect(fake.calls).toEqual(["graph TD; V3-->V4", "graph TD; V1-->V2"]);
+      expect(timeoutSpy.mock.calls.some(([, delay]) => delay === 0)).toBe(false);
+      fake.finishNext();
+      await first.promise;
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("shows a cached diagram immediately without an enter transition when enabled or switched", async () => {
+    const fake = fakeHost();
+    diagrams.setMermaidRenderHost(fake.host);
+    const sourceA = "graph TD; CachedA-->B";
+    const sourceB = "graph TD; CachedB-->C";
+    const ticketA = diagrams.requestMermaidDiagram(sourceA, "dark", diagrams.MERMAID_PRIORITY.visible);
+    await until(() => fake.waiting() === 1);
+    fake.finishNext({ status: "ready", svg: svg(300, 150) });
+    await ticketA.promise;
+    const ticketB = diagrams.requestMermaidDiagram(sourceB, "dark", diagrams.MERMAID_PRIORITY.visible);
+    await until(() => fake.waiting() === 1);
+    fake.finishNext({ status: "ready", svg: svg(400, 200) });
+    await ticketB.promise;
+
+    const { createMermaidPreview } = await import(
+      "../../../packages/ui/src/features/conversation/createMermaidPreview"
+    );
+    document.documentElement.setAttribute("data-openbot-color-scheme", "dark");
+
+    let cleanup: (() => void) | undefined;
+    try {
+      const state = createRoot((dispose) => {
+        cleanup = dispose;
+        const [source, setSource] = createSignal(sourceA);
+        const [enabled, setEnabled] = createSignal(false);
+        const preview = createMermaidPreview({
+          source,
+          enabled,
+          watched: () => false,
+          element: () => undefined,
+        });
+        return { preview, setSource, setEnabled };
+      });
+      flush();
+      expect(state.preview.shown()).toBeUndefined();
+      // Enabling on an already-cached diagram shows it immediately without entering fade-in.
+      state.setEnabled(true);
+      flush();
+      expect(state.preview.shown()?.status).toBe("ready");
+      expect(state.preview.entering()).toBe(false);
+      expect(state.preview.leaving()).toBeUndefined();
+      // Switching to a different cached diagram also skips the enter/leave fade transition.
+      state.setSource(sourceB);
+      flush();
+      expect(state.preview.shown()?.width).toBe(400);
+      expect(state.preview.entering()).toBe(false);
+      expect(state.preview.leaving()).toBeUndefined();
+    } finally {
+      cleanup?.();
+    }
+  });
+
+  it("registers visible IntersectionObserver before near and implies near when visible", async () => {
+    const callbacks: IntersectionObserverCallback[] = [];
+    const instances: IntersectionObserver[] = [];
+    const observedOrder: Array<{ index: number; element: Element }> = [];
+    class FakeIntersectionObserver implements IntersectionObserver {
+      readonly root = null;
+      readonly rootMargin: string;
+      readonly scrollMargin = "0px";
+      readonly thresholds = [0];
+      readonly #index: number;
+      constructor(callback: IntersectionObserverCallback, init?: IntersectionObserverInit) {
+        this.#index = callbacks.length;
+        this.rootMargin = init?.rootMargin ?? "0px";
+        callbacks.push(callback);
+        instances.push(this);
+      }
+      observe(target: Element): void {
+        observedOrder.push({ index: this.#index, element: target });
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    }
+    const previous = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = FakeIntersectionObserver;
+    try {
+      const { watchDiagramViewport } = await import("../../../packages/ui/src/features/conversation/diagram-viewport");
+      const element = document.createElement("div");
+      const states: Array<{ near: boolean; visible: boolean }> = [];
+      const stop = watchDiagramViewport(element, (state) => states.push(state));
+      expect(callbacks).toHaveLength(2);
+      expect(observedOrder.map((entry) => entry.index)).toEqual([0, 1]);
+      const rect = {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        top: 0,
+        left: 0,
+        bottom: 100,
+        right: 100,
+        toJSON: () => ({}),
+      };
+      const entry: IntersectionObserverEntry = {
+        target: element,
+        isIntersecting: true,
+        boundingClientRect: rect,
+        intersectionRatio: 1,
+        intersectionRect: rect,
+        rootBounds: rect,
+        time: 0,
+      };
+      const visibleObserver = instances[0];
+      const nearObserver = instances[1];
+      if (!visibleObserver || !nearObserver) throw new Error("Expected two observers.");
+      // Observer 0 is visible; intersecting it sets both visible and near in one notification.
+      callbacks[0]?.([entry], visibleObserver);
+      expect(states).toEqual([{ near: true, visible: true }]);
+      // Observer 1 (near) firing afterward for the same element is a no-op.
+      callbacks[1]?.([entry], nearObserver);
+      expect(states).toEqual([{ near: true, visible: true }]);
+      stop();
+    } finally {
+      globalThis.IntersectionObserver = previous;
+    }
   });
 });

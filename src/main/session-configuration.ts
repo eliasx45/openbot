@@ -8,6 +8,7 @@ import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import type { MailboxStore } from "../backend/mailbox-store";
 import { applicationContentType } from "./application-content-type";
+import { attachmentCacheControl } from "./attachment-preview-helpers";
 import type { AttachmentPreviews } from "./attachment-previews";
 import {
   attachmentCorsHeaders,
@@ -95,8 +96,9 @@ export function configureAttachmentProtocol({
       const id = url.pathname.split("/").filter(Boolean).at(-1);
       const attachment = id ? await runCauseEffect(mailbox.resolveAttachment(id)) : null;
       if (!id || !attachment) return new Response("Not found", { status: 404 });
+      const isPreview = asksForPreview(url);
       const copy =
-        asksForPreview(url) && attachment.mimeType.startsWith("image/")
+        isPreview && attachment.mimeType.startsWith("image/")
           ? await runCauseEffect(attachmentPreviews.file(id, { path: attachment.path, mimeType: attachment.mimeType }))
           : null;
       const shown = copy ?? attachment;
@@ -105,7 +107,7 @@ export function configureAttachmentProtocol({
           shown.path,
           {
             "Content-Type": shown.mimeType,
-            "Cache-Control": "no-store",
+            "Cache-Control": attachmentCacheControl(shown.mimeType, isPreview),
             ...attachmentCorsHeaders(request.headers.get("Origin")),
             ...attachmentDocumentHeaders(shown.mimeType),
             "X-Content-Type-Options": "nosniff",
@@ -124,8 +126,9 @@ export function configureAttachmentProtocol({
       const serverId = decodeURIComponent(url.hostname);
       const attachmentId = decodeURIComponent(url.pathname.split("/").filter(Boolean)[0] ?? "");
       if (!serverId || !attachmentId) return new Response("Not found", { status: 404 });
+      const isPreview = asksForPreview(url);
       const attachment = await runCauseEffect(
-        asksForPreview(url)
+        isPreview
           ? remoteServers.downloadAttachmentPreview(attachmentId, serverId)
           : remoteServers.downloadAttachment(
               attachmentId,
@@ -139,7 +142,7 @@ export function configureAttachmentProtocol({
         attachment.bytes,
         {
           "Content-Type": attachment.mimeType,
-          "Cache-Control": "no-store",
+          "Cache-Control": attachmentCacheControl(attachment.mimeType, isPreview),
           ...attachmentCorsHeaders(request.headers.get("Origin")),
           ...attachmentDocumentHeaders(attachment.mimeType),
           "X-Content-Type-Options": "nosniff",

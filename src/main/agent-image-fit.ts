@@ -90,9 +90,10 @@ export function upright(image: NativeImage, orientation: number): NativeImage {
   return nativeImage.createFromBitmap(Buffer.from(pixels.buffer), { width: outWidth, height: outHeight });
 }
 
-export function jpegFacts(file: Buffer): { orientation: number; pixels: number } {
+export function jpegFacts(file: Buffer): { orientation: number; pixels: number; maxEdge: number } {
   let orientation = 1;
   let pixels = 0;
+  let maxEdge = 0;
   let offset = 2;
   while (offset + 4 <= file.length) {
     const marker = file[offset + 1] ?? 0;
@@ -107,14 +108,21 @@ export function jpegFacts(file: Buffer): { orientation: number; pixels: number }
     if (marker === 0xda) break;
     const end = Math.min(file.length, offset + 2 + file.readUInt16BE(offset + 2));
     const frame = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
-    if (frame && offset + 9 <= end)
-      pixels = Math.max(pixels, file.readUInt16BE(offset + 5) * file.readUInt16BE(offset + 7));
+    if (frame && offset + 9 <= end) {
+      const height = file.readUInt16BE(offset + 5);
+      const width = file.readUInt16BE(offset + 7);
+      const area = width * height;
+      if (area >= pixels) {
+        pixels = area;
+        maxEdge = Math.max(width, height);
+      }
+    }
     if (marker === 0xe1 && file.toString("latin1", offset + 4, offset + 10) === "Exif\0\0") {
       orientation = exifOrientation(file, offset + 10, end);
     }
     offset = end;
   }
-  return { orientation, pixels };
+  return { orientation, pixels, maxEdge };
 }
 
 function exifOrientation(file: Buffer, tiff: number, end: number): number {

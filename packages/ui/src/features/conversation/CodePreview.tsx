@@ -399,12 +399,14 @@ function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; o
   let frame: HTMLIFrameElement | undefined;
   let measureFrame: number | undefined;
   let frameWidth: number | undefined;
+  let frameLoaded = false;
   let innerObserver: ResizeObserver | undefined;
   const measureSoon = () => {
-    if (measureFrame === undefined) measureFrame = requestAnimationFrame(measure);
+    if (frameLoaded && measureFrame === undefined) measureFrame = requestAnimationFrame(measure);
   };
   const measure = () => {
     measureFrame = undefined;
+    if (!frameLoaded) return;
     const root = frame?.contentDocument?.documentElement;
     const holder = frame?.parentElement;
     if (props.fill || !frame || !root || !holder) return;
@@ -438,7 +440,17 @@ function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; o
     innerObserver?.disconnect();
     const body = frame?.contentDocument?.body;
     if (!body) return;
-    const observer = new ResizeObserver(measureSoon);
+    let lastWidth: number | undefined;
+    let lastHeight: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width;
+      const bodyHeight = entry?.contentRect.height;
+      const initialized = lastWidth !== undefined;
+      if (width === lastWidth && bodyHeight === lastHeight) return;
+      lastWidth = width;
+      lastHeight = bodyHeight;
+      if (initialized) measureSoon();
+    });
     observer.observe(body);
     innerObserver = observer;
   };
@@ -466,6 +478,7 @@ function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; o
       srcdoc={chatHtmlPreviewDocument(props.html)}
       style={props.fill || height() === undefined ? undefined : `--message-preview-height: ${height()}px`}
       onLoad={() => {
+        frameLoaded = true;
         measureSoon();
         observeInner();
         frame?.contentDocument?.addEventListener("click", openLink);

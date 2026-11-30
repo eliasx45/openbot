@@ -21,8 +21,9 @@ function observers(): { near: IntersectionObserver; visible: IntersectionObserve
   if (!nearObserver || !visibleObserver) {
     const margin = `${Math.max(600, Math.round(window.innerHeight))}px 0px`;
     const nearInit: ScrollMarginInit = { rootMargin: margin, scrollMargin: margin };
-    nearObserver = new IntersectionObserver((records) => update(records, "near"), nearInit);
+    // Register visible before near so IntersectionObserver delivers on-screen diagrams first.
     visibleObserver = new IntersectionObserver((records) => update(records, "visible"));
+    nearObserver = new IntersectionObserver((records) => update(records, "near"), nearInit);
   }
   return { near: nearObserver, visible: visibleObserver };
 }
@@ -31,8 +32,17 @@ function update(records: IntersectionObserverEntry[], field: keyof DiagramViewpo
   const changed = new Set<Watch>();
   for (const record of records) {
     const watch = watches.get(record.target);
-    if (!watch || watch.state[field] === record.isIntersecting) continue;
-    watch.state = { ...watch.state, [field]: record.isIntersecting };
+    if (!watch) continue;
+    const nextNear =
+      field === "visible" && record.isIntersecting ? true : field === "near" ? record.isIntersecting : watch.state.near;
+    const nextVisible =
+      field === "near" && !record.isIntersecting
+        ? false
+        : field === "visible"
+          ? record.isIntersecting
+          : watch.state.visible;
+    if (watch.state.near === nextNear && watch.state.visible === nextVisible) continue;
+    watch.state = { near: nextNear, visible: nextVisible };
     changed.add(watch);
   }
   for (const watch of changed) watch.listener(watch.state);
@@ -45,11 +55,11 @@ export function watchDiagramViewport(element: Element, listener: Listener): () =
     return () => undefined;
   }
   watches.set(element, { state: { near: false, visible: false }, listener });
-  shared.near.observe(element);
   shared.visible.observe(element);
+  shared.near.observe(element);
   return () => {
     watches.delete(element);
-    shared.near.unobserve(element);
     shared.visible.unobserve(element);
+    shared.near.unobserve(element);
   };
 }

@@ -244,18 +244,34 @@ function nextJob(): Job | undefined {
   return best;
 }
 
+function highestQueuedPriority(): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (const job of queue) {
+    for (const priority of job.priorities.values()) {
+      if (priority < best) best = priority;
+    }
+  }
+  return best;
+}
+
 function yieldToMain(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function shouldYieldBeforeNext(): boolean {
+  return !host || highestQueuedPriority() > MERMAID_PRIORITY.visible;
 }
 
 async function pump(): Promise<void> {
   if (pumping) return;
   pumping = true;
   try {
-    await yieldToMain();
+    // Let same-tick request/prioritize/cancel calls settle before selecting the first job.
+    await Promise.resolve();
+    if (queue.length > 0 && shouldYieldBeforeNext()) await yieldToMain();
     for (let job = nextJob(); job; job = nextJob()) {
       settleEntry(job.entry, await draw(job.entry.source, job.entry.scheme));
-      await yieldToMain();
+      if (queue.length > 0 && shouldYieldBeforeNext()) await yieldToMain();
     }
   } finally {
     pumping = false;
@@ -282,18 +298,24 @@ async function draw(source: string, scheme: DocumentColorScheme): Promise<Mermai
   }
 }
 
+let hungCache: string[] | undefined;
+
 function hungSources(): string[] {
+  if (hungCache !== undefined) return hungCache;
   try {
     const saved = JSON.parse(storage()?.getItem(HUNG_STORAGE_KEY) ?? "[]");
-    return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === "string") : [];
+    hungCache = Array.isArray(saved) ? saved.filter((item): item is string => typeof item === "string") : [];
   } catch {
-    return [];
+    hungCache = [];
   }
+  return hungCache;
 }
 
 function writeHung(hung: readonly string[]): void {
+  const next = hung.slice(-HUNG_LIMIT);
+  hungCache = next;
   try {
-    storage()?.setItem(HUNG_STORAGE_KEY, JSON.stringify(hung.slice(-HUNG_LIMIT)));
+    storage()?.setItem(HUNG_STORAGE_KEY, JSON.stringify(next));
   } catch {}
 }
 

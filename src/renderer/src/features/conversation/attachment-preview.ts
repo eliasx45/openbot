@@ -53,7 +53,7 @@ export async function attachmentFilePreview(attachment: AttachmentSummary): Prom
 }
 
 async function assertAttachmentAvailable(url: string): Promise<void> {
-  const response = await fetch(url).catch(() => null);
+  const response = await fetch(url, { cache: "no-store" }).catch(() => null);
   void response?.body?.cancel();
   if (response?.status === 404) throw new Error(attachmentUnavailable());
 }

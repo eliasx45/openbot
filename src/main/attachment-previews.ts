@@ -6,6 +6,7 @@ import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Deferred, Effect } from "effect";
 import { nativeImage } from "electron";
 import { jpegFacts, PNG_SIGNATURE, upright } from "./agent-image-fit";
+import { hasClearPixels, pngMayHaveAlpha } from "./attachment-preview-helpers";
 
 const PREVIEW_FORMAT = `v1-${ATTACHMENT_PREVIEW_EDGE}`;
 const PREVIEW_CACHE_BYTES = 512 * 1024 * 1024;
@@ -32,8 +33,17 @@ function previewImage(bytes: Uint8Array, edge: number): Encoded | null {
   const jpeg = file[0] === 0xff && file[1] === 0xd8;
   const png = file.length >= 24 && file.subarray(0, 8).equals(PNG_SIGNATURE);
   if (!jpeg && !png) return null;
-  const facts = jpeg ? jpegFacts(file) : { orientation: 1, pixels: file.readUInt32BE(16) * file.readUInt32BE(20) };
+  const facts = jpeg
+    ? jpegFacts(file)
+    : (() => {
+        const width = file.readUInt32BE(16);
+        const height = file.readUInt32BE(20);
+        return { orientation: 1, pixels: width * height, maxEdge: Math.max(width, height) };
+      })();
   if (facts.pixels === 0 || facts.pixels > PREVIEW_SOURCE_PIXELS) return null;
+  if (facts.maxEdge > 0 && facts.maxEdge <= edge && file.length <= SMALL_FILE_BYTES && facts.orientation === 1) {
+    return null;
+  }
   const source = nativeImage.createFromBuffer(file);
   if (source.isEmpty()) return null;
   const { width, height } = source.getSize();
@@ -49,15 +59,10 @@ function previewImage(bytes: Uint8Array, edge: number): Encoded | null {
       : source;
   const fitted = upright(resized, facts.orientation);
   const encoded: Encoded =
-    png && hasClearPixels(fitted.toBitmap())
+    png && pngMayHaveAlpha(file) && hasClearPixels(fitted.toBitmap())
       ? { bytes: fitted.toPNG(), mimeType: "image/png" }
       : { bytes: fitted.toJPEG(JPEG_QUALITY), mimeType: "image/jpeg" };
   return encoded.bytes.length > 0 && encoded.bytes.length < file.length ? encoded : null;
-}
-
-function hasClearPixels(bitmap: Buffer): boolean {
-  for (let index = 3; index < bitmap.length; index += 4) if ((bitmap[index] ?? 255) < 255) return true;
-  return false;
 }
 
 function hash(value: string): string {
@@ -69,6 +74,8 @@ export class AttachmentPreviews {
   readonly #logger = createOpenBotLogger("attachment-previews");
   readonly #known = new Map<string, PreviewFile | "source">();
   readonly #pending = new Map<string, Deferred.Deferred<PreviewFile | "source">>();
+  #encodeQueue: Promise<void> = Promise.resolve();
+  #encoding = false;
   #written = 0;
 
   constructor(root: string) {
@@ -123,7 +130,7 @@ export class AttachmentPreviews {
       const metadata = await stat(source.path);
       return metadata.size > PREVIEW_SOURCE_BYTES ? null : readFile(source.path);
     });
-    const encoded = bytes ? yield* Effect.try(() => previewImage(bytes, ATTACHMENT_PREVIEW_EDGE)) : null;
+    const encoded = bytes ? yield* this.#encodePreview(bytes) : null;
     yield* Effect.tryPromise(() => mkdir(this.#root, { recursive: true }));
     if (!encoded) {
       yield* this.#write(join(this.#root, `${key}.${SOURCE_MARK}`), Buffer.alloc(0));
@@ -133,6 +140,27 @@ export class AttachmentPreviews {
     yield* this.#write(path, encoded.bytes);
     return { path, mimeType: encoded.mimeType };
   });
+
+  #encodePreview(bytes: Uint8Array) {
+    return Effect.tryPromise(async () => {
+      const waited = this.#encoding;
+      const previous = this.#encodeQueue;
+      let release: () => void = () => undefined;
+      const current = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      this.#encodeQueue = current;
+      this.#encoding = true;
+      await previous;
+      try {
+        if (waited) await new Promise<void>((resolve) => setImmediate(resolve));
+        return previewImage(bytes, ATTACHMENT_PREVIEW_EDGE);
+      } finally {
+        if (this.#encodeQueue === current) this.#encoding = false;
+        release();
+      }
+    });
+  }
 
   #write = Effect.fn("AttachmentPreviews.write")(function* (this: AttachmentPreviews, path: string, bytes: Buffer) {
     const temporary = `${path}.${randomUUID()}.tmp`;
