@@ -253,10 +253,13 @@ export class QueueControls {
     const { client, session, snapshot, context, turnId, routineTurn, publicThreadId, turnModel } = yield* queueStep(
       () => {
         const client = this.#providers.requireReadyClientForAgent(agent);
+        const deliveryTaskId = this.#mailbox.taskIdForDelivery(input.deliveryId);
         const taskThreadId = this.#hooks.taskThreadId(input.deliveryId);
+        if (deliveryTaskId !== null && taskThreadId === null)
+          throw new Error(sourceText("error.backend.threadArchived"));
         const publicThreadId = taskThreadId ?? agent.threadId;
         const routineSession = publicThreadId ? this.#conversation.routineSession(agent.id, publicThreadId) : undefined;
-        const snapshot = this.#conversation.ensureSnapshot(agent.id, taskThreadId ?? agent.threadId);
+        const snapshot = this.#conversation.ensureSnapshot(agent.id, publicThreadId);
         const activeTurnSession = snapshot.activeTurnId ? this.#hooks.turnSession(snapshot.activeTurnId) : undefined;
         const routineTurn =
           routineSession !== undefined &&

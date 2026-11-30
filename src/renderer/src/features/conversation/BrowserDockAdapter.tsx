@@ -33,6 +33,9 @@ export function BrowserDockAdapter(adapterProps: { tab: BrowserTab | undefined; 
     clearSubmittedDraft,
     updateCurrentDraft,
     submitComposer,
+    sideThreadOpen,
+    threadComposer,
+    threadQueue,
     composerFocusRequest,
     installedSkills,
     mcpServers,
@@ -175,6 +178,19 @@ export function BrowserDockAdapter(adapterProps: { tab: BrowserTab | undefined; 
     return action ? () => void handoff(action) : undefined;
   });
 
+  const activeDraftText = () => {
+    if (!sideThreadOpen()) return currentDraft().text;
+    const key = threadComposer.openDraftKey();
+    return key ? threadComposer.draft(key).text : "";
+  };
+  const setActiveDraftText = (text: string) => {
+    if (!sideThreadOpen()) {
+      updateCurrentDraft({ text });
+      return;
+    }
+    const key = threadComposer.openDraftKey();
+    if (key) threadComposer.setText(key, text);
+  };
   function send(text: string) {
     const asked = question();
     if (asked?.first && !editingDeliveryId()) {
@@ -182,12 +198,23 @@ export function BrowserDockAdapter(adapterProps: { tab: BrowserTab | undefined; 
       if (!answer) return;
       const target = currentTarget();
       const draft = currentDraft();
+      const threadKey = sideThreadOpen() ? threadComposer.openDraftKey() : undefined;
       const prompt = asked.prompt;
       void props.onAnswerPrompt({ [asked.first.id]: [answer] }).then((done) => {
         if (!done) return;
         presentResolution(prompt);
-        if (target) clearSubmittedDraft(target, { ...draft, attachments: [] });
+        if (threadKey) threadComposer.setText(threadKey, "");
+        else if (target) clearSubmittedDraft(target, { ...draft, attachments: [] });
       });
+      return;
+    }
+    if (sideThreadOpen()) {
+      const threads = props.threads;
+      const key = threadComposer.openDraftKey();
+      if (!threads || !key) return;
+      void (threadQueue.editOf(threads.open?.id)
+        ? threadComposer.importsEnded(key).then(() => threadQueue.save(key))
+        : threadComposer.send(threads, text.trim(), key));
       return;
     }
     void submitComposer();
@@ -238,12 +265,12 @@ export function BrowserDockAdapter(adapterProps: { tab: BrowserTab | undefined; 
   }
 
   let overlayText: string | undefined;
-  let draftText = untrack(() => currentDraft().text);
+  let draftText = untrack(activeDraftText);
   let draftRevision = 0;
   const presentation = createMemo((): BrowserDockPresentation | null => {
     const agent = props.agent;
     if (!adapterProps.overlay || !adapterProps.tab || !agent) return null;
-    const text = currentDraft().text;
+    const text = activeDraftText();
     if (text !== draftText) {
       draftText = text;
       if (text !== overlayText) draftRevision += 1;
@@ -289,13 +316,14 @@ export function BrowserDockAdapter(adapterProps: { tab: BrowserTab | undefined; 
     switch (action.type) {
       case "value-change":
         overlayText = action.text;
-        updateCurrentDraft({ text: action.text });
+        setActiveDraftText(action.text);
         return;
       case "send":
         send(action.text);
         return;
       case "stop":
-        props.onStop();
+        if (sideThreadOpen()) props.threads?.onStop();
+        else props.onStop();
         return;
       case "steer":
         props.onSteerQueuedMessage(action.deliveryId);
@@ -366,7 +394,7 @@ export function BrowserDockAdapter(adapterProps: { tab: BrowserTab | undefined; 
             agents={props.agents}
             skills={installedSkills()}
             mcpServers={mcpServers()}
-            value={currentDraft().text}
+            value={activeDraftText()}
             focusRequest={composerFocusRequest() > shownAt ? composerFocusRequest() : undefined}
             sendShortcut={deviceSendShortcut(props.platform)}
             working={working()}
@@ -376,9 +404,9 @@ export function BrowserDockAdapter(adapterProps: { tab: BrowserTab | undefined; 
             canSteer={canSteer()}
             island={island()}
             handoffPending={handoffPending()}
-            onValueChange={(text) => updateCurrentDraft({ text })}
+            onValueChange={setActiveDraftText}
             onSend={send}
-            onStop={props.onStop}
+            onStop={() => (sideThreadOpen() ? props.threads?.onStop() : props.onStop())}
             onSteer={agentSteersTurns(agent(), props.modelOptions) ? props.onSteerQueuedMessage : undefined}
             onRunAsTask={props.threads?.onRunQueuedMessage}
             onCancel={props.onCancelQueuedMessage}

@@ -46,7 +46,11 @@ import { isDockAnswer, isDockMessage, isDockVisualReply } from "@openbot/ui/feat
 import type { UsageLimitAskCardProps } from "@openbot/ui/features/conversation/BackupModels";
 import { markdownPlainText } from "@openbot/ui/features/conversation/MarkdownMessageText";
 import { threadLists } from "@openbot/ui/features/conversation/threads/thread-items";
-import { DRAFT_THREAD_ID, type ThreadItem } from "@openbot/ui/features/conversation/threads/thread-types";
+import {
+  DRAFT_THREAD_ID,
+  MAIN_THREAD_ID,
+  type ThreadItem,
+} from "@openbot/ui/features/conversation/threads/thread-types";
 import { sidebarAgentOrder } from "@openbot/ui/features/sidebar/sidebar-agent-order";
 import { sidebarChannelWaits, sidebarUnreadBadge } from "@openbot/ui/features/sidebar/sidebar-agent-states";
 import type { SidebarAgentState } from "@openbot/ui/features/sidebar/sidebar-types";
@@ -727,16 +731,16 @@ function createServerDock(serverId: string, options: { readWhenHidden: boolean }
       agentThreads.startNew(agentId);
     },
     async sendToAgent(agentId: string, text: string): Promise<AgentDockSendResult> {
-      if (draftShown(agentId)) {
+      const activeTabId = agentThreads.activeId(agentId);
+      if (activeTabId === DRAFT_THREAD_ID) {
         const started = await agentThreads.sendDraft(agentId, text, []);
         return started ? { messageId: crypto.randomUUID() } : { error: t("conversation.threads.error.start") };
       }
-      const thread = openThread(agentId);
-      if (!thread) return sendMessage(text, [], null, { agentId, serverId });
-      const message = threadSendIds([agentId, thread.id, text]);
-      void agentTasks.loadLatest(agentId, thread.id);
+      if (activeTabId === MAIN_THREAD_ID) return sendMessage(text, [], null, { agentId, serverId });
+      const message = threadSendIds([agentId, activeTabId, text]);
+      void agentTasks.loadLatest(agentId, activeTabId);
       try {
-        await agentTasksPort(serverId).sendToTask({ agentId, taskId: thread.id, text, clientMessageId: message.id });
+        await agentTasksPort(serverId).sendToTask({ agentId, taskId: activeTabId, text, clientMessageId: message.id });
         return { messageId: message.id };
       } catch (error) {
         message.failed();

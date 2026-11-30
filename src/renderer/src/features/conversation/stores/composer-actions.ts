@@ -106,6 +106,7 @@ export function pastePreviewTracker(draftKey: string, setPastePreviews: SetPaste
 export interface ComposerActionsDeps {
   props: ConversationProps;
   agentReady: () => boolean;
+  sideThreadOpen?: (() => boolean) | undefined;
   attachmentBusy: (target?: ConversationTarget) => boolean;
   uploadFailed: () => boolean;
   syncAttachmentImports: () => void;
@@ -787,6 +788,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     steer = false,
     queue = false,
   ): Promise<boolean> {
+    if (!targetOverride && deps.sideThreadOpen?.()) return false;
     if (deps.attachmentBusy(targetOverride)) return false;
     if (!draftOverride && deps.currentEditingDeliveryId()) {
       return saveQueuedMessageEdit();
@@ -955,6 +957,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
   }
 
   function submitComposer(): void {
+    if (deps.sideThreadOpen?.()) return;
     if (deps.attachmentBusy() || deps.uploadFailed()) return;
     const phase = deps.voicePhase();
     if (phase === "recording" && deps.voiceThreadKey() === undefined) {
@@ -1003,11 +1006,13 @@ export function createComposerActions(deps: ComposerActionsDeps) {
   }
 
   function steerComposer(): void {
+    if (deps.sideThreadOpen?.()) return;
     if (deps.attachmentBusy() || deps.uploadFailed() || deps.voicePhase() !== "idle" || !deps.agentReady()) return;
     void submitMessage(undefined, undefined, undefined, undefined, !hostSteers());
   }
 
   function queueComposer(): void {
+    if (deps.sideThreadOpen?.()) return;
     if (deps.attachmentBusy() || deps.uploadFailed() || deps.voicePhase() !== "idle" || !deps.agentReady()) return;
     void submitMessage(undefined, undefined, undefined, undefined, false, true);
   }

@@ -8323,9 +8323,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     );
     yield* lifecycleStep("validate message recipient", validateRecipient);
     const taskId = input.taskId;
-    const task = taskId
-      ? yield* lifecycleStep("find message task", () => this.#tasks.requireOpen(agent.id, taskId))
-      : null;
+    const task =
+      taskId !== undefined
+        ? yield* lifecycleStep("find message task", () => this.#tasks.requireOpen(agent.id, taskId))
+        : null;
     const receipt = yield* this.#mailbox
       .enqueue({
         sender: { kind: "user" },
@@ -8500,9 +8501,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return yield* notSteered("routine-run");
     }
     if (!steers) return yield* notSteered("recipient-queues");
+    if (task !== null && snapshot.threadId !== task.threadId) return yield* notSteered(null);
     const steer = this.#steerSentMessage(
       agent,
-      snapshot.threadId ?? agent.threadId,
+      task !== null ? task.threadId : (snapshot.threadId ?? agent.threadId),
       deliveryId,
       steerTurnId,
       explain,

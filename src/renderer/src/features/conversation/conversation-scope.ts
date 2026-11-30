@@ -1286,6 +1286,7 @@ export function createConversationViewScope(props: ConversationProps) {
   };
   const actions = createComposerActions({
     props,
+    sideThreadOpen,
     attachmentBusy,
     uploadFailed,
     syncAttachmentImports,

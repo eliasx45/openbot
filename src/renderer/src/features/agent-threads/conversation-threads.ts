@@ -152,9 +152,11 @@ export function conversationThreads(input: ConversationThreadsInput): Conversati
     acceptsFiles: tasks.filesAccepted(),
     acceptsReplies: tasks.repliable(),
     onSend: (text, attachmentDraftIds, replyToMessageId) =>
-      open
-        ? tabs.send(agentId, open.id, text, attachmentDraftIds, replyToMessageId)
-        : tabs.sendDraft(agentId, text, attachmentDraftIds),
+      open === undefined
+        ? Promise.resolve(false)
+        : open === null
+          ? tabs.sendDraft(agentId, text, attachmentDraftIds)
+          : tabs.send(agentId, open.id, text, attachmentDraftIds, replyToMessageId),
     onStop: () => {
       if (open) tasks.stopTask(agentId, open.id);
     },

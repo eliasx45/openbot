@@ -331,16 +331,19 @@ export function ConversationThread() {
             focusRequest={focusRequest()}
             onSend={(text) => {
               const key = threadComposer.openDraftKey();
-              return key && threadQueue.editOf(current().threads.open?.id)
+              const active = current();
+              const slashTarget = {
+                agentId: active.agent.id,
+                serverId: props.server?.id ?? LOCAL_SERVER_ID,
+                agentTaskId: active.threads.open?.id ?? null,
+              };
+              return key && threadQueue.editOf(active.threads.open?.id)
                 ? threadComposer.importsEnded(key).then(() => threadQueue.save(key))
                 : threadComposer.send(
                     // Fork (docs/fork/FEATURES.md #150): `/task` in a thread goes to the planner.
-                    withSlashTask(current().threads, () => ({
-                      agentId: current().agent.id,
-                      serverId: props.server?.id ?? LOCAL_SERVER_ID,
-                      agentTaskId: current().threads.open?.id ?? null,
-                    })),
+                    withSlashTask(active.threads, () => slashTarget),
                     text,
+                    key,
                   );
             }}
             onStop={() => current().threads.onStop()}

@@ -138,7 +138,13 @@ export function ConversationView(props: ConversationProps) {
       >
         <MessageSelectionActions
           contextKey={conversationOwnerId(props)}
-          disabled={!conversationOwnerId(props) || props.channel?.readOnly() === true || !agentReady() || submitting()}
+          disabled={
+            !conversationOwnerId(props) ||
+            props.channel?.readOnly() === true ||
+            !agentReady() ||
+            submitting() ||
+            sideThreadOpen()
+          }
           onSend={sendMessageSelection}
           onQuote={quoteSelection}
           onQueueNote={queueSelectionNote}

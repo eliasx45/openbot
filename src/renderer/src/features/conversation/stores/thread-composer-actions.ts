@@ -236,6 +236,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     key = openDraftKey(),
   ): Promise<boolean> {
     const target = currentConversationTarget(deps.props);
+    const acceptsReplies = deps.props.threads?.acceptsReplies === true;
     await importsEnded(key);
     const images = key ? rowImages(key) : [];
     const typedText = key ? draft(key).text.trim() : typed;
@@ -243,7 +244,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     if (!text) return false;
     const before = key ? draft(key).text : "";
     const attachments = key ? draft(key).attachments : [];
-    const replyToMessageId = key && deps.props.threads?.acceptsReplies ? draft(key).replyToMessageId : null;
+    const replyToMessageId = key && acceptsReplies ? draft(key).replyToMessageId : null;
     const referenced = attachmentReferenceIds(text);
     for (const image of images) referenced.add(image.id);
     const sent = await threads.onSend(

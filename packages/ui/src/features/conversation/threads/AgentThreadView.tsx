@@ -100,7 +100,7 @@ import {
 } from "solid-js";
 import { createComposerRowsResize } from "../createComposerRowsResize";
 import { type AgentThreadBranchSource, BranchDivider } from "./BranchDivider";
-import { MAIN_THREAD_ID } from "./thread-types";
+import { DRAFT_THREAD_ID, MAIN_THREAD_ID } from "./thread-types";
 
 const HOLD_TEXT = {
   "agent-restarting": "conversation.threads.hold.agentRestarting",
@@ -288,7 +288,9 @@ export interface AgentThreadSelectionActions {
 export function AgentThreadView(props: AgentThreadViewProps) {
   const { t, format, errorMessage } = useText();
   const attention = children(() => props.attention);
-  const [sending, setSending] = createSignal(false);
+  const [sendingKeys, setSendingKeys] = createSignal<ReadonlySet<string>>(new Set());
+  const sendingKey = () => `${props.agent.id}:${props.task?.id ?? DRAFT_THREAD_ID}`;
+  const sending = () => sendingKeys().has(sendingKey());
   const [addMenuOpen, setAddMenuOpen] = createSignal(false);
   const [skillPickerRequest, setSkillPickerRequest] = createSignal(0);
   const [selectionScope, setSelectionScope] = createSignal<HTMLElement>();
@@ -473,12 +475,18 @@ export function AgentThreadView(props: AgentThreadViewProps) {
       return;
     }
     const text = props.draft.trim();
-    if (draftEmpty() || sending() || voiceBusy()) return;
-    setSending(true);
+    const key = sendingKey();
+    if (draftEmpty() || sendingKeys().has(key) || voiceBusy()) return;
+    setSendingKeys((current) => new Set(current).add(key));
     try {
       await props.onSend(text);
     } finally {
-      setSending(false);
+      setSendingKeys((current) => {
+        if (!current.has(key)) return current;
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
     }
   };
   const author = (message: AgentMessage): ChatMessageAuthor => {

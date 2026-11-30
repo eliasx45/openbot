@@ -605,10 +605,15 @@ export function createAgentTasks(options: AgentTasksOptions) {
   function rememberTask(task: AgentTask): void {
     setState((current) => {
       const snapshot = current.snapshots[task.agentId];
-      if (!snapshot) return;
-      const stored = snapshot.tasks.find((entry) => entry.id === task.id);
-      if (stored) {
-        if (!stored.branch && task.branch) stored.branch = task.branch;
+      if (!snapshot) {
+        current.snapshots[task.agentId] = { agentId: task.agentId, tasks: [task], limit: 1 };
+        return;
+      }
+      const index = snapshot.tasks.findIndex((entry) => entry.id === task.id);
+      if (index >= 0) {
+        const stored = snapshot.tasks[index];
+        snapshot.tasks[index] =
+          task.branch === undefined && stored?.branch ? { ...task, branch: { ...stored.branch } } : task;
         return;
       }
       snapshot.tasks.unshift(task);
@@ -744,6 +749,23 @@ export function createAgentTasks(options: AgentTasksOptions) {
       () => port().reopenTask({ agentId, taskId }, serverId),
       "conversation.threads.error.restore",
     );
+    if (done !== null && scopeIsCurrent()) {
+      setState((current) => {
+        const snapshot = current.snapshots[agentId];
+        const archived = current.archived[agentId];
+        const inSnapshot = snapshot?.tasks.find((entry) => entry.id === taskId);
+        if (inSnapshot) {
+          if (inSnapshot.state === "closed") inSnapshot.state = "idle";
+          return;
+        }
+        const archivedTask = archived?.tasks.find((entry) => entry.id === taskId);
+        if (!archived || !archivedTask) return;
+        const reopened: AgentTask = { ...archivedTask, state: "idle" };
+        archived.tasks = archived.tasks.filter((entry) => entry.id !== taskId);
+        if (snapshot) snapshot.tasks.unshift(reopened);
+        else current.snapshots[agentId] = { agentId, tasks: [reopened], limit: 1 };
+      });
+    }
     return done !== null;
   }
 
