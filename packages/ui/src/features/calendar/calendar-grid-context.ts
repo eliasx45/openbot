@@ -12,7 +12,25 @@ export interface CalendarDrag {
   y: number;
 }
 
+/** A new item being typed in place: where it goes and what it becomes. */
+export interface CalendarDraft {
+  kind: "event" | "task";
+  timing: CalendarTiming;
+}
+
 export interface CalendarGridContextValue {
+  /** The inline new item, if one is open. */
+  draft: () => CalendarDraft | null;
+  setDraft: (draft: CalendarDraft | null) => void;
+  /** Saves the draft with its title (empty: drops it). */
+  saveDraft: (title: string) => void;
+  canCreate: () => boolean;
+  /** Press on an empty time slot: a click makes a one-hour draft, a drag picks the span. */
+  beginCreate: (event: PointerEvent, day: CalendarDay, minute: number) => void;
+  /** Opens the side pane on an item or a day. */
+  openPane: (key: string) => void;
+  /** The `#rrggbb` of an item's calendar, if it has one. */
+  calendarColor: (calendar: string | undefined) => string | undefined;
   days: () => CalendarDay[];
   today: () => CalendarDay;
   nowWall: () => string;

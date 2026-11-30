@@ -1,4 +1,4 @@
-import { CirclePause, Repeat, TableIcon, X } from "@openbot/ui";
+import { CirclePause, Lock, Repeat, TableIcon, X } from "@openbot/ui";
 import { CheckboxComplete } from "@openbot/ui/planner-motion/CheckboxComplete";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
@@ -39,6 +39,7 @@ export function CalendarCard(props: CalendarCardProps) {
     return local && local.item === props.item ? local.done : props.item.done === true;
   };
   const timing = () => props.timing ?? itemTiming(props.item);
+  const color = () => ctx.calendarColor(props.item.calendar);
   const movable = () => ctx.canMove() && !props.item.readOnly && !props.ghost;
   const dragging = () => !props.ghost && ctx.draggingKey() === props.item.key;
   const label = () => {
@@ -66,7 +67,10 @@ export function CalendarCard(props: CalendarCardProps) {
       const rect = target.getBoundingClientRect();
       grab += Math.max(0, ((event.clientY - rect.top) / CALENDAR_HOUR_PX) * 60);
     }
-    ctx.beginDrag(event, props.item, "move", grab, () => ctx.select(props.item.key));
+    ctx.beginDrag(event, props.item, "move", grab, () => {
+      ctx.select(props.item.key);
+      ctx.openPane(`item:${props.item.key}`);
+    });
   };
   const keys = (event: KeyboardEvent) => {
     const item = props.item;
@@ -99,7 +103,8 @@ export function CalendarCard(props: CalendarCardProps) {
         return;
       case "Enter":
         event.preventDefault();
-        ctx.open(item);
+        ctx.select(item.key);
+        ctx.openPane(`item:${item.key}`);
         return;
       case "Delete":
       case "Backspace":
@@ -134,7 +139,9 @@ export function CalendarCard(props: CalendarCardProps) {
       data-before={props.continuesBefore ? "" : undefined}
       data-after={props.continuesAfter ? "" : undefined}
       data-key={props.ghost ? undefined : props.item.key}
-      style={props.style}
+      data-colored={color() ? "" : undefined}
+      data-synced={props.item.synced ? "" : undefined}
+      style={color() ? { ...props.style, "--cal-color": color() } : props.style}
     >
       <Show when={props.item.checkable}>
         {/* The press stays on the checkbox: it never starts a drag of the card. */}
@@ -168,6 +175,16 @@ export function CalendarCard(props: CalendarCardProps) {
           <CardMark item={props.item} />
         </Show>
         <span class="cal-card-title">{props.item.title}</span>
+        <Show when={props.item.synced || props.item.occurrence}>
+          <span class="cal-card-flags" aria-hidden="true">
+            <Show when={props.item.occurrence}>
+              <Repeat />
+            </Show>
+            <Show when={props.item.synced}>
+              <Lock />
+            </Show>
+          </span>
+        </Show>
         <span class="cal-card-time">{timeLine() ?? ""}</span>
         <span class="cal-card-meta">{props.variant === "block" ? (props.item.meta ?? "") : ""}</span>
       </div>

@@ -4,18 +4,33 @@
 import {
   DEFAULT_PLANNER_CALENDAR_SETTINGS,
   DEFAULT_PLANNER_DAY,
+  type PlannerEvent,
+  type PlannerEventInput,
+  type PlannerLink,
   type PlannerOp,
+  type PlannerRepeatRule,
   type PlannerSettings,
   type PlannerTask,
+  type PlannerTaskInput,
   plannerCalendarSettings,
   plannerDayHours,
+  plannerOccurrenceOp,
 } from "@openbot/contracts/planner";
-import { dialogOpen } from "@openbot/ui";
+import {
+  APPLE_REMINDERS_SOURCE,
+  GOOGLE_MEET_REQUEST_URL,
+  GOOGLE_SOURCE_PREFIX,
+  type PlannerSyncStatus,
+} from "@openbot/contracts/planner-sync";
+import { Button, ConfirmDialog, dialogOpen } from "@openbot/ui";
 import {
   CalendarGrid,
   type CalendarNavigation,
+  type CalendarNewItem,
+  type CalendarSourceCalendar,
   type CalendarWorkingHours,
 } from "@openbot/ui/features/calendar/CalendarGrid";
+import { type CalendarItemDetails, CalendarItemPane } from "@openbot/ui/features/calendar/CalendarItemPane";
 import {
   CALENDAR_FILTER_KEYS,
   CALENDAR_VIEWS,
@@ -30,6 +45,7 @@ import {
   parseClock,
 } from "@openbot/ui/features/calendar/calendar-model";
 import {
+  OPENBOT_CALENDAR,
   optimisticItem,
   plannerCompleteOp,
   plannerInboxItem,
@@ -67,10 +83,11 @@ const prefsSchema = z.object({
   filter: z
     .object({
       hidden: z.array(z.string()).catch([]),
+      hiddenCalendars: z.array(z.string()).catch([]),
       tags: z.array(z.string()).catch([]),
       showDone: z.boolean().catch(true),
     })
-    .catch({ hidden: [], tags: [], showDone: true }),
+    .catch({ hidden: [], hiddenCalendars: [], tags: [], showDone: true }),
   inboxOpen: z.boolean().catch(true),
 });
 
@@ -82,6 +99,7 @@ function readPrefs(): CalendarPrefs {
       daysCount: clampDaysCount(stored.daysCount),
       filter: {
         hidden: CALENDAR_FILTER_KEYS.filter((key) => stored.filter.hidden.includes(key)),
+        hiddenCalendars: stored.filter.hiddenCalendars,
         tags: stored.filter.tags,
         showDone: stored.filter.showDone,
       },
@@ -136,7 +154,17 @@ export function CalendarPage(props: { serverId: string }) {
     agentName: (agentId) => untrack(() => agentList().find((agent) => agent.id === agentId)?.name),
     channelsSupported: () => untrack(() => channels.supported()),
   });
-  const sources: CalendarSource[] = [plannerCalendarSource(), routineSource, collectionCalendarSource()];
+  const plannerSource = plannerCalendarSource();
+  const sources: CalendarSource[] = [plannerSource, routineSource, collectionCalendarSource()];
+  const [pane, setPane] = createSignal<string | null>(null);
+  /** The question's words, kept while the dialog fades out after an answer (no empty title in its exit). */
+  const [scopeWords, setScopeWords] = createSignal<{ title: string; remove: boolean }>({ title: "", remove: false });
+  const [syncStatus, setSyncStatus] = createSignal<PlannerSyncStatus | null>(null);
+  /** A repeating event's change that waits for "only this one / all events". */
+  const [scopeAsk, setScopeAsk] = createSignal<{
+    item: CalendarItem;
+    change: CalendarTiming | "delete";
+  } | null>(null);
 
   // Setters land at the next flush, so the new value comes in as a patch.
   const persist = (patch: Partial<CalendarPrefs>) =>
@@ -187,6 +215,30 @@ export function CalendarPage(props: { serverId: string }) {
     for (const item of items()) for (const tag of item.tags ?? []) found.add(tag);
     return [...found].sort((left, right) => left.localeCompare(right));
   });
+
+  /** OpenBot's own events, then every shown calendar of each synced source (not Reminders' lists). */
+  const calendars = createMemo((): CalendarSourceCalendar[] => {
+    const list: CalendarSourceCalendar[] = [
+      { key: OPENBOT_CALENDAR, title: t("app.calendar.calendarOpenBot"), group: t("app.calendar.calendarOpenBot") },
+    ];
+    for (const source of syncStatus()?.sources ?? []) {
+      if (!source.enabled || source.source === APPLE_REMINDERS_SOURCE) continue;
+      for (const calendar of source.calendars)
+        if (calendar.enabled)
+          list.push({
+            key: `${source.source}/${calendar.id}`,
+            title: calendar.title,
+            group: calendar.account || source.label,
+            color: calendar.color,
+          });
+    }
+    return list;
+  });
+  const calendarOf = (key: string | undefined) => calendars().find((calendar) => calendar.key === key);
+  const googleTwoWay = () =>
+    (syncStatus()?.sources ?? []).some(
+      (source) => source.source.startsWith(GOOGLE_SOURCE_PREFIX) && source.enabled && source.direction === "two-way",
+    );
 
   const calendarSettings = () => {
     const current = settings();
@@ -243,6 +295,17 @@ export function CalendarPage(props: { serverId: string }) {
     }
   }
 
+  let statusAt = 0;
+  async function loadSyncStatus(force = false): Promise<void> {
+    if (!force && Date.now() - statusAt < 30_000) return;
+    statusAt = Date.now();
+    try {
+      setSyncStatus(await window.openbot.plannerSync.status());
+    } catch {
+      // No sync on this host (or not ready): the funnel shows OpenBot's calendar only.
+    }
+  }
+
   async function loadSettings(): Promise<void> {
     try {
       setSettings(await window.openbot.planner.settings());
@@ -261,12 +324,14 @@ export function CalendarPage(props: { serverId: string }) {
   onSettled(() => {
     void reloadInbox();
     void loadSettings();
+    void loadSyncStatus(true);
     let timer = 0;
     const stale = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         void reload(true);
         void reloadInbox();
+        void loadSyncStatus();
       }, STALE_DELAY_MS);
     };
     const unsubscribes = sources.map((source) => source.subscribe(stale));
@@ -295,18 +360,21 @@ export function CalendarPage(props: { serverId: string }) {
 
   /* ------------------------------------------------------------ writes */
 
-  async function write(op: PlannerOp, keys: readonly string[], seq = 0): Promise<void> {
+  async function write(op: PlannerOp, keys: readonly string[], seq = 0): Promise<string | null> {
     const groupId = calendarGroupId();
     try {
       const result = await window.openbot.planner.apply({ op, groupId });
       committedSeq = Math.max(committedSeq, seq);
-      if (result.status === "applied") history.record(result.change.groupId);
+      if (result.status !== "applied") return null;
+      history.record(result.change.groupId);
+      return result.refs[0]?.id ?? null;
     } catch (error) {
       setOverrides((current) => new Map([...current].filter(([key]) => !keys.includes(key))));
       actionToast.warning(t("app.calendar.saveFailed"), {
         description: error instanceof Error ? error.message : undefined,
       });
       void reload(true);
+      return null;
     }
   }
 
@@ -317,6 +385,11 @@ export function CalendarPage(props: { serverId: string }) {
   }
 
   function move(item: CalendarItem, timing: CalendarTiming): void {
+    if (item.occurrence) {
+      setScopeWords({ title: item.title, remove: false });
+      setScopeAsk({ item, change: timing });
+      return;
+    }
     const op = plannerTimingOp(item, timing);
     if (!op) return;
     void write(op, [item.key], override(item, optimisticItem(item, timing)));
@@ -329,9 +402,128 @@ export function CalendarPage(props: { serverId: string }) {
   }
 
   function remove(item: CalendarItem): void {
+    if (item.occurrence) {
+      setScopeWords({ title: item.title, remove: true });
+      setScopeAsk({ item, change: "delete" });
+      return;
+    }
+    if (pane() === `item:${item.key}`) setPane(null);
     const op = plannerTrashOp(item);
     if (!op) return;
     void write(op, [item.key], override(item, null));
+  }
+
+  /** "Only this one" or "All events" for a repeating event's move, resize or delete. */
+  function applyScope(scope: "one" | "all"): void {
+    const ask = scopeAsk();
+    setScopeAsk(null);
+    const series = ask ? plannerSource.event(ask.item.id) : undefined;
+    if (!ask?.item.occurrence || !series) return;
+    const change =
+      ask.change === "delete" ? "delete" : { start: ask.change.start, end: ask.change.end, allDay: ask.change.allDay };
+    const op = plannerOccurrenceOp(series, ask.item.occurrence, change, scope);
+    if (ask.change === "delete") {
+      if (pane() === `item:${ask.item.key}`) setPane(null);
+      void write(op, [ask.item.key], scope === "one" ? override(ask.item, null) : 0);
+    } else
+      void write(op, [ask.item.key], scope === "one" ? override(ask.item, optimisticItem(ask.item, ask.change)) : 0);
+  }
+
+  /** A click or drag on an empty slot, a title and Return: a new event or task there; its pane opens. */
+  async function create(draft: CalendarNewItem): Promise<void> {
+    const day = draft.start.slice(0, 10);
+    let op: PlannerOp;
+    if (draft.kind === "event") {
+      const item: PlannerEventInput = draft.allDay
+        ? { title: draft.title, start: `${day}T00:00`, end: `${draft.end.slice(0, 10)}T23:59`, allDay: true }
+        : { title: draft.title, start: draft.start, end: draft.end, allDay: false };
+      op = { kind: "create", entity: "event", item };
+    } else {
+      const minutes = Math.round((Date.parse(`${draft.end}:00Z`) - Date.parse(`${draft.start}:00Z`)) / 60_000);
+      const item: PlannerTaskInput = draft.allDay
+        ? { title: draft.title, status: "todo", due: { date: day } }
+        : {
+            title: draft.title,
+            status: "todo",
+            due: { date: day, time: draft.start.slice(11, 16) },
+            durationMin: minutes,
+          };
+      op = { kind: "create", entity: "task", item };
+    }
+    const id = await write(op, []);
+    if (id) setPane(`item:${draft.kind}:${id}`);
+  }
+
+  function update(
+    item: CalendarItem,
+    patch: Partial<Pick<PlannerEvent, "title" | "notes" | "location" | "links">>,
+  ): void {
+    if (item.kind === "event") void write({ kind: "update", entity: "event", id: item.id, patch }, [item.key]);
+    else if (item.kind === "task") {
+      const { location: _location, links: _links, ...taskPatch } = patch;
+      void write({ kind: "update", entity: "task", id: item.id, patch: taskPatch }, [item.key]);
+    }
+  }
+
+  function repeatText(rule: PlannerRepeatRule): string {
+    const key = {
+      day: "app.calendar.repeatDay",
+      week: "app.calendar.repeatWeek",
+      month: "app.calendar.repeatMonth",
+      year: "app.calendar.repeatYear",
+    } as const;
+    return t(key[rule.every], { count: rule.interval });
+  }
+
+  function syncLabel(source: string): string {
+    return syncStatus()?.sources.find((entry) => entry.source === source)?.label ?? source;
+  }
+
+  /** What the item pane shows beyond the card: the record's notes, place, links, source and Meet state. */
+  function details(item: CalendarItem): CalendarItemDetails {
+    const calendar = calendarOf(item.calendar);
+    if (item.kind === "event") {
+      const event = plannerSource.event(item.id);
+      const links = (event?.links ?? []).flatMap((link: PlannerLink) =>
+        link.kind === "url" ? [{ url: link.url, title: link.title }] : [],
+      );
+      const meetLink = links.find((link) => /meet\.google\.com\//u.test(link.url));
+      const external = event?.external;
+      return {
+        notes: event?.notes,
+        location: event?.location,
+        links,
+        sourceLabel: external ? [syncLabel(external.source), calendar?.title].filter(Boolean).join(" · ") : undefined,
+        color: calendar?.color,
+        repeatText: event?.repeat ? repeatText(event.repeat) : undefined,
+        editable: !external?.readOnly,
+        meet: !meetLink ? "none" : meetLink.url === GOOGLE_MEET_REQUEST_URL ? "requested" : "ready",
+        meetUrl: meetLink?.url,
+      };
+    }
+    if (item.kind === "task") {
+      const task = plannerSource.task(item.id);
+      return {
+        notes: task?.notes,
+        links: [],
+        sourceLabel: task?.external ? syncLabel(task.external.source) : undefined,
+        editable: !task?.external?.readOnly,
+        meet: "none",
+      };
+    }
+    return {
+      links: [],
+      sourceLabel: item.kind === "run" ? [t("app.calendar.routine"), item.meta].filter(Boolean).join(" · ") : item.meta,
+      editable: false,
+      meet: "none",
+    };
+  }
+
+  function addMeet(item: CalendarItem): void {
+    const event = plannerSource.event(item.id);
+    if (!event) return;
+    const links: PlannerLink[] = [...event.links, { kind: "url", url: GOOGLE_MEET_REQUEST_URL, title: "Google Meet" }];
+    void write({ kind: "update", entity: "event", id: event.id, patch: { links } }, [item.key]);
   }
 
   function createInboxTask(title: string): void {
@@ -402,7 +594,47 @@ export function CalendarPage(props: { serverId: string }) {
         onDelete={remove}
         onOpen={open}
         onRetry={() => void reload(false)}
+        calendars={calendars()}
+        pane={pane()}
+        onPaneChange={setPane}
+        onCreate={(draft) => void create(draft)}
+        renderItemPane={(item) => (
+          <CalendarItemPane
+            item={item}
+            details={details(item)}
+            onRename={(title) => update(item, { title })}
+            onNotes={(notes) => update(item, { notes })}
+            onLocation={(location) => update(item, { location })}
+            onToggle={item.kind === "task" ? (done) => toggle(item, done) : undefined}
+            onDelete={() => remove(item)}
+            onAddMeet={item.kind === "event" && !item.synced ? () => addMeet(item) : undefined}
+            meetHint={googleTwoWay() ? undefined : t("app.calendar.meetNeedsGoogle")}
+            onOpenSource={
+              item.kind === "run"
+                ? () => open(item)
+                : item.kind === "record"
+                  ? () => windowPage.openPlannerPage("collections", null)
+                  : undefined
+            }
+            onClose={() => setPane(null)}
+          />
+        )}
       />
+      <ConfirmDialog
+        open={scopeAsk() !== null}
+        tone="default"
+        title={t(scopeWords().remove ? "app.calendar.scopeDeleteTitle" : "app.calendar.scopeTitle")}
+        description={t(scopeWords().remove ? "app.calendar.scopeDeleteBody" : "app.calendar.scopeBody", {
+          title: scopeWords().title,
+        })}
+        confirmLabel={t("app.calendar.scopeOne")}
+        onConfirm={() => applyScope("one")}
+        onCancel={() => setScopeAsk(null)}
+      >
+        <Button variant="outline" size="sm" class="cal-scope-all" onClick={() => applyScope("all")}>
+          {t("app.calendar.scopeAll")}
+        </Button>
+      </ConfirmDialog>
     </div>
   );
 }

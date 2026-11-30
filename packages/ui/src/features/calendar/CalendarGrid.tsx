@@ -23,17 +23,27 @@ import {
   Inbox,
 } from "@openbot/ui";
 import { PageHeader, type PageHeaderFrame } from "@openbot/ui/features/window/PageHeader";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { SidePane } from "@openbot/ui/planner-motion/SidePane";
+import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { useText } from "../../text";
 import { MenuMark } from "../sidebar/SidebarFilterMenu";
+import { CalendarDayPane } from "./CalendarDayPane";
 import { CalendarInbox } from "./CalendarInbox";
 import { CalendarMonthView } from "./CalendarMonthView";
 import { CalendarTimeView } from "./CalendarTimeView";
-import { type CalendarDrag, CalendarGridContext, type CalendarGridContextValue } from "./calendar-grid-context";
 import {
+  type CalendarDraft,
+  type CalendarDrag,
+  CalendarGridContext,
+  type CalendarGridContextValue,
+} from "./calendar-grid-context";
+import {
+  addWallMinutes,
   CALENDAR_DAYS_COUNTS,
   CALENDAR_FILTER_KEYS,
   CALENDAR_HOUR_PX,
+  CALENDAR_SNAP_MIN,
   type CalendarDay,
   type CalendarFilter,
   type CalendarFilterKey,
@@ -96,6 +106,33 @@ export interface CalendarGridProps extends CalendarNavigation {
   onDelete?: (item: CalendarItem) => void;
   onOpen?: (item: CalendarItem) => void;
   onRetry?: () => void;
+  /** Synced calendars (and OpenBot's own) for the funnel's per-calendar switches and the cards' colours. */
+  calendars?: readonly CalendarSourceCalendar[];
+  /** The side pane: `item:<key>`, `day:<date>`, or null (then the Inbox shows when it is on). */
+  pane?: string | null;
+  onPaneChange?: (pane: string | null) => void;
+  /** The item pane's content (the page knows the record behind a card). */
+  renderItemPane?: (item: CalendarItem) => JSX.Element;
+  /** Click or drag on an empty slot, then type a title and press Return. */
+  onCreate?: (draft: CalendarNewItem) => void;
+}
+
+export interface CalendarSourceCalendar {
+  /** `CalendarItem.calendar`. */
+  key: string;
+  title: string;
+  /** The account or source ("iCloud", "Google · name@example.com", "OpenBot"). */
+  group: string;
+  /** `#rrggbb`; none: the calendar's default (OpenBot's own events). */
+  color?: string | undefined;
+}
+
+export interface CalendarNewItem {
+  kind: "event" | "task";
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
 }
 
 const DRAG_THRESHOLD_PX = 4;
@@ -157,6 +194,23 @@ export function CalendarGrid(props: CalendarGridProps) {
   const [drag, setDrag] = createSignal<CalendarDrag | null>(null);
   const [announcement, setAnnouncement] = createSignal("");
   const draggingKey = createMemo(() => drag()?.item.key ?? null);
+  const [draft, setDraft] = createSignal<CalendarDraft | null>(null);
+  const colors = createMemo(
+    () =>
+      new Map(
+        (props.calendars ?? []).flatMap((calendar) =>
+          calendar.color ? [[calendar.key, calendar.color] as const] : [],
+        ),
+      ),
+  );
+  /** The side pane's content key: an item, a day, the Inbox, or nothing. */
+  const paneKey = createMemo(() => props.pane ?? (props.inbox !== undefined && props.inboxOpen ? "inbox" : null));
+  const paneItem = createMemo(() => {
+    const key = paneKey();
+    if (!key?.startsWith("item:")) return null;
+    const itemKey = key.slice(5);
+    return props.items.find((item) => item.key === itemKey) ?? null;
+  });
 
   // Hundreds of cards share a few dozen times and days: format each once per locale.
   const formatted = new Map<string, string>();
@@ -409,6 +463,38 @@ export function CalendarGrid(props: CalendarGridProps) {
     window.addEventListener("blur", cancel);
   };
 
+  /** A press on an empty time slot: a click drafts one hour; a drag picks the span (snapped to 15 minutes). */
+  const beginCreate = (event: PointerEvent, day: CalendarDay, minute: number) => {
+    if (event.button !== 0 || !props.onCreate) return;
+    event.preventDefault();
+    const startMin = Math.max(
+      0,
+      Math.min(24 * 60 - CALENDAR_SNAP_MIN, Math.floor(minute / CALENDAR_SNAP_MIN) * CALENDAR_SNAP_MIN),
+    );
+    const startY = event.clientY;
+    const kind = draft()?.kind ?? "event";
+    let endMin = Math.min(24 * 60, startMin + 60);
+    let dragged = false;
+    const at = (end: number) => {
+      const start = `${day}T${clockText(startMin)}`;
+      return { kind, timing: { start, end: addWallMinutes(start, end - startMin), allDay: false } };
+    };
+    const move = (moveEvent: PointerEvent) => {
+      const delta = ((moveEvent.clientY - startY) / CALENDAR_HOUR_PX) * 60;
+      if (!dragged && Math.abs(moveEvent.clientY - startY) < DRAG_THRESHOLD_PX) return;
+      dragged = true;
+      endMin = Math.min(24 * 60, Math.max(startMin + CALENDAR_SNAP_MIN, snapMinutes(minute + delta)));
+      setDraft(at(endMin));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setDraft(at(dragged ? endMin : Math.min(24 * 60, startMin + 60)));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
   const context: CalendarGridContextValue = {
     days,
     today,
@@ -427,6 +513,19 @@ export function CalendarGrid(props: CalendarGridProps) {
     remove: (item) => props.onDelete?.(item),
     open: (item) => props.onOpen?.(item),
     openDay: (day) => navigate({ view: "day", anchor: day }),
+    openPane: (key) => props.onPaneChange?.(key),
+    calendarColor: (calendar) => (calendar === undefined ? undefined : colors().get(calendar)),
+    draft,
+    setDraft,
+    canCreate: () => props.onCreate !== undefined,
+    saveDraft: (title) => {
+      const current = draft();
+      setDraft(null);
+      const name = title.trim();
+      if (!current || !name) return;
+      props.onCreate?.({ kind: current.kind, title: name, ...current.timing });
+    },
+    beginCreate: (event, day, minute) => beginCreate(event, day, minute),
     canMove: () => props.onMove !== undefined,
     canToggle: () => props.onToggle !== undefined,
     canRemove: () => props.onDelete !== undefined,
@@ -464,8 +563,16 @@ export function CalendarGrid(props: CalendarGridProps) {
       else if (event.key === "t") navigate({ anchor: today() });
       else if (event.key === "ArrowLeft") step(-1);
       else if (event.key === "ArrowRight") step(1);
-      else if (event.key === "Escape" && inside) setSelected(null);
-      else return;
+      else if (event.key === "n" && props.onCreate) {
+        // N: a new item at the next hour of the shown day (the keyboard's way to the click on an empty slot).
+        const day = days().includes(today()) ? today() : (days()[0] ?? props.anchor);
+        const hour = day === today() ? Math.min(23, Number(nowWall().slice(11, 13)) + 1) : 9;
+        const start = `${day}T${String(hour).padStart(2, "0")}:00`;
+        setDraft({ kind: draft()?.kind ?? "event", timing: { start, end: addWallMinutes(start, 60), allDay: false } });
+      } else if (event.key === "Escape" && inside) {
+        setSelected(null);
+        props.onPaneChange?.(null);
+      } else return;
       event.preventDefault();
     };
     window.addEventListener("keydown", keys);
@@ -478,6 +585,12 @@ export function CalendarGrid(props: CalendarGridProps) {
     setFilter({
       hidden: shown ? props.filter.hidden.filter((hidden) => hidden !== key) : [...props.filter.hidden, key],
     });
+  const toggleCalendar = (key: string, on: boolean) =>
+    setFilter({
+      hiddenCalendars: on
+        ? props.filter.hiddenCalendars.filter((hidden) => hidden !== key)
+        : [...props.filter.hiddenCalendars, key],
+    });
   const toggleTag = (tag: string, on: boolean) =>
     setFilter({ tags: on ? [...props.filter.tags, tag] : props.filter.tags.filter((picked) => picked !== tag) });
 
@@ -488,7 +601,7 @@ export function CalendarGrid(props: CalendarGridProps) {
         class="cal"
         aria-labelledby="cal-heading"
         data-view={props.view}
-        data-inbox={props.inbox && props.inboxOpen ? "" : undefined}
+        data-side={paneKey() !== null ? "" : undefined}
         style={{
           "--cal-hour": `${CALENDAR_HOUR_PX}px`,
           "--cal-work-start": `${(props.workingHours.start / 60) * CALENDAR_HOUR_PX}px`,
@@ -611,6 +724,45 @@ export function CalendarGrid(props: CalendarGridProps) {
                     <MenuMark on={props.filter.showDone} />
                     <span>{t("app.calendar.filterDone")}</span>
                   </DropdownMenu.CheckboxItem>
+                  <Show when={(props.calendars?.length ?? 0) > 1}>
+                    <DropdownMenu.Sub overlap gutter={4}>
+                      <DropdownMenu.SubTrigger>
+                        <MenuMark on={props.filter.hiddenCalendars.length === 0} />
+                        <span>{t("app.calendar.filterCalendars")}</span>
+                        <ChevronRight class="cal-menu-chevron" aria-hidden="true" />
+                      </DropdownMenu.SubTrigger>
+                      <DropdownMenu.Portal>
+                        <DropdownMenu.SubContent
+                          class="ui-action-menu cal-menu"
+                          aria-label={t("app.calendar.filterCalendars")}
+                        >
+                          <For each={props.calendars}>
+                            {(calendar, index) => (
+                              <>
+                                <Show when={index() > 0 && props.calendars?.[index() - 1]?.group !== calendar.group}>
+                                  <DropdownMenu.Separator />
+                                </Show>
+                                <DropdownMenu.CheckboxItem
+                                  checked={!props.filter.hiddenCalendars.includes(calendar.key)}
+                                  closeOnSelect={false}
+                                  onChange={(on: boolean) => toggleCalendar(calendar.key, on)}
+                                >
+                                  <span
+                                    class="cal-calendar-dot"
+                                    data-off={props.filter.hiddenCalendars.includes(calendar.key) ? "" : undefined}
+                                    style={{ "--cal-color": calendar.color }}
+                                    aria-hidden="true"
+                                  />
+                                  <span class="cal-calendar-name">{calendar.title}</span>
+                                  <span class="ui-menu-trailing">{calendar.group}</span>
+                                </DropdownMenu.CheckboxItem>
+                              </>
+                            )}
+                          </For>
+                        </DropdownMenu.SubContent>
+                      </DropdownMenu.Portal>
+                    </DropdownMenu.Sub>
+                  </Show>
                   <Show when={(props.tags?.length ?? 0) > 0}>
                     <DropdownMenu.Sub overlap gutter={4}>
                       <DropdownMenu.SubTrigger>
@@ -769,9 +921,28 @@ export function CalendarGrid(props: CalendarGridProps) {
               </Show>
             </Show>
           </div>
-          <Show when={props.inbox !== undefined && props.inboxOpen}>
-            <CalendarInbox items={props.inbox ?? []} total={props.inboxTotal} onCreate={props.onCreateInboxTask} />
-          </Show>
+          <SidePane
+            class="cal-side"
+            open={paneKey() !== null}
+            itemKey={paneKey() ?? ""}
+            label={paneItem() ? t("app.calendar.itemPane") : t("app.calendar.inbox")}
+          >
+            {(key) => (
+              <Switch>
+                <Match when={key === "inbox"}>
+                  <CalendarInbox
+                    items={props.inbox ?? []}
+                    total={props.inboxTotal}
+                    onCreate={props.onCreateInboxTask}
+                  />
+                </Match>
+                <Match when={key.startsWith("day:")}>
+                  <CalendarDayPane day={key.slice(4)} items={visible()} onClose={() => props.onPaneChange?.(null)} />
+                </Match>
+                <Match when={key.startsWith("item:") && paneItem()}>{(item) => props.renderItemPane?.(item())}</Match>
+              </Switch>
+            )}
+          </SidePane>
         </div>
         <Show when={drag()?.item.inbox && drag()?.timing === null ? drag() : undefined}>
           {(floating) => (

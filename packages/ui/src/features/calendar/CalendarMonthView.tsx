@@ -2,6 +2,7 @@ import { Button } from "@openbot/ui";
 import { createMemo, For, Show, useContext } from "solid-js";
 import { useText } from "../../text";
 import { CalendarCard } from "./CalendarCard";
+import { CalendarDraftCard } from "./CalendarDraft";
 import { CalendarGridContext } from "./calendar-grid-context";
 import { type CalendarDay, type CalendarItem, isWeekendDay, itemsByDay, periodItems } from "./calendar-model";
 
@@ -49,6 +50,8 @@ export function CalendarMonthView(props: {
             const items = () => byDay().get(day) ?? [];
             const hidden = () => Math.max(0, items().length - MONTH_CELL_LIMIT);
             return (
+              // biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut for a new item; the keyboard has N.
+              // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard makes a new item with N (CalendarGrid).
               <div
                 class="cal-month-cell"
                 data-cal-zone="month"
@@ -57,6 +60,13 @@ export function CalendarMonthView(props: {
                 data-outside={day.slice(0, 7) !== props.anchor.slice(0, 7) ? "" : undefined}
                 data-weekend={isWeekendDay(day) ? "" : undefined}
                 data-target={dropDay() === day ? "" : undefined}
+                onClick={(event: MouseEvent) => {
+                  if (event.target === event.currentTarget && ctx.canCreate())
+                    ctx.setDraft({
+                      kind: ctx.draft()?.kind ?? "event",
+                      timing: { start: day, end: day, allDay: true },
+                    });
+                }}
               >
                 <Button
                   variant="ghost"
@@ -64,10 +74,14 @@ export function CalendarMonthView(props: {
                   class="cal-month-day"
                   aria-label={t("app.calendar.openDay", { day: ctx.longDay(day) })}
                   data-cuelume-tap="navigate"
-                  onClick={() => ctx.openDay(day)}
+                  onClick={() => ctx.openPane(`day:${day}`)}
+                  onDblClick={() => ctx.openDay(day)}
                 >
                   {ctx.dayText(day, { day: "numeric" })}
                 </Button>
+                <Show when={ctx.draft()?.timing.allDay && ctx.draft()?.timing.start === day}>
+                  <CalendarDraftCard variant="chip" />
+                </Show>
                 <For each={items().slice(0, MONTH_CELL_LIMIT)} keyed={(item) => item.key}>
                   {(item) => <CalendarCard item={item()} variant="chip" />}
                 </For>
@@ -78,7 +92,7 @@ export function CalendarMonthView(props: {
                     class="cal-month-more"
                     aria-label={t("app.calendar.showAll", { count: items().length, day: ctx.longDay(day) })}
                     data-cuelume-tap="navigate"
-                    onClick={() => ctx.openDay(day)}
+                    onClick={() => ctx.openPane(`day:${day}`)}
                   >
                     {t("app.calendar.more", { count: hidden() })}
                   </Button>

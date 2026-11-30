@@ -189,8 +189,149 @@
   padding: 0 var(--openbot-space-6) var(--openbot-space-4);
 }
 
-.cal[data-inbox] .cal-body {
-  grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
+.cal[data-side] .cal-body {
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem);
+}
+
+/* The right sidebar (WP-MOTION's SidePane): the Inbox, an item or a day. */
+.cal-side.ui-side-pane {
+  display: flex;
+  width: auto;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+}
+
+.cal-side > .ui-cross-blur,
+.cal-side .ui-cross-blur-layer {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.cal-pane {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+  overflow-y: auto;
+  border-radius: var(--openbot-radius-card);
+  background: var(--openbot-bg-grouped);
+  padding: var(--openbot-space-3);
+}
+
+.cal-pane-header {
+  display: flex;
+  align-items: center;
+  gap: var(--openbot-space-2);
+}
+
+.cal-pane-title {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  font-size: var(--openbot-text-lg);
+  font-weight: var(--openbot-weight-bold);
+}
+
+.cal-pane-subtitle,
+.cal-pane-when,
+.cal-pane-note,
+.cal-pane-empty {
+  margin: 0;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  font-weight: var(--openbot-weight-regular);
+}
+
+.cal-pane-name {
+  min-width: 0;
+  flex: 1;
+  font-weight: var(--openbot-weight-semibold);
+}
+
+.cal-pane-list,
+.cal-pane-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cal-pane .cal-card {
+  background: transparent;
+}
+
+.cal-pane .cal-card:hover {
+  background: var(--openbot-bg-control-hover);
+}
+
+.cal-pane-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--openbot-space-1);
+}
+
+.cal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--openbot-space-1);
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-control);
+  padding: 1px var(--openbot-space-2);
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+
+.cal-badge svg,
+.cal-pane-link svg,
+.cal-pane-actions svg {
+  width: var(--openbot-icon-xs);
+  height: var(--openbot-icon-xs);
+}
+
+.cal-pane-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--openbot-space-1);
+  color: var(--openbot-accent-text);
+  font-size: var(--openbot-text-sm);
+}
+
+.cal-pane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--openbot-space-1-5);
+  margin-top: auto;
+}
+
+/* A calendar's colour dot (funnel, item pane) and tint (cards of a synced calendar). */
+.cal-calendar-dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  flex: none;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--cal-color, var(--cal-event));
+}
+
+.cal-calendar-dot[data-off] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--cal-color, var(--cal-event));
+}
+
+.cal-calendar-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cal-main {
@@ -700,7 +841,7 @@
     padding-inline: var(--openbot-space-3);
   }
 
-  .cal[data-inbox] .cal-body {
+  .cal[data-side] .cal-body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) minmax(0, 12rem);
   }
@@ -716,4 +857,67 @@
 .cal-card-time:empty,
 .cal-card-meta:empty {
   display: none;
+}
+
+.cal-card[data-colored] {
+  background-color: color-mix(in srgb, var(--cal-color) 22%, var(--openbot-bg-control));
+}
+
+.cal-card[data-colored] .cal-card-dot {
+  background: var(--cal-color);
+}
+
+.cal-card-flags {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  color: var(--openbot-text-muted);
+}
+
+.cal-card-flags svg {
+  width: var(--openbot-icon-xs);
+  height: var(--openbot-icon-xs);
+}
+
+.cal-card[data-variant="block"] .cal-card-flags {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+}
+
+/* The inline new item: a title field and Event / Task. */
+.cal-draft.cal-card {
+  z-index: 6;
+  flex-direction: column;
+  gap: 2px;
+  outline: 1.5px solid var(--openbot-accent);
+  outline-offset: -1.5px;
+  background: var(--openbot-bg-surface-raised);
+  padding: 3px;
+}
+
+.cal-draft.cal-card[data-variant="block"] {
+  min-width: 11rem;
+  overflow: visible;
+}
+
+.cal-draft-title {
+  width: 100%;
+}
+
+.cal-draft-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--openbot-space-1);
+}
+
+.cal-draft-kinds {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.cal-draft-kind[aria-pressed="true"] {
+  background: var(--openbot-accent-soft);
+  color: var(--openbot-accent-text);
 }

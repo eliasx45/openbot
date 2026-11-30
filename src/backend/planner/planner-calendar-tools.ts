@@ -8,6 +8,8 @@ import {
   type PlannerEvent,
   type PlannerOp,
   type PlannerTask,
+  plannerEventOccurrences,
+  plannerOccurrenceOp,
 } from "@openbot/contracts/planner";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -38,24 +40,32 @@ const rescheduleSchema = z
     end: dateTime.optional().describe("new end (resize)"),
     durationMin: z.number().int().min(5).max(10_080).optional(),
     period: z.enum(["week", "month"]).optional().describe("tasks: the whole week or month of start"),
+    occurrence: date.optional().describe("a repeating event: the date of the occurrence to change"),
+    scope: z.enum(["one", "all"]).optional().describe('with occurrence: "one" (default) or the whole series'),
+    remove: z.boolean().optional().describe("with occurrence: leave that occurrence out (or trash the series: all)"),
     reason: z.string().trim().min(1).max(PLANNER_LIMITS.reason).optional(),
   })
-  .refine((input) => input.start !== undefined || input.end !== undefined || input.durationMin !== undefined, {
-    message: "Say the new start, end or length.",
-  })
+  .refine(
+    (input) =>
+      input.start !== undefined || input.end !== undefined || input.durationMin !== undefined || input.remove === true,
+    {
+      message: "Say the new start, end or length.",
+    },
+  )
+  .refine((input) => input.remove === undefined || input.occurrence !== undefined, "remove needs an occurrence.")
   .refine((input) => input.period === undefined || input.start !== undefined, "A period needs a start date.");
 
 export const PLANNER_CALENDAR_TOOL_DEFINITIONS = [
   {
     name: "plan_calendar",
     description:
-      "The planner calendar from..to (dates, inclusive, up to 62 days): events, timed tasks with their length, all-day, week and month tasks.",
+      "The planner calendar from..to (dates, inclusive, up to 62 days): events (each occurrence of a repeating one), timed tasks with their length, all-day, week and month tasks.",
     shape: calendarSchema.shape,
   },
   {
     name: "plan_reschedule",
     description:
-      "Move or resize a planner event or task as a calendar drag does: a new start keeps the length, end or durationMin resizes. An Inbox task becomes a to-do. Changing an item you do not own waits for approval.",
+      "Move or resize a planner event or task as a calendar drag does: a new start keeps the length, end or durationMin resizes. For a repeating event give occurrence (and scope). An Inbox task becomes a to-do. Changing an item you do not own waits for approval.",
     shape: rescheduleSchema.shape,
   },
 ] as const;
@@ -76,6 +86,8 @@ interface CalendarToolItem {
   done?: boolean;
   location?: string;
   readOnly?: boolean;
+  /** A repeating event's occurrence date (the `occurrence` for plan_reschedule). */
+  occurrence?: string;
 }
 
 type CalendarToolReply =
@@ -228,7 +240,14 @@ function runTool(
     const input = parse(calendarSchema, args);
     const range = planner.calendarRange({ from: input.from, to: input.to });
     const items = [
-      ...range.events.map(eventItem),
+      ...range.events.flatMap((event) =>
+        event.repeat
+          ? plannerEventOccurrences(event, input.from, input.to, CALENDAR_ITEMS_MAX).map((occurrence) => ({
+              ...eventItem({ ...event, start: occurrence.start, end: occurrence.end }),
+              occurrence: occurrence.date,
+            }))
+          : [eventItem(event)],
+      ),
       ...range.tasks
         .flatMap((task) => taskItem(task) ?? [])
         .filter((item) => input.includeDone !== false || !item.done),
@@ -242,17 +261,37 @@ function runTool(
       truncated: range.truncated || items.length > CALENDAR_ITEMS_MAX,
     };
   }
-  const { id, reason, ...input } = parse(rescheduleSchema, args);
+  const { id, reason, occurrence, scope, remove, ...input } = parse(rescheduleSchema, args);
   const item = planner.event(id) ?? planner.task(id);
   if (!item) throw new CalendarToolInputError(`No planner event or task ${id}.`);
   if (input.period && "allDay" in item) throw new CalendarToolInputError("Only a task can take a whole week or month.");
+  let op: PlannerOp;
+  if (occurrence !== undefined) {
+    if (!("allDay" in item) || !item.repeat) throw new CalendarToolInputError("occurrence is for a repeating event.");
+    const [found] = plannerEventOccurrences(item, occurrence, occurrence, 50).filter(
+      (entry) => entry.date === occurrence,
+    );
+    if (!found) throw new CalendarToolInputError(`The event has no occurrence on ${occurrence}.`);
+    if (remove) op = plannerOccurrenceOp(item, occurrence, "delete", scope ?? "one");
+    else {
+      const moved = rescheduleOp({ ...item, start: found.start, end: found.end, repeat: undefined }, input);
+      if (moved.kind !== "update" || moved.entity !== "event") throw new CalendarToolInputError("Cannot move that.");
+      const patch = moved.patch;
+      op = plannerOccurrenceOp(
+        item,
+        occurrence,
+        { start: patch.start ?? found.start, end: patch.end ?? found.end, allDay: patch.allDay ?? item.allDay },
+        scope ?? "one",
+      );
+    }
+  } else op = rescheduleOp(item, input);
   const actor: PlannerActor = {
     kind: "agent",
     agentId,
     ...(context.threadId ? { threadId: context.threadId } : {}),
     turnId: context.turnId,
   };
-  const result: PlannerApplyResult = planner.apply(rescheduleOp(item, input), actor, reason ? { reason } : {});
+  const result: PlannerApplyResult = planner.apply(op, actor, reason ? { reason } : {});
   if (result.status === "pending")
     return {
       status: "pending",

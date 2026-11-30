@@ -2,7 +2,12 @@
 // state, so dragging, resizing, checking and dropping from the Inbox work here as on the page.
 
 import { addCalendarDays } from "@openbot/team-client/routine-calendar-dates";
-import { CalendarGrid, type CalendarNavigation } from "@openbot/ui/features/calendar/CalendarGrid";
+import {
+  CalendarGrid,
+  type CalendarNavigation,
+  type CalendarSourceCalendar,
+} from "@openbot/ui/features/calendar/CalendarGrid";
+import { type CalendarItemDetails, CalendarItemPane } from "@openbot/ui/features/calendar/CalendarItemPane";
 import {
   addWallMinutes,
   type CalendarFilter,
@@ -119,6 +124,19 @@ const ITEMS: CalendarItem[] = [
   allDay("event", "holiday", "Company holiday", 5),
   allDay("task", "week-plan", "Plan the sprint", 0, 0, { period: "week" }),
   allDay("task", "month-budget", "Close November's budget", 0, 0, { period: "month" }),
+  event("sync-1", "Sprint review", at(2, "11:00"), 60, { calendar: "google:me/work", synced: true, readOnly: true }),
+  event("sync-2", "Swim practice", at(4, "17:00"), 90, { calendar: "google:me/family", synced: true, readOnly: true }),
+  event("sync-3", "Plumber visit", at(1, "08:00"), 60, {
+    calendar: "apple-calendar/home",
+    synced: true,
+    readOnly: true,
+  }),
+  ...[0, 1, 2, 3, 4, 5, 6].map((day) =>
+    event(`standup`, "Standup", at(day, "09:00"), 15, {
+      key: `event:standup@${addCalendarDays(TODAY, day)}`,
+      occurrence: addCalendarDays(TODAY, day),
+    }),
+  ),
   run("brief-1", "Morning brief", at(0, "07:00"), "completed"),
   run("brief-2", "Morning brief", at(1, "07:00")),
   run("brief-3", "Morning brief", at(4, "07:00"), "paused"),
@@ -182,6 +200,33 @@ function busyMonth(): CalendarItem[] {
   return items;
 }
 
+const CALENDARS: CalendarSourceCalendar[] = [
+  { key: "openbot", title: "OpenBot", group: "OpenBot" },
+  { key: "google:me/work", title: "Work", group: "Google · me@example.com", color: "#3b82f6" },
+  { key: "google:me/family", title: "Family", group: "Google · me@example.com", color: "#22c55e" },
+  { key: "apple-calendar/home", title: "Home", group: "iCloud", color: "#f59e0b" },
+];
+
+function storyDetails(item: CalendarItem): CalendarItemDetails {
+  if (item.synced)
+    return {
+      links: [{ url: "https://meet.google.com/abc-defg-hij", title: "Google Meet" }],
+      sourceLabel: item.calendar === "apple-calendar/home" ? "Apple Calendar · Home" : "Google · Work",
+      color: CALENDARS.find((calendar) => calendar.key === item.calendar)?.color,
+      editable: false,
+      meet: "ready",
+      meetUrl: "https://meet.google.com/abc-defg-hij",
+    };
+  return {
+    notes: item.kind === "event" ? "Bring the Q3 numbers." : undefined,
+    location: item.meta,
+    links: [],
+    repeatText: item.occurrence ? "Every week" : undefined,
+    editable: item.kind === "event" || item.kind === "task",
+    meet: "none",
+  };
+}
+
 interface StoryArgs {
   view: CalendarView;
   daysCount: number;
@@ -190,6 +235,7 @@ interface StoryArgs {
   state?: "ready" | "loading" | "error";
   tintWeekends: boolean;
   width?: string;
+  pane?: string;
   onMove: (item: CalendarItem) => void;
   onToggle: (item: CalendarItem, done: boolean) => void;
 }
@@ -209,6 +255,7 @@ function CalendarStory(args: StoryArgs) {
   const [hours, setHours] = createSignal({ start: 9 * 60, end: 18 * 60 });
   const [tint, setTint] = createSignal(() => args.tintWeekends);
   const [inboxOpen, setInboxOpen] = createSignal(true);
+  const [pane, setPane] = createSignal<string | null>(() => args.pane ?? null);
   return (
     <div style={{ height: "100vh", width: args.width ?? "100%", display: "flex" }}>
       <CalendarGrid
@@ -255,6 +302,57 @@ function CalendarStory(args: StoryArgs) {
           setItems((current) => current.map((entry) => (entry.key === item.key ? { ...entry, done } : entry)));
         }}
         onDelete={(item) => setItems((current) => current.filter((entry) => entry.key !== item.key))}
+        calendars={CALENDARS}
+        pane={pane()}
+        onPaneChange={setPane}
+        onCreate={(draft) => {
+          const id = `new-${draft.title}`;
+          const created: CalendarItem =
+            draft.kind === "event"
+              ? {
+                  key: `event:${id}`,
+                  kind: "event",
+                  id,
+                  title: draft.title,
+                  start: draft.start,
+                  end: draft.end,
+                  allDay: draft.allDay,
+                  calendar: "openbot",
+                }
+              : {
+                  key: `task:${id}`,
+                  kind: "task",
+                  id,
+                  title: draft.title,
+                  start: draft.start,
+                  end: draft.end,
+                  allDay: draft.allDay,
+                  checkable: true,
+                  done: false,
+                };
+          setItems((current) => [...current, created]);
+          setPane(`item:${created.key}`);
+        }}
+        renderItemPane={(item) => (
+          <CalendarItemPane
+            item={item}
+            details={storyDetails(item)}
+            onRename={(title) =>
+              setItems((current) => current.map((entry) => (entry.key === item.key ? { ...entry, title } : entry)))
+            }
+            onNotes={() => undefined}
+            onLocation={() => undefined}
+            onToggle={
+              item.checkable
+                ? (done) =>
+                    setItems((current) => current.map((entry) => (entry.key === item.key ? { ...entry, done } : entry)))
+                : undefined
+            }
+            onDelete={() => setItems((current) => current.filter((entry) => entry.key !== item.key))}
+            onAddMeet={item.kind === "event" && !item.synced ? () => undefined : undefined}
+            onClose={() => setPane(null)}
+          />
+        )}
       />
     </div>
   );
@@ -309,3 +407,9 @@ export const BusyMonthWeek: Story = { args: { items: busyMonth(), inbox: undefin
 export const BusyMonth: Story = { args: { items: busyMonth(), inbox: undefined, view: "month" } };
 
 export const Narrow: Story = { args: { width: "420px", view: "days", daysCount: 2 } };
+
+export const ItemPane: Story = { args: { pane: "item:event:design-review" } };
+
+export const SyncedItemPane: Story = { args: { pane: "item:event:sync-1" } };
+
+export const DayPane: Story = { args: { pane: `day:${TODAY}` } };

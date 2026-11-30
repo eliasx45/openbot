@@ -171,6 +171,12 @@ export interface CalendarItem {
   durationMin?: number;
   /** For a task that was in the Inbox: dropping it schedules it. */
   inbox?: boolean;
+  /** The calendar it belongs to (the funnel's per-calendar switch): `openbot`, or `<source>/<calendar id>`. */
+  calendar?: string;
+  /** Synced from Apple or Google: read-only here, with a lock. */
+  synced?: boolean;
+  /** An occurrence of a repeating event: its date ("this one" in a scope question). */
+  occurrence?: string;
 }
 
 export interface CalendarTiming {
@@ -186,23 +192,32 @@ export function itemTiming(item: CalendarItem): CalendarTiming {
 
 export interface CalendarFilter {
   hidden: readonly CalendarFilterKey[];
+  /** Calendars switched off in the funnel (keys of `CalendarItem.calendar`). */
+  hiddenCalendars: readonly string[];
   /** Only tasks with one of these tags; empty shows all. */
   tags: readonly string[];
   showDone: boolean;
 }
 
-export const DEFAULT_CALENDAR_FILTER: CalendarFilter = { hidden: [], tags: [], showDone: true };
+export const DEFAULT_CALENDAR_FILTER: CalendarFilter = { hidden: [], hiddenCalendars: [], tags: [], showDone: true };
 
 export function calendarFilterActive(filter: CalendarFilter): number {
-  return filter.hidden.length + (filter.tags.length > 0 ? 1 : 0) + (filter.showDone ? 0 : 1);
+  return (
+    filter.hidden.length +
+    (filter.hiddenCalendars.length > 0 ? 1 : 0) +
+    (filter.tags.length > 0 ? 1 : 0) +
+    (filter.showDone ? 0 : 1)
+  );
 }
 
 export function filterCalendarItems(items: readonly CalendarItem[], filter: CalendarFilter): CalendarItem[] {
   if (calendarFilterActive(filter) === 0) return items.slice();
   const hidden = new Set(filter.hidden);
+  const calendars = new Set(filter.hiddenCalendars);
   const tags = new Set(filter.tags.map((tag) => tag.toLowerCase()));
   return items.filter((item) => {
     if (hidden.has(item.kind)) return false;
+    if (item.calendar !== undefined && calendars.has(item.calendar)) return false;
     if (item.kind !== "task") return true;
     if (!filter.showDone && item.done) return false;
     return tags.size === 0 || (item.tags ?? []).some((tag) => tags.has(tag.toLowerCase()));

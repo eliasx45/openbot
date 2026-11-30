@@ -2,12 +2,14 @@
  * Fork (docs/fork/FEATURES.md, WP-CALENDAR): planner events and tasks as calendar items, and a calendar move as
  * the one planner op that makes it. Every write goes through `planner.apply`, so a drag is undoable.
  */
-import type {
-  PlannerEvent,
-  PlannerEventPatch,
-  PlannerOp,
-  PlannerTask,
-  PlannerTaskPatch,
+import {
+  type PlannerEvent,
+  type PlannerEventPatch,
+  type PlannerOccurrence,
+  type PlannerOp,
+  type PlannerTask,
+  type PlannerTaskPatch,
+  plannerEventOccurrences,
 } from "@openbot/contracts/planner";
 import { addCalendarDays } from "@openbot/team-client/routine-calendar-dates";
 import {
@@ -19,20 +21,34 @@ import {
   wallMinutesBetween,
 } from "./calendar-model";
 
-export function plannerEventItem(event: PlannerEvent): CalendarItem {
+/** The funnel's calendar key of an event: its synced calendar, or OpenBot's own. */
+export const OPENBOT_CALENDAR = "openbot";
+
+export function plannerEventCalendar(event: Pick<PlannerEvent, "calendarId" | "external">): string {
+  if (event.external) return event.calendarId ?? event.external.source;
+  return OPENBOT_CALENDAR;
+}
+
+/** An event as a card; `occurrence` makes it one occurrence of a repeating event (its own key). */
+export function plannerEventItem(event: PlannerEvent, occurrence?: PlannerOccurrence): CalendarItem {
   const base = {
-    key: `event:${event.id}`,
+    key: occurrence ? `event:${event.id}@${occurrence.date}` : `event:${event.id}`,
     kind: "event" as const,
     id: event.id,
     title: event.title,
+    calendar: plannerEventCalendar(event),
     ...(event.location ? { meta: event.location } : {}),
     ...(event.external?.readOnly ? { readOnly: true } : {}),
+    ...(event.external ? { synced: true } : {}),
+    ...(occurrence ? { occurrence: occurrence.date } : {}),
   };
-  if (!event.allDay) return { ...base, start: event.start, end: event.end, allDay: false };
-  const first = event.start.slice(0, 10);
-  let last = event.end.slice(0, 10);
+  const start = occurrence?.start ?? event.start;
+  const end = occurrence?.end ?? event.end;
+  if (!event.allDay) return { ...base, start, end, allDay: false };
+  const first = start.slice(0, 10);
+  let last = end.slice(0, 10);
   // A synced all-day event may end at the next midnight (exclusive end).
-  if (last > first && minuteOfDay(event.end) === 0) last = addCalendarDays(last, -1);
+  if (last > first && minuteOfDay(end) === 0) last = addCalendarDays(last, -1);
   return { ...base, start: first, end: last < first ? first : last, allDay: true };
 }
 
@@ -89,10 +105,27 @@ export function createPlannerItemCache() {
   const events = new Map<string, { updatedAt: string; item: CalendarItem }>();
   const tasks = new Map<string, { updatedAt: string; item: CalendarItem | null }>();
   return {
-    items(nextEvents: readonly PlannerEvent[], nextTasks: readonly PlannerTask[]): CalendarItem[] {
+    /** `range`: the shown days, for a repeating event's occurrences. */
+    items(
+      nextEvents: readonly PlannerEvent[],
+      nextTasks: readonly PlannerTask[],
+      range?: { from: string; to: string },
+    ): CalendarItem[] {
       const items: CalendarItem[] = [];
       const seenEvents = new Set<string>();
       for (const event of nextEvents) {
+        if (event.repeat && range) {
+          for (const occurrence of plannerEventOccurrences(event, range.from, range.to)) {
+            const key = `${event.id}@${occurrence.date}`;
+            seenEvents.add(key);
+            const cached = events.get(key);
+            const item =
+              cached && cached.updatedAt === event.updatedAt ? cached.item : plannerEventItem(event, occurrence);
+            events.set(key, { updatedAt: event.updatedAt, item });
+            items.push(item);
+          }
+          continue;
+        }
         seenEvents.add(event.id);
         const cached = events.get(event.id);
         const item = cached && cached.updatedAt === event.updatedAt ? cached.item : plannerEventItem(event);

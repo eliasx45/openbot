@@ -587,7 +587,8 @@ export class PlannerStore {
 
   /**
    * Fork (WP-CALENDAR): what the calendar grid shows from the planner for `from..to` (dates, inclusive): every
-   * overlapping event and every dated task (done ones too) due from a month before `from` (a week or month
+   * overlapping event, every repeating event that started by `to` (the caller expands its occurrences with
+   * `plannerOccurrences`), and every dated task (done ones too) due from a month before `from` (a week or month
    * task's date can lie before the range) to `to`. Not capped at a page: a busy month is thousands of rows.
    */
   calendarRange(query: PlannerRangeQuery): PlannerCalendarRange {
@@ -595,7 +596,8 @@ export class PlannerStore {
     const to = query.to.slice(0, 10);
     const events = this.#db
       .prepare(
-        `SELECT item_json FROM planner_events WHERE trashed_at IS NULL AND start_at <= ? AND end_at >= ?
+        `SELECT item_json FROM planner_events WHERE trashed_at IS NULL AND start_at <= ?
+         AND (end_at >= ? OR json_extract(item_json, '$.repeat') IS NOT NULL)
          ORDER BY start_at, event_id LIMIT ?`,
       )
       .all(`${to}T23:59`, `${from}T00:00`, PLANNER_CALENDAR_LIMIT + 1)

@@ -1,4 +1,10 @@
-import type { PlannerEvent, PlannerTask } from "@openbot/contracts/planner";
+import {
+  type PlannerEvent,
+  type PlannerTask,
+  plannerEventOccurrences,
+  plannerOccurrenceOp,
+  plannerOccurrences,
+} from "@openbot/contracts/planner";
 import {
   CALENDAR_HOUR_PX,
   type CalendarItem,
@@ -206,19 +212,21 @@ describe("layout", () => {
       { ...timed("task", "2026-11-26T09:00", "2026-11-26T10:00"), kind: "task" as const, done: true, tags: ["Work"] },
       { ...timed("run", "2026-11-26T09:00", "2026-11-26T10:00"), kind: "run" as const },
     ];
-    expect(filterCalendarItems(items, { hidden: ["run"], tags: [], showDone: true }).map((item) => item.key)).toEqual([
-      "event",
-      "task",
-    ]);
-    expect(filterCalendarItems(items, { hidden: [], tags: ["work"], showDone: true }).map((item) => item.key)).toEqual([
-      "event",
-      "task",
-      "run",
-    ]);
-    expect(filterCalendarItems(items, { hidden: [], tags: [], showDone: false }).map((item) => item.key)).toEqual([
-      "event",
-      "run",
-    ]);
+    expect(
+      filterCalendarItems(items, { hidden: ["run"], hiddenCalendars: [], tags: [], showDone: true }).map(
+        (item) => item.key,
+      ),
+    ).toEqual(["event", "task"]);
+    expect(
+      filterCalendarItems(items, { hidden: [], hiddenCalendars: [], tags: ["work"], showDone: true }).map(
+        (item) => item.key,
+      ),
+    ).toEqual(["event", "task", "run"]);
+    expect(
+      filterCalendarItems(items, { hidden: [], hiddenCalendars: [], tags: [], showDone: false }).map(
+        (item) => item.key,
+      ),
+    ).toEqual(["event", "run"]);
   });
 });
 
@@ -353,6 +361,111 @@ describe("planner ops", () => {
     const moved = optimisticItem(item, movedTiming(item, "2026-11-26", 600));
     expect(moved).toMatchObject({ start: "2026-11-26T10:00", end: "2026-11-26T11:00", allDay: false, durationMin: 60 });
     expect(moved.inbox).toBeUndefined();
+  });
+});
+
+describe("repeating events", () => {
+  it("expands day, week (with weekdays), month and year rules in a range", () => {
+    expect(plannerOccurrences("2026-11-02", { every: "day", interval: 2 }, "2026-11-01", "2026-11-08")).toEqual([
+      "2026-11-02",
+      "2026-11-04",
+      "2026-11-06",
+      "2026-11-08",
+    ]);
+    expect(
+      plannerOccurrences("2026-11-02", { every: "week", interval: 1, weekdays: [1, 3] }, "2026-11-09", "2026-11-15"),
+    ).toEqual(["2026-11-09", "2026-11-11"]);
+    expect(plannerOccurrences("2026-11-02", { every: "week", interval: 2 }, "2026-11-01", "2026-11-30")).toEqual([
+      "2026-11-02",
+      "2026-11-16",
+      "2026-11-30",
+    ]);
+    expect(plannerOccurrences("2026-01-31", { every: "month", interval: 1 }, "2026-01-01", "2026-05-31")).toEqual([
+      "2026-01-31",
+      "2026-03-31",
+      "2026-05-31",
+    ]);
+    expect(plannerOccurrences("2024-11-26", { every: "year", interval: 1 }, "2026-11-01", "2026-11-30")).toEqual([
+      "2026-11-26",
+    ]);
+  });
+
+  it("honours until, count and the left-out dates", () => {
+    const rule = { every: "day" as const, interval: 1, count: 3, exceptDates: ["2026-11-03"] };
+    expect(plannerOccurrences("2026-11-02", rule, "2026-11-01", "2026-11-30")).toEqual(["2026-11-02", "2026-11-04"]);
+    expect(
+      plannerOccurrences("2026-11-02", { every: "day", interval: 1, until: "2026-11-03" }, "2026-11-01", "2026-11-30"),
+    ).toEqual(["2026-11-02", "2026-11-03"]);
+  });
+
+  it("makes one card per occurrence with its own key and keeps the length", () => {
+    const event = plannerEvent({
+      start: "2026-11-02T09:00",
+      end: "2026-11-02T09:30",
+      repeat: { every: "week", interval: 1 },
+    });
+    expect(plannerEventOccurrences(event, "2026-11-08", "2026-11-17")).toEqual([
+      { date: "2026-11-09", start: "2026-11-09T09:00", end: "2026-11-09T09:30" },
+      { date: "2026-11-16", start: "2026-11-16T09:00", end: "2026-11-16T09:30" },
+    ]);
+    const items = createPlannerItemCache().items([event], [], { from: "2026-11-08", to: "2026-11-17" });
+    expect(items.map((item) => [item.key, item.occurrence, item.start])).toEqual([
+      ["event:e1@2026-11-09", "2026-11-09", "2026-11-09T09:00"],
+      ["event:e1@2026-11-16", "2026-11-16", "2026-11-16T09:00"],
+    ]);
+  });
+
+  it("this one: leaves the date out and copies the event to its new time, in one batch; all: moves the series", () => {
+    const series = plannerEvent({
+      start: "2026-11-02T09:00",
+      end: "2026-11-02T09:30",
+      repeat: { every: "week", interval: 1 },
+    });
+    const one = plannerOccurrenceOp(
+      series,
+      "2026-11-09",
+      { start: "2026-11-10T15:00", end: "2026-11-10T15:30", allDay: false },
+      "one",
+    );
+    expect(one).toMatchObject({
+      kind: "batch",
+      ops: [
+        { kind: "update", id: "e1", patch: { repeat: { exceptDates: ["2026-11-09"] } } },
+        { kind: "create", entity: "event", item: { start: "2026-11-10T15:00", end: "2026-11-10T15:30" } },
+      ],
+    });
+    expect(
+      plannerOccurrenceOp(
+        series,
+        "2026-11-09",
+        { start: "2026-11-09T10:00", end: "2026-11-09T11:00", allDay: false },
+        "all",
+      ),
+    ).toEqual({
+      kind: "update",
+      entity: "event",
+      id: "e1",
+      patch: { start: "2026-11-02T10:00", end: "2026-11-02T11:00", allDay: false },
+    });
+    expect(plannerOccurrenceOp(series, "2026-11-09", "delete", "one")).toMatchObject({
+      patch: { repeat: { exceptDates: ["2026-11-09"] } },
+    });
+    expect(plannerOccurrenceOp(series, "2026-11-09", "delete", "all")).toEqual({
+      kind: "trash",
+      entity: "event",
+      ids: ["e1"],
+    });
+  });
+
+  it("files synced events under their calendar and hides a calendar switched off", () => {
+    const synced = plannerEventItem(
+      plannerEvent({ calendarId: "google:me/work", external: { source: "google:me", id: "x", readOnly: true } }),
+    );
+    expect(synced).toMatchObject({ calendar: "google:me/work", synced: true, readOnly: true });
+    expect(plannerEventItem(plannerEvent({})).calendar).toBe("openbot");
+    expect(
+      filterCalendarItems([synced], { hidden: [], hiddenCalendars: ["google:me/work"], tags: [], showDone: true }),
+    ).toEqual([]);
   });
 });
 

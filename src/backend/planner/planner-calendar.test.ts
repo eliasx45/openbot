@@ -197,6 +197,45 @@ describe("calendar tools", () => {
     expect(open.body.items.map((item: { title: string }) => item.title)).toEqual(["Trip"]);
   });
 
+  it("lists each occurrence of a repeating event and moves only one when asked", async () => {
+    const id = create(
+      {
+        kind: "create",
+        entity: "event",
+        item: {
+          title: "Standup",
+          start: "2026-10-05T09:00",
+          end: "2026-10-05T09:15",
+          repeat: { every: "week", interval: 1 },
+          owner: { kind: "agent", agentId: "agent-ada" },
+        },
+      },
+      { kind: "agent", agentId: "agent-ada", turnId: "turn-0" },
+    );
+    const listed = await tool("plan_calendar", { from: "2026-11-23", to: "2026-12-06" });
+    expect(listed.body.items.map((item: { occurrence: string }) => item.occurrence)).toEqual([
+      "2026-11-23",
+      "2026-11-30",
+    ]);
+    const moved = await tool("plan_reschedule", { id, occurrence: "2026-11-30", start: "2026-12-01T10:00" });
+    expect(moved.body.status).toBe("done");
+    expect(planner.event(id)?.repeat?.exceptDates).toEqual(["2026-11-30"]);
+    const after = await tool("plan_calendar", { from: "2026-11-30", to: "2026-12-01" });
+    expect(after.body.items).toEqual([
+      expect.objectContaining({ title: "Standup", start: "2026-12-01T10:00", end: "2026-12-01T10:15" }),
+    ]);
+    planner.undo({ groupId: moved.body.groupId }, { kind: "agent", agentId: "agent-ada" });
+    expect(planner.event(id)?.repeat?.exceptDates).toBeUndefined();
+    const all = await tool("plan_reschedule", {
+      id,
+      occurrence: "2026-11-23",
+      scope: "all",
+      start: "2026-11-23T08:30",
+    });
+    expect(all.body.status).toBe("done");
+    expect(planner.event(id)).toMatchObject({ start: "2026-10-05T08:30", end: "2026-10-05T08:45" });
+  });
+
   it("refuses long ranges and empty reschedules", async () => {
     expect((await tool("plan_calendar", { from: "2026-01-01", to: "2026-06-01" })).failed).toBe(true);
     expect((await tool("plan_reschedule", { id: "x1" })).failed).toBe(true);

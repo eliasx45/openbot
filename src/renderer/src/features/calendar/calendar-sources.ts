@@ -2,6 +2,7 @@
 // routine runs (faint, read-only) and collection date columns (read-only). Each source loads a range of days and
 // says when its data went stale; the page merges them.
 import type { RoutineCalendarRoutine, RoutineCalendarRunStatus } from "@openbot/contracts/ipc";
+import type { PlannerEvent, PlannerTask } from "@openbot/contracts/planner";
 import { addWallMinutes, type CalendarItem, localWallClock } from "@openbot/ui/features/calendar/calendar-model";
 import { createPlannerItemCache } from "@openbot/ui/features/calendar/calendar-planner";
 import type { CalendarSource, CalendarSourceRange } from "@openbot/ui/features/calendar/calendar-source";
@@ -15,14 +16,26 @@ const RUN_MINUTES = 30;
 const RECORD_MINUTES = 30;
 
 /** Planner events and dated tasks: the only source the grid can move, check and drop onto. */
-export function plannerCalendarSource(): CalendarSource {
+export interface PlannerCalendarSource extends CalendarSource {
+  /** The records behind the last load, for the item pane and a repeating event's "this one / all". */
+  event: (id: string) => PlannerEvent | undefined;
+  task: (id: string) => PlannerTask | undefined;
+}
+
+export function plannerCalendarSource(): PlannerCalendarSource {
   const cache = createPlannerItemCache();
+  let events = new Map<string, PlannerEvent>();
+  let tasks = new Map<string, PlannerTask>();
   return {
     id: "planner",
     filterKeys: ["event", "task"],
+    event: (id) => events.get(id),
+    task: (id) => tasks.get(id),
     async load(range: CalendarSourceRange) {
       const result = await window.openbot.planner.calendar({ from: range.from, to: range.to });
-      return cache.items(result.events, result.tasks);
+      events = new Map(result.events.map((event) => [event.id, event]));
+      tasks = new Map(result.tasks.map((task) => [task.id, task]));
+      return cache.items(result.events, result.tasks, range);
     },
     subscribe(stale) {
       return onScopedAgentEvent(window.openbot.agent, (scoped) => {

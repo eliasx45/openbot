@@ -66,7 +66,56 @@ writeWindowState(ACTIVE_USER_DATA);
 rmSync(FRAMES, { recursive: true, force: true });
 mkdirSync(FRAMES, { recursive: true });
 
-const app = await launchPerfApp({ authApiUrl: "http://127.0.0.1:9", logPath: join(OUT, "app.log") });
+// A fake EventKit store (WP-SYNC's test seam): two Apple calendars with events in the fixture week, so the
+// funnel's per-calendar switches, the colours and the read-only lock can be checked without the Mac's calendars.
+const FAKE = join(OUT, "eventkit-fake.json");
+const pad2 = (value: number) => String(value).padStart(2, "0");
+const localDayOffset = (offset: number) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+};
+const fakeEvent = (id: string, calendarId: string, offset: number, title: string, hour: number) => {
+  const day = localDayOffset(offset);
+  return {
+    id,
+    key: `${id}|${day}T${pad2(hour)}:00`,
+    calendarId,
+    title,
+    start: `${day}T${pad2(hour)}:00`,
+    end: `${day}T${pad2(hour + 1)}:00`,
+    allDay: false,
+    attendees: [],
+    recurring: false,
+  };
+};
+writeFileSync(
+  FAKE,
+  `${JSON.stringify(
+    {
+      access: { event: "fullAccess", reminder: "fullAccess" },
+      grant: "fullAccess",
+      calendars: [
+        { id: "home", title: "Home", color: "#1badf8", account: "iCloud", writable: true, isDefault: true },
+        { id: "work", title: "Work", color: "#ff2968", account: "iCloud", writable: true, isDefault: false },
+      ],
+      lists: [],
+      events: [
+        fakeEvent("ek-dentist", "home", 57, "Dentist (Apple)", 16),
+        fakeEvent("ek-board", "work", 58, "Board meeting (Apple)", 16),
+      ],
+      reminders: [],
+    },
+    null,
+    2,
+  )}\n`,
+);
+
+const app = await launchPerfApp({
+  authApiUrl: "http://127.0.0.1:9",
+  logPath: join(OUT, "app.log"),
+  environment: { OPENBOT_FORK_EVENTKIT_FAKE: FAKE },
+});
 const { page } = app;
 const shot = async (name: string) => {
   const path = join(OUT, `${name}.png`);
@@ -395,6 +444,17 @@ try {
           entity: "task",
           item: { id: "e2e-plan", title: "Plan the sprint", due: { date: fixtureDay }, status: "todo" },
         },
+        {
+          kind: "create",
+          entity: "event",
+          item: {
+            id: "e2e-daily",
+            title: "Daily check-in",
+            start: `${fixtureDay}T08:00`,
+            end: `${fixtureDay}T08:30`,
+            repeat: { every: "day", interval: 1 },
+          },
+        },
       );
       const started = performance.now();
       for (let index = 0; index < ops.length; index += 250)
@@ -609,6 +669,244 @@ try {
   );
   await press("Meta+z");
   await until("the month undo", async () => (await readEvent("e2e-review")).start === original.start);
+
+  // Follow-ups (second landing): synced calendars, the item pane with Google Meet, inline create, the day pane,
+  // and repeating events with "only this one / all events".
+  await press("w");
+  await card("event:e2e-review").waitFor({ timeout: 10_000 });
+  await page.evaluate(async () => {
+    await window.openbot.plannerSync.configure({ source: "apple-calendar", enabled: true });
+    await window.openbot.plannerSync.syncNow({ source: "apple-calendar" });
+  });
+  const syncedKey = await until("the synced Apple events", async () => {
+    const range = await page.evaluate(([from, to]) => window.openbot.planner.calendar({ from, to }), [
+      fixtureDay,
+      addDays(fixtureDay, 6),
+    ] as const);
+    const dentist = range.events.find((event) => event.title === "Dentist (Apple)");
+    return dentist ? `event:${dentist.id}` : null;
+  });
+  // The page reads the sync status at most every 30 s; a reload of the page shows the new calendars at once.
+  await page.reload();
+  await waitForWorkspace(page);
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menu", { name: "More" }).getByRole("menuitem", { name: "Calendar", exact: true }).click();
+  await page.locator(".cal-col").first().waitFor({ timeout: 20_000 });
+  for (let index = 0; index < 8; index++) await page.getByRole("button", { name: "Next week" }).click();
+  await card(syncedKey).waitFor({ timeout: 15_000 });
+  await settle();
+
+  await record("Synced calendars: colour, lock, and a per-calendar switch in the funnel", async () => {
+    const synced = card(syncedKey);
+    pass("A synced event is drawn in its calendar's colour", (await synced.getAttribute("data-colored")) === "");
+    pass("…with a lock: it is read-only here", (await synced.locator(".cal-card-flags svg").count()) > 0);
+    const before = await synced.boundingBox();
+    if (!before) throw new Error("no synced card");
+    await drag(
+      { x: before.x + before.width / 2, y: before.y + 8 },
+      { x: before.x + before.width / 2, y: before.y + 100 },
+      10,
+    );
+    await settle();
+    const after = await synced.boundingBox();
+    pass("…and dragging it moves nothing", Math.abs((after?.y ?? 0) - before.y) < 1);
+    await page.getByRole("button", { name: /^Show(,| filter|$)/u }).click();
+    await page.getByRole("menuitem", { name: /Calendars/u }).hover();
+    const work = page.getByRole("menuitemcheckbox", { name: /Work/u });
+    await work.waitFor({ timeout: 5_000 });
+    pass(
+      "The funnel lists the synced calendars with colour dots",
+      (await page.locator(".cal-calendar-dot").count()) >= 3,
+    );
+    await page.waitForTimeout(300);
+    await page.getByRole("menuitemcheckbox", { name: /Home/u }).click();
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await settle();
+    pass("Switching Home off hides its events", (await card(syncedKey).count()) === 0);
+    await page.getByRole("button", { name: /^Show(,| filter|$)/u }).click();
+    await page.getByRole("menuitem", { name: /Calendars/u }).hover();
+    await page.getByRole("menuitemcheckbox", { name: /Home/u }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await card(syncedKey).waitFor({ timeout: 5_000 });
+    await settle();
+  });
+
+  await record("The item pane: rename, Add Google Meet link", async () => {
+    const body = await card("event:e2e-review").locator(".cal-card-body").boundingBox();
+    if (!body) throw new Error("no review card");
+    await page.mouse.click(body.x + body.width / 2, body.y + 6);
+    await page.locator(".cal-item-pane").waitFor({ timeout: 5_000 });
+    pass(
+      "A click on a card opens its pane",
+      (await page.locator(".cal-item-pane .cal-pane-name input, .cal-item-pane input.cal-pane-name").count()) > 0,
+    );
+    await page.getByRole("button", { name: "Add Google Meet link" }).click();
+    const links = await until("the Meet request", async () => {
+      const event = (
+        await page.evaluate(([from, to]) => window.openbot.planner.calendar({ from, to }), [
+          fixtureDay,
+          fixtureDay,
+        ] as const)
+      ).events.find((entry) => entry.id === "e2e-review");
+      return event?.links.some((link) => link.kind === "url" && link.url === "https://meet.google.com/new")
+        ? event.links
+        : null;
+    });
+    pass("Add Google Meet link asks for a Meet room on the event", links.length > 0);
+    await settle();
+    await page.keyboard.press("Meta+z");
+    await settle();
+  });
+
+  await record("Click or drag on an empty slot: a new event or task, typed in place", async () => {
+    const eventDay = addDays(fixtureDay, 3);
+    const column = await columnBox(eventDay);
+    const reviewBox = await card("event:e2e-review").boundingBox();
+    if (!reviewBox) throw new Error("no review card");
+    const hoursTop = reviewBox.y - 10 * HOUR_PX;
+    await page.mouse.click(column.x + column.width / 2, hoursTop + 13 * HOUR_PX + 4);
+    await page.locator(".cal-draft input").waitFor({ timeout: 5_000 });
+    await page.keyboard.type("Lunch with Sam", { delay: 30 });
+    await page.keyboard.press("Enter");
+    const lunch = await until("the new event", async () => {
+      const range = await page.evaluate(([from, to]) => window.openbot.planner.calendar({ from, to }), [
+        eventDay,
+        eventDay,
+      ] as const);
+      return range.events.find((event) => event.title === "Lunch with Sam") ?? null;
+    });
+    pass(
+      "A click on an empty slot and a title make an hour-long event there",
+      lunch.start === `${eventDay}T13:00` && lunch.end === `${eventDay}T14:00`,
+      `${lunch.start}–${lunch.end}`,
+    );
+    await settle();
+    const taskDay = addDays(fixtureDay, 4);
+    const taskColumn = await columnBox(taskDay);
+    await drag(
+      { x: taskColumn.x + taskColumn.width / 2, y: hoursTop + 15 * HOUR_PX + 2 },
+      { x: taskColumn.x + taskColumn.width / 2, y: hoursTop + 17 * HOUR_PX + 2 },
+      12,
+    );
+    await page.locator(".cal-draft input").waitFor({ timeout: 5_000 });
+    await page.locator(".cal-draft").getByRole("button", { name: "Task" }).click();
+    await page.keyboard.type("Write the report", { delay: 30 });
+    await page.keyboard.press("Enter");
+    const report2 = await until("the new task", async () => {
+      const range = await page.evaluate(([from, to]) => window.openbot.planner.calendar({ from, to }), [
+        taskDay,
+        taskDay,
+      ] as const);
+      return range.tasks.find((task) => task.title === "Write the report") ?? null;
+    });
+    pass(
+      "A drag on an empty slot picks the span; Task makes a task of that length",
+      report2.due?.time === "15:00" && report2.durationMin === 120,
+      JSON.stringify({ due: report2.due, durationMin: report2.durationMin }),
+    );
+    await settle();
+    await press("Meta+z");
+    await until("the task undone", async () => {
+      const range = await page.evaluate(([from, to]) => window.openbot.planner.calendar({ from, to }), [
+        taskDay,
+        taskDay,
+      ] as const);
+      return !range.tasks.some((task) => task.title === "Write the report");
+    });
+    pass("⌘Z takes the new task back", true);
+  });
+
+  await record("The day pane", async () => {
+    await page
+      .getByRole("button", { name: new RegExp(`^Open .*${Number(fixtureDay.slice(8))}`, "u") })
+      .first()
+      .click();
+    await page.locator(".cal-day-pane").waitFor({ timeout: 5_000 });
+    pass("A click on a day's header opens the day pane", (await page.locator(".cal-day-pane .cal-card").count()) >= 2);
+    await settle();
+    await page.keyboard.press("Escape");
+  });
+
+  await record("A repeating event: only this one, or all events", async () => {
+    const occurrenceDay = addDays(fixtureDay, 2);
+    const occurrence = card(`event:e2e-daily@${occurrenceDay}`);
+    pass(
+      "A daily event shows on every day of the week",
+      (await page.locator('.cal-card[data-key^="event:e2e-daily@"]').count()) === 7,
+    );
+    const box = await occurrence.locator(".cal-card-body").boundingBox();
+    if (!box) throw new Error("no occurrence");
+    await drag(
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 + 2 * HOUR_PX },
+      14,
+    );
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor({ timeout: 5_000 });
+    pass(
+      "Moving one occurrence asks: only this one, or all events",
+      (await dialog.getByRole("button", { name: "All events" }).count()) === 1,
+    );
+    await settle();
+    await dialog.getByRole("button", { name: "Only this one" }).click();
+    const one = await until("the occurrence moved alone", async () => {
+      const range = await page.evaluate(([from, to]) => window.openbot.planner.calendar({ from, to }), [
+        occurrenceDay,
+        occurrenceDay,
+      ] as const);
+      const series = range.events.find((event) => event.id === "e2e-daily");
+      const copy = range.events.find((event) => event.title === "Daily check-in" && event.id !== "e2e-daily");
+      return series?.repeat?.exceptDates?.includes(occurrenceDay) && copy ? { series, copy } : null;
+    });
+    pass(
+      "Only this one: that day leaves the series and a copy takes the new time",
+      one.copy.start === `${occurrenceDay}T10:00`,
+      one.copy.start,
+    );
+    pass(
+      "…the other days stay at 08:00",
+      (await page.locator('.cal-card[data-key^="event:e2e-daily@"]').count()) === 6,
+    );
+    await settle();
+    await press("Meta+z");
+    await until("the occurrence back in the series", async () => {
+      const range = await page.evaluate(([from, to]) => window.openbot.planner.calendar({ from, to }), [
+        occurrenceDay,
+        occurrenceDay,
+      ] as const);
+      return !range.events.find((event) => event.id === "e2e-daily")?.repeat?.exceptDates?.length;
+    });
+    pass("⌘Z puts it back", true);
+    await settle();
+    const again = await card(`event:e2e-daily@${occurrenceDay}`).locator(".cal-card-body").boundingBox();
+    if (!again) throw new Error("no occurrence");
+    await drag(
+      { x: again.x + again.width / 2, y: again.y + again.height / 2 },
+      { x: again.x + again.width / 2, y: again.y + again.height / 2 + HOUR_PX },
+      14,
+    );
+    await dialog.waitFor({ timeout: 5_000 });
+    await dialog.getByRole("button", { name: "All events" }).click();
+    const all = await until("the series moved", async () => {
+      const range = await page.evaluate(([from, to]) => window.openbot.planner.calendar({ from, to }), [
+        fixtureDay,
+        fixtureDay,
+      ] as const);
+      const series = range.events.find((event) => event.id === "e2e-daily");
+      return series?.start === `${fixtureDay}T09:00` ? series : null;
+    });
+    pass(
+      "All events: the whole series moves by the same hour",
+      all.end === `${fixtureDay}T09:30`,
+      `${all.start}–${all.end}`,
+    );
+    await settle();
+    await press("Meta+z");
+    await settle();
+  });
 
   // (4) Smooth with a month of 2,000 events: view switches and a drag, timed in the page.
   await page.getByRole("button", { name: "Today", exact: true }).click();

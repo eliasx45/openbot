@@ -632,6 +632,7 @@
     "./features/conversation/AgentSessionSettings": "./src/features/conversation/AgentSessionSettings.tsx",
     "./features/conversation/AgentSettingsPanel": "./src/features/conversation/AgentSettingsPanel.tsx",
     "./features/calendar/CalendarGrid": "./src/features/calendar/CalendarGrid.tsx",
+    "./features/calendar/CalendarItemPane": "./src/features/calendar/CalendarItemPane.tsx",
     "./features/calendar/calendar-model": "./src/features/calendar/calendar-model.ts",
     "./features/calendar/calendar-planner": "./src/features/calendar/calendar-planner.ts",
     "./features/calendar/calendar-source": "./src/features/calendar/calendar-source.ts",

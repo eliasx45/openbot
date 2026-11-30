@@ -2,6 +2,7 @@ import { Button } from "@openbot/ui";
 import { createEffect, createMemo, For, Show, useContext } from "solid-js";
 import { useText } from "../../text";
 import { CalendarCard } from "./CalendarCard";
+import { CalendarDraftCard } from "./CalendarDraft";
 import { CalendarGridContext } from "./calendar-grid-context";
 import {
   CALENDAR_HOUR_PX,
@@ -65,8 +66,26 @@ export function CalendarTimeView(props: {
     return item?.allDay && !item.period ? layoutAllDay([item], days()) : [];
   });
   const previewPeriod = createMemo(() => preview()?.period);
+  /** The inline new all-day item's column (1-based), if it is in the band. */
+  const bandDraftColumn = createMemo(() => {
+    const draft = ctx.draft();
+    if (!draft?.timing.allDay) return null;
+    const index = days().indexOf(draft.timing.start.slice(0, 10));
+    return index < 0 ? null : index + 1;
+  });
 
   const hourLabel = (hour: number) => ctx.hourText(hour);
+  /** The inline new timed item, laid out as a segment of its day. */
+  const timedDraft = createMemo(() => {
+    const draft = ctx.draft();
+    if (!draft || draft.timing.allDay) return null;
+    const start = draft.timing.start;
+    return {
+      day: start.slice(0, 10),
+      startMin: minuteOfDay(start),
+      endMin: minuteOfDay(start) + wallMinutesBetween(start, draft.timing.end),
+    };
+  });
   const nowMinute = () => minuteOfDay(ctx.nowWall());
 
   let scroller: HTMLDivElement | undefined;
@@ -106,7 +125,8 @@ export function CalendarTimeView(props: {
                 class="cal-day-button"
                 aria-label={t("app.calendar.openDay", { day: ctx.longDay(day) })}
                 data-cuelume-tap="navigate"
-                onClick={() => ctx.openDay(day)}
+                onClick={() => ctx.openPane(`day:${day}`)}
+                onDblClick={() => ctx.openDay(day)}
               >
                 <span class="cal-day-name">
                   {day === ctx.today() ? t("app.calendar.today") : ctx.dayText(day, { weekday: "short" })}
@@ -139,12 +159,21 @@ export function CalendarTimeView(props: {
         <div class="cal-band" style={{ "--cal-band-rows": String(Math.max(1, bandRows())) }}>
           <For each={days()}>
             {(day, index) => (
+              // biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut for a new item; the keyboard has N.
+              // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard makes a new item with N (CalendarGrid).
               <div
                 class="cal-band-cell"
                 data-cal-zone="band"
                 data-day={day}
                 data-weekend={isWeekendDay(day) ? "" : undefined}
                 style={{ "grid-column": String(index() + 1) }}
+                onClick={() => {
+                  if (ctx.canCreate())
+                    ctx.setDraft({
+                      kind: ctx.draft()?.kind ?? "event",
+                      timing: { start: day, end: day, allDay: true },
+                    });
+                }}
               />
             )}
           </For>
@@ -162,6 +191,14 @@ export function CalendarTimeView(props: {
               />
             )}
           </For>
+          <Show when={bandDraftColumn()}>
+            {(column) => (
+              <CalendarDraftCard
+                variant="chip"
+                style={{ "grid-column": `${column()} / ${column() + 1}`, "grid-row": "1" }}
+              />
+            )}
+          </Show>
           <For each={previewBand()}>
             {(placement) => (
               <CalendarCard
@@ -203,6 +240,7 @@ export function CalendarTimeView(props: {
                 day={day}
                 segments={timed().get(day) ?? []}
                 overflow={layout().overflow.get(day) ?? []}
+                draft={timedDraft()?.day === day ? timedDraft() : null}
                 preview={previewTimed()?.get(day) ?? []}
                 nowMinute={day === ctx.today() ? nowMinute() : null}
               />
@@ -265,6 +303,7 @@ function TimeColumn(props: {
   day: CalendarDay;
   segments: readonly CalendarSegment[];
   overflow: readonly CalendarOverflow[];
+  draft: { startMin: number; endMin: number } | null;
   preview: readonly CalendarSegment[];
   nowMinute: number | null;
 }) {
@@ -275,6 +314,13 @@ function TimeColumn(props: {
       class="cal-col"
       data-cal-zone="time"
       data-day={props.day}
+      onPointerDown={(event: PointerEvent) => {
+        // Only a press on the empty grid itself, not on a card in it.
+        const column = event.currentTarget;
+        if (event.target !== column || !(column instanceof HTMLElement) || !ctx.canCreate()) return;
+        const rect = column.getBoundingClientRect();
+        ctx.beginCreate(event, props.day, ((event.clientY - rect.top) / CALENDAR_HOUR_PX) * 60);
+      }}
       data-weekend={isWeekendDay(props.day) ? "" : undefined}
     >
       <For each={props.segments} keyed={(segment) => segment.item.key}>
@@ -295,6 +341,19 @@ function TimeColumn(props: {
           );
         }}
       </For>
+      <Show when={props.draft}>
+        {(draft) => (
+          <CalendarDraftCard
+            variant="block"
+            style={{
+              top: `${(draft().startMin / 60) * CALENDAR_HOUR_PX}px`,
+              height: `${(Math.max(draft().endMin - draft().startMin, 45) / 60) * CALENDAR_HOUR_PX}px`,
+              left: "0%",
+              width: "100%",
+            }}
+          />
+        )}
+      </Show>
       <For each={props.overflow}>
         {(marker) => (
           <Button

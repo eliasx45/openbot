@@ -106,6 +106,81 @@ export interface PlannerRepeatRule {
   until?: string | undefined;
   count?: number | undefined;
   habit?: { target?: number | undefined; agentCanComplete?: boolean | undefined };
+  /** Fork (WP-CALENDAR): occurrences left out, by their start date (`YYYY-MM-DD`): "this one" was moved or deleted. */
+  exceptDates?: string[] | undefined;
+}
+
+function shiftDay(day: string, days: number): string {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function dayNumber(day: string): number {
+  return Math.round(Date.parse(`${day}T12:00:00Z`) / 86_400_000);
+}
+
+/**
+ * Fork (WP-CALENDAR): the start dates of a repeating item's occurrences that touch `from..to` (dates, inclusive),
+ * for an item that starts on `start` and lasts `spanDays` more days. Follows `every`/`interval`, `weekdays` (week
+ * rules), `until`, `count` (counted from the first occurrence) and `exceptDates`. At most `limit` dates.
+ */
+export function plannerOccurrences(
+  start: string,
+  rule: PlannerRepeatRule,
+  from: string,
+  to: string,
+  options: { spanDays?: number; limit?: number } = {},
+): string[] {
+  const first = start.slice(0, 10);
+  const span = Math.max(0, options.spanDays ?? 0);
+  const limit = options.limit ?? 1_000;
+  const interval = Math.max(1, rule.interval);
+  const except = new Set(rule.exceptDates ?? []);
+  const last = rule.until !== undefined && rule.until < to ? rule.until : to;
+  const firstDay = dayNumber(first);
+  const firstDate = new Date(`${first}T12:00:00Z`);
+  const weekdays = rule.every === "week" && rule.weekdays?.length ? new Set(rule.weekdays) : null;
+  const matches = (day: string): boolean => {
+    const date = new Date(`${day}T12:00:00Z`);
+    const diff = dayNumber(day) - firstDay;
+    switch (rule.every) {
+      case "day":
+        return diff % interval === 0;
+      case "week": {
+        const weekOf = (value: number, weekday: number) => Math.floor((value - ((weekday + 6) % 7)) / 7);
+        const weeks = weekOf(dayNumber(day), date.getUTCDay()) - weekOf(firstDay, firstDate.getUTCDay());
+        return (
+          weeks % interval === 0 &&
+          (weekdays ? weekdays.has(date.getUTCDay()) : date.getUTCDay() === firstDate.getUTCDay())
+        );
+      }
+      case "month": {
+        const months =
+          (date.getUTCFullYear() - firstDate.getUTCFullYear()) * 12 + date.getUTCMonth() - firstDate.getUTCMonth();
+        return months % interval === 0 && date.getUTCDate() === firstDate.getUTCDate();
+      }
+      case "year":
+        return (
+          (date.getUTCFullYear() - firstDate.getUTCFullYear()) % interval === 0 &&
+          date.getUTCMonth() === firstDate.getUTCMonth() &&
+          date.getUTCDate() === firstDate.getUTCDate()
+        );
+    }
+  };
+  const out: string[] = [];
+  // With a count, occurrences are numbered from the first one; without, start just before the range.
+  let day = rule.count === undefined ? shiftDay(from, -span) : first;
+  if (day < first) day = first;
+  let seen = 0;
+  for (let steps = 0; day <= last && out.length < limit && steps < 40_000; steps++, day = shiftDay(day, 1)) {
+    if (!matches(day)) continue;
+    seen += 1;
+    if (rule.count !== undefined && seen > rule.count) break;
+    if (except.has(day) || shiftDay(day, span) < from) continue;
+    out.push(day);
+  }
+  return out;
 }
 
 export type PlannerLink =
@@ -202,6 +277,91 @@ export interface PlannerEvent extends PlannerItemBase {
   calendarId?: string | undefined;
   repeat?: PlannerRepeatRule | undefined;
   attendees: string[];
+}
+
+/** Fork (WP-CALENDAR): one occurrence of a repeating event, as the calendar and `plan_calendar` show it. */
+export interface PlannerOccurrence {
+  /** The occurrence's own start date (`YYYY-MM-DD`): the key "this one" uses. */
+  date: string;
+  start: string;
+  end: string;
+}
+
+/** Every occurrence of `event` that touches `from..to`; a non-repeating event is its own only occurrence. */
+export function plannerEventOccurrences(
+  event: Pick<PlannerEvent, "start" | "end" | "repeat">,
+  from: string,
+  to: string,
+  limit = 1_000,
+): PlannerOccurrence[] {
+  if (!event.repeat) return [{ date: event.start.slice(0, 10), start: event.start, end: event.end }];
+  const startMs = Date.parse(`${event.start}:00Z`);
+  const lengthMs = Math.max(0, Date.parse(`${event.end}:00Z`) - startMs);
+  const spanDays = Math.max(
+    0,
+    Math.round(
+      (Date.parse(`${event.end.slice(0, 10)}T12:00Z`) - Date.parse(`${event.start.slice(0, 10)}T12:00Z`)) / 86_400_000,
+    ),
+  );
+  return plannerOccurrences(event.start, event.repeat, from, to, { spanDays, limit }).map((date) => {
+    const start = `${date}${event.start.slice(10)}`;
+    return { date, start, end: new Date(Date.parse(`${start}:00Z`) + lengthMs).toISOString().slice(0, 16) };
+  });
+}
+
+/**
+ * Fork (WP-CALENDAR): the op for changing one occurrence of a repeating event, or all of them.
+ * - "one": the occurrence is left out of the series (`repeat.exceptDates`) and, unless it is deleted, a plain copy
+ *   takes its new time (linked back to the series). One batch, so one undo step.
+ * - "all": the series moves by the same amount (and takes the new length); deleting trashes the series.
+ */
+export function plannerOccurrenceOp(
+  series: PlannerEvent,
+  occurrence: string,
+  change: { start: string; end: string; allDay: boolean } | "delete",
+  scope: "one" | "all",
+): PlannerOp {
+  const repeat = series.repeat;
+  if (scope === "all" || !repeat) {
+    if (change === "delete") return { kind: "trash", entity: "event", ids: [series.id] };
+    const minutes = (from: string, to: string) =>
+      Math.round((Date.parse(`${to}:00Z`) - Date.parse(`${from}:00Z`)) / 60_000);
+    const occurrenceStart = `${occurrence}${series.start.slice(10)}`;
+    const shiftMin = minutes(occurrenceStart, change.start.length === 10 ? `${change.start}T00:00` : change.start);
+    const start = new Date(Date.parse(`${series.start}:00Z`) + shiftMin * 60_000).toISOString().slice(0, 16);
+    const lengthMin = change.allDay
+      ? minutes(`${change.start.slice(0, 10)}T00:00`, `${change.end.slice(0, 10)}T23:59`)
+      : minutes(change.start, change.end);
+    const end = new Date(Date.parse(`${start}:00Z`) + lengthMin * 60_000).toISOString().slice(0, 16);
+    return {
+      kind: "update",
+      entity: "event",
+      id: series.id,
+      patch: change.allDay
+        ? { start: `${start.slice(0, 10)}T00:00`, end: `${end.slice(0, 10)}T23:59`, allDay: true }
+        : { start, end, allDay: false },
+    };
+  }
+  const except = [...new Set([...(repeat.exceptDates ?? []), occurrence])].sort();
+  const leaveOut: PlannerOp = {
+    kind: "update",
+    entity: "event",
+    id: series.id,
+    patch: { repeat: { ...repeat, exceptDates: except } },
+  };
+  if (change === "delete") return leaveOut;
+  const copy: PlannerEventInput = {
+    title: series.title,
+    start: change.allDay ? `${change.start.slice(0, 10)}T00:00` : change.start,
+    end: change.allDay ? `${change.end.slice(0, 10)}T23:59` : change.end,
+    allDay: change.allDay,
+    attendees: series.attendees,
+    links: [...series.links.filter((link) => link.kind !== "event"), { kind: "event", id: series.id }],
+    ...(series.notes ? { notes: series.notes } : {}),
+    ...(series.location ? { location: series.location } : {}),
+    ...(series.calendarId ? { calendarId: series.calendarId } : {}),
+  };
+  return { kind: "batch", ops: [leaveOut, { kind: "create", entity: "event", item: copy }] };
 }
 
 export interface PlannerNote extends PlannerItemBase {

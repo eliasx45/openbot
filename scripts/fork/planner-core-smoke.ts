@@ -89,8 +89,12 @@ try {
     await item.click();
     const heading = page.getByRole("heading", { name, exact: true }).first();
     await heading.waitFor({ timeout: 10_000 });
-    // Fork: Tasks (#149), Today (#151) and Calendar (#152) are built; the others are still placeholders.
-    if (name === "Today") await page.locator(".today-page").waitFor({ timeout: 10_000 });
+    // Fork: Tasks (#149), Today (#151), Calendar (#153), Collections (#154) and Notes (#155) are built; the
+    // others are still placeholders. A built page shows its heading (checked above) and no placeholder.
+    const built = name === "Collections" || name === "Notes";
+    if (built) await page.waitForTimeout(300);
+    if (built) assert.equal(await page.getByRole("status").filter({ hasText: "Coming soon" }).count(), 0);
+    else if (name === "Today") await page.locator(".today-page").waitFor({ timeout: 10_000 });
     else if (name === "Tasks") await page.getByRole("textbox", { name: "New task" }).waitFor({ timeout: 10_000 });
     else if (name === "Calendar") await page.locator(".cal").waitFor({ timeout: 10_000 });
     else await page.getByRole("status").filter({ hasText: "Coming soon" }).waitFor({ timeout: 10_000 });

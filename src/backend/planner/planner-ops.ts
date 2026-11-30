@@ -71,6 +71,8 @@ const repeatSchema = z.strictObject({
   weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
   until: date.optional(),
   count: z.number().int().min(1).max(10_000).optional(),
+  // Fork (WP-CALENDAR): occurrences left out ("this one" moved or deleted).
+  exceptDates: z.array(date).max(1_000).optional(),
   habit: z
     .strictObject({
       target: z.number().int().min(1).max(100_000).optional(),
