@@ -2333,3 +2333,9 @@ Skipped features, to pick up later: [LATER.md](LATER.md).
 - **Measured** (hidden test copy, real Haiku 5.5 low, 13 cases × 3, before = main `0696dec784`; `~/OpenBot/Shared/gotham/perf/haiku-smooth/RESULTS.md`): one-frame catch-up jumps 633 / 90 / 105 / 102 / 142 / 506 / 70 / 587 px → 0 in every case; one-frame drops on folds 108 → slide ≤ 20 px a frame (subagent), 352 → ≤ 53 px a frame (question); down-then-up of the last row 3 → 0.
 - **Tests:** `bunx vitest run src/renderer/src/features/conversation/answer-start-placement.dom.test.ts src/renderer/src/features/conversation/chat-bottom-slide.dom.test.ts src/renderer/src/fork-haiku-smooth-virtualizer.dom.test.tsx` (11).
 - **Not done:** the frame cost of mounting a whole long reply (one 25–45 ms frame) and of a send (1–2 dropped frames); streaming Claude text would spread it, but the client buffers it on purpose (upstream #702).
+
+## The subagents card stays closed until you open it (fork #168, subagents-closed)
+- **Get:** the "Running N subagents" card in a chat is closed by default, also while its subagents run; the live chips above the composer still show who works. A click opens it; the choice is kept for that card in the session, so it stays open (or closed) when it scrolls out of view and back.
+- **Why:** Elias, 30 Nov 2026 (two screenshots of Cloner's 11-subagent card): "lets make this card closed by default unless i open it plz."
+- **How:** `packages/ui/src/features/conversation/Subagents.tsx` `SubagentGroup`: `expanded` is the reader's choice or closed (upstream opened it while any subagent ran); the choice is kept in a module map by the group's first subagent id (500 kept).
+- **Check:** `bunx vitest run src/renderer/src/fork-subagents-closed.dom.test.tsx` (closed while running until clicked; the choice survives a remount; a finished group is closed).

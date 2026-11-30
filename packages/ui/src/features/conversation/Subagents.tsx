@@ -296,6 +296,10 @@ function RunningProgress(props: { finished: number; total: number }) {
   );
 }
 
+/** Fork (#168): subagent groups the reader opened or closed this session, newest last. */
+const openedGroups = new Map<string, boolean>();
+const OPENED_GROUPS_KEPT = 500;
+
 export interface SubagentGroupProps {
   subagents: readonly ConversationSubagent[];
   selectedId?: string | null | undefined;
@@ -309,8 +313,21 @@ export function SubagentGroup(props: SubagentGroupProps) {
   const duration = useDuration();
   const listId = createUniqueId();
   const { total, running, failed, finished, now, elapsed: groupElapsed } = createGroupProgress(() => props.subagents);
-  const [choice, setChoice] = createSignal<boolean>();
-  const expanded = () => choice() ?? running() > 0;
+  // Fork (#168): closed until the reader opens it, also while subagents run (Elias, 30 Nov 2026). The
+  // reader's choice is kept per group (its first subagent), so a row that scrolls out and back keeps it.
+  const groupKey = () => props.subagents[0]?.id;
+  const [choice, setChoice] = createSignal<boolean | undefined>(openedGroups.get(groupKey() ?? ""));
+  const expanded = () => choice() ?? false;
+  const choose = (open: boolean) => {
+    const key = groupKey();
+    if (key) {
+      openedGroups.delete(key);
+      openedGroups.set(key, open);
+      const oldest = openedGroups.keys().next().value;
+      if (openedGroups.size > OPENED_GROUPS_KEPT && oldest !== undefined) openedGroups.delete(oldest);
+    }
+    setChoice(open);
+  };
   const rowLabel = (subagent: ConversationSubagent) =>
     t("chat.subagents.open", {
       title: subagent.title,
@@ -324,7 +341,7 @@ export function SubagentGroup(props: SubagentGroupProps) {
         class="subagents-group-header"
         aria-expanded={expanded() ? "true" : "false"}
         aria-controls={expanded() ? listId : undefined}
-        onClick={() => setChoice(!expanded())}
+        onClick={() => choose(!expanded())}
       >
         <span class="subagents-group-title">
           {running() > 0
