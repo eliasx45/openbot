@@ -817,6 +817,18 @@ import type {
   PlannerUndoInput,
   PlannerView,
 } from "./planner";
+import type { MagicRates } from "./planner-magic-calc";
+import type {
+  MagicAskInput,
+  MagicAskResult,
+  MagicBot,
+  MagicCachedInput,
+  MagicLinesSettings,
+  MagicPresetId,
+  MagicPresetInfo,
+  MagicStoredAnswer,
+  MagicStoreInput,
+} from "./planner-magic-lines";
 import type {
   PlannerAcceptDraftInput,
   PlannerAssignInput,
@@ -2028,6 +2040,19 @@ export const IPC_ENDPOINTS = {
     assign: request<PlannerAssignInput, PlannerApplyResult>()("planner-slash:assign"),
     runs: request<undefined, PlannerDraftRun[]>()("planner-slash:runs"),
   },
+  // Fork (WP-MAGIC, "Magic Lines ✦"): answers at the end of note lines. This computer only; the actor is the user.
+  magicLines: {
+    ask: request<MagicAskInput, MagicAskResult>()("magic-lines:ask"),
+    cached: request<MagicCachedInput, MagicStoredAnswer[]>()("magic-lines:cached"),
+    store: request<MagicStoreInput, void>()("magic-lines:store"),
+    bot: request<{ noteId: string }, MagicBot | null>()("magic-lines:bot"),
+    presets: request<undefined, MagicPresetInfo[]>()("magic-lines:presets"),
+    savePreset: request<{ id: MagicPresetId; prompt: string | null }, MagicPresetInfo[]>()("magic-lines:save-preset"),
+    decidePreset: request<{ id: MagicPresetId; apply: boolean }, MagicPresetInfo[]>()("magic-lines:decide-preset"),
+    settings: request<undefined, MagicLinesSettings>()("magic-lines:settings"),
+    setSettings: request<MagicLinesSettings, MagicLinesSettings>()("magic-lines:set-settings"),
+    rates: request<undefined, MagicRates>()("magic-lines:rates"),
+  },
   // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): Settings › Sync. This computer only.
   plannerSync: {
     status: request<undefined, PlannerSyncStatus>()("planner-sync:status"),
@@ -2471,6 +2496,7 @@ export const IPC_GROUP_PATHS = {
   planner: "planner",
   plannerSlash: "plannerSlash",
   plannerSync: "plannerSync",
+  magicLines: "magicLines",
   collections: "collections",
   routineResults: "routineResults",
   billing: "billing",

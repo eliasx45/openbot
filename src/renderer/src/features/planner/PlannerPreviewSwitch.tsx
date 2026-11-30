@@ -2,6 +2,7 @@ import { SwitchField } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { Show } from "solid-js";
 import { PlannerDayHoursFields } from "./PlannerDayHoursFields";
+import { PlannerMagicLinesFields } from "./PlannerMagicLinesFields";
 import { setPlannerPreview, usePlannerPreview } from "./planner-preview-preference";
 
 export function PlannerPreviewSwitch() {
@@ -19,6 +20,8 @@ export function PlannerPreviewSwitch() {
       {/* Fork (docs/fork/FEATURES.md #151): the day's start and end, for Today. */}
       <Show when={plannerPreview()}>
         <PlannerDayHoursFields />
+        {/* Fork (WP-MAGIC): Magic Lines everywhere, the default bot, the per-note AI budget. */}
+        <PlannerMagicLinesFields />
       </Show>
     </>
   );

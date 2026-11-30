@@ -505,10 +505,20 @@ export function NoteEditor(props: NoteEditorProps): JSX.Element {
   // The view is built after the settled pass: node views call Solid's render(), which flushes, and a flush
   // cannot run inside onSettled.
   const setup = (): (() => void) => {
-    const decorations = noteLineDecorationsPlugin(props.decorators ?? [], () => view);
+    const decorations = noteLineDecorationsPlugin(props.decorators ?? [], () => view, {
+      noteId: () => noteId,
+      // WP-MAGIC: a chip's item and the line it changes are one planner change (one undo step).
+      commit: async (ops) => {
+        const result = await sync.saveWith(ops);
+        if (result?.status === "applied")
+          for (const ref of result.refs) if (ref.entity !== "note") items.refresh(ref.entity, ref.id);
+        return result;
+      },
+    });
     const state = EditorState.create({
       doc: markdownToDoc(initial.bodyMd),
       plugins: [
+        ...decorations.plugins,
         history({ newGroupDelay: 500 }),
         noteSuggestPlugin(),
         noteInputRules(),

@@ -20,6 +20,8 @@ import {
   plannerPlateShows,
   plannerSummaryChips,
 } from "@openbot/contracts/planner-today";
+import type { MagicLinesHost } from "@openbot/ui/features/notes/magic-lines/magic-host";
+import type { NotesHost } from "@openbot/ui/features/notes/notes-host";
 import {
   type TodayBot,
   type TodayBriefingSwitch,
@@ -35,11 +37,26 @@ import { onScopedAgentEvent } from "../../agent-event-hub";
 import { playTaskCompletionSound } from "../../completion-sound";
 import { useNavigation } from "../../navigation";
 import { useAgents } from "../agents/agents-context";
+import { desktopMagicLinesHost } from "./magic-lines-port";
 import { desktopNotesHost } from "./notes-port";
 
-/** WP-NOTES' day note, loaded with the notes editor only when Today shows (the editor is a big chunk). */
+/**
+ * WP-NOTES' day note, loaded with the notes editor only when Today shows (the editor is a big chunk), with
+ * Magic Lines ✦ (WP-MAGIC: the calculator, and AI answers when the note or "everywhere" turns them on).
+ */
 const DayNote = lazy(() =>
-  import("@openbot/ui/features/notes/LazyNotes").then((module) => ({ default: module.DayNote })),
+  Promise.all([
+    import("@openbot/ui/features/notes/LazyNotes"),
+    import("@openbot/ui/features/notes/magic-lines/MagicLines"),
+  ]).then(([notes, magic]) => ({
+    default: (props: { host: NotesHost; magic: MagicLinesHost; date: string }) => (
+      <notes.DayNote
+        host={props.host}
+        date={props.date}
+        extension={magic.magicLinesExtension({ host: props.magic, notes: props.host })}
+      />
+    ),
+  })),
 );
 
 import { appUndo } from "../undo/app-undo";
@@ -92,6 +109,7 @@ export function TodayPage(props: { serverId: string }) {
   const { agentList } = useAgents();
   const planner = () => window.openbot.planner;
   const notesHost = desktopNotesHost({ agents: agentList, selectAgent: (id) => navigation.selectAgent(id) });
+  const magicHost = desktopMagicLinesHost({ agents: agentList });
 
   const [now, setNow] = createSignal(new Date());
   const today = createMemo(() => plannerLocalDate(now()));
@@ -488,7 +506,7 @@ export function TodayPage(props: { serverId: string }) {
         onAdd={onAdd}
         dayNote={(date) => (
           <Loading>
-            <DayNote host={notesHost} date={date} />
+            <DayNote host={notesHost} magic={magicHost} date={date} />
           </Loading>
         )}
         onMoreDue={onMoreDue}

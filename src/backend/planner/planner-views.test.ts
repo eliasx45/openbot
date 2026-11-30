@@ -105,7 +105,7 @@ async function tool(name: string, args: unknown, agentId = "agent-ada") {
 
 describe("planner views schema", () => {
   it("adds the views' place columns as planner schema 3, also on a database made before it", () => {
-    expect(plannerSchemaVersions(db)).toEqual([1, 2, 3]);
+    expect(plannerSchemaVersions(db)).toEqual(expect.arrayContaining([1, 2, 3]));
     const old = new DatabaseSync(":memory:");
     migrateOpenBotDatabase(old, { appliedAt: "2026-11-29T00:00:00.000Z" });
     old.exec("CREATE TABLE planner_schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)");
@@ -117,7 +117,7 @@ describe("planner views schema", () => {
       .run(JSON.stringify({ scope: "page", page: "planner-tasks" }));
     old.exec("INSERT INTO planner_schema_migrations VALUES (1, 'planner-core', 'x'), (2, 'planner-sync', 'x')");
     applyPlannerSchema(old, "2026-11-30T00:00:00.000Z");
-    expect(plannerSchemaVersions(old)).toEqual([1, 2, 3]);
+    expect(plannerSchemaVersions(old)).toEqual(expect.arrayContaining([1, 2, 3]));
     expect(old.prepare("SELECT scope, page FROM planner_views").get()).toEqual({
       scope: "page",
       page: "planner-tasks",

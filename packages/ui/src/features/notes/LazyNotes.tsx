@@ -7,9 +7,10 @@
 import type { PlannerNote, PlannerOp, PlannerTask } from "@openbot/contracts/planner";
 import { noteDayTitle, plainTextNoteMarkdown } from "@openbot/contracts/planner-note-markdown";
 import type { AppTextKey } from "@openbot/i18n";
-import { createSignal, onSettled, Show } from "solid-js";
+import { createSignal, onSettled, Show, untrack } from "solid-js";
 import { currentText } from "../../text";
 import { NoteEditor } from "./NoteEditor";
+import type { NoteExtensionFactory } from "./note-extension";
 import type { NoteLineDecorator } from "./note-line-decorations";
 import type { NotesHost } from "./notes-host";
 
@@ -31,10 +32,14 @@ function LazyNote(props: {
   taskId?: string | undefined;
   placeholder: AppTextKey;
   decorators?: readonly NoteLineDecorator[] | undefined;
+  extension?: NoteExtensionFactory | undefined;
   onOpenTask?: ((id: string) => void) | undefined;
   class?: string | undefined;
 }) {
   const [note, setNote] = createSignal<PlannerNote | null | undefined>(undefined);
+  // WP-MAGIC: the calculator (and AI answers when the note or "everywhere" turns them on); no badge row here.
+  const extension = untrack(() => props.extension)?.({ note: () => note() ?? null });
+  const decorators = untrack(() => [...(props.decorators ?? []), ...(extension?.decorators ?? [])]);
   let alive = true;
   onSettled(() => {
     void props.find().then((found) => alive && setNote(found));
@@ -52,6 +57,7 @@ function LazyNote(props: {
   };
   return (
     <Show when={note() !== undefined}>
+      {extension?.layer?.()}
       <NoteEditor
         host={props.host}
         noteId={note()?.id ?? null}
@@ -61,9 +67,9 @@ function LazyNote(props: {
         taskId={props.taskId}
         ensureNote={ensure}
         placeholder={props.placeholder}
-        decorators={props.decorators}
+        decorators={decorators}
         onOpenTask={props.onOpenTask}
-        class={props.class}
+        class={`${props.class ?? ""} ${extension?.editorClass?.() ?? ""}`}
       />
     </Show>
   );
@@ -74,6 +80,7 @@ export function TaskNote(props: {
   host: NotesHost;
   task: PlannerTask;
   decorators?: readonly NoteLineDecorator[] | undefined;
+  extension?: NoteExtensionFactory | undefined;
   onOpenTask?: ((id: string) => void) | undefined;
 }) {
   const find = async () => {
@@ -90,6 +97,7 @@ export function TaskNote(props: {
       taskId={props.task.id}
       placeholder={TASK_NOTE_PLACEHOLDER}
       decorators={props.decorators}
+      extension={props.extension}
       onOpenTask={props.onOpenTask}
       class="note-editor-compact"
       create={(id) => ({
@@ -124,6 +132,7 @@ export function DayNote(props: {
   host: NotesHost;
   date: string;
   decorators?: readonly NoteLineDecorator[] | undefined;
+  extension?: NoteExtensionFactory | undefined;
   onOpenTask?: ((id: string) => void) | undefined;
 }) {
   return (
@@ -133,6 +142,7 @@ export function DayNote(props: {
       date={props.date}
       placeholder={DAY_NOTE_PLACEHOLDER}
       decorators={props.decorators}
+      extension={props.extension}
       onOpenTask={props.onOpenTask}
       class="note-editor-compact"
       create={(id) => ({

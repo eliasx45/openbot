@@ -12,6 +12,7 @@ import {
   isPlannerEvent,
   isPlannerNote,
   isPlannerTask,
+  type PlannerApplyResult,
   type PlannerItem,
   type PlannerNote,
   type PlannerOp,
@@ -347,6 +348,50 @@ export class NoteSync {
       this.#lastSaved = previous;
       this.#dirty = true;
       this.#context.onError?.(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /**
+   * WP-MAGIC: saves the body now together with other planner ops (a Magic Lines chip's task or event) as one
+   * change, so one planner undo takes both back. Later typing starts a new journal entry.
+   */
+  async saveWith(extra: readonly PlannerOp[]): Promise<PlannerApplyResult | null> {
+    if (this.#saveTimer) clearTimeout(this.#saveTimer);
+    this.#saveTimer = null;
+    await this.#saving;
+    const view = this.#context.view();
+    if (!view || this.#disposed) return null;
+    let noteId = this.#context.noteId();
+    if (noteId === null) noteId = await this.#context.ensureNote().catch(() => null);
+    if (noteId === null) return null;
+    const markdown = docToMarkdown(view.state.doc);
+    const ops: PlannerOp[] = [...extra];
+    const previous = this.#lastSaved;
+    if (markdown !== previous) {
+      const tags = [...this.#manualTags];
+      for (const tag of noteBodyTags(parseNoteMarkdown(markdown))) if (!tags.includes(tag)) tags.push(tag);
+      ops.push({ kind: "update", entity: "note", id: noteId, patch: { bodyMd: markdown, tags } });
+    }
+    if (ops.length === 0) return null;
+    this.#dirty = false;
+    this.#lastSaved = markdown;
+    this.#session = newId();
+    const run = this.#context.host.apply(ops.length === 1 && ops[0] ? ops[0] : { kind: "batch", ops }, {
+      groupId: `note-edit:${noteId}:${newId()}`,
+    });
+    this.#saving = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    try {
+      const result = await run;
+      this.#context.onSaved?.(markdown);
+      return result;
+    } catch (error) {
+      this.#lastSaved = previous;
+      this.#dirty = true;
+      this.#context.onError?.(error instanceof Error ? error.message : String(error));
+      return null;
     }
   }
 

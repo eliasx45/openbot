@@ -389,6 +389,12 @@ import {
   decodePasswordManagerResponses,
 } from "./password-manager-decoding";
 import {
+  decodeMagicAsk,
+  decodeMagicBot,
+  decodeMagicCached,
+  decodeMagicPresets,
+  decodeMagicRates,
+  decodeMagicSettings,
   decodePlannerAgenda,
   decodePlannerApplyResult,
   decodePlannerBriefing,
@@ -1132,6 +1138,19 @@ const openbotApi: OpenBotDesktopApi = {
     requestAccess: decodePlannerSyncPermission,
     connectGoogle: decodePlannerSyncGoogleConnect,
     removeSource: decodePlannerSyncStatus,
+  }),
+  // Fork (WP-MAGIC, "Magic Lines ✦").
+  magicLines: bridgeGroup(IPC_ENDPOINTS.magicLines, {
+    ask: decodeMagicAsk,
+    cached: decodeMagicCached,
+    store: decodeVoid,
+    bot: decodeMagicBot,
+    presets: decodeMagicPresets,
+    savePreset: decodeMagicPresets,
+    decidePreset: decodeMagicPresets,
+    settings: decodeMagicSettings,
+    setSettings: decodeMagicSettings,
+    rates: decodeMagicRates,
   }),
   collections: bridgeGroup(IPC_ENDPOINTS.collections, {
     list: decodeCollectionList,

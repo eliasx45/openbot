@@ -14,6 +14,14 @@ import {
   isPlannerTaskPage,
   type PlannerApplyResult,
 } from "@openbot/contracts/planner";
+import { isMagicRates } from "@openbot/contracts/planner-magic-calc";
+import {
+  isMagicAskResult,
+  isMagicBotOrNull,
+  isMagicLinesSettings,
+  isMagicPresetInfoList,
+  isMagicStoredAnswerList,
+} from "@openbot/contracts/planner-magic-lines";
 import { isPlannerDraftRunList, isPlannerQuickTaskResult, isPlannerTaskList } from "@openbot/contracts/planner-slash";
 import {
   isPlannerSyncGoogleConnect,
@@ -66,3 +74,11 @@ export const decodePlannerNote = guardedDecoder(isPlannerNoteOrNull, "planner no
 // Fork (docs/fork/FEATURES.md, WP-VIEWS): saved views.
 export const decodePlannerViews = guardedDecoder(isPlannerViewList, "planner views response");
 export const decodePlannerViewRun = guardedDecoder(isPlannerViewRun, "planner view run response");
+
+// Fork (WP-MAGIC, "Magic Lines ✦").
+export const decodeMagicAsk = guardedDecoder(isMagicAskResult, "Magic Lines answers response");
+export const decodeMagicCached = guardedDecoder(isMagicStoredAnswerList, "Magic Lines cache response");
+export const decodeMagicBot = guardedDecoder(isMagicBotOrNull, "Magic Lines bot response");
+export const decodeMagicPresets = guardedDecoder(isMagicPresetInfoList, "Magic Lines presets response");
+export const decodeMagicSettings = guardedDecoder(isMagicLinesSettings, "Magic Lines settings response");
+export const decodeMagicRates = guardedDecoder(isMagicRates, "Magic Lines rates response");

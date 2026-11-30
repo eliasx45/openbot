@@ -661,6 +661,11 @@
     "./features/notes/LazyNotes": "./src/features/notes/LazyNotes.tsx",
     "./features/notes/notes-host": "./src/features/notes/notes-host.ts",
     "./features/notes/note-line-decorations": "./src/features/notes/note-line-decorations.ts",
+    "./features/notes/note-extension": "./src/features/notes/note-extension.ts",
+    "./features/notes/magic-lines/MagicLines": "./src/features/notes/magic-lines/MagicLines.tsx",
+    "./features/notes/magic-lines/magic-host": "./src/features/notes/magic-lines/magic-host.ts",
+    "./features/notes/magic-lines/magic-plugin": "./src/features/notes/magic-lines/magic-plugin.ts",
+    "./features/notes/magic-lines/magic-lines.css": "./src/features/notes/magic-lines/magic-lines.css",
     "./features/notes/notes.css": "./src/features/notes/notes.css"
   },
   "dependencies": {

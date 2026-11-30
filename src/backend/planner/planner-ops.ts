@@ -38,6 +38,7 @@ import {
   type TaskDraft,
   type TaskDraftInput,
 } from "@openbot/contracts/planner";
+import { MAGIC_LEVELS, MAGIC_LIMITS, MAGIC_PRESET_IDS } from "@openbot/contracts/planner-magic-lines";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { Schema } from "effect";
 import { z } from "zod";
@@ -209,6 +210,16 @@ const noteFields = {
   icon: z.string().max(64).optional(),
   cover: z.string().max(2_000).optional(),
   tags,
+  // Fork (WP-MAGIC): the note's Magic Lines setup.
+  magic: z
+    .strictObject({
+      enabled: z.boolean(),
+      preset: z.enum([...MAGIC_PRESET_IDS, "custom"]),
+      prompt: z.string().max(MAGIC_LIMITS.prompt),
+      level: z.enum(MAGIC_LEVELS),
+      botId: z.string().min(1).max(128).optional(),
+    })
+    .optional(),
 };
 const viewQuerySchema = z.strictObject({
   entities: z.array(entity).max(4).optional(),

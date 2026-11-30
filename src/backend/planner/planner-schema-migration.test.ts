@@ -15,6 +15,8 @@ const PLANNER_TABLES = [
   "planner_change_refs",
   "planner_changes",
   "planner_events",
+  "planner_magic_answers",
+  "planner_magic_usage",
   "planner_notes",
   "planner_proposals",
   "planner_schema_migrations",

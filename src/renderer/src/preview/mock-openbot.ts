@@ -267,6 +267,7 @@ import { createMockHostVoiceModel } from "./mock-host-voice-model";
 import { createMockHostedServers } from "./mock-hosted-servers";
 import { createMockLicense } from "./mock-license";
 import { createMockLinkAccount } from "./mock-link-account";
+import { mockMagicLines } from "./mock-magic-lines";
 import { createMockMessaging } from "./mock-messaging";
 import { createMockNearWallet } from "./mock-near-wallet";
 import { createMockOnePasswordConnector } from "./mock-onepassword-connector";
@@ -1770,6 +1771,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     planner: mockPlanner(),
     plannerSlash: mockPlannerSlash(),
     plannerSync: mockPlannerSync(options.plannerSync),
+    magicLines: mockMagicLines(), // Fork (WP-MAGIC, "Magic Lines ✦")
     collections: mockCollections(options.collections ?? {}, (event) => emitAgentEvent(event)),
     routineResults: mockRoutineResults(routines, options, (agentId) =>
       emitAgentEvent({ type: "routines-changed", agentId }),

@@ -13,6 +13,7 @@
  *   };
  *   <NoteEditor decorators={[decorator]} … />
  */
+import type { PlannerApplyResult, PlannerOp } from "@openbot/contracts/planner";
 import type { Node as PMNode } from "prosemirror-model";
 import { Plugin, PluginKey, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
@@ -45,11 +46,28 @@ export interface NoteLineDecoratorApi {
   set(decorations: NoteLineDecoration[], lines?: readonly number[]): void;
   /** Removes all of this decorator's decorations. */
   clear(): void;
+  /** The editor (WP-MAGIC: a decorator that edits lines, such as Tab writing a result). */
+  view(): EditorView | null;
+  /** The note's id, or null while a day or task note does not exist yet. */
+  noteId(): string | null;
+  /**
+   * Saves the note's body now together with these planner ops, as one change and one undo step (a line turned
+   * into a task and the task made). The editor does not reload its own change.
+   */
+  commit(ops: readonly PlannerOp[]): Promise<PlannerApplyResult | null>;
 }
 
 export interface NoteLineDecorator {
   id: string;
   attach(api: NoteLineDecoratorApi): () => void;
+  /** ProseMirror plugins that run before the editor's keymaps (Tab, Escape on a decorated line). */
+  plugins?: readonly Plugin[] | undefined;
+}
+
+/** What the editor gives the decorators beyond the document. */
+export interface NoteLineEditorHooks {
+  noteId: () => string | null;
+  commit: (ops: readonly PlannerOp[]) => Promise<PlannerApplyResult | null>;
 }
 
 const key = new PluginKey<DecorationSet>("note-line-decorations");
@@ -58,6 +76,11 @@ type Meta = { decorator: string; set: Decoration[]; clearAt: readonly number[] |
 
 function isMeta(value: unknown): value is Meta {
   return typeof value === "object" && value !== null && "decorator" in value && "set" in value && "clearAt" in value;
+}
+
+function lineStart(doc: PMNode, pos: number): number {
+  const $pos = doc.resolve(Math.min(pos, doc.content.size));
+  return $pos.depth === 0 ? pos : $pos.before(1);
 }
 
 function lineOf(node: PMNode, pos: number): NoteLine {
@@ -70,7 +93,11 @@ function lineOf(node: PMNode, pos: number): NoteLine {
 }
 
 /** The plugin and the API each decorator gets. */
-export function noteLineDecorationsPlugin(decorators: readonly NoteLineDecorator[], view: () => EditorView | null) {
+export function noteLineDecorationsPlugin(
+  decorators: readonly NoteLineDecorator[],
+  view: () => EditorView | null,
+  hooks: NoteLineEditorHooks = { noteId: () => null, commit: async () => null },
+) {
   const listeners = new Map<string, Set<(lines: NoteLine[]) => void>>();
   const changed = new Set<number>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -111,13 +138,11 @@ export function noteLineDecorationsPlugin(decorators: readonly NoteLineDecorator
         let next = set.map(tr.mapping, tr.doc);
         const meta = tr.getMeta(key);
         if (isMeta(meta)) {
-          const stale = next.find(
-            undefined,
-            undefined,
-            (spec) =>
-              spec.decorator === meta.decorator &&
-              (meta.clearAt === "all" || (typeof spec.line === "number" && meta.clearAt.includes(spec.line))),
-          );
+          // A decoration's line is where it is now (it moved with the edits since it was set), not where it began.
+          const clearAt = meta.clearAt === "all" ? null : new Set(meta.clearAt);
+          const stale = next
+            .find(undefined, undefined, (spec) => spec.decorator === meta.decorator)
+            .filter((decoration) => clearAt === null || clearAt.has(lineStart(tr.doc, decoration.from)));
           next = next.remove(stale).add(tr.doc, meta.set);
         }
         return next;
@@ -179,9 +204,14 @@ export function noteLineDecorationsPlugin(decorators: readonly NoteLineDecorator
         current.state.tr.setMeta(key, { decorator: decorator.id, set: [], clearAt: "all" } satisfies Meta),
       );
     },
+    view,
+    noteId: hooks.noteId,
+    commit: hooks.commit,
   });
   return {
     plugin,
+    /** The decorators' own plugins: placed before the editor's keymaps. */
+    plugins: decorators.flatMap((decorator) => decorator.plugins ?? []),
     attach: () => {
       const stops = decorators.map((decorator) => decorator.attach(apiFor(decorator)));
       return () => {

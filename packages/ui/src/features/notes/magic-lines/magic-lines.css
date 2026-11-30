@@ -1,0 +1,340 @@
+/* Fork (WP-MAGIC, "Magic Lines ✦"): the answer gutter at each line's right edge (Woday video
+   2124904553032343732: muted answers, a skeleton pill while the bot works, a struck stale answer, the `=`
+   ghost at about 40 % ink after the caret). Nothing here animates except WP-MOTION's LineSkeleton fade (§3b #10);
+   answers swap in one frame. */
+
+/* A line with an answer at its right edge leaves room for it instead of running under it. */
+.note-prose > .nb:has(> .ml-widget:not(.ml-widget-none, .ml-widget-ghost, [data-kind="note"], [data-kind="fix"])) {
+  padding-right: 9rem;
+}
+
+.ml-widget-none {
+  display: none;
+}
+
+/* ProseMirror ends a line whose last child is a widget with an img.ProseMirror-separator and a trailing <br>;
+   the app's reset makes images blocks, which would add an empty line under every answered line. */
+.note-prose .ProseMirror-separator {
+  display: inline;
+}
+
+.ml-widget {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  display: inline-flex;
+  max-width: 9rem;
+  min-height: 1.55em;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.55;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* The ghost result sits in the text, right after the caret. */
+.ml-widget-ghost {
+  position: static;
+  display: inline;
+  max-width: none;
+  min-height: 0;
+  font-size: inherit;
+}
+
+/* A short note or a fix may run long: it goes under the line, right-aligned (Woday's correction line). */
+.ml-widget[data-kind="note"],
+.ml-widget[data-kind="fix"] {
+  position: static;
+  display: flex;
+  max-width: none;
+}
+
+.ml-ghost {
+  color: color-mix(in srgb, var(--openbot-text-primary) 40%, transparent);
+  pointer-events: none;
+}
+
+.ml-answer-slot {
+  min-width: 0;
+}
+
+.ml-answer-slot .ui-line-answer-value {
+  min-width: 0;
+}
+
+:where(.note-editor) .ml-answer,
+:where(.note-editor) .ml-chip {
+  max-width: 9rem;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ml-answer:hover {
+  color: var(--openbot-text-primary);
+}
+
+.ui-line-answer[data-stale] .ml-answer {
+  text-decoration: line-through;
+}
+
+/* A suggestion: faint italic, Tab takes it. */
+.ml-answer[data-kind="suggestion"] {
+  color: var(--openbot-text-dim);
+  font-style: italic;
+}
+
+.ml-tab-hint {
+  margin-left: 4px;
+  color: var(--openbot-text-dim);
+  font-style: normal;
+}
+
+/* A short note or a fix is lighter, and may run long: it sits under the line, right-aligned. */
+.ml-answer[data-kind="note"],
+.ml-answer[data-kind="fix"] {
+  max-width: 28rem;
+  color: var(--openbot-text-dim);
+}
+
+.ml-answer[data-kind="question"] {
+  min-width: 1.4em;
+  border: 1px dashed var(--openbot-border);
+  border-radius: var(--openbot-radius-pill);
+  text-align: center;
+}
+
+/* A value you typed yourself: a danger-coloured dot, never recalculated. */
+.ml-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-danger);
+  vertical-align: middle;
+}
+
+:where(.note-editor) .ml-chip {
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-surface);
+  padding: 0 8px;
+  color: var(--openbot-text-secondary);
+}
+
+.ml-chip:hover {
+  background: var(--openbot-hover);
+  color: var(--openbot-text-primary);
+}
+
+.ml-chip[data-stale] {
+  text-decoration: line-through;
+}
+
+.ml-subtotal {
+  color: var(--openbot-text-muted);
+  font-weight: 400;
+}
+
+.nb-h > .ml-widget {
+  top: 50%;
+  translate: 0 -50%;
+}
+
+/* ---------- badges ---------- */
+
+.ml-total,
+.ml-preset-badge {
+  font-variant-numeric: tabular-nums;
+}
+
+.ml-preset-badge[data-notice="true"] {
+  border-style: dashed;
+}
+
+/* ---------- the answer editor and the correction card ---------- */
+
+.ml-editor-body,
+.ml-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px;
+}
+
+.ml-editor-title {
+  margin: 0;
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+  font-weight: 600;
+}
+
+.ml-editor-line {
+  margin: 0;
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-sm);
+  line-height: 1.45;
+}
+
+.ml-editor-line[data-over="true"] {
+  color: var(--openbot-danger-text);
+}
+
+.ml-value,
+.ml-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ml-input {
+  min-width: 0;
+  min-height: 32px;
+  flex: 1;
+  font-size: var(--openbot-text-sm);
+}
+
+.ml-unit {
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.ml-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ml-correction-actions {
+  justify-content: space-between;
+}
+
+.ml-spacer {
+  flex: 1;
+}
+
+.ml-total-value {
+  margin: 0;
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ml-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--openbot-text-sm);
+}
+
+.ml-breakdown li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ---------- the setup sheet ---------- */
+
+.ml-sheet {
+  width: min(420px, calc(100vw - 32px));
+}
+
+.ml-sheet-label {
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+
+.ml-sheet-prompt {
+  width: 100%;
+  resize: vertical;
+  font-size: var(--openbot-text-sm);
+}
+
+.ml-sheet-row > .ml-sheet-label {
+  white-space: nowrap;
+}
+
+.ml-sheet-goal,
+.ml-sheet-hint {
+  margin: 0;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
+.ml-presets {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.ml-presets,
+.ml-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+:where(.ml-sheet) .ml-preset,
+:where(.ml-sheet) .ml-level {
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-pill);
+  padding: 1px 8px;
+  font-size: var(--openbot-text-sm);
+}
+
+.ml-preset[data-active="true"],
+.ml-level[data-active="true"] {
+  border-color: var(--openbot-accent);
+  background: var(--openbot-accent-soft);
+  color: var(--openbot-accent-text);
+}
+
+.ml-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ml-save-preset {
+  align-self: flex-start;
+}
+
+.ml-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-md);
+  padding: 8px;
+  font-size: var(--openbot-text-sm);
+}
+
+.ml-suggestion p {
+  margin: 0;
+}
+
+.ml-suggestion-text {
+  color: var(--openbot-text-secondary);
+  white-space: pre-wrap;
+}
+
+.ml-bot-select {
+  min-width: 160px;
+}

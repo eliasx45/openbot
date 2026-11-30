@@ -8,6 +8,12 @@
  */
 
 import { isIdentifier } from "./ipc-bounded-values";
+import {
+  isMagicLinesSettings,
+  isPlannerNoteMagic,
+  type MagicLinesSettings,
+  type PlannerNoteMagic,
+} from "./planner-magic-lines";
 import { isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "./runtime-values";
 
 export const PLANNER_PAGES = [
@@ -372,6 +378,8 @@ export interface PlannerNote extends PlannerItemBase {
   icon?: string | undefined;
   cover?: string | undefined;
   tags: string[];
+  /** Fork (WP-MAGIC): the note's Magic Lines setup (instructions, level, bot). */
+  magic?: PlannerNoteMagic | undefined;
 }
 
 /**
@@ -604,6 +612,8 @@ export interface PlannerSettings {
   day?: PlannerDayHours | undefined;
   /** Fork (docs/fork/FEATURES.md, WP-CALENDAR): the calendar's weekend tint. */
   calendar?: PlannerCalendarSettings | undefined;
+  /** Fork (WP-MAGIC): Magic Lines everywhere, the default bot and the per-note AI budget. */
+  magicLines?: MagicLinesSettings | undefined;
 }
 
 /** Fork #151 (WP-TODAY): the user's day. The "Still on your plate" card shows from 2 h before `end`. */
@@ -889,7 +899,13 @@ export function isPlannerEvent(value: unknown): value is PlannerEvent {
 }
 
 export function isPlannerNote(value: unknown): value is PlannerNote {
-  return isItemBase(value) && isDynamicRecord(value) && isString(value.title) && isString(value.bodyMd);
+  return (
+    isItemBase(value) &&
+    isDynamicRecord(value) &&
+    isString(value.title) &&
+    isString(value.bodyMd) &&
+    isOptional(value.magic, isPlannerNoteMagic)
+  );
 }
 
 export function isPlannerView(value: unknown): value is PlannerView {
@@ -1040,7 +1056,8 @@ export function isPlannerSettings(value: unknown): value is PlannerSettings {
     ) &&
     isOneOf(["tasks-and-runs", "plan-group"], value.naming) &&
     (value.day === undefined || isPlannerDayHours(value.day)) &&
-    (value.calendar === undefined || isPlannerCalendarSettings(value.calendar))
+    (value.calendar === undefined || isPlannerCalendarSettings(value.calendar)) &&
+    (value.magicLines === undefined || isMagicLinesSettings(value.magicLines))
   );
 }
 

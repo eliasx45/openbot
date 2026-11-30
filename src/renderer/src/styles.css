@@ -86,6 +86,7 @@
 @import "./features/calendar/calendar-page.css"; /* Fork (docs/fork/FEATURES.md, WP-CALENDAR) */
 @import "./features/collections/collections-page.css"; /* Fork (docs/fork/FEATURES.md, "Collections") */
 @import "@openbot/ui/features/notes/notes.css"; /* Fork (docs/fork/FEATURES.md, fork 155) */
+@import "@openbot/ui/features/notes/magic-lines/magic-lines.css"; /* Fork (WP-MAGIC, "Magic Lines ✦") */
 @import "@openbot/ui/features/settings/opencode-key-dialog.css";
 @import "@openbot/ui/features/sidebar/section-defaults.css";
 @import "./features/settings/settings-mobile-connect.css";

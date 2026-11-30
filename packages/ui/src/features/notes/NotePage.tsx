@@ -6,7 +6,7 @@
 
 import type { PlannerNote, PlannerNotePatch } from "@openbot/contracts/planner";
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { Button } from "../../button";
 import { Input } from "../../form";
 import { CalendarDays, Clock3, Image as ImageIcon, Plus, Smile, Tag, X } from "../../icons";
@@ -14,6 +14,7 @@ import { currentText } from "../../text";
 import { NoteEditor, type NoteEditorApi } from "./NoteEditor";
 import { type MenuItem, MenuPopover } from "./NoteMenus";
 import { NotePopover, type PopoverAnchor } from "./NotePopover";
+import type { NoteExtensionFactory } from "./note-extension";
 import type { NoteLineDecorator } from "./note-line-decorations";
 import type { NotesHost } from "./notes-host";
 
@@ -97,11 +98,17 @@ export function NotePage(props: {
   note: PlannerNote;
   knownTags?: (() => readonly string[]) | undefined;
   decorators?: readonly NoteLineDecorator[] | undefined;
+  /** WP-MAGIC: Magic Lines (and other per-note features). */
+  extension?: NoteExtensionFactory | undefined;
   onOpenTask?: ((id: string) => void) | undefined;
   autofocusTitle?: boolean | undefined;
 }) {
   const t = currentText().t;
   const [note, setNote] = createSignal(() => props.note);
+  let plusButton: HTMLElement | undefined;
+  // One extension per open note (the page is keyed by note); it reads the note live.
+  const extension = untrack(() => props.extension)?.({ note: () => note(), plusAnchor: () => plusButton });
+  const decorators = untrack(() => [...(props.decorators ?? []), ...(extension?.decorators ?? [])]);
   const [popup, setPopup] = createSignal<Popup | null>(null);
   const [title, setTitle] = createSignal(() => props.note.title);
   let editor: NoteEditorApi | null = null;
@@ -128,6 +135,7 @@ export function NotePage(props: {
   const today = () => props.host.today();
   const close = () => setPopup(null);
   const plusItems = (): MenuItem[] => [
+    ...(extension?.plusItems?.() ?? []),
     {
       key: "tag",
       label: t("app.notes.addTag"),
@@ -276,13 +284,17 @@ export function NotePage(props: {
               </span>
             )}
           </For>
+          {extension?.badges?.()}
           <Button
             variant="ghost"
             size="xs"
             type="button"
             class="nb-badge nb-badge-plus"
             aria-label={t("app.notes.addDetail")}
-            onClick={(event) => setPopup({ kind: "plus", anchor: anchorOf(event.currentTarget) })}
+            ref={(element: HTMLButtonElement) => {
+              plusButton = element;
+            }}
+            onClick={() => plusButton && setPopup({ kind: "plus", anchor: anchorOf(plusButton) })}
           >
             <Plus aria-hidden="true" />
           </Button>
@@ -294,13 +306,15 @@ export function NotePage(props: {
           tags={props.note.tags}
           date={props.note.date}
           taskId={props.note.parentId}
-          decorators={props.decorators}
+          decorators={decorators}
           knownTags={props.knownTags}
           onOpenTask={props.onOpenTask}
+          class={extension?.editorClass?.()}
           ref={(api) => {
             editor = api;
           }}
         />
+        {extension?.layer?.()}
       </div>
       <Show when={popup()} keyed>
         {(current) => {

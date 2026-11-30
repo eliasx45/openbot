@@ -14,6 +14,7 @@ import { CheckboxComplete } from "../../planner-motion/CheckboxComplete";
 import { currentText } from "../../text";
 import { TaskNote } from "./LazyNotes";
 import { NotePage } from "./NotePage";
+import type { NoteExtensionFactory } from "./note-extension";
 import type { NoteLineDecorator } from "./note-line-decorations";
 import type { NotesHost } from "./notes-host";
 
@@ -58,6 +59,8 @@ export function NotesPage(props: {
   /** Open this note first (a link from elsewhere). */
   initialNoteId?: string | undefined;
   decorators?: readonly NoteLineDecorator[] | undefined;
+  /** WP-MAGIC: Magic Lines (and other per-note features), for each open note and task note. */
+  extension?: NoteExtensionFactory | undefined;
   title?: string | undefined;
 }) {
   const t = currentText().t;
@@ -282,6 +285,7 @@ export function NotesPage(props: {
               note={current.note}
               knownTags={knownTags}
               decorators={props.decorators}
+              extension={props.extension}
               onOpenTask={(id) => void openTask(id)}
               autofocusTitle={current.fresh}
             />
@@ -329,6 +333,7 @@ export function NotesPage(props: {
                 host={pageHost}
                 task={current()}
                 decorators={props.decorators}
+                extension={props.extension}
                 onOpenTask={(id) => void openTask(id)}
               />
             </aside>

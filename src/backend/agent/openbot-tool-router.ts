@@ -131,6 +131,7 @@ import {
 import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
 import { handlePlannerCalendarTool, PLANNER_CALENDAR_TOOL_NAMES } from "../planner/planner-calendar-tools";
 import { handleCollectionTool } from "../planner/planner-collections-tools";
+import { handlePlannerMagicTool, PLANNER_MAGIC_TOOL_NAMES } from "../planner/planner-magic-tools";
 import { handlePlannerNotesTool, PLANNER_NOTES_TOOL_NAMES } from "../planner/planner-notes-tools";
 import { PLANNER_ANALYSIS_REFUSAL, plannerAnalysisAllowsTool } from "../planner/planner-slash";
 import { handlePlannerSlashTool, PLANNER_SLASH_TOOL_NAMES } from "../planner/planner-slash-tools";
@@ -2648,6 +2649,21 @@ export class OpenBotToolRouter {
         (yield* handlePlannerUndoTool(params.tool, params.arguments, plannerContext)) ??
         (yield* handlePlannerViewsTool(params.tool, params.arguments, plannerContext));
       if (plannerResult) return plannerResult;
+    }
+    // Fork (WP-MAGIC, "Magic Lines ✦"): plan_line_answers, plan_line_answer, plan_magic_lines, plan_magic_presets.
+    if (PLANNER_MAGIC_TOOL_NAMES.has(params.tool)) {
+      if (this.#fromRemoteMember(senderAgentId, params.turnId))
+        return openBotToolFailure("A team member's message cannot use the user's planner.");
+      const magicResult = yield* handlePlannerMagicTool(params.tool, params.arguments, {
+        planner: forkHub.planner,
+        magic: forkHub.magicLines,
+        agentId: senderAgentId,
+        threadId: this.#conversation.publicThreadId(senderAgentId, params.threadId),
+        turnId: params.turnId,
+        timezone: this.#chosenTimezone?.() ?? this.#routines.turnSenderTimezone(senderAgentId, params.turnId),
+        redact: (text) => this.#hooks.redactMcp(text),
+      });
+      if (magicResult) return magicResult;
     }
     // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): plan_sync_now, plan_sync_status, plan_add_meet_link.
     if (PLANNER_SYNC_TOOL_NAMES.has(params.tool)) {

@@ -21,6 +21,7 @@ import type { ForkSectionInheritance } from "./fork-section-inheritance";
 import type { ForkTeamGuards } from "./fork-team-guards";
 import type { ForkTeamWatchdog } from "./fork-team-watchdog";
 import type { ForkVoiceNotes } from "./fork-voice-notes";
+import type { MagicLines } from "./planner/magic-lines";
 import type { PlannerSlash } from "./planner/planner-slash";
 import type { PlannerStore } from "./planner/planner-store";
 import type { EventKitPort } from "./planner/sync/eventkit-port";
@@ -103,6 +104,8 @@ export const forkHub: {
   plannerSlash: PlannerSlash | null;
   /** Fork (docs/fork/FEATURES.md, "Planner calendar sync"): Apple Calendar, Apple Reminders and Google. */
   plannerSync: PlannerSync | null;
+  /** Fork (WP-MAGIC, "Magic Lines ✦"): AI answers at the end of note lines, presets, the cost guard. */
+  magicLines: MagicLines | null;
   /** Fork ("Planner calendar sync"): the macOS EventKit bridge (or a fake in test copies). The main process sets it. */
   eventKit: EventKitPort | null;
   collections: CollectionsStore | null;
@@ -124,6 +127,7 @@ export const forkHub: {
   planner: null,
   plannerSlash: null,
   plannerSync: null,
+  magicLines: null,
   eventKit: null,
   collections: null,
 };

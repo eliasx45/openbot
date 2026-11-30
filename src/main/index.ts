@@ -110,6 +110,7 @@ import { licenseIpcHandlers } from "./ipc/license-handlers";
 import { linkAccountIpcHandlers } from "./ipc/link-account-handlers";
 import { localServerIpcHandlers } from "./ipc/local-server-handlers";
 import { macAutomationIpcHandlers } from "./ipc/mac-automation-handlers";
+import { magicLinesIpcHandlers } from "./ipc/magic-lines-handlers";
 import { marketplaceAgentIpcHandlers } from "./ipc/marketplace-agent-handlers";
 import { marketplaceLinkIpcHandlers } from "./ipc/marketplace-link-handlers";
 import { mcpServerIpcHandlers } from "./ipc/mcp-server-handlers";
@@ -1063,6 +1064,7 @@ function registerIpcHandlers({
     ...crmIpcHandlers({ crm, remoteServers }),
     ...plannerIpcHandlers({ planner: () => forkHub.planner }), // Fork (docs/fork/FEATURES.md #146)
     ...plannerSlashIpcHandlers({ slash: () => forkHub.plannerSlash }), // Fork (docs/fork/FEATURES.md #150)
+    ...magicLinesIpcHandlers({ magicLines: () => forkHub.magicLines }), // Fork (WP-MAGIC, "Magic Lines ✦")
     ...plannerSyncIpcHandlers({ sync: () => forkHub.plannerSync, openExternal: (url) => shell.openExternal(url) }), // Fork ("Planner calendar sync")
     ...collectionsIpcHandlers({ collections: () => forkHub.collections }), // Fork (docs/fork/FEATURES.md, "Collections")
     ...routineResultIpcHandlers({ routineResults, remoteServers }),

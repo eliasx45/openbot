@@ -125,6 +125,28 @@ const PLANNER_V3_VIEWS_SQL = `
   CREATE INDEX IF NOT EXISTS planner_views_place ON planner_views(scope, page, sort_order) WHERE trashed_at IS NULL;
 `;
 
+/**
+ * Fork (WP-MAGIC, "Magic Lines ✦"): answers cached per note and line hash (an AI answer, a value the user typed,
+ * or a dismissal), and the per-note AI call counter of the cost guard. Derived data, not journaled: the note's
+ * setup itself is on the note (undoable).
+ */
+const PLANNER_V4_MAGIC_LINES_SQL = `
+  CREATE TABLE IF NOT EXISTS planner_magic_answers (
+    note_id TEXT NOT NULL CHECK(length(note_id) BETWEEN 1 AND 128),
+    line_hash TEXT NOT NULL CHECK(length(line_hash) BETWEEN 1 AND 64),
+    answer_json TEXT CHECK(answer_json IS NULL OR json_valid(answer_json)),
+    source TEXT NOT NULL CHECK(source IN ('ai', 'user', 'dismissed')),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (note_id, line_hash)
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS planner_magic_usage (
+    note_id TEXT NOT NULL CHECK(length(note_id) BETWEEN 1 AND 128),
+    day TEXT NOT NULL CHECK(length(day) = 10),
+    calls INTEGER NOT NULL DEFAULT 0 CHECK(calls >= 0),
+    PRIMARY KEY (note_id, day)
+  ) WITHOUT ROWID;
+`;
+
 interface PlannerSchemaMigration {
   readonly version: number;
   readonly name: string;
@@ -135,6 +157,7 @@ const PLANNER_SCHEMA_MIGRATIONS: readonly PlannerSchemaMigration[] = [
   { version: 1, name: "planner-core", sql: PLANNER_V1_SQL },
   { version: 2, name: "planner-sync", sql: PLANNER_V2_SYNC_SQL },
   { version: 3, name: "planner-views", sql: PLANNER_V3_VIEWS_SQL },
+  { version: 4, name: "planner-magic-lines", sql: PLANNER_V4_MAGIC_LINES_SQL },
 ];
 
 export const PLANNER_SCHEMA_VERSION = PLANNER_SCHEMA_MIGRATIONS.at(-1)?.version ?? 0;

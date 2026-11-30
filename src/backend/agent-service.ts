@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 // Fork (docs/fork/FEATURES.md #131).
 import {
   AGENT_PROVIDERS,
@@ -423,6 +423,7 @@ import { isAnswer, MessagingThreads, toMessagingThreadFailed } from "./messaging
 import type { NearWallet } from "./near-wallet";
 import type { CustomProviderConfig } from "./opencode-config";
 import type { PasswordVault } from "./password-vault";
+import { fetchEcbRates, MagicLines } from "./planner/magic-lines";
 import { PlannerSlash } from "./planner/planner-slash";
 import { PlannerStore } from "./planner/planner-store";
 import { plannerGoogleCalendar } from "./planner/sync/google-transport";
@@ -1222,6 +1223,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     });
     // Fork (docs/fork/FEATURES.md #150): `/task`, drafts and their runs.
     forkHub.plannerSlash = new PlannerSlash(this.#plannerSlashHooks(store));
+    // Fork (WP-MAGIC, "Magic Lines ✦"): answers at the end of note lines from a bot of the user's choice.
+    forkHub.magicLines = new MagicLines(this.#magicLinesHooks(store));
     // Fork (docs/fork/FEATURES.md, "Collections"): typed views over the shared tables, and their change event.
     if (this.#tables) {
       forkHub.collections = new CollectionsStore(this.#tables);
@@ -5616,6 +5619,48 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     );
   }
 
+  /**
+   * Fork (WP-MAGIC, "Magic Lines ✦"): a note's lines are answered by one structured call with no tools, on the
+   * picked bot's own provider and model (the workflow generation path), at its lowest reasoning effort.
+   */
+  #magicLinesHooks(store: AgentStore): ConstructorParameters<typeof MagicLines>[0] {
+    return {
+      planner: () => forkHub.planner,
+      db: () => store.database.connection,
+      agents: () =>
+        this.listAgents().map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          title: agent.title,
+          description: agent.description,
+        })),
+      generate: async ({ agentId, prompt, outputSchema }) => {
+        const agent = this.listAgents().find((candidate) => candidate.id === agentId);
+        if (!agent) throw new Error("That bot is gone.");
+        const listed = this.#endpoints
+          .available()
+          .find((model) => model.provider === agent.provider && model.id === agent.model);
+        const effort =
+          (["none", "minimal", "low"] as const).find((candidate) =>
+            listed?.supportedReasoningEfforts.includes(candidate),
+          ) ?? null;
+        return await Effect.runPromise(
+          this.generateWorkflowText({
+            provider: agent.provider,
+            model: agent.model,
+            effort,
+            prompt,
+            images: [],
+            outputSchema,
+          }),
+        );
+      },
+      root: () => join(dirname(store.database.path), "planner-magic-lines"),
+      fetchRates: () => fetchEcbRates(),
+      log: (message, detail) => logger.warn(message, detail),
+    };
+  }
+
   /** Fork (docs/fork/FEATURES.md #150): what `/task` and the draft runs need from the agents and chats. */
   #plannerSlashHooks(store: AgentStore): ConstructorParameters<typeof PlannerSlash>[0] {
     return {
@@ -7282,6 +7327,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     forkHub.planner = null; // Fork (docs/fork/FEATURES.md #146).
     forkHub.plannerSlash?.stop(); // Fork (docs/fork/FEATURES.md #150).
     forkHub.plannerSlash = null;
+    forkHub.magicLines = null; // Fork (WP-MAGIC).
     forkHub.plannerSync?.dispose(); // Fork ("Planner calendar sync").
     forkHub.plannerSync = null;
     forkHub.collections = null; // Fork (docs/fork/FEATURES.md, "Collections").
