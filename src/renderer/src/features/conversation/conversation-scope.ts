@@ -24,6 +24,7 @@ import { awaitingReplyEnded } from "@openbot/ui/features/conversation/AwaitingRe
 import type { QuoteRequest } from "@openbot/ui/features/conversation/ComposerEditor";
 import type { AgentThreadVoice } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
+import { settleStartup } from "@openbot/ui/startup-settled";
 import { currentText } from "@openbot/ui/text";
 import { prefersReducedMotion, usesTouchLayout } from "@openbot/ui/utils";
 import { appendVoiceTranscript } from "@openbot/ui/voice-recording";
@@ -2314,6 +2315,7 @@ export function createConversationViewScope(props: ConversationProps) {
     }
     noteScrollAnchor();
     noteScroll("opened", { how, ms });
+    settleStartup(); // Fork (docs/fork/FEATURES.md #164): the first chat is in; deferred start-up work may run.
   }
   onCleanup(() => {
     if (answerStartFrame !== undefined) cancelAnimationFrame(answerStartFrame);

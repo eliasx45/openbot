@@ -37,6 +37,7 @@
     "./render-failures": "./src/render-failures.ts",
     "./document-color-scheme": "./src/document-color-scheme.ts",
     "./document-rendering": "./src/document-rendering.ts",
+    "./startup-settled": "./src/startup-settled.ts",
     "./ambient-motion": "./src/ambient-motion.tsx",
     "./menu-motion": "./src/menu-motion.tsx",
     "./motion-tokens": "./src/motion-tokens.ts",

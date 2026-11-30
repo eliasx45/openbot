@@ -1,6 +1,7 @@
 import { setMermaidRenderHost } from "@openbot/ui/features/conversation/mermaid-diagram";
 import { installHiddenVideoPause } from "@openbot/ui/hidden-video-pause";
 import { installPointerFocusGuard } from "@openbot/ui/pointer-focus";
+import { markStartupPending } from "@openbot/ui/startup-settled";
 import { render } from "@solidjs/web";
 import "katex/contrib/copy-tex";
 import "./selection-copy";
@@ -44,6 +45,9 @@ startRendererTiming();
 
 // Fork (docs/fork/FEATURES.md #123): a saved app's own window shows only the app.
 const savedAppWindowId = readSavedAppWindowId(window.location.search);
+const chatWindow = readChatWindowTarget(window.location.search);
+// Fork (docs/fork/FEATURES.md #164): the main window's first chat goes first; work it does not need waits.
+if (!savedAppWindowId && !chatWindow) markStartupPending();
 
 installWindowFailureReports();
 
@@ -55,7 +59,7 @@ render(
           <SavedAppWindow id={savedAppWindowId} />
         ) : (
           <WindowBackdropBubbles>
-            <App chatWindow={readChatWindowTarget(window.location.search)} />
+            <App chatWindow={chatWindow} />
           </WindowBackdropBubbles>
         )}
       </RemoteChatContentProvider>

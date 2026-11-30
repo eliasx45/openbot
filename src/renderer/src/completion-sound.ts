@@ -1,6 +1,7 @@
 import type { AgentEvent, ClientAgentSummary } from "@openbot/contracts/ipc";
 import { teammateTurnCompleted } from "@openbot/team-client/agent-notifications";
 import { TASK_SOUND_CHOICES, type TaskSoundChoice } from "@openbot/ui/features/settings/app-settings";
+import { afterStartupSettled } from "@openbot/ui/startup-settled";
 import { play, unlock } from "cuelume";
 
 const TASK_SOUND_STORAGE_KEY = "openbot:task-sound";
@@ -74,10 +75,14 @@ export function unlockCompletionSound(): void {
 
 let preparing = false;
 
+/**
+ * Opens the audio device ahead of the first completion. Fork: opening it blocks the window for about 400 ms, so
+ * it waits until the first chat has settled (a completion before that opens it on demand and still plays).
+ */
 export function prepareCompletionSound(): void {
   if (completionAudioContext || preparing || readTaskSound() !== "classic") return;
   preparing = true;
-  requestIdleCallback(() => {
+  afterStartupSettled(() => {
     preparing = false;
     try {
       completionAudioContext ??= new AudioContext();
