@@ -792,7 +792,9 @@ export class OpenBotToolRouter {
               let result: ReturnType<typeof discoverTools>;
               try {
                 this.#requireAgent(agentId);
-                result = discoverTools(params, client.provider);
+                const callerThreadId = this.#conversation.publicThreadId(agentId, params.threadId);
+                const taskTools = !fromSubagent && !this.#conversation.isExecutionThread(callerThreadId);
+                result = discoverTools(params, client.provider, { taskTools });
               } catch (error) {
                 client.respond(
                   request.id,
@@ -2816,17 +2818,15 @@ export class OpenBotToolRouter {
 
     const callerThreadId = this.#conversation.publicThreadId(senderAgentId, params.threadId);
     const callerTaskId = this.#tasks.taskForThread(callerThreadId);
-    const caller = {
-      agentId: senderAgentId,
-      inExecutionThread:
-        this.#conversation.isExecutionThread(callerThreadId) &&
-        !(callerTaskId !== null && this.#tasks.isRoutineThread(callerTaskId)),
-      requesterIds: this.#memberRequesters(senderAgentId, params.turnId),
-    };
+    const inExecutionThread = this.#conversation.isExecutionThread(callerThreadId);
     const waitResult = this.#waits.handleTool(params, {
       agentId: senderAgentId,
       inExecutionThread:
-        caller.inExecutionThread && !(callerTaskId !== null && this.#tasks.isSideThread(senderAgentId, callerTaskId)),
+        inExecutionThread &&
+        !(
+          callerTaskId !== null &&
+          (this.#tasks.isSideThread(senderAgentId, callerTaskId) || this.#tasks.isRoutineThread(callerTaskId))
+        ),
     });
     if (waitResult) return waitResult;
 
@@ -2837,13 +2837,19 @@ export class OpenBotToolRouter {
       forkHub.goals?.handleTool(params, {
         agentId: senderAgentId,
         taskId: callerTaskId,
-        inExecutionThread: callerTaskId === null && this.#conversation.isExecutionThread(callerThreadId),
+        inExecutionThread: callerTaskId === null && inExecutionThread,
       }) ??
       forkHub.memory?.handleTool(params, senderAgentId) ??
       null;
     if (forkResult) return forkResult;
 
-    const taskResult = yield* this.#tasks.handleTool(params, caller);
+    // Clean 2-tier hierarchy: only the main thread may start or manage OpenBot side threads.
+    // Side threads, routine threads, channels, messaging threads, and subagents may use subagents instead.
+    const taskResult = yield* this.#tasks.handleTool(params, {
+      agentId: senderAgentId,
+      inExecutionThread: inExecutionThread || request.subagent === true,
+      requesterIds: this.#memberRequesters(senderAgentId, params.turnId),
+    });
     if (taskResult?.success) this.#hooks.startedTask(params.turnId);
     if (taskResult) return taskResult;
 

@@ -776,6 +776,7 @@ export class ThreadLifecycle {
       ...this.#computerUseParam(agent, client),
       ...this.#mcpAgentParam(agent, client),
       ...this.#channelToolsParam(client, publicThreadId),
+      ...this.#taskToolsParam(client, publicThreadId),
       ...this.#excludedInstructionFilesParam(instructionsFile),
       ...this.#instructions(
         agent,
@@ -788,9 +789,10 @@ export class ThreadLifecycle {
         instructionsFile,
         yield* this.#workspaceSkills(agent, client),
         yield* this.#forkSectionDefaults(agent),
+        this.#allowsTaskTools(publicThreadId),
       ),
       serviceName: "openbot",
-      dynamicTools: visibleDynamicTools(client.provider),
+      dynamicTools: visibleDynamicTools(client.provider, { taskTools: this.#allowsTaskTools(publicThreadId) }),
     };
     return { agent, mcpServers, toolRuntimes, own, environment, proxy, instructionsFile, params };
   });
@@ -1207,6 +1209,14 @@ export class ThreadLifecycle {
       : {};
   }
 
+  #allowsTaskTools(publicThreadId: string): boolean {
+    return !this.#conversation.isExecutionThread(publicThreadId);
+  }
+
+  #taskToolsParam(client: AgentClient, publicThreadId: string): { taskTools?: false } {
+    return client.provider === "codex" || this.#allowsTaskTools(publicThreadId) ? {} : { taskTools: false };
+  }
+
   readonly #hasCurrentSessionTools = Effect.fn("ThreadLifecycle.hasCurrentSessionTools")(function* (
     this: ThreadLifecycle,
     agent: AgentSummary,
@@ -1307,6 +1317,7 @@ export class ThreadLifecycle {
     instructionsFile: InstructionsFileInPrompt,
     workspaceSkills: readonly string[] = [],
     sectionDefaults: SectionDefaultsContext | null = null,
+    taskTools = true,
   ): DynamicRecord {
     const memoryEnabled = agentMemoryEnabled(agent);
     const memories = memoryEnabled ? this.#memories.essentialFor(agent.id) : [];
@@ -1354,7 +1365,7 @@ export class ThreadLifecycle {
                   )
               : [],
       catalogAsMcpTools: client.catalogAsMcpTools?.(agent.model) === true,
-      ...(client.provider === "antigravity" ? { toolCatalog: toolCatalogNames(client.provider) } : {}),
+      ...(client.provider === "antigravity" ? { toolCatalog: toolCatalogNames(client.provider, { taskTools }) } : {}),
       instructionsFileName: instructionsFile.fileName,
       instructionsFile: instructionsFile.file,
     };
@@ -1460,6 +1471,7 @@ export class ThreadLifecycle {
       ...this.#computerUseParam(agent, client),
       ...this.#mcpAgentParam(agent, client),
       ...this.#channelToolsParam(client, publicThreadId),
+      ...this.#taskToolsParam(client, publicThreadId),
       ...this.#excludedInstructionFilesParam(instructionsFile),
       ...this.#instructions(
         agent,
@@ -1472,8 +1484,11 @@ export class ThreadLifecycle {
         instructionsFile,
         yield* this.#workspaceSkills(agent, client),
         yield* this.#forkSectionDefaults(agent),
+        this.#allowsTaskTools(publicThreadId),
       ),
-      ...(client.provider === "codex" ? {} : { dynamicTools: visibleDynamicTools(client.provider) }),
+      ...(client.provider === "codex"
+        ? {}
+        : { dynamicTools: visibleDynamicTools(client.provider, { taskTools: this.#allowsTaskTools(publicThreadId) }) }),
       ...(yield* this.codexConfigEffect(
         agent,
         client,

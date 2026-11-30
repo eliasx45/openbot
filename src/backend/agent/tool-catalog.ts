@@ -75,12 +75,24 @@ const OWN_WEB_SEARCH_PROVIDERS: ReadonlySet<AgentProviderId> = new Set([
   "copilot",
   "mistral",
 ]);
+export const TASK_TOOL_NAMES: ReadonlySet<string> = new Set(["start_task", "message_task", "close_task"]);
+
+export interface ToolCatalogOptions {
+  taskTools?: boolean;
+}
+
 const OWN_WEB_SEARCH_CATALOG = BUILTIN_TOOL_CATALOG.filter(
   (tool) => tool.name !== `${OPENBOT_DYNAMIC_TOOLS.name}.web_search`,
 );
+const isTaskCatalogEntry = (tool: (typeof BUILTIN_TOOL_CATALOG)[number]) =>
+  tool.namespace === OPENBOT_DYNAMIC_TOOLS.name && TASK_TOOL_NAMES.has(tool.tool);
+const NO_TASK_TOOLS_CATALOG = BUILTIN_TOOL_CATALOG.filter((tool) => !isTaskCatalogEntry(tool));
+const OWN_WEB_SEARCH_NO_TASK_TOOLS_CATALOG = OWN_WEB_SEARCH_CATALOG.filter((tool) => !isTaskCatalogEntry(tool));
 
-function catalogFor(provider: AgentProviderId) {
-  return OWN_WEB_SEARCH_PROVIDERS.has(provider) ? OWN_WEB_SEARCH_CATALOG : BUILTIN_TOOL_CATALOG;
+function catalogFor(provider: AgentProviderId, options?: ToolCatalogOptions) {
+  const ownSearch = OWN_WEB_SEARCH_PROVIDERS.has(provider);
+  if (options?.taskTools === false) return ownSearch ? OWN_WEB_SEARCH_NO_TASK_TOOLS_CATALOG : NO_TASK_TOOLS_CATALOG;
+  return ownSearch ? OWN_WEB_SEARCH_CATALOG : BUILTIN_TOOL_CATALOG;
 }
 
 function catalogNames(catalog: typeof BUILTIN_TOOL_CATALOG): string {
@@ -119,9 +131,11 @@ const kimiCallShape = {
 const TOOL_SEARCH_DESCRIPTION =
   "Find built-in tools by keywords or qualified name: queries (array) or query. Returns short descriptions, default 5, max 10; the best matches also give inputSchema and guidance. Run found tools with tool_call, not directly. Describe others before use.";
 
-function toolDefinitions(catalog: typeof BUILTIN_TOOL_CATALOG) {
+function toolDefinitions(catalog: typeof BUILTIN_TOOL_CATALOG, taskTools = true) {
   return [
-    ...OPENBOT_TOOL_DEFINITIONS.filter((tool) => DIRECT_NAMES.has(tool.name)),
+    ...OPENBOT_TOOL_DEFINITIONS.filter(
+      (tool) => DIRECT_NAMES.has(tool.name) && (taskTools || !TASK_TOOL_NAMES.has(tool.name)),
+    ),
     {
       name: "tool_search",
       description: `${TOOL_SEARCH_DESCRIPTION} Catalog: ${catalogNames(catalog)}`,
@@ -158,15 +172,22 @@ function dynamicTools(definitions: ReturnType<typeof toolDefinitions>) {
   ];
 }
 
-const ALL_TOOL_DEFINITIONS = toolDefinitions(BUILTIN_TOOL_CATALOG);
-const OWN_WEB_SEARCH_TOOL_DEFINITIONS = toolDefinitions(OWN_WEB_SEARCH_CATALOG);
+const ALL_TOOL_DEFINITIONS = toolDefinitions(BUILTIN_TOOL_CATALOG, true);
+const OWN_WEB_SEARCH_TOOL_DEFINITIONS = toolDefinitions(OWN_WEB_SEARCH_CATALOG, true);
+const NO_TASK_TOOL_DEFINITIONS = toolDefinitions(NO_TASK_TOOLS_CATALOG, false);
+const OWN_WEB_SEARCH_NO_TASK_TOOL_DEFINITIONS = toolDefinitions(OWN_WEB_SEARCH_NO_TASK_TOOLS_CATALOG, false);
 const ALL_DYNAMIC_TOOLS = dynamicTools(ALL_TOOL_DEFINITIONS);
 const OWN_WEB_SEARCH_DYNAMIC_TOOLS = dynamicTools(OWN_WEB_SEARCH_TOOL_DEFINITIONS);
-const KIMI_DYNAMIC_TOOLS = dynamicTools(
-  visibleToolDefinitions("kimi").map((definition) =>
-    definition.name === "tool_call" ? { ...definition, shape: kimiCallShape } : definition,
-  ),
-);
+const NO_TASK_DYNAMIC_TOOLS = dynamicTools(NO_TASK_TOOL_DEFINITIONS);
+const OWN_WEB_SEARCH_NO_TASK_DYNAMIC_TOOLS = dynamicTools(OWN_WEB_SEARCH_NO_TASK_TOOL_DEFINITIONS);
+const kimiDynamicTools = (definitions: ReturnType<typeof toolDefinitions>) =>
+  dynamicTools(
+    definitions.map((definition) =>
+      definition.name === "tool_call" ? { ...definition, shape: kimiCallShape } : definition,
+    ),
+  );
+const KIMI_DYNAMIC_TOOLS = kimiDynamicTools(OWN_WEB_SEARCH_TOOL_DEFINITIONS);
+const KIMI_NO_TASK_DYNAMIC_TOOLS = kimiDynamicTools(OWN_WEB_SEARCH_NO_TASK_TOOL_DEFINITIONS);
 const ANTIGRAVITY_DISCOVERY_TOOLS: DynamicToolNamespace["tools"] = [
   {
     type: "function",
@@ -196,29 +217,40 @@ const ANTIGRAVITY_DISCOVERY_TOOLS: DynamicToolNamespace["tools"] = [
   },
 ];
 
-const ANTIGRAVITY_DYNAMIC_TOOLS = dynamicTools(toolDefinitions(catalogFor("antigravity"))).map((namespace) =>
-  namespace.name === OPENBOT_DYNAMIC_TOOLS.name
-    ? {
-        ...namespace,
-        tools: namespace.tools.map(
-          (tool) => ANTIGRAVITY_DISCOVERY_TOOLS.find((compact) => compact.name === tool.name) ?? tool,
-        ),
-      }
-    : namespace,
+const antigravityDynamicTools = (definitions: ReturnType<typeof toolDefinitions>) =>
+  dynamicTools(definitions).map((namespace) =>
+    namespace.name === OPENBOT_DYNAMIC_TOOLS.name
+      ? {
+          ...namespace,
+          tools: namespace.tools.map(
+            (tool) => ANTIGRAVITY_DISCOVERY_TOOLS.find((compact) => compact.name === tool.name) ?? tool,
+          ),
+        }
+      : namespace,
+  );
+const ANTIGRAVITY_DYNAMIC_TOOLS = antigravityDynamicTools(toolDefinitions(catalogFor("antigravity"), true));
+const ANTIGRAVITY_NO_TASK_DYNAMIC_TOOLS = antigravityDynamicTools(
+  toolDefinitions(catalogFor("antigravity", { taskTools: false }), false),
 );
 
-export function toolCatalogNames(provider: AgentProviderId): string {
-  return catalogNames(catalogFor(provider));
+export function toolCatalogNames(provider: AgentProviderId, options?: ToolCatalogOptions): string {
+  return catalogNames(catalogFor(provider, options));
 }
 
-export function visibleToolDefinitions(provider: AgentProviderId) {
-  return OWN_WEB_SEARCH_PROVIDERS.has(provider) ? OWN_WEB_SEARCH_TOOL_DEFINITIONS : ALL_TOOL_DEFINITIONS;
+export function visibleToolDefinitions(provider: AgentProviderId, options?: ToolCatalogOptions) {
+  const ownSearch = OWN_WEB_SEARCH_PROVIDERS.has(provider);
+  if (options?.taskTools === false)
+    return ownSearch ? OWN_WEB_SEARCH_NO_TASK_TOOL_DEFINITIONS : NO_TASK_TOOL_DEFINITIONS;
+  return ownSearch ? OWN_WEB_SEARCH_TOOL_DEFINITIONS : ALL_TOOL_DEFINITIONS;
 }
 
-export function visibleDynamicTools(provider: AgentProviderId) {
-  if (provider === "kimi") return KIMI_DYNAMIC_TOOLS;
-  if (provider === "antigravity") return ANTIGRAVITY_DYNAMIC_TOOLS;
-  return OWN_WEB_SEARCH_PROVIDERS.has(provider) ? OWN_WEB_SEARCH_DYNAMIC_TOOLS : ALL_DYNAMIC_TOOLS;
+export function visibleDynamicTools(provider: AgentProviderId, options?: ToolCatalogOptions) {
+  const taskTools = options?.taskTools !== false;
+  if (provider === "kimi") return taskTools ? KIMI_DYNAMIC_TOOLS : KIMI_NO_TASK_DYNAMIC_TOOLS;
+  if (provider === "antigravity") return taskTools ? ANTIGRAVITY_DYNAMIC_TOOLS : ANTIGRAVITY_NO_TASK_DYNAMIC_TOOLS;
+  const ownSearch = OWN_WEB_SEARCH_PROVIDERS.has(provider);
+  if (!taskTools) return ownSearch ? OWN_WEB_SEARCH_NO_TASK_DYNAMIC_TOOLS : NO_TASK_DYNAMIC_TOOLS;
+  return ownSearch ? OWN_WEB_SEARCH_DYNAMIC_TOOLS : ALL_DYNAMIC_TOOLS;
 }
 
 function mcpCatalogTools(catalog: typeof BUILTIN_TOOL_CATALOG): Map<string, DynamicToolNamespace["tools"][number]> {
@@ -245,13 +277,19 @@ const OWN_SEARCH_TOOLS: ReadonlySet<string> = new Set(["tool_search", "tool_desc
 export function withCatalogTools(
   namespaces: readonly DynamicToolNamespace[],
   provider: AgentProviderId,
+  options?: ToolCatalogOptions,
 ): DynamicToolNamespace[] {
-  const catalog = catalogFor(provider);
+  const catalog = catalogFor(provider, options);
+  const taskTools = options?.taskTools !== false;
   const tools = mcpCatalogs.get(catalog) ?? mcpCatalogTools(catalog);
   mcpCatalogs.set(catalog, tools);
   return namespaces.map((namespace) => {
     const listed = namespace.tools
-      .filter((tool) => namespace.name !== OPENBOT_DYNAMIC_TOOLS.name || !OWN_SEARCH_TOOLS.has(tool.name))
+      .filter(
+        (tool) =>
+          namespace.name !== OPENBOT_DYNAMIC_TOOLS.name ||
+          (!OWN_SEARCH_TOOLS.has(tool.name) && (taskTools || !TASK_TOOL_NAMES.has(tool.name))),
+      )
       .map((tool) => tools.get(`${namespace.name}.${tool.name}`) ?? tool);
     const names = new Set(listed.map((tool) => tool.name));
     const added = catalog
@@ -521,8 +559,8 @@ function toolGuidanceFor(entries: readonly (typeof BUILTIN_TOOL_CATALOG)[number]
   return [...new Set(entries.flatMap((entry) => toolGuidance(entry.namespace, entry.tool)))];
 }
 
-export function discoverTools(params: DynamicToolCallParams, provider: AgentProviderId) {
-  const catalog = catalogFor(provider);
+export function discoverTools(params: DynamicToolCallParams, provider: AgentProviderId, options?: ToolCatalogOptions) {
+  const catalog = catalogFor(provider, options);
   if (params.tool === "tool_search") {
     const search = searchTerms(params);
     if (!search) throw new Error(sourceText("error.agent.toolRequestInvalid"));

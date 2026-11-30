@@ -371,6 +371,7 @@ interface ThreadConfig {
   outputSchema: DynamicRecord | null;
   computerUse: boolean;
   channelTools: boolean;
+  taskTools: boolean;
   workspaceOnly: boolean;
   excludedFolders: string[];
   writeAreas: string[];
@@ -1709,7 +1710,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         : null;
     const plugins = [skillPlugin, homeSkillPlugin].filter((plugin) => plugin !== null);
     const launchPath = yield* cliLaunchPath(this.#cli.executable, this.#cli.source);
-    const openBotServers = handoff ? this.#createOpenBotServers(threadId, config.channelTools) : {};
+    const openBotServers = handoff ? this.#createOpenBotServers(threadId, config.channelTools, config.taskTools) : {};
     const nodeOptions = this.#agentEnvironment?.().NODE_OPTIONS;
     const mcpConfigFile =
       handoff && stateDirectory && Object.keys(handoff.servers).length > 0
@@ -3263,14 +3264,14 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     return { thread: { id: threadId, turns } };
   });
 
-  #createOpenBotServers(threadId: string, channelTools: boolean) {
+  #createOpenBotServers(threadId: string, channelTools: boolean, taskTools: boolean) {
     const call = (namespace: string, name: string, args: unknown) =>
       runCauseEffect(this.#callDynamicTool(threadId, namespace, name, args));
     return {
       openbot: createSdkMcpServer({
         name: "openbot",
         version: "0.1.0",
-        tools: claudeOpenBotTools((name, args) => call("openbot", name, args), channelTools),
+        tools: claudeOpenBotTools((name, args) => call("openbot", name, args), channelTools, taskTools),
       }),
       [OPENBOT_BROWSER_NAMESPACE]: createSdkMcpServer({
         name: OPENBOT_BROWSER_NAMESPACE,
@@ -3508,6 +3509,7 @@ const writeClaudeFlagSettings = Effect.fn("ClaudeAgentClient.writeFlagSettings")
 export function claudeOpenBotTools(
   call: (name: string, args: unknown) => Promise<CallToolResult>,
   channelTools = false,
+  taskTools = true,
 ) {
   const channel = channelTools
     ? CHANNEL_TOOL_DEFINITIONS.filter((definition) =>
@@ -3526,7 +3528,7 @@ export function claudeOpenBotTools(
     return definition.name === "tool_call" ? { ...registered, inputSchema: z.looseObject(shape) } : registered;
   };
   return [
-    ...visibleToolDefinitions("claude")
+    ...visibleToolDefinitions("claude", { taskTools })
       .filter((definition) => definition.name !== "ask_user")
       .map((definition) =>
         claudeTool(definition, definition.name === ROUTINE_NO_UPDATE_TOOL ? { alwaysLoad: true } : undefined),
@@ -3867,6 +3869,7 @@ function readThreadConfig(params: unknown): ThreadConfig {
         : null,
     computerUse: computerUseParam(params),
     channelTools: isRecord(params) && params.channelTools === true,
+    taskTools: !(isRecord(params) && params.taskTools === false),
     workspaceOnly: isRecord(params) && params.workspaceOnly === true,
     excludedFolders:
       isRecord(params) && Array.isArray(params.excludedFolders)

@@ -394,6 +394,7 @@ interface AcpThread {
   dynamicTools: DynamicToolNamespace[];
   workspaceRoots: string[];
   computerUse: boolean;
+  taskTools: boolean;
   agentId: string | null;
   idleRelease: ReturnType<typeof setTimeout> | null;
   idleSince: number;
@@ -419,6 +420,7 @@ type ReleasedAcpThread = Pick<
   | "dynamicTools"
   | "workspaceRoots"
   | "computerUse"
+  | "taskTools"
   | "agentId"
   | "instructionsSent"
   | "contextUsed"
@@ -634,6 +636,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       dynamicTools,
       workspaceRoots,
       computerUse,
+      taskTools,
       agentId,
       instructionsSent,
       contextUsed,
@@ -644,6 +647,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       dynamicTools,
       workspaceRoots,
       computerUse,
+      taskTools,
       agentId,
       instructionsSent,
       contextUsed,
@@ -659,6 +663,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           dynamicTools: released.dynamicTools,
           runtimeWorkspaceRoots: released.workspaceRoots,
           computerUse: released.computerUse,
+          taskTools: released.taskTools,
           openbotAgentId: released.agentId ?? undefined,
         },
         true,
@@ -1720,6 +1725,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         dynamicTools: thread.dynamicTools,
         runtimeWorkspaceRoots: thread.workspaceRoots,
         computerUse: thread.computerUse,
+        taskTools: thread.taskTools,
         openbotAgentId: thread.agentId ?? undefined,
         model: thread.currentModelId,
       },
@@ -1993,9 +1999,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       return yield* providerFailure(new Error(`Unknown ACP session: ${requestedThreadId}`));
     }
     const cwd = yield* providerSync(() => requiredString(params, "cwd"));
+    const taskTools = !(isRecord(params) && params.taskTools === false);
     const listed = getArray(params, "dynamicTools").filter(isDynamicToolNamespace);
     const given = isRecord(params) && params.channelTools === true ? withChannelTools(listed) : listed;
-    const dynamicTools = this.#flavor.catalogAsMcpTools ? withCatalogTools(given, this.provider) : given;
+    const dynamicTools = this.#flavor.catalogAsMcpTools ? withCatalogTools(given, this.provider, { taskTools }) : given;
     const computerUse = computerUseParam(params);
     const agentId = mcpAgentParam(params);
     let threadRef: AcpThread | null = null;
@@ -2171,6 +2178,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
               dynamicTools,
               workspaceRoots: additionalDirectories,
               computerUse,
+              taskTools,
               agentId,
               idleRelease: null,
               idleSince: 0,

@@ -536,7 +536,7 @@ export const messages = defineMessages("error.backend", {
   "error.backend.taskToolInvalid": "Give the task a title of at most 120 characters and a brief that says what to do.",
   "error.backend.taskControlInvalid": "Give the taskId of a task that you started. A message also needs text.",
   "error.backend.taskOwnChatOnly":
-    "Start a task only from your own chat. A channel, a messaging conversation or another task cannot start one.",
+    "Only the main chat can start or manage OpenBot tasks. Side threads, channels, messaging conversations, and other tasks cannot start OpenBot threads; use a subagent instead for parallel or short-lived work.",
   "error.backend.taskUnfinishedLimit":
     "This agent already has {count} unfinished tasks. Start another task when one of them ends.",
   "error.backend.taskOpenLimitReached":

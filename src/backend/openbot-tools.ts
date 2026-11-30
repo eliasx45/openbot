@@ -847,7 +847,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   {
     name: START_TASK_TOOL,
     description:
-      "Start a task: a separate conversation of yours that runs beside this chat, at the same time, with its own context. The brief is its first message: write everything it needs, because it does not see this chat. Its final answer comes back to this chat as a task report. Only your own chat can start a task.",
+      "Start a task: a side thread running beside your main chat with its own context. The brief is its first message: include everything it needs, because it does not see this chat. Its final answer returns as a task report. Main chat only; side threads use subagents instead.",
     shape: startTaskToolSchema.shape,
   },
   {
