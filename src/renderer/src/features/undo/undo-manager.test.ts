@@ -186,8 +186,19 @@ describe("installUndoKeys", () => {
     can.set(false);
     menu?.("redo");
     expect(run).toHaveBeenCalledWith("redo");
+    // A key a page-local handler took (a note's editor) is not undone again by the menu item it triggers.
+    const editor = document.createElement("div");
+    document.body.append(editor);
+    editor.addEventListener("keydown", (event) => event.preventDefault());
+    press(editor, { metaKey: true });
+    const before = run.mock.calls.length;
+    menu?.("undo");
+    expect(run.mock.calls.length).toBe(before);
     // Menu clicks right after each other all count (only a key press the page handled is skipped).
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 1_000);
     menu?.("undo");
     expect(run).toHaveBeenLastCalledWith("undo");
+    vi.useRealTimers();
   });
 });

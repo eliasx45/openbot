@@ -1,10 +1,10 @@
 // Fork (docs/fork/FEATURES.md, WP-UNDO): ⌘Z and ⇧⌘Z everywhere, and Edit › Undo / Redo from the macOS menu.
 //
 // A text field or editor undoes its typing first: while it has something to undo, the key goes to it (on
-// macOS the Edit menu's Undo does that, and so does a menu click). When it has nothing left, or nothing text
-// is focused, the planner and Collections steps are undone. Page-local undo (the workflow canvas) runs first:
-// it marks the key handled. A menu click is replayed as a key on the focused element, so page-local handlers
-// see menu clicks too.
+// macOS the Edit menu's Undo does that). When it has nothing left, or nothing text is focused, the planner and
+// Collections steps are undone. Page-local undo (a note's editor, the workflow canvas) runs first: it marks the
+// key handled. A menu click is replayed as the key on the focused element, so editors with their own history
+// and page-local handlers get menu clicks too; a plain text field then gets execCommand.
 
 type EditCommand = "undo" | "redo";
 
@@ -53,25 +53,37 @@ export function installUndoKeys(options: UndoKeysOptions): () => void {
   const win = options.target ?? window;
   const doc = win.document;
   let handledAt = 0;
+  let handledCommand: EditCommand | null = null;
   let replaying = false;
   const onKeyDown = (event: KeyboardEvent) => {
     const command = isUndoKey(event);
-    if (!command || event.defaultPrevented || !options.enabled(event.target)) return;
+    if (!command) return;
+    // Handled before us (a note's editor, the workflow canvas): if the host also sends the menu item for this
+    // key, that menu command must not undo a second time.
+    if (event.defaultPrevented) {
+      if (!replaying) {
+        handledAt = Date.now();
+        handledCommand = command;
+      }
+      return;
+    }
+    if (!options.enabled(event.target)) return;
     if (insideBlockingOverlay(event.target)) return;
     if (editableTarget(event.target) && textCanUndo(command, doc)) return;
     event.preventDefault();
-    if (!replaying) handledAt = Date.now();
+    if (!replaying) {
+      handledAt = Date.now();
+      handledCommand = command;
+    }
     options.run(command);
   };
   win.addEventListener("keydown", onKeyDown);
   const stopMenu = options.onMenuCommand?.((command) => {
     // The key press that triggered this menu item was already handled (some hosts send both).
-    if (Date.now() - handledAt < 400) return;
+    if (command === handledCommand && Date.now() - handledAt < 250) return;
     const active = doc.activeElement instanceof HTMLElement ? doc.activeElement : doc.body;
-    if (editableTarget(active) && textCanUndo(command, doc)) {
-      doc.execCommand(command);
-      return;
-    }
+    // The key first: an editor with its own history (a note's ProseMirror) or the workflow canvas takes it,
+    // else our handler undoes the app's step, unless a text field has typing to undo (then execCommand).
     const mac = /Mac/u.test(win.navigator.platform);
     const replay = new KeyboardEvent("keydown", {
       key: "z",
