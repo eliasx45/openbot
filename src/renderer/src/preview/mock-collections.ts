@@ -283,6 +283,29 @@ export function mockCollections(
       changed(found);
       return describe(found);
     },
+    renameColumn: async ({ table, column, to }) => {
+      const found = find(table);
+      const existing = found.columns.find((entry) => entry.name.toLowerCase() === column.toLowerCase());
+      if (!existing) throw new Error(`${found.name} has no column called ${column}.`);
+      if (found.columns.some((entry) => entry !== existing && entry.name.toLowerCase() === to.toLowerCase()))
+        throw new Error(`${found.name} already has a property called ${to}.`);
+      existing.name = to;
+      changed(found);
+      return describe(found);
+    },
+    deleteColumn: async ({ table, column }) => {
+      const found = find(table);
+      const index = found.columns.findIndex((entry) => entry.name.toLowerCase() === column.toLowerCase());
+      const existing = found.columns[index];
+      if (!existing) throw new Error(`${found.name} has no column called ${column}.`);
+      if (!existing.virtual) {
+        const position = storedColumns(found).indexOf(existing);
+        for (const row of found.rows) row.cells.splice(position, 1);
+      }
+      found.columns.splice(index, 1);
+      changed(found);
+      return describe(found);
+    },
     setViews: async ({ table, views }) => {
       find(table).views = structuredClone(views);
     },

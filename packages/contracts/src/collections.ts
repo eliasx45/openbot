@@ -111,7 +111,12 @@ export const COLLECTION_LIMITS = {
 
 export const COLLECTION_USER_OWNER = "user";
 
-export const COLLECTION_SIDECAR_TABLES = ["_openbot_columns", "_openbot_collections", "_openbot_entry_notes"] as const;
+export const COLLECTION_SIDECAR_TABLES = [
+  "_openbot_columns",
+  "_openbot_collections",
+  "_openbot_entry_notes",
+  "_openbot_reminders",
+] as const;
 
 export interface CollectionSelectOption {
   name: string;
@@ -241,6 +246,17 @@ export interface CollectionColumnMetaInput {
   table: string;
   column: string;
   meta: CollectionPropertyMeta | null;
+}
+
+export interface CollectionRenameColumnInput {
+  table: string;
+  column: string;
+  to: string;
+}
+
+export interface CollectionColumnInput {
+  table: string;
+  column: string;
 }
 
 export interface CollectionViewsInput {
@@ -535,6 +551,14 @@ export function isCollectionColumnMetaInput(value: unknown): value is Collection
     isColumnName(value.column) &&
     (value.meta === null || isCollectionPropertyMeta(value.meta))
   );
+}
+
+export function isCollectionColumnInput(value: unknown): value is CollectionColumnInput {
+  return isCollectionTableInput(value) && isDynamicRecord(value) && isColumnName(value.column);
+}
+
+export function isCollectionRenameColumnInput(value: unknown): value is CollectionRenameColumnInput {
+  return isCollectionColumnInput(value) && isDynamicRecord(value) && isColumnName(value.to);
 }
 
 export function isCollectionViewsInput(value: unknown): value is CollectionViewsInput {

@@ -36,6 +36,7 @@ export const messages = defineMessages("notification", {
   "notification.machineAlert.disk": "{server}: disk {percent} full",
   "notification.machineAlert.memory": "{server}: memory {percent} used",
   "notification.machineAlert.cpu": "{server}: CPU {percent} busy",
+  "notification.collectionReminder": "{collection}: {property} on {date}",
   "notification.machineAlert.body": "It passed the alert level of {level}. See Server settings > Storage.",
   "notification.test": "Notifications are working.",
   "notification.welcome": "OpenBot will tell you here when an agent needs you.",

@@ -57,6 +57,8 @@ export interface CollectionsActions {
   remove: (keys: number[]) => void;
   setViews: (views: CollectionViews) => void;
   setColumnMeta: (column: string, meta: CollectionPropertyMeta | null) => Promise<void>;
+  renameColumn: (column: string, to: string) => Promise<void>;
+  deleteColumn: (column: string) => Promise<void>;
   addColumn: (name: string, meta: CollectionPropertyMeta) => Promise<void>;
   openEntry: (key: number | null) => void;
   setNote: (body: string) => void;
@@ -65,6 +67,7 @@ export interface CollectionsActions {
 export interface CollectionsViewProps {
   tables: readonly CollectionInfo[];
   ownerName: (owner: string | null) => string;
+  agentName: (owner: string | null) => string | null;
   selected: string | null;
   description: CollectionDescription | null;
   rows: readonly CollectionRow[];
@@ -615,11 +618,27 @@ export function CollectionsView(props: CollectionsViewProps): JSX.Element {
               description={current().description}
               column={current().column}
               tables={props.tables.map((table) => table.name)}
+              ownerAgent={props.agentName(current().description.ownerAgentId)}
               onSave={async (name, meta) => {
-                const existing = current().column;
-                if (existing) await props.actions.setColumnMeta(existing.name, meta);
+                if (current().column) await props.actions.setColumnMeta(name, meta);
                 else await props.actions.addColumn(name, meta);
               }}
+              onRename={
+                current().description.editable && current().column
+                  ? async (to) => {
+                      const existing = current().column;
+                      if (existing) await props.actions.renameColumn(existing.name, to);
+                    }
+                  : undefined
+              }
+              onDelete={
+                current().description.editable && current().column && !current().column?.primaryKey
+                  ? async () => {
+                      const existing = current().column;
+                      if (existing) await props.actions.deleteColumn(existing.name);
+                    }
+                  : undefined
+              }
               onReset={
                 current().column
                   ? async () => {

@@ -173,6 +173,13 @@ export const messages = defineMessages("app", {
   "app.collections.property.summary": "Summary",
   "app.collections.property.delete": "Delete",
   "app.collections.property.reset": "Reset type",
+  "app.collections.property.rename": "Rename",
+  "app.collections.property.deleteConfirm": "Delete {name} and its value in every entry? This cannot be undone.",
+  "app.collections.property.renameConfirm": "Rename {name} to {to}?",
+  "app.collections.property.agentOwned":
+    "{agent} made this table. Its saved queries that use {name} stop working until it reads the table again.",
+  "app.collections.property.approveRename": "Approve and rename",
+  "app.collections.property.approveDelete": "Approve and delete",
   "app.collections.type.text": "Text",
   "app.collections.type.number": "Number",
   "app.collections.type.price": "Price",

@@ -149,6 +149,16 @@ interface ToolLog {
   error: unknown;
 }
 
+async function waitForAsync<T>(label: string, read: () => Promise<T | null>, timeoutMs: number): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await read();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}.`);
+    await new Promise((done) => setTimeout(done, 1_000));
+  }
+}
+
 function toolLogs(): ToolLog[] {
   if (!existsSync(fakeLog)) return [];
   return readFileSync(fakeLog, "utf8")
@@ -428,6 +438,66 @@ try {
   pass("The renewal shows on the Calendar page", true);
   await rail.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menu", { name: "More" }).getByRole("menuitem", { name: "Collections", exact: true }).click();
+  await page.getByRole("button", { name: "Netflix", exact: true }).waitFor();
+
+  await botCall("table_set_column_meta", {
+    table: "subscriptions",
+    column: "renews",
+    meta: { type: "date", repeatColumn: "billing", showInCalendar: true, remind: "day", includeTime: true },
+  });
+  const due = new Date(Date.now() - 60_000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const dueAt = `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}T${pad(due.getHours())}:${pad(due.getMinutes())}`;
+  await botCall("execute_data", {
+    sql: "INSERT INTO subscriptions (name, price, billing, renews) VALUES (?, ?, ?, ?)",
+    params: ["Gym", 30, "Monthly", dueAt],
+  });
+  const reminded = await waitForAsync(
+    "the Gym reminder",
+    async () => {
+      const read = await botCall("query_data", {
+        sql: "SELECT id FROM _openbot_reminders WHERE table_name = ?",
+        params: ["subscriptions"],
+      });
+      const text = read.result?.contentItems.map((item) => item.text).join("") ?? "";
+      return text.includes(":day") ? text : null;
+    },
+    30_000,
+  );
+  report.measures.reminder = reminded;
+  pass("A due collection reminder is sent once (recorded for every OpenBot sharing the data)", true, reminded);
+
+  await page.getByRole("button", { name: "Edit property billing" }).click();
+  const propertyName = page.getByRole("dialog", { name: "billing" }).getByRole("textbox", { name: "Name" });
+  await propertyName.fill("plan");
+  await page.getByRole("dialog", { name: "billing" }).getByRole("button", { name: "Save" }).click();
+  await page.getByText("made this table").waitFor({ timeout: 5_000 });
+  await shot("07-rename-approval");
+  await page.getByRole("button", { name: "Approve and rename" }).click();
+  await page.getByRole("button", { name: "Edit property plan" }).waitFor({ timeout: 5_000 });
+  const planRead = await botCall("query_data", {
+    sql: "SELECT plan FROM subscriptions WHERE name = ?",
+    params: ["Netflix"],
+  });
+  pass(
+    "Renaming a column of a bot's table asks for approval, then the bot reads the new name",
+    (planRead.result?.contentItems.map((item) => item.text).join("") ?? "").includes("Monthly"),
+  );
+  await page.getByRole("button", { name: "Edit property plan" }).click();
+  await page.getByRole("dialog", { name: "plan" }).getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Approve and delete" }).click();
+  await page.getByRole("button", { name: "Edit property plan" }).waitFor({ state: "detached", timeout: 5_000 });
+  const columns = await botCall("query_data", {
+    sql: "SELECT name FROM pragma_table_info(?)",
+    params: ["subscriptions"],
+  });
+  const columnText = columns.result?.contentItems.map((item) => item.text).join("") ?? "";
+  pass(
+    "Deleting a column of a bot's table asks for approval, then the column is gone",
+    !columnText.includes('"plan"'),
+    columnText,
+  );
+  await shot("08-column-deleted");
 
   await botCall("table_set_column_meta", {
     table: "expenses",
@@ -446,6 +516,10 @@ try {
   await page.getByRole("button", { name: /^expenses/ }).click();
   await page.getByRole("button", { name: "Expense 1", exact: true }).waitFor();
   await page.getByRole("button", { name: "Edit property amount" }).waitFor();
+  pass(
+    "A 0/1 column with no saved type shows as checkboxes",
+    (await page.locator(".collection-table .collection-checkbox").count()) > 0,
+  );
   const switches: Record<string, number> = {};
   for (const layout of ["List", "Cards", "Board", "Table"]) {
     await page.evaluate(() => {

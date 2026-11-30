@@ -168,6 +168,12 @@ export function CollectionsScreen(props: { agents: readonly AgentProfile[] }) {
       });
   };
 
+  const dropPendingViews = () => {
+    if (viewsTimer !== undefined) window.clearTimeout(viewsTimer);
+    viewsTimer = undefined;
+    pendingViews = null;
+  };
+
   const openEntry = (key: number | null) => {
     flushNote();
     setEntryKey(key);
@@ -253,6 +259,11 @@ export function CollectionsScreen(props: { agents: readonly AgentProfile[] }) {
       <CollectionsView
         tables={tables()}
         ownerName={ownerName}
+        agentName={(owner) =>
+          owner === null || owner === COLLECTION_USER_OWNER
+            ? null
+            : (props.agents.find((entry) => entry.id === owner)?.name ?? owner)
+        }
         selected={selected()}
         description={description()}
         rows={rows()}
@@ -339,6 +350,21 @@ export function CollectionsScreen(props: { agents: readonly AgentProfile[] }) {
             if (!table) return;
             const next = await api.setColumnMeta({ table, column, meta });
             if (selectedName === next.name) setDescription(pendingViews ? { ...next, views: pendingViews } : next);
+          },
+          renameColumn: async (column, to) => {
+            const table = description()?.name;
+            if (!table) return;
+            dropPendingViews();
+            const next = await api.renameColumn({ table, column, to });
+            if (selectedName === next.name) setDescription(pendingViews ? { ...next, views: pendingViews } : next);
+            await loadSelected();
+          },
+          deleteColumn: async (column) => {
+            const table = description()?.name;
+            if (!table) return;
+            dropPendingViews();
+            await api.deleteColumn({ table, column });
+            await loadSelected();
           },
           addColumn: async (name, meta) => {
             const table = description()?.name;

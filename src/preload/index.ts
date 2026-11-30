@@ -1128,6 +1128,8 @@ const openbotApi: OpenBotDesktopApi = {
     removeTable: decodeVoid,
     addColumn: decodeCollectionDescription,
     setColumnMeta: decodeCollectionDescription,
+    renameColumn: decodeCollectionDescription,
+    deleteColumn: decodeCollectionDescription,
     setViews: decodeVoid,
     setIcon: decodeVoid,
     entryNote: decodeCollectionEntryNote,

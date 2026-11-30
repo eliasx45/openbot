@@ -9,6 +9,7 @@ import type { AgentDatabaseHostMessage, AgentDatabaseHostProcess } from "./agent
 import type { AgentDatabaseCheck } from "./agent-database-rules";
 import { AgentDatabaseSupervisor } from "./agent-database-supervisor";
 import { AgentTables, type AgentTablesChange, touchedTables } from "./agent-tables";
+import { CollectionReminders } from "./collection-reminders";
 import { CollectionsStore } from "./collections-store";
 
 const HOST = resolve(import.meta.dirname, "agent-database-host.ts");
@@ -223,5 +224,106 @@ describe("collections over the shared tables", () => {
     expect(page.complete).toBe(true);
     expect(page.rows.at(-1)?.cells[1]).toBe("Row 5000");
     expect(await run(store.version())).toBeGreaterThanOrEqual(0);
+  });
+
+  it("guesses Checkbox for a column that holds only 0/1, true/false or nothing", async () => {
+    await ok(
+      tables.execute(
+        "agent-a",
+        "CREATE TABLE flags (id INTEGER PRIMARY KEY, title TEXT, reimbursed INTEGER, shipped TEXT, seats INTEGER, empty INTEGER)",
+        [],
+      ),
+    );
+    await ok(
+      tables.execute(
+        "agent-a",
+        "INSERT INTO flags (title, reimbursed, shipped, seats) VALUES ('a', 1, 'true', 2), ('b', 0, 'False', 1), ('c', NULL, NULL, 0)",
+        [],
+      ),
+    );
+    const types = Object.fromEntries(
+      (await run(store.describe("flags"))).columns.map((column) => [column.name, column.meta.type]),
+    );
+    expect(types).toEqual({
+      id: "number",
+      title: "text",
+      reimbursed: "checkbox",
+      shipped: "checkbox",
+      seats: "number",
+      empty: "number",
+    });
+  });
+
+  it("renames and deletes columns and keeps types, formulas, layouts and the title in step", async () => {
+    await ok(
+      tables.execute("agent-b", "CREATE TABLE gear (id INTEGER PRIMARY KEY, label TEXT, cost REAL, bought TEXT)", []),
+    );
+    await run(
+      store.setColumnMeta(
+        { table: "gear", column: "cost", meta: { type: "price", currency: "EUR" } },
+        { kind: "user" },
+      ),
+    );
+    await run(
+      store.setColumnMeta(
+        { table: "gear", column: "Yearly", meta: { type: "formula", formula: "{cost} * 12" } },
+        { kind: "user" },
+      ),
+    );
+    const described = await run(store.describe("gear"));
+    const views = structuredClone(described.views);
+    views.layouts.table.sort = { column: "cost", descending: true };
+    views.layouts.table.hidden = ["bought"];
+    await run(store.setViews({ table: "gear", views }));
+    const renamed = await run(store.renameColumn({ table: "gear", column: "cost", to: "price" }));
+    expect(renamed.columns.find((column) => column.name === "price")?.meta).toEqual({ type: "price", currency: "EUR" });
+    expect(renamed.columns.find((column) => column.name === "Yearly")?.meta.formula).toBe("{price} * 12");
+    expect(renamed.views.layouts.table.sort).toEqual({ column: "price", descending: true });
+    const read = await ok(tables.query("SELECT price FROM gear", []));
+    expect(read.columns).toEqual(["price"]);
+    const dropped = await run(store.deleteColumn({ table: "gear", column: "bought" }));
+    expect(dropped.columns.map((column) => column.name)).toEqual(["id", "label", "price", "Yearly"]);
+    expect(dropped.views.layouts.table.hidden).toEqual([]);
+    await expect(run(store.deleteColumn({ table: "gear", column: "id" }))).rejects.toThrow(/key/u);
+    await ok(tables.execute("agent-b", 'ALTER TABLE gear RENAME COLUMN "price" TO "amount"', []));
+    await expect
+      .poll(
+        async () => (await run(store.describe("gear"))).columns.find((column) => column.name === "amount")?.meta.type,
+      )
+      .toBe("price");
+    await ok(tables.execute("agent-b", "ALTER TABLE gear RENAME TO equipment", []));
+    const moved = await run(store.describe("equipment"));
+    expect(moved.ownerAgentId).toBe("agent-b");
+    expect(moved.columns.find((column) => column.name === "amount")?.meta).toEqual({ type: "price", currency: "EUR" });
+  });
+
+  it("sends each collection reminder once, when it is due", async () => {
+    await run(
+      store.setColumnMeta(
+        {
+          table: "subscriptions",
+          column: "renews_on",
+          meta: { type: "date", repeat: { every: "month", interval: 1 }, showInCalendar: true, remind: "1d" },
+        },
+        { kind: "user" },
+      ),
+    );
+    const sent: string[] = [];
+    const reminders = new CollectionReminders({
+      collections: () => store,
+      notify: ({ item, at }) => sent.push(`${item.title} ${item.date} at ${at}`),
+      now: () => new Date(2026, 11, 25, 9, 30),
+    });
+    expect((await reminders.sweep()).length).toBe(1);
+    expect(await reminders.sweep()).toEqual([]);
+    expect(sent).toEqual(["Netflix 2026-12-26 at 2026-12-25T09:00"]);
+    const early = new CollectionReminders({
+      collections: () => store,
+      notify: () => undefined,
+      now: () => new Date(2026, 11, 25, 8, 59),
+    });
+    expect(await early.sweep()).toEqual([]);
+    const read = await ok(tables.query("SELECT count(*) FROM _openbot_reminders", []));
+    expect(read.rows).toEqual([[1]]);
   });
 });

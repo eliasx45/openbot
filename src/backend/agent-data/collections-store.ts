@@ -9,6 +9,7 @@ import {
   resolveRepeat,
 } from "@openbot/contracts/collection-values";
 import {
+  COLLECTION_LAYOUTS,
   COLLECTION_LIMITS,
   COLLECTION_USER_OWNER,
   type CollectionCalendarItem,
@@ -127,6 +128,11 @@ export class CollectionsStore {
 
   constructor(tables: AgentTables) {
     this.#tables = tables;
+    tables.onChanged((change) => {
+      const edit = change.schema;
+      if (change.source !== "agent" || !edit || edit.kind === "renameTable") return;
+      void Effect.runPromise(Effect.ignore(this.#followColumn(edit, change)));
+    });
   }
 
   onChanged(listener: (change: AgentTablesChange) => void): () => void {
@@ -241,6 +247,47 @@ export class CollectionsStore {
       for (const column of extra) yield* this.#putMeta(name, column.name, column.meta, { kind: "user" });
       if (input.template === "subscriptions") yield* this.setIcon({ table: name, icon: "💸" });
       return yield* this.describe(name);
+    });
+  }
+
+  renameColumn(input: {
+    table: string;
+    column: string;
+    to: string;
+  }): Effect.Effect<CollectionDescription, CollectionsFailed> {
+    return Effect.gen({ self: this }, function* () {
+      const shape = yield* this.#shape(input.table);
+      const table = shape.description.name;
+      const to = input.to.trim();
+      const column = shape.description.columns.find((entry) => entry.name.toLowerCase() === input.column.toLowerCase());
+      if (!column) return yield* fail(`${table} has no column called ${input.column}.`);
+      if (to.length === 0 || to === KEY_COLUMN) return yield* fail("Give the property a name.");
+      if (to === column.name) return shape.description;
+      if (shape.description.columns.some((entry) => entry !== column && entry.name.toLowerCase() === to.toLowerCase()))
+        return yield* fail(`${table} already has a property called ${to}.`);
+      if (!column.virtual)
+        yield* this.#userWrite(`ALTER TABLE ${quote(table)} RENAME COLUMN ${quote(column.name)} TO ${quote(to)}`, []);
+      yield* this.#followColumn(
+        { kind: "renameColumn", table, from: column.name, to },
+        { tables: [table], source: "user" },
+      );
+      return yield* this.describe(table);
+    });
+  }
+
+  deleteColumn(input: { table: string; column: string }): Effect.Effect<CollectionDescription, CollectionsFailed> {
+    return Effect.gen({ self: this }, function* () {
+      const shape = yield* this.#shape(input.table);
+      const table = shape.description.name;
+      const column = shape.description.columns.find((entry) => entry.name.toLowerCase() === input.column.toLowerCase());
+      if (!column) return yield* fail(`${table} has no column called ${input.column}.`);
+      if (column.primaryKey) return yield* fail(`${column.name} is the key of ${table}, so it cannot be deleted.`);
+      if (!column.virtual) yield* this.#userWrite(`ALTER TABLE ${quote(table)} DROP COLUMN ${quote(column.name)}`, []);
+      yield* this.#followColumn(
+        { kind: "dropColumn", table, column: column.name },
+        { tables: [table], source: "user" },
+      );
+      return yield* this.describe(table);
     });
   }
 
@@ -449,6 +496,93 @@ export class CollectionsStore {
     });
   }
 
+  #guessCheckboxes(table: string, columns: CollectionColumn[]): Effect.Effect<void, CollectionsFailed> {
+    return Effect.gen({ self: this }, function* () {
+      const candidates = columns.filter(
+        (column) =>
+          column.inferred && !column.primaryKey && (column.meta.type === "number" || column.meta.type === "text"),
+      );
+      if (candidates.length === 0) return;
+      const parts = candidates.flatMap((column) => {
+        const name = quote(column.name);
+        return [
+          `SUM(CASE WHEN ${name} IS NULL OR ${name} IN (0, 1) OR lower(CAST(${name} AS TEXT)) IN ('0', '1', 'true', 'false') THEN 0 ELSE 1 END)`,
+          `COUNT(${name})`,
+        ];
+      });
+      const result = yield* this.#check(this.#tables.read(`SELECT ${parts.join(", ")} FROM ${quote(table)}`, []));
+      const row = result.rows[0] ?? [];
+      candidates.forEach((column, index) => {
+        const others = row[index * 2];
+        const filled = row[index * 2 + 1];
+        if (others === 0 && typeof filled === "number" && filled > 0) column.meta = { type: "checkbox" };
+      });
+    });
+  }
+
+  #followColumn(
+    edit:
+      | { kind: "renameColumn"; table: string; from: string; to: string }
+      | { kind: "dropColumn"; table: string; column: string },
+    change: AgentTablesChange,
+  ): Effect.Effect<void, CollectionsFailed> {
+    return Effect.gen({ self: this }, function* () {
+      const old = (edit.kind === "renameColumn" ? edit.from : edit.column).toLowerCase();
+      const next = edit.kind === "renameColumn" ? edit.to : null;
+      const same = (name: string | null | undefined) => typeof name === "string" && name.toLowerCase() === old;
+      const tableName = yield* this.#check(
+        this.#tables.read(
+          "SELECT table_name FROM _openbot_columns WHERE lower(table_name) = lower(?) UNION SELECT table_name FROM _openbot_collections WHERE lower(table_name) = lower(?)",
+          [edit.table, edit.table],
+        ),
+      );
+      const tables = tableName.rows.map((row) => String(row[0]));
+      for (const table of tables) {
+        const metaRows = yield* this.#check(
+          this.#tables.read("SELECT column_name, meta FROM _openbot_columns WHERE table_name = ?", [table], {
+            maxRows: 1_000,
+          }),
+        );
+        for (const row of metaRows.rows) {
+          const name = String(row[0]);
+          const meta = parseMeta(row[1]);
+          if (same(name)) {
+            if (next === null)
+              yield* this.#sidecar(
+                "DELETE FROM _openbot_columns WHERE table_name = ? AND column_name = ?",
+                [table, name],
+                change,
+              );
+            else
+              yield* this.#sidecar(
+                "UPDATE _openbot_columns SET column_name = ? WHERE table_name = ? AND column_name = ?",
+                [next, table, name],
+                change,
+              );
+            continue;
+          }
+          if (!meta) continue;
+          const updated = followMeta(meta, old, next);
+          if (updated)
+            yield* this.#sidecar(
+              "UPDATE _openbot_columns SET meta = ? WHERE table_name = ? AND column_name = ?",
+              [JSON.stringify(updated), table, name],
+              change,
+            );
+        }
+        const extras = (yield* this.#collectionRows()).get(table);
+        if (!extras) continue;
+        const title = same(extras.titleColumn) ? next : extras.titleColumn;
+        const views = extras.views ? followViews(extras.views, old, next) : null;
+        yield* this.#sidecar(
+          "UPDATE _openbot_collections SET title_column = ?, views = COALESCE(?, views) WHERE table_name = ?",
+          [title, views ? JSON.stringify(views) : null, table],
+          change,
+        );
+      }
+    });
+  }
+
   #change(table: string, actor: CollectionActor): AgentTablesChange {
     return actor.kind === "agent"
       ? { tables: [table], source: "agent", agentId: actor.agentId }
@@ -546,6 +680,7 @@ export class CollectionsStore {
           meta: meta && meta.type !== "formula" ? meta : inferCollectionMeta(column.name, column.sqlType),
         };
       });
+      yield* this.#guessCheckboxes(summary.name, columns);
       const storedNames = new Set(stored.map((column) => column.name.toLowerCase()));
       for (const row of metaRows.rows) {
         const meta = parseMeta(row[1]);
@@ -630,7 +765,18 @@ export class CollectionsStore {
     return this.#check(this.#tables.executeAsUser(sql, parameters));
   }
 
-  #sidecar(sql: string, parameters: AgentDatabaseParameter[], change: AgentTablesChange) {
+  claimReminder(id: string, table: string): Effect.Effect<boolean, CollectionsFailed> {
+    return Effect.map(
+      this.#sidecar(
+        "INSERT OR IGNORE INTO _openbot_reminders (id, table_name, sent_at) VALUES (?, ?, ?)",
+        [id, table, new Date().toISOString()],
+        null,
+      ),
+      (written) => written.changes === 1,
+    );
+  }
+
+  #sidecar(sql: string, parameters: AgentDatabaseParameter[], change: AgentTablesChange | null) {
     return this.#check(this.#tables.writeSidecar(sql, parameters, change));
   }
 
@@ -640,6 +786,51 @@ export class CollectionsStore {
       Effect.flatMap((checked) => (checked.ok ? Effect.succeed(checked.value) : Effect.fail(fail(checked.message)))),
     );
   }
+}
+
+function escapeRegExp(text: string): string {
+  return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+function followMeta(meta: CollectionPropertyMeta, old: string, next: string | null): CollectionPropertyMeta | null {
+  let changed = false;
+  const updated: CollectionPropertyMeta = { ...meta };
+  if (meta.repeatColumn && meta.repeatColumn.toLowerCase() === old) {
+    updated.repeatColumn = next;
+    changed = true;
+  }
+  if (meta.formula && next !== null) {
+    const pattern = new RegExp(`\\{\\s*${escapeRegExp(old)}\\s*\\}`, "giu");
+    const formula = meta.formula.replace(pattern, `{${next}}`);
+    if (formula !== meta.formula) {
+      updated.formula = formula;
+      changed = true;
+    }
+  }
+  return changed ? updated : null;
+}
+
+function followViews(views: CollectionViews, old: string, next: string | null): CollectionViews {
+  const same = (name: string | null | undefined) => typeof name === "string" && name.toLowerCase() === old;
+  const layouts = { ...views.layouts };
+  for (const layout of COLLECTION_LAYOUTS) {
+    const config = views.layouts[layout];
+    layouts[layout] = {
+      ...config,
+      filters: config.filters.flatMap((filter) =>
+        same(filter.column) ? (next === null ? [] : [{ ...filter, column: next }]) : [filter],
+      ),
+      groupBy: same(config.groupBy) ? next : config.groupBy,
+      sort:
+        config.sort && same(config.sort.column)
+          ? next === null
+            ? null
+            : { ...config.sort, column: next }
+          : config.sort,
+      hidden: config.hidden.flatMap((name) => (same(name) ? (next === null ? [] : [next]) : [name])),
+    };
+  }
+  return { ...views, layouts };
 }
 
 function parseMeta(value: AgentDatabaseValue | undefined): CollectionPropertyMeta | null {

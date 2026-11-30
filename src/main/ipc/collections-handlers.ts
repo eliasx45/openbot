@@ -1,6 +1,7 @@
 import {
   isCollectionAddColumnInput,
   isCollectionCalendarQuery,
+  isCollectionColumnInput,
   isCollectionColumnMetaInput,
   isCollectionCreateInput,
   isCollectionDeleteInput,
@@ -8,6 +9,7 @@ import {
   isCollectionEntryNoteInput,
   isCollectionIconInput,
   isCollectionInsertInput,
+  isCollectionRenameColumnInput,
   isCollectionTableInput,
   isCollectionUpdateInput,
   isCollectionViewsInput,
@@ -61,6 +63,12 @@ export function collectionsIpcHandlers(dependencies: {
       ),
       setColumnMeta: payloadHandler(guardedDecoder(isCollectionColumnMetaInput, "property"), (input) =>
         run((collections) => collections.setColumnMeta(input, USER)),
+      ),
+      renameColumn: payloadHandler(guardedDecoder(isCollectionRenameColumnInput, "property rename"), (input) =>
+        run((collections) => collections.renameColumn(input)),
+      ),
+      deleteColumn: payloadHandler(guardedDecoder(isCollectionColumnInput, "property removal"), (input) =>
+        run((collections) => collections.deleteColumn(input)),
       ),
       setViews: payloadHandler(guardedDecoder(isCollectionViewsInput, "collection views"), (input) =>
         run((collections) => collections.setViews(input)),

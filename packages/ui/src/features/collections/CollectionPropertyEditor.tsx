@@ -118,7 +118,10 @@ export interface CollectionPropertyEditorProps {
   description: CollectionDescription;
   column: CollectionColumn | null;
   tables: readonly string[];
+  ownerAgent: string | null;
   onSave: (name: string, meta: CollectionPropertyMeta) => Promise<void>;
+  onRename?: ((to: string) => Promise<void>) | undefined;
+  onDelete?: (() => Promise<void>) | undefined;
   onReset?: (() => Promise<void>) | undefined;
   onClose: () => void;
 }
@@ -130,6 +133,9 @@ export function CollectionPropertyEditor(props: CollectionPropertyEditorProps): 
   const [newOption, setNewOption] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [confirm, setConfirm] = createSignal<"rename" | "delete" | null>(null);
+  const original = JSON.stringify(props.column?.meta ?? null);
+  const renaming = () => props.column !== null && name().trim() !== props.column.name;
   const stored = () => props.column !== null && !props.column.virtual;
   const types = () =>
     COLLECTION_PROPERTY_TYPES.filter((type) =>
@@ -166,12 +172,31 @@ export function CollectionPropertyEditor(props: CollectionPropertyEditorProps): 
     });
     setNewOption("");
   };
-  const save = async () => {
-    if (name().trim().length === 0 || formulaError()) return;
+  const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      await props.onSave(name().trim(), meta());
+      await action();
+      props.onClose();
+    } catch (caught) {
+      setConfirm(null);
+      setError(errorMessage(caught, t("app.collections.saveFailed")));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async (approved = false) => {
+    if (name().trim().length === 0 || formulaError()) return;
+    if (renaming() && props.ownerAgent !== null && !approved) {
+      setConfirm("rename");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const target = name().trim();
+      if (renaming()) await props.onRename?.(target);
+      if (!props.column || JSON.stringify(meta()) !== original) await props.onSave(target, meta());
       props.onClose();
     } catch (caught) {
       setError(errorMessage(caught, t("app.collections.saveFailed")));
@@ -193,7 +218,7 @@ export function CollectionPropertyEditor(props: CollectionPropertyEditorProps): 
         <Input
           size="sm"
           value={name()}
-          disabled={props.column !== null}
+          disabled={props.column !== null && (props.onRename === undefined || props.column.primaryKey)}
           onValueChange={setName}
           autofocus={props.column === null}
         />
@@ -436,34 +461,85 @@ export function CollectionPropertyEditor(props: CollectionPropertyEditorProps): 
           {error()}
         </p>
       </Show>
-      <div class="collection-popover-actions">
-        <Show when={props.onReset}>
-          {(reset) => (
-            <Button
-              variant="destructive-ghost"
-              size="sm"
-              disabled={busy()}
-              onClick={() => {
-                void reset()().then(props.onClose);
-              }}
-            >
-              {props.column?.virtual ? t("app.collections.property.delete") : t("app.collections.property.reset")}
+      <Show
+        when={confirm()}
+        fallback={
+          <div class="collection-popover-actions">
+            <Show when={props.onDelete}>
+              <Button variant="destructive-ghost" size="sm" disabled={busy()} onClick={() => setConfirm("delete")}>
+                {t("app.collections.property.delete")}
+              </Button>
+            </Show>
+            <Show when={props.onReset && props.column && !props.column.virtual && !props.column.inferred}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy()}
+                onClick={() => {
+                  const reset = props.onReset;
+                  if (reset) void run(reset);
+                }}
+              >
+                {t("app.collections.property.reset")}
+              </Button>
+            </Show>
+            <span class="collection-spacer" />
+            <Button variant="ghost" size="sm" onClick={() => props.onClose()}>
+              {t("app.collections.cancel")}
             </Button>
-          )}
-        </Show>
-        <span class="collection-spacer" />
-        <Button variant="ghost" size="sm" onClick={() => props.onClose()}>
-          {t("app.collections.cancel")}
-        </Button>
-        <Button
-          size="sm"
-          type="submit"
-          loading={busy()}
-          disabled={name().trim().length === 0 || formulaError() !== null}
-        >
-          {props.column ? t("app.collections.save") : t("app.collections.property.add")}
-        </Button>
-      </div>
+            <Button
+              size="sm"
+              type="submit"
+              loading={busy()}
+              disabled={name().trim().length === 0 || formulaError() !== null}
+            >
+              {props.column ? t("app.collections.save") : t("app.collections.property.add")}
+            </Button>
+          </div>
+        }
+      >
+        {(kind) => (
+          <div class="collection-confirm" role="alert">
+            <p class="collection-confirm-text">
+              {kind() === "delete"
+                ? t("app.collections.property.deleteConfirm", { name: props.column?.name ?? "" })
+                : t("app.collections.property.renameConfirm", { name: props.column?.name ?? "", to: name().trim() })}
+            </p>
+            <Show when={props.ownerAgent}>
+              {(agent) => (
+                <p class="collection-confirm-text">
+                  {t("app.collections.property.agentOwned", { agent: agent(), name: props.column?.name ?? "" })}
+                </p>
+              )}
+            </Show>
+            <div class="collection-popover-actions">
+              <Button variant="ghost" size="sm" disabled={busy()} onClick={() => setConfirm(null)}>
+                {t("app.collections.cancel")}
+              </Button>
+              <Button
+                variant={kind() === "delete" ? "destructive" : "default"}
+                size="sm"
+                loading={busy()}
+                onClick={() => {
+                  if (kind() === "rename") void save(true);
+                  else {
+                    const remove = props.onDelete;
+                    if (remove) void run(remove);
+                  }
+                }}
+              >
+                {props.ownerAgent === null
+                  ? kind() === "delete"
+                    ? t("app.collections.property.delete")
+                    : t("app.collections.property.rename")
+                  : kind() === "delete"
+                    ? t("app.collections.property.approveDelete")
+                    : t("app.collections.property.approveRename")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Show>
     </form>
   );
 }

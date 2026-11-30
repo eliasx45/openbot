@@ -812,6 +812,20 @@
   gap: var(--openbot-space-1-5);
 }
 
+.collection-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+  border-radius: var(--openbot-radius-md);
+  background: var(--openbot-danger-soft);
+  padding: var(--openbot-space-2);
+}
+
+.collection-confirm-text {
+  margin: 0;
+  color: var(--openbot-text-primary);
+}
+
 .collection-popover-hint {
   margin: 0;
   color: var(--openbot-text-muted);

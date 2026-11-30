@@ -83,6 +83,7 @@ import { toToolOperationFailed } from "../backend/agent/tool-operation";
 import { AgentApiKeys } from "../backend/agent-api-keys";
 import { AgentDatabaseSupervisor } from "../backend/agent-data/agent-database-supervisor";
 import { AgentTables } from "../backend/agent-data/agent-tables";
+import { CollectionReminders } from "../backend/agent-data/collection-reminders";
 import { AgentMemoryStore } from "../backend/agent-memory-store";
 import { AgentRoutineStore } from "../backend/agent-routine-store";
 import { AgentLifecycleFailed, AgentService } from "../backend/agent-service";
@@ -674,6 +675,7 @@ const TEARDOWN_ORDER = {
   workflows: 103.5,
   crm: 103.75,
   routineFeed: 104,
+  collectionReminders: 104.5,
   mcpOAuthRedirect: 105,
   onePasswordConnector: 106,
   bitwardenConnector: 106.5,
@@ -2830,6 +2832,29 @@ export async function createApplicationServices({
   });
   await Effect.runPromise(routineFeed.start());
   teardown.push(TEARDOWN_ORDER.routineFeed, "the routine feed", () => Effect.runPromise(routineFeed.stop()));
+  // Fork (docs/fork/FEATURES.md #154): collection date reminders as desktop notifications.
+  const collectionReminders = new CollectionReminders({
+    collections: () => forkHub.collections,
+    notify: ({ item }) => {
+      if (!notificationPreference.get().desktopNotifications || !Notification.isSupported()) return;
+      const body = language.translate("notification.collectionReminder", {
+        collection: item.table,
+        property: item.column,
+        date: item.time ? `${item.date} ${item.time}` : item.date,
+      });
+      const notification = new Notification({
+        title: item.label ? `${item.title} · ${item.label}` : item.title,
+        body,
+      });
+      notification.on("click", () => {
+        const window = windows.getMainWindow();
+        if (window && !window.isDestroyed()) showMainWindow(window);
+      });
+      showRetainedNotification(notification);
+    },
+  });
+  collectionReminders.start();
+  teardown.push(TEARDOWN_ORDER.collectionReminders, "the collection reminders", () => collectionReminders.dispose());
   let ingressHostId: () => string | null = () => null;
   performance.mark("openbot:services.routines");
   const githubRelay = new GitHubRelay({

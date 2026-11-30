@@ -46,17 +46,61 @@ export interface AgentDatabaseWriteResult {
   lastInsertRowid: number | null;
 }
 
+type AgentSchemaEdit =
+  | { kind: "renameColumn"; table: string; from: string; to: string }
+  | { kind: "dropColumn"; table: string; column: string }
+  | { kind: "renameTable"; from: string; to: string };
+
 export interface AgentTablesChange {
   tables: string[] | null;
   source: "agent" | "user";
   agentId?: string;
+  schema?: AgentSchemaEdit;
 }
 
 const SIDECAR_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS _openbot_columns (table_name TEXT NOT NULL, column_name TEXT NOT NULL, meta TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY (table_name, column_name))",
   "CREATE TABLE IF NOT EXISTS _openbot_collections (table_name TEXT PRIMARY KEY, icon TEXT, title_column TEXT, views TEXT, updated_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS _openbot_entry_notes (table_name TEXT NOT NULL, row_key INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY (table_name, row_key))",
+  "CREATE TABLE IF NOT EXISTS _openbot_reminders (id TEXT PRIMARY KEY, table_name TEXT NOT NULL, sent_at TEXT NOT NULL)",
 ] as const;
+
+const NAME = '("(?:[^"]|"")+"|`[^`]+`|\\[[^\\]]+\\]|[\\w$\\u0080-\\uffff]+)';
+const RENAME_TABLE = new RegExp(String.raw`^\s*alter\s+table\s+${NAME}\s+rename\s+to\s+${NAME}\s*;?\s*$`, "iu");
+const RENAME_COLUMN = new RegExp(
+  String.raw`^\s*alter\s+table\s+${NAME}\s+rename\s+(?:column\s+)?${NAME}\s+to\s+${NAME}\s*;?\s*$`,
+  "iu",
+);
+const DROP_COLUMN = new RegExp(String.raw`^\s*alter\s+table\s+${NAME}\s+drop\s+(?:column\s+)?${NAME}\s*;?\s*$`, "iu");
+
+function unquoteName(name: string): string {
+  if (name.startsWith('"')) return name.slice(1, -1).replaceAll('""', '"');
+  if (name.startsWith("`") || name.startsWith("[")) return name.slice(1, -1);
+  return name;
+}
+
+function schemaEdit(sql: string): AgentSchemaEdit | null {
+  const table = RENAME_TABLE.exec(sql);
+  if (table?.[1] && table[2]) return { kind: "renameTable", from: unquoteName(table[1]), to: unquoteName(table[2]) };
+  const rename = RENAME_COLUMN.exec(sql);
+  if (rename?.[1] && rename[2] && rename[3])
+    return {
+      kind: "renameColumn",
+      table: unquoteName(rename[1]),
+      from: unquoteName(rename[2]),
+      to: unquoteName(rename[3]),
+    };
+  const drop = DROP_COLUMN.exec(sql);
+  if (drop?.[1] && drop[2]) return { kind: "dropColumn", table: unquoteName(drop[1]), column: unquoteName(drop[2]) };
+  return null;
+}
+
+function withSchema(change: AgentTablesChange, sql: string): AgentTablesChange {
+  const schema = schemaEdit(sql);
+  if (!schema) return change;
+  const tables = schema.kind === "renameTable" ? [schema.from, schema.to] : change.tables;
+  return { ...change, tables, schema };
+}
 
 const TOUCHED_TABLE =
   /^\s*(?:insert(?:\s+or\s+\w+)?\s+into|replace\s+into|update(?:\s+or\s+\w+)?|delete\s+from|create\s+(?:temp\w*\s+)?(?:virtual\s+)?table(?:\s+if\s+not\s+exists)?|alter\s+table|drop\s+table(?:\s+if\s+exists)?)\s+("(?:[^"]|"")+"|`[^`]+`|\[[^\]]+\]|[\w$\u0080-\uffff]+)/iu;
@@ -164,7 +208,7 @@ export class AgentTables {
           ? yield* this.#write(checked.value, parameters, [])
           : yield* this.#schemaLock.withPermit(this.#changeSchema(agentId, change, checked.value, parameters));
       if (result.ok && (change !== null || result.value.changes > 0))
-        this.#notify({ tables: touchedTables(checked.value), source: "agent", agentId });
+        this.#notify(withSchema({ tables: touchedTables(checked.value), source: "agent", agentId }, checked.value));
       return result;
     });
   }
@@ -187,7 +231,7 @@ export class AgentTables {
           ? yield* this.#write(checked.value, placeholders.value, [])
           : yield* this.#schemaLock.withPermit(this.#changeSchemaAsUser(change, checked.value, placeholders.value));
       if (result.ok && (change !== null || result.value.changes > 0))
-        this.#notify({ tables: touchedTables(checked.value), source: "user" });
+        this.#notify(withSchema({ tables: touchedTables(checked.value), source: "user" }, checked.value));
       return result;
     });
   }
@@ -213,7 +257,7 @@ export class AgentTables {
   writeSidecar(
     sql: string,
     parameters: AgentDatabaseParameter[],
-    change: AgentTablesChange,
+    change: AgentTablesChange | null,
   ): Effect.Effect<AgentDatabaseCheck<AgentDatabaseWriteResult>, AgentTablesError> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<
       AgentDatabaseCheck<AgentDatabaseWriteResult>,
@@ -223,7 +267,7 @@ export class AgentTables {
       if (!ready.ok) return ready;
       const result = yield* this.#send({ mode: "write", sql, parameters, provision: true });
       if (!result.ok) return { ok: false, message: result.message };
-      this.#notify(change);
+      if (change) this.#notify(change);
       return { ok: true, value: { changes: result.value.changes, lastInsertRowid: result.value.lastInsertRowid } };
     });
   }
@@ -326,6 +370,7 @@ export class AgentTables {
         > {
           const result = yield* this.#write(sql, parameters, protectedTables);
           if (!result.ok) return result;
+          yield* this.#followTableRename(sql);
           yield* this.#forgetRemovedTables();
           yield* this.#claimNewTables(agentId, existing.value);
           return result;
@@ -358,6 +403,7 @@ export class AgentTables {
         > {
           const result = yield* this.#write(sql, parameters, []);
           if (!result.ok) return result;
+          yield* this.#followTableRename(sql);
           yield* this.#forgetRemovedTables();
           yield* this.#claimNewTables(COLLECTION_USER_OWNER, existing.value);
           return result;
@@ -444,6 +490,26 @@ export class AgentTables {
     });
   }
 
+  #followTableRename(sql: string): Effect.Effect<void, AgentTablesError> {
+    return Effect.gen({ self: this }, function* () {
+      const edit = schemaEdit(sql);
+      if (edit?.kind !== "renameTable") return;
+      for (const table of [
+        AGENT_DATABASE_METADATA_TABLE,
+        "_openbot_columns",
+        "_openbot_collections",
+        "_openbot_entry_notes",
+        "_openbot_reminders",
+      ])
+        yield* this.#send({
+          mode: "write",
+          provision: true,
+          sql: `UPDATE ${table} SET table_name = ? WHERE lower(table_name) = lower(?)`,
+          parameters: [edit.to, edit.from],
+        });
+    });
+  }
+
   #forgetRemovedTables(): Effect.Effect<void, AgentTablesError> {
     return Effect.gen({ self: this }, function* () {
       for (const table of [
@@ -451,6 +517,7 @@ export class AgentTables {
         "_openbot_columns",
         "_openbot_collections",
         "_openbot_entry_notes",
+        "_openbot_reminders",
       ])
         yield* this.#send({
           mode: "write",

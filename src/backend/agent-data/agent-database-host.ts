@@ -18,7 +18,12 @@ import type {
 
 const METADATA_TABLE = "openbot_metadata";
 
-const SIDECAR_TABLES = new Set(["_openbot_columns", "_openbot_collections", "_openbot_entry_notes"]);
+const SIDECAR_TABLES = new Set([
+  "_openbot_columns",
+  "_openbot_collections",
+  "_openbot_entry_notes",
+  "_openbot_reminders",
+]);
 
 function isReservedTable(table: string | null): boolean {
   if (table === null) return false;
