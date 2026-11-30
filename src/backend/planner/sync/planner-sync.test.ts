@@ -529,3 +529,35 @@ describe("big data", () => {
     expect(again).toBeLessThan(3_000);
   }, 120_000);
 });
+
+describe("a timer after the database closed (fork #169)", () => {
+  it("skips the cycle instead of throwing when the store can't be read", async () => {
+    const warnings: string[] = [];
+    let open = true;
+    const closing = new PlannerSync({
+      db: () => {
+        if (!open) throw new Error("OpenBot database is not initialized.");
+        return db;
+      },
+      planner: () => planner,
+      eventKit: () => kit,
+      google: () => google,
+      settleMs: 5,
+      pollMs: 10,
+      logger: { info: () => {}, warn: (message) => warnings.push(message) },
+    });
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", onRejection);
+    try {
+      closing.start();
+      open = false;
+      await settle();
+      expect(rejections).toEqual([]);
+      expect(warnings).toContain("Planner sync could not read its sources.");
+    } finally {
+      closing.dispose();
+      process.off("unhandledRejection", onRejection);
+    }
+  });
+});

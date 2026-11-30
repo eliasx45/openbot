@@ -147,8 +147,10 @@ export class PlannerSync {
     if (this.#changeTimer) clearTimeout(this.#changeTimer);
     this.#changeTimer = setTimeout(() => {
       this.#changeTimer = null;
-      for (const source of [APPLE_CALENDAR_SOURCE, APPLE_REMINDERS_SOURCE])
-        if (this.#store.config(source).enabled) void this.#queue(source);
+      this.#safely(() => {
+        for (const source of [APPLE_CALENDAR_SOURCE, APPLE_REMINDERS_SOURCE])
+          if (this.#store.config(source).enabled) void this.#queue(source);
+      });
     }, this.#options.settleMs ?? 2_000);
     this.#changeTimer.unref?.();
   }
@@ -164,24 +166,46 @@ export class PlannerSync {
       this.#refsTimer = null;
       const ids = this.#pendingRefs;
       this.#pendingRefs = new Set();
-      for (const source of this.#store.sources()) {
-        const config = this.#store.config(source);
-        if (!config.enabled) continue;
-        if (config.direction !== "two-way" && source !== APPLE_REMINDERS_SOURCE) continue;
-        void this.#queue(source, ids);
-      }
+      this.#safely(() => {
+        for (const source of this.#store.sources()) {
+          const config = this.#store.config(source);
+          if (!config.enabled) continue;
+          if (config.direction !== "two-way" && source !== APPLE_REMINDERS_SOURCE) continue;
+          void this.#queue(source, ids);
+        }
+      });
     }, this.#options.settleMs ?? 1_500);
     this.#refsTimer.unref?.();
   }
 
+  /** Fork (#169): a timer's store read after the database closed (shutdown) is skipped, not thrown. */
+  #safely(read: () => void): void {
+    if (this.#disposed) return;
+    try {
+      read();
+    } catch (error) {
+      if (!this.#disposed)
+        this.#options.logger?.warn("Planner sync could not read its sources.", {
+          reason: error instanceof Error ? error.message : String(error),
+        });
+    }
+  }
+
   async #runEnabled(): Promise<void> {
     if (this.#disposed) return;
-    await Promise.all(
-      this.#store
-        .sources()
-        .filter((source) => this.#store.config(source).enabled)
-        .map((source) => this.#queue(source)),
-    );
+    // Fork (#169): a timer can fire while the app shuts down and the database is already closed; a throw
+    // here would be an unhandled rejection (Bun exits on it), so a cycle that can't read its sources is skipped.
+    let sources: string[];
+    try {
+      sources = this.#store.sources().filter((source) => this.#store.config(source).enabled);
+    } catch (error) {
+      if (!this.#disposed)
+        this.#options.logger?.warn("Planner sync could not read its sources.", {
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      return;
+    }
+    await Promise.all(sources.map((source) => this.#queue(source)));
   }
 
   /** One cycle at a time per source; a full cycle asked for while one runs runs once more after it. */

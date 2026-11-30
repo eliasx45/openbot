@@ -2339,3 +2339,9 @@ Skipped features, to pick up later: [LATER.md](LATER.md).
 - **Why:** Elias, 30 Nov 2026 (two screenshots of Cloner's 11-subagent card): "lets make this card closed by default unless i open it plz."
 - **How:** `packages/ui/src/features/conversation/Subagents.tsx` `SubagentGroup`: `expanded` is the reader's choice or closed (upstream opened it while any subagent ran); the choice is kept in a module map by the group's first subagent id (500 kept).
 - **Check:** `bunx vitest run src/renderer/src/fork-subagents-closed.dom.test.tsx` (closed while running until clicked; the choice survives a remount; a finished group is closed).
+
+## Planner sync skips a cycle after the database closed (fork #169, planner-sync-closed-db)
+- **Get:** a planner sync timer that fires while OpenBot shuts down no longer throws "OpenBot database is not initialized." as an unhandled error; the cycle is skipped and a warning is logged only while sync is still running.
+- **Why:** CI on 30 Nov 2026 (4a057fc99d): the Library folders E2E passed, then Bun exited 1 on that unhandled rejection from `#runEnabled` (planner-sync.ts), started by the first-cycle timer after the test closed its database.
+- **How:** `src/backend/planner/sync/planner-sync.ts`: `#runEnabled` reads its sources in a try; the change-watch and pending-refs timers read through `#safely`.
+- **Check:** `bunx vitest run src/backend/planner/sync/planner-sync.test.ts` ("a timer after the database closed": no unhandled rejection, one warning; fails on the old code).
