@@ -57,6 +57,8 @@ export const messages = {
   "settings.chatBackdrop.snowfall": "飘雪",
   "settings.chatBackdrop.fireflies": "萤火虫",
   "settings.chatBackdrop.coast": "霓虹海岸",
+  "settings.chatBackdrop.brightness.title": "背景亮度",
+  "settings.chatBackdrop.brightness.description": "在此设备上调暗或调亮窗口背景。",
   "settings.chatBackdrop.upload": "上传…",
   "settings.chatBackdrop.uploadRefused":
     "请使用 20 MB 以内的 PNG、JPEG、GIF、WebP 或 AVIF 图片，或 100 MB 以内的 MP4 或 WebM 视频。",

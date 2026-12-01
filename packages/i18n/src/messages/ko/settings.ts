@@ -60,6 +60,8 @@ export const messages = {
   "settings.chatBackdrop.snowfall": "눈 내리는 밤",
   "settings.chatBackdrop.fireflies": "반딧불이",
   "settings.chatBackdrop.coast": "네온 해안",
+  "settings.chatBackdrop.brightness.title": "배경 밝기",
+  "settings.chatBackdrop.brightness.description": "이 기기에서 창 배경을 어둡게 하거나 밝게 합니다.",
   "settings.chatBackdrop.upload": "업로드…",
   "settings.chatBackdrop.uploadRefused":
     "20MB 이하의 PNG, JPEG, GIF, WebP 또는 AVIF 이미지나 100MB 이하의 MP4 또는 WebM 동영상을 사용하세요.",

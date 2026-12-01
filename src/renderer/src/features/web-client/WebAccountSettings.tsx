@@ -48,6 +48,7 @@ import { webReportsEnabled } from "../../error-reports";
 import { useLayout } from "../../layout";
 import { currentDevicePlatform, setSendShortcutMode, useSendShortcutMode } from "../../send-shortcut-preference";
 import { setVoiceTalkKey, useVoiceTalkKey } from "../conversation/voice-talk-key";
+import { BackdropBrightnessSetting } from "../settings/BackdropBrightnessSetting";
 import { ChatBackdropSetting } from "../settings/ChatBackdropSetting";
 import { type LiveVoiceAccountChoice, LiveVoiceAccountRow } from "../settings/LiveVoiceAccountRow";
 import { MotionSwitches } from "../settings/MotionSwitches";
@@ -352,6 +353,7 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
                   <ChatBackdropSetting {...(modalElement ? { mount: modalElement } : {})} />
                 </ItemActions>
               </Item>
+              <BackdropBrightnessSetting />
               <MotionSwitches />
             </ItemGroup>
           </SettingsSection>

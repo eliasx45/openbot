@@ -77,6 +77,8 @@ export const messages = defineMessages("settings", {
   "settings.chatBackdrop.snowfall": "Snowfall",
   "settings.chatBackdrop.fireflies": "Fireflies",
   "settings.chatBackdrop.coast": "Neon coast",
+  "settings.chatBackdrop.brightness.title": "Backdrop brightness",
+  "settings.chatBackdrop.brightness.description": "Makes the backdrop darker or brighter on this device.",
   "settings.chatBackdrop.upload": "Upload…",
   "settings.chatBackdrop.uploadRefused":
     "Use a PNG, JPEG, GIF, WebP or AVIF image of 20 MB or less, or an MP4 or WebM video of 100 MB or less.",

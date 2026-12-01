@@ -61,6 +61,8 @@ export const messages = {
   "settings.chatBackdrop.snowfall": "Kar yağışı",
   "settings.chatBackdrop.fireflies": "Ateş böcekleri",
   "settings.chatBackdrop.coast": "Neon sahil",
+  "settings.chatBackdrop.brightness.title": "Arka plan parlaklığı",
+  "settings.chatBackdrop.brightness.description": "Bu cihazda pencere arka planını koyulaştırır veya aydınlatır.",
   "settings.chatBackdrop.upload": "Yükle…",
   "settings.chatBackdrop.uploadRefused":
     "En fazla 20 MB boyutunda bir PNG, JPEG, GIF, WebP veya AVIF resmi ya da en fazla 100 MB boyutunda bir MP4 veya WebM videosu kullanın.",

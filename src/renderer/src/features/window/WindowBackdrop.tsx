@@ -15,6 +15,7 @@ import { createEffect, createSignal, For, onCleanup } from "solid-js";
 import { useChatBackdrop } from "../../chat-backdrop-preference";
 import { hideChatBackgroundForBackdrop } from "../../chat-background";
 import { readCustomBackdrop, type CustomBackdrop as SavedBackdrop, useCustomBackdrops } from "../../custom-backdrops";
+import { trackBackdropLayer } from "../../fork-backdrop-brightness";
 import { setWindowGlass } from "../../window-glass";
 import { conversationPort, releaseFilePreviewPage } from "../conversation/conversation-port";
 import { setShownBackdropBubbles } from "./backdrop-bubbles";
@@ -275,27 +276,32 @@ export function WindowBackdrop(props: { pages?: "desktop" | "srcdoc"; remoteCont
   );
   return (
     <For each={layers()}>
-      {(layer) => (
-        <div
-          ref={(element) => {
-            elements.set(layer.id, element);
-          }}
-          class="window-backdrop-layer"
-          style={{ ...LAYER_STYLE, opacity: revealed.has(layer.id) ? undefined : "0" }}
-          data-backdrop-layer={layer.id}
-        >
-          {layer.scene !== null ? (
-            <ChatBackdrop scene={layer.scene} onReady={() => reveal(layer.id)} />
-          ) : layer.custom !== null ? (
-            <CustomBackdrop
-              source={layer.custom.source}
-              title={layer.custom.name}
-              remoteContent={props.remoteContent}
-              onReady={() => reveal(layer.id)}
-            />
-          ) : null}
-        </div>
-      )}
+      {(layer) => {
+        let untrack: (() => void) | undefined;
+        onCleanup(() => untrack?.());
+        return (
+          <div
+            ref={(element) => {
+              elements.set(layer.id, element);
+              untrack = trackBackdropLayer(element);
+            }}
+            class="window-backdrop-layer"
+            style={{ ...LAYER_STYLE, opacity: revealed.has(layer.id) ? undefined : "0" }}
+            data-backdrop-layer={layer.id}
+          >
+            {layer.scene !== null ? (
+              <ChatBackdrop scene={layer.scene} onReady={() => reveal(layer.id)} />
+            ) : layer.custom !== null ? (
+              <CustomBackdrop
+                source={layer.custom.source}
+                title={layer.custom.name}
+                remoteContent={props.remoteContent}
+                onReady={() => reveal(layer.id)}
+              />
+            ) : null}
+          </div>
+        );
+      }}
     </For>
   );
 }

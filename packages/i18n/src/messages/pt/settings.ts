@@ -62,6 +62,9 @@ export const messages = {
   "settings.chatBackdrop.snowfall": "Neve caindo",
   "settings.chatBackdrop.fireflies": "Vaga-lumes",
   "settings.chatBackdrop.coast": "Costa neon",
+  "settings.chatBackdrop.brightness.title": "Brilho do fundo",
+  "settings.chatBackdrop.brightness.description":
+    "Deixa o fundo da janela mais escuro ou mais claro neste dispositivo.",
   "settings.chatBackdrop.upload": "Enviar…",
   "settings.chatBackdrop.uploadRefused":
     "Use uma imagem PNG, JPEG, GIF, WebP ou AVIF de até 20 MB, ou um vídeo MP4 ou WebM de até 100 MB.",

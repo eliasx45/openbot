@@ -46,6 +46,7 @@ import { useInterfaceSizeChoice } from "../../interface-size";
 import { useLayout } from "../../layout";
 import { useLogoColorChoice } from "../../logo-color";
 import { PlannerPreviewSwitch } from "../planner/PlannerPreviewSwitch";
+import { BackdropBrightnessSetting } from "./BackdropBrightnessSetting";
 import { ChatBackdropSetting } from "./ChatBackdropSetting";
 import { ExternalLinkSelect } from "./ExternalLinkSelect";
 import { MotionSwitches } from "./MotionSwitches";
@@ -374,6 +375,7 @@ function AppearanceRows(props: SettingsGeneralTabProps) {
               <ChatBackdropSetting mount={props.selectMount} />
             </ItemActions>
           </Item>
+          <BackdropBrightnessSetting />
         </ItemGroup>
       </SettingsSection>
       <SettingsSection title={i18n.t("settings.appearance.textTitle")}>

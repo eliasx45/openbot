@@ -58,6 +58,8 @@ export const messages = {
   "settings.chatBackdrop.snowfall": "تساقط الثلج",
   "settings.chatBackdrop.fireflies": "اليراعات",
   "settings.chatBackdrop.coast": "ساحل النيون",
+  "settings.chatBackdrop.brightness.title": "سطوع الخلفية",
+  "settings.chatBackdrop.brightness.description": "يجعل خلفية النافذة أغمق أو أفتح على هذا الجهاز.",
   "settings.chatBackdrop.upload": "رفع…",
   "settings.chatBackdrop.uploadRefused":
     "استخدم صورة PNG أو JPEG أو GIF أو WebP أو AVIF حجمها 20 ميغابايت أو أقل، أو فيديو MP4 أو WebM حجمه 100 ميغابايت أو أقل.",

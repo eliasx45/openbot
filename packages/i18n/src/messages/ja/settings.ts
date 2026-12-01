@@ -60,6 +60,8 @@ export const messages = {
   "settings.chatBackdrop.snowfall": "雪",
   "settings.chatBackdrop.fireflies": "ホタル",
   "settings.chatBackdrop.coast": "ネオンの海岸",
+  "settings.chatBackdrop.brightness.title": "背景の明るさ",
+  "settings.chatBackdrop.brightness.description": "このデバイスでウィンドウの背景を暗くしたり明るくしたりします。",
   "settings.chatBackdrop.upload": "アップロード…",
   "settings.chatBackdrop.uploadRefused":
     "20 MB 以下の PNG、JPEG、GIF、WebP、または AVIF 画像か、100 MB 以下の MP4 または WebM 動画を使ってください。",

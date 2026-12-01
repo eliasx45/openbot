@@ -59,6 +59,8 @@ export const messages = {
   "settings.chatBackdrop.snowfall": "שלג יורד",
   "settings.chatBackdrop.fireflies": "גחליליות",
   "settings.chatBackdrop.coast": "חוף ניאון",
+  "settings.chatBackdrop.brightness.title": "בהירות הרקע",
+  "settings.chatBackdrop.brightness.description": "מכהה או מבהיר את רקע החלון במכשיר הזה.",
   "settings.chatBackdrop.upload": "העלאה…",
   "settings.chatBackdrop.uploadRefused":
     "יש להשתמש בתמונת PNG,‏ JPEG,‏ GIF,‏ WebP או AVIF בגודל של עד 20 MB, או בסרטון MP4 או WebM בגודל של עד 100 MB.",

@@ -61,6 +61,8 @@ export const messages = {
   "settings.chatBackdrop.snowfall": "Sneeuwval",
   "settings.chatBackdrop.fireflies": "Vuurvliegjes",
   "settings.chatBackdrop.coast": "Neonkust",
+  "settings.chatBackdrop.brightness.title": "Helderheid van de achtergrond",
+  "settings.chatBackdrop.brightness.description": "Maakt de vensterachtergrond donkerder of lichter op dit apparaat.",
   "settings.chatBackdrop.upload": "Uploaden…",
   "settings.chatBackdrop.uploadRefused":
     "Gebruik een PNG-, JPEG-, GIF-, WebP- of AVIF-afbeelding van maximaal 20 MB, of een MP4- of WebM-video van maximaal 100 MB.",
