@@ -81,12 +81,35 @@ export interface ChatVirtualizer<TItemElement extends Element> {
   jumpToLatest: () => boolean;
   /** Fork (perf-streaming): works out the drawn rows again (a growth slide started: see `drawnBelowBy`). */
   redrawRows: () => void;
+  /**
+   * Fork (docs/fork/FEATURES.md, "vanishing-text"): the view is more than `JUMP_FAR_VIEWS` views below the start
+   * (Home): draws and measures the first rows in this task, then puts the view there, so the next frame shows
+   * them. False when the start is near (the browser scrolls there itself).
+   */
+  jumpToStart: () => boolean;
 }
 
 const INITIAL_VIEW_HEIGHT = 600;
 const LATEST_ROWS_FIRST = 10;
 const SCROLL_END_THRESHOLD = 80;
 const OVERSCAN_ROWS = 1;
+/** Fork (vanishing-text): rows this many views above and below the view are drawn ahead (`withRowsNearView`). */
+const OVERSCAN_VIEWS = 1;
+/** Fork (vanishing-text): a drawn row is let go only this many views away from the view. */
+const KEEP_VIEWS = 2;
+/** Fork (vanishing-text): an ahead row is built only while the idle period has this much time left. */
+const AHEAD_ROW_IDLE_MS = 4;
+interface IdleHandle {
+  cancel: () => void;
+}
+const requestIdle = (run: (deadline: IdleDeadline) => void): IdleHandle => {
+  if (typeof requestIdleCallback === "function") {
+    const id = requestIdleCallback(run);
+    return { cancel: () => cancelIdleCallback(id) };
+  }
+  const timer = setTimeout(() => run({ didTimeout: false, timeRemaining: () => 8 }), 16);
+  return { cancel: () => clearTimeout(timer) };
+};
 const ROW_FRAME_BUDGET_MS = 8;
 const MAX_SKIPPED_FRAMES = 2;
 const MAX_ITEM_SIZE_CACHE = 4096;
@@ -138,6 +161,8 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   let appliedKeyRevision = -1;
   let itemKey = options.getItemKey;
   let lastMeasuredWidth = 0;
+  /** When the list's width last changed: the rows' next resizes are that re-wrap. */
+  let widthChangedAt = Number.NEGATIVE_INFINITY;
   let pendingBottomSnap = false;
   let pendingFollowLatest = false;
   /** Fork (docs/fork/FEATURES.md #165): the scroll position a switched list opens at (`openAt`), set once drawn. */
@@ -155,9 +180,13 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     getItemKey: itemKey,
     observeElementRect: (instance, cb) =>
       observeElementRect(instance, (rect) => {
-        if (rect.width > 1 && lastMeasuredWidth > 1 && Math.abs(rect.width - lastMeasuredWidth) > 1) {
-          instance.itemSizeCache.clear();
-        }
+        // Fork (docs/fork/FEATURES.md, "vanishing-text"; the same change as #183): a width change keeps the
+        // heights measured at the old width. The rows drawn re-measure themselves (their resize observer), and rows
+        // above the middle of the view keep the view where it is. Clearing the heights gave every row its estimate
+        // (128 px) at once: the chat drew the rows those estimates put in view, and a window resize showed the
+        // empty chat background around the last row until the new rows were measured.
+        if (rect.width > 1 && lastMeasuredWidth > 1 && Math.abs(rect.width - lastMeasuredWidth) > 1)
+          widthChangedAt = performance.now();
         if (rect.width > 1) lastMeasuredWidth = rect.width;
         cb(rect);
       }),
@@ -257,6 +286,8 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     return media === undefined ? { kind: "unknown" } : { kind: "at", position: media };
   };
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    // A chat at its latest message stays there while its rows re-wrap to a new width.
+    if (performance.now() - widthChangedAt < RESIZE_CAUSE_MS && options.stickToLatest?.()) return true;
     const keep = keepsViewOnResize(
       item,
       { offset: instance.scrollOffset ?? 0, size: instance.scrollRect?.height ?? 0 },
@@ -343,6 +374,32 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     while (waitingRows > 0 && budget.hasRoom()) flush(() => refresh(1));
     measureNewRows();
     if (waitingRows > 0) waitingFrame = requestAnimationFrame(drawWaitingRows);
+    else if (waitingAheadRows > 0) scheduleAheadRows();
+  };
+
+  /**
+   * Fork (vanishing-text): the rows drawn ahead (`withRowsNearView`) are built in the page's idle time, one at a
+   * time while the idle period lasts, never in a frame that is busy: a scroll's frames cost what they did, and the
+   * rows next to the view are there by the time the reader scrolls on (or the compositor scrolls ahead of a busy
+   * page).
+   */
+  let waitingAheadRows = 0;
+  let aheadCallback: IdleHandle | undefined;
+  const stopDrawingAheadRows = (): void => {
+    aheadCallback?.cancel();
+    aheadCallback = undefined;
+  };
+  const drawAheadRows = (deadline: IdleDeadline): void => {
+    aheadCallback = undefined;
+    if (waitingRows > 0) return;
+    while (waitingAheadRows > 0 && waitingRows === 0 && deadline.timeRemaining() > AHEAD_ROW_IDLE_MS) {
+      flush(() => refresh(0, 1));
+      measureNewRows();
+    }
+    if (waitingAheadRows > 0 && waitingRows === 0) scheduleAheadRows();
+  };
+  const scheduleAheadRows = (): void => {
+    aheadCallback ??= requestIdle(drawAheadRows);
   };
 
   /** Fork (docs/fork/FEATURES.md #165): the scroll position of `openAt`, from the known row heights. */
@@ -354,7 +411,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     return start === undefined ? undefined : Math.max(0, start + at.offset);
   };
 
-  const refresh = (room = 0): void => {
+  const refresh = (room = 0, aheadRoom = 0): void => {
     const count = untrack(options.count);
     if (pendingLatestJump) {
       pendingLatestJump = false;
@@ -399,13 +456,19 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
           )
         : measured;
     const drawsAll = untrack(() => options.drawsAllRows?.() === true);
+    // Rows ahead of the view not drawn yet wait for idle time (`drawAheadRows`); drawn ones stay.
+    const ahead = drawsAll ? [] : wanted.filter((item) => aheadIndexes.has(item.index) && !stableItems.has(item.key));
+    const core = ahead.length === 0 ? wanted : wanted.filter((item) => !ahead.includes(item));
     const batch: RowBatch<VirtualItem> = drawsAll
       ? { rows: [...wanted], waiting: [] }
-      : rowsToDraw(wanted, stableItems, rowsInView(), room, {
+      : rowsToDraw(core, stableItems, rowsInView(), room, {
           towardsStart: virtualizer.scrollDirection === "backward",
         });
     waitingRows = batch.waiting.length;
-    const items = batch.rows;
+    const aheadNow = new Set(nearestAhead(ahead, rowsInView(), virtualizer.scrollDirection).slice(0, aheadRoom));
+    waitingAheadRows = ahead.length - aheadNow.size;
+    const items =
+      aheadNow.size === 0 ? batch.rows : wanted.filter((item) => aheadNow.has(item) || batch.rows.includes(item));
     const activeKeys = new Set(items.map((item) => item.key));
     const nextItems = items.map((item) => {
       const existing = stableItems.get(item.key);
@@ -432,6 +495,8 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     );
     if (waitingRows > 0) waitingFrame ??= requestAnimationFrame(drawWaitingRows);
     else stopDrawingWaitingRows();
+    if (waitingAheadRows > 0 && waitingRows === 0) scheduleAheadRows();
+    else if (waitingAheadRows === 0) stopDrawingAheadRows();
   };
 
   const scheduleRefresh = (): void => {
@@ -452,10 +517,48 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     untrack(() => options.drawsAllRows?.() === true)
       ? Array.from({ length: range.count }, (_, index) => index)
       : withKeptIndexes(
-          withRowsAbove(keptRows ? withSelectedRows(range, keptRows) : defaultRangeExtractor(range)),
+          withRowsNearView(withRowsAbove(keptRows ? withSelectedRows(range, keptRows) : defaultRangeExtractor(range))),
           keptPageIndexes,
           range.count,
         );
+  /**
+   * Fork (docs/fork/FEATURES.md, "vanishing-text"): the rows within `OVERSCAN_VIEWS` views above and below the
+   * view are drawn too (a few per frame, `rowsToDraw`), and a drawn row stays drawn until it is `KEEP_VIEWS` views
+   * away. One row of overscan was a few dozen px with long replies: the compositor scrolls on its own while the
+   * page's thread is busy (a wheel fling, Page Up/Down, Home/End, a busy Mac), so the view slid past the last
+   * drawn row and showed the empty chat background until the thread caught up, then the rows popped in one per
+   * frame. Rows dropped at once at the view's edge were built again (their Markdown) when the reader came back.
+   */
+  const withRowsNearView = (drawn: number[]): number[] => {
+    const first = drawn[0];
+    const last = drawn.at(-1);
+    const offset = virtualizer.scrollOffset;
+    const view = virtualizer.scrollRect?.height ?? 0;
+    const rows = virtualizer.measurementsCache;
+    aheadIndexes = new Set();
+    if (first === undefined || last === undefined || offset === null || view <= 0 || rows.length === 0) return drawn;
+    const near = nearRows(rows, offset, view, OVERSCAN_VIEWS);
+    const kept = nearRows(rows, offset, view, KEEP_VIEWS);
+    let start = Math.min(first, near.first);
+    let end = Math.max(last, near.last);
+    // Drawn rows further out, up to the keep band, stay while they are still next to the drawn block.
+    while (start > kept.first && isDrawnRow(start - 1)) start -= 1;
+    while (end < kept.last && isDrawnRow(end + 1)) end += 1;
+    if (start === first && end === last) return drawn;
+    const indexes = new Set(drawn);
+    for (let index = start; index <= end; index += 1) {
+      if (indexes.has(index)) continue;
+      indexes.add(index);
+      aheadIndexes.add(index);
+    }
+    return [...indexes].sort((left, right) => left - right);
+  };
+  /** The indexes `withRowsNearView` added to the drawn rows (drawn ahead, in idle time). */
+  let aheadIndexes = new Set<number>();
+  const isDrawnRow = (index: number): boolean => {
+    if (index < 0 || index >= virtualizer.options.count) return false;
+    return stableItems.has(virtualizer.options.getItemKey(index));
+  };
   const withRowsAbove = (drawn: number[]): number[] => {
     const below = untrack(() => options.drawnBelowBy?.() ?? 0);
     const first = drawn[0];
@@ -578,6 +681,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
 
   onCleanup(() => {
     stopDrawingWaitingRows();
+    stopDrawingAheadRows();
     markOlderPageBoundary(undefined);
   });
 
@@ -654,6 +758,26 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       finishKeptView();
       return true;
     },
+    jumpToStart: () => {
+      const element = options.getScrollElement();
+      if (!element || untrack(options.count) === 0 || element.scrollTop <= element.clientHeight * JUMP_FAR_VIEWS)
+        return false;
+      stopDrawingWaitingRows();
+      pendingBottomSnap = false;
+      pendingFollowLatest = false;
+      pendingOpenScroll = undefined;
+      virtualizer.scrollOffset = 0;
+      measuringNow = true;
+      try {
+        flush(() => refresh());
+        measureNewRows();
+      } finally {
+        measuringNow = false;
+      }
+      element.scrollTop = 0;
+      virtualizer.scrollOffset = element.scrollTop;
+      return true;
+    },
     redrawRows: () => {
       virtualizer.setOptions({ ...virtualizer.options, rangeExtractor: (range) => drawnIndexes(range) });
       scheduleRefresh();
@@ -712,7 +836,14 @@ function pruneItemSizeCache(cache: Map<VirtualItem["key"], number>, maxEntries: 
   }
 }
 
-function isDisjointListSwitch(
+/**
+ * A list that replaced another one (a chat switch): none of the old list's last rows, nor its first, is in the new
+ * one. Fork (vanishing-text): an older page loaded at the top in the same task as the last row changed (a live
+ * row that left, a sent message stored under its own id) made the first and last keys differ and the old last
+ * key missing at the end; that was taken for a chat switch, so the chat skipped its scroll sync and its older-page
+ * anchor and drew the rows of a stale place until the next scroll.
+ */
+export function isDisjointListSwitch(
   prevKeys: readonly VirtualItem["key"][],
   nextKeys: readonly VirtualItem["key"][],
 ): boolean {
@@ -721,18 +852,53 @@ function isDisjointListSwitch(
   if (nextCount === 0) return false;
   if (prevCount === 0) return true;
   if (nextKeys[0] === prevKeys[0] || nextKeys[nextCount - 1] === prevKeys[prevCount - 1]) return false;
-  const prevLast = prevKeys[prevCount - 1];
-  const checkStart = Math.max(0, nextCount - 8);
-  for (let index = nextCount - 1; index >= checkStart; index -= 1) {
-    if (nextKeys[index] === prevLast) return false;
-  }
-  return true;
+  const next = new Set(nextKeys);
+  const kept = [prevKeys[0], ...prevKeys.slice(Math.max(0, prevCount - 8))];
+  return !kept.some((key) => key !== undefined && next.has(key));
 }
 
 function estimatedTotalSize(count: number, estimateSize: (index: number) => number): number {
   let total = 0;
   for (let index = 0; index < count; index += 1) total += estimateSize(index);
   return total;
+}
+
+/** Rows ahead of the view, nearest first; on a tie the one in the scroll's direction. */
+function nearestAhead<Row extends { index: number }>(
+  rows: readonly Row[],
+  view: { first: number; last: number } | undefined,
+  direction: "forward" | "backward" | null,
+): Row[] {
+  if (!view || rows.length < 2) return [...rows];
+  const distance = (row: Row) => (row.index < view.first ? view.first - row.index : Math.max(0, row.index - view.last));
+  const order = direction === "backward" ? 1 : -1;
+  return [...rows].sort((left, right) => distance(left) - distance(right) || order * (left.index - right.index));
+}
+
+/** The first and last row that reach into `views` view heights above and below the view (binary search). */
+export function nearRows(
+  rows: readonly Pick<VirtualItem, "start" | "end">[],
+  offset: number,
+  view: number,
+  views: number,
+): { first: number; last: number } {
+  const top = offset - view * views;
+  const bottom = offset + view * (1 + views);
+  let low = 0;
+  let high = rows.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((rows[middle]?.end ?? 0) <= top) low = middle + 1;
+    else high = middle;
+  }
+  const first = low;
+  high = rows.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if ((rows[middle]?.start ?? 0) < bottom) low = middle;
+    else high = middle - 1;
+  }
+  return { first, last: Math.max(first, low) };
 }
 
 function withKeptIndexes(drawn: number[], kept: readonly number[], count: number): number[] {

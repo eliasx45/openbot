@@ -3113,6 +3113,35 @@ export function createConversationViewScope(props: ConversationProps) {
       (target instanceof HTMLElement && target.isContentEditable)
     )
       return;
+    // Fork (docs/fork/FEATURES.md, "vanishing-text"): End far above the latest goes there like the latest button:
+    // the latest rows are drawn in this task and rise in. The browser's own End moved the view at once to rows
+    // not drawn yet, so the chat showed its empty background until the page caught up.
+    const element = scrollElement;
+    if (
+      event.key === "End" &&
+      !(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) &&
+      element &&
+      target instanceof Node &&
+      element.contains(target) &&
+      element.scrollHeight - element.clientHeight - element.scrollTop > element.clientHeight * 2
+    ) {
+      event.preventDefault();
+      noteReaderIntent(false);
+      void jumpToLatestMessage();
+      return;
+    }
+    // Home far below the start: its rows are drawn in this task too (`jumpToStart`), not after the view got there.
+    if (
+      event.key === "Home" &&
+      !(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) &&
+      element &&
+      target instanceof Node &&
+      element.contains(target)
+    ) {
+      noteReaderIntent(true);
+      if (messageVirtualizer.jumpToStart()) event.preventDefault();
+      return;
+    }
     if (event.key === "ArrowUp" || event.key === "PageUp" || event.key === "Home") noteReaderIntent(true);
     else if (event.key === "ArrowDown" || event.key === "PageDown" || event.key === "End") noteReaderIntent(false);
     else if (event.key === " ") noteReaderIntent(event.shiftKey);

@@ -78,7 +78,7 @@ import {
 import { MessageBlockBoundary } from "./MessageBlockBoundary";
 import { messageFence } from "./message-fences";
 import { ReplyQuote } from "./ReplyQuote";
-import { createStagedBlocks, estimateBlock } from "./staged-blocks";
+import { createStagedBlocks, estimateBlock, partInView } from "./staged-blocks";
 import {
   nextStreamingReveal,
   type StreamingRevealChunk,
@@ -691,6 +691,7 @@ export function MessageBody(props: {
           : sharedContentBlocks(text, streamingBody.revealing()),
     );
   });
+  let stagedRest: HTMLElement | undefined;
   const stagedBlocks = createStagedBlocks(contentBlocks, {
     enabled: stageRequested,
     estimate: estimateBlock,
@@ -698,6 +699,7 @@ export function MessageBody(props: {
     // The chat slides a reply that arrived whole in from below (chat-bottom-slide.ts), so its first frame does not
     // show it; with reduced motion it shows at once, so that frame builds what fills the view.
     firstViews: prefersReducedMotion() ? 1 : 0,
+    restInView: () => partInView(stagedRest),
     onDone: () => setStagingDone(true),
   });
   const shownBlocks = createMemo(() => {
@@ -1037,6 +1039,7 @@ export function MessageBody(props: {
               </For>
               <Show when={stagedBlocks.restHeight() > 0}>
                 <div
+                  ref={(element) => (stagedRest = element)}
                   class="message-staged-rest"
                   aria-hidden="true"
                   style={{ height: `${stagedBlocks.restHeight()}px` }}

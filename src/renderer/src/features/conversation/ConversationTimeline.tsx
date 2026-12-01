@@ -84,6 +84,7 @@ import {
 } from "../speech/speech-replies";
 import { cycleSpeechSpeed, speechSpeed } from "../speech/speech-speed";
 import { groupedMessageIds } from "./agent-message-timeline";
+import { createArrivalClock } from "./arrival-clock";
 import { ChatVisualReply, shownVisualReply } from "./ChatVisualReply";
 import { ConversationBrowserLocation } from "./ConversationBrowserLocation";
 import { ConversationBrowserTakeover } from "./ConversationBrowserTakeover";
@@ -260,6 +261,12 @@ export function ConversationTimeline() {
     sideThreadOpen,
     messagePins,
   } = useConversationViewScope();
+  // Fork (docs/fork/FEATURES.md, "vanishing-text"): a row plays its arrival only when drawn as it arrives.
+  const arrivalClock = createArrivalClock();
+  createEffect(
+    () => timelineMessages(),
+    (rows) => arrivalClock.note(rows.map((row) => row.id)),
+  );
   const { t, format } = useText();
   const chatDay = createChatDayClock();
   const subagentModels = createMemo(() => subagentModelNames(props.modelOptions));
@@ -1062,8 +1069,14 @@ export function ConversationTimeline() {
                   playRowExit(row, scroller, row.parentElement);
                 });
                 // Fork (docs/fork/FEATURES.md #144): rows drawn while the chat opens are there, they do not arrive.
+                // Fork (vanishing-text): not a row that arrived out of view and is drawn later (the reader scrolled
+                // to it): it would start at opacity 0 and build its blocks from an empty spacer while scrolling.
                 const arrives = untrack(
-                  () => initialMessage.animate === true && markMessageSeen(initialMessage.id) && !chatOpening(),
+                  () =>
+                    initialMessage.animate === true &&
+                    markMessageSeen(initialMessage.id) &&
+                    !chatOpening() &&
+                    arrivalClock.isFresh(initialMessage.id),
                 );
                 const initialActionMarker = untrack(() => initialMessage.actionMarker);
                 const animateEntrance =

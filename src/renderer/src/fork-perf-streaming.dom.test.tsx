@@ -270,8 +270,9 @@ describe("a growth slide keeps the rows it shows above the view drawn", () => {
     expect(Math.min(...drawn)).toBeLessThanOrEqual(24);
   });
 
-  it("drops them without a slide (the old behaviour, a blank gap while sliding)", async () => {
+  it("keeps them without a slide too: rows drawn a view above stay drawn (vanishing-text keep band)", async () => {
+    // Before the keep band the rows above were dropped here (a blank gap while sliding without `drawnBelowBy`).
     const drawn = await scrolledDown(0);
-    expect(Math.min(...drawn)).toBeGreaterThan(24);
+    expect(Math.min(...drawn)).toBeLessThanOrEqual(24);
   });
 });

@@ -354,6 +354,9 @@ export function MessageLink(props: {
             }}
             src={faviconUrl(props.url)}
             alt=""
+            // Fork (docs/fork/FEATURES.md, "vanishing-text"): a 14 px icon box whose load never moves anything, so
+            // an opening chat does not stay hidden (blank) while a link's favicon is still on its way.
+            data-keeps-box=""
             loading="lazy"
             decoding="async"
             referrerpolicy="no-referrer"

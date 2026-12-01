@@ -71,6 +71,13 @@ export interface StagedBlocksOptions<T> {
    * next frame on, while it slides in.
    */
   firstViews?: number;
+  /**
+   * Fork (vanishing-text): how many px of the blocks still to come are in the chat's view now (the spacer's part
+   * in view). A frame with some in view builds the blocks that fill it, not just a frame's budget: a reply that
+   * the chat placed in view without a slide, or that slid in while the page was busy, showed its empty spacer
+   * and its text appeared a few blocks per frame.
+   */
+  restInView?: () => number;
   /** Runs once every block is built (in a microtask when the reply is not staged). */
   onDone?: () => void;
   requestFrame?: (run: () => void) => number;
@@ -116,11 +123,13 @@ export function createStagedBlocks<T>(blocks: () => readonly T[], options: Stage
     const list = untrack(blocks);
     let next = untrack(count);
     let cost = 0;
+    let inView = options.restInView?.() ?? 0;
     while (next < list.length) {
       const block = list[next];
-      const blockCost = block === undefined ? 0 : options.estimate(block).cost;
-      if (cost > 0 && cost + blockCost > STAGE_FRAME_COST) break;
-      cost += blockCost;
+      const estimate = block === undefined ? { cost: 0, height: 0 } : options.estimate(block);
+      if (inView <= 0 && cost > 0 && cost + estimate.cost > STAGE_FRAME_COST) break;
+      inView -= estimate.height;
+      cost += estimate.cost;
       next += 1;
     }
     if (next >= list.length) {
@@ -157,4 +166,11 @@ export function createStagedBlocks<T>(blocks: () => readonly T[], options: Stage
     return Math.round(height);
   });
   return { count, restHeight };
+}
+
+/** Fork (vanishing-text): how many px of `element` are inside the window's view now (0 when none or not drawn). */
+export function partInView(element: Element | undefined): number {
+  if (!element?.isConnected) return 0;
+  const rect = element.getBoundingClientRect();
+  return Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
 }
