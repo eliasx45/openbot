@@ -22,6 +22,8 @@ export const messages = defineMessages("status.agent", {
   "status.agent.routineSkippedUsageLimit": "Skipped: usage limit reached",
   "status.agent.modelSwitchedForSpentBalance":
     "{previous} has no credits left. Switched to {model}. To use it again, add credits and then select it.",
+  "status.agent.modelSwitchedForNoLicense":
+    "Google says that your account cannot use {previous}. Switched to {model}. To try it again, select it.",
   "status.agent.modelSwitchedForRemovedModel": "{previous} is no longer available. Switched to {model}.",
   "status.agent.marketplaceSuggested": "Suggested a Marketplace app: {app}.",
   "status.agent.settingShown": "Showed a setting: {setting}.",

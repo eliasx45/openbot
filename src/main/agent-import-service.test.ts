@@ -48,6 +48,7 @@ afterEach(async () => {
 function boundary(): AgentImportAgents {
   return {
     listAgents: () => agents,
+    agentLimit: () => 100,
     createAgentProfile: (input) =>
       Effect.promise(async () => {
         const id = `agent-${agents.length + 1}`;

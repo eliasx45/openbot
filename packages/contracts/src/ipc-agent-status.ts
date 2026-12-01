@@ -109,6 +109,7 @@ export interface ProviderAccountPool {
   leftOut: string[];
   inUse: string | null;
   strategy?: ProviderAccountPoolStrategy;
+  accountModels?: true;
 }
 
 export const DEFAULT_PROVIDER_ACCOUNT_ID = "default";
@@ -130,6 +131,7 @@ export interface ProviderAccountStatus {
   email: string | null;
   state: ProviderAccountState;
   message: string | null;
+  usesApiKey?: boolean;
   models?: AgentModelOption[];
   // Fork #97: shared models that this account does not list.
   missingModels?: AgentModelId[];
@@ -145,6 +147,7 @@ export function isProviderAccountStatus(value: unknown): value is ProviderAccoun
     isNullableBoundedString(value.email, INPUT_LIMITS.email) &&
     isBoundedString(value.state, INPUT_LIMITS.identifier) &&
     isNullableBoundedString(value.message, INPUT_LIMITS.messageText) &&
+    (value.usesApiKey === undefined || typeof value.usesApiKey === "boolean") &&
     (value.models === undefined || (Array.isArray(value.models) && value.models.every(isAgentModelOption))) &&
     (value.missingModels === undefined ||
       (Array.isArray(value.missingModels) && value.missingModels.every(isAgentModel)))
@@ -189,7 +192,8 @@ export function isProviderAccountPool(value: unknown): value is ProviderAccountP
     value.leftOut.length <= MAX_PROVIDER_ACCOUNTS &&
     value.leftOut.every(isProviderAccountId) &&
     (value.inUse === null || isProviderAccountId(value.inUse)) &&
-    (value.strategy === undefined || isProviderAccountPoolStrategy(value.strategy))
+    (value.strategy === undefined || isProviderAccountPoolStrategy(value.strategy)) &&
+    (value.accountModels === undefined || value.accountModels === true)
   );
 }
 

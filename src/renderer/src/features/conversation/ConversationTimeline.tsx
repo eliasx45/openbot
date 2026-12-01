@@ -212,6 +212,7 @@ export function ConversationTimeline() {
     openQuote,
     openTaggedReference,
     pendingSendFor,
+    pendingSendsHeldByFailed,
     presentedQueueDeliveries,
     providerUpdateRequired,
     previewAttachment,
@@ -239,6 +240,7 @@ export function ConversationTimeline() {
     setOpenReactionMessageId,
     setRequiredInteractionElement,
     registerPromptComposerAnswer,
+    keepUnsavedKey,
     showScrollToLatest,
     unreadDividerVisible,
     updateScrollFade,
@@ -739,6 +741,17 @@ export function ConversationTimeline() {
       marker.provider === props.agent?.provider &&
       props.messages.at(-1)?.id === message?.id
       ? (provider: AgentProviderId) => void signIn(provider)
+      : undefined;
+  };
+  const keepWorkingAction = (message: AgentMessage | undefined) => {
+    const marker = message?.actionMarker;
+    return !channel &&
+      !props.activeTurnId &&
+      marker?.kind === "plan-continuation" &&
+      marker.stopped &&
+      props.messages.at(-1)?.id === message?.id &&
+      timelineMessages().at(-1)?.id === message?.id
+      ? () => void sendCardMessage(t("chat.marker.keepWorkingMessage"))
       : undefined;
   };
   const serverInstallCard = (marker: ChatActionMarkerModel) => {
@@ -1256,6 +1269,7 @@ export function ConversationTimeline() {
                                                                   changeMarkerActions.onOpenInstructions
                                                                 }
                                                                 onSignInProvider={signInAction(message())}
+                                                                onKeepWorking={keepWorkingAction(message())}
                                                               />
                                                             }
                                                           >
@@ -1853,6 +1867,7 @@ export function ConversationTimeline() {
                                   <PendingSendStatus
                                     state={pendingState()}
                                     updateRequired={Boolean(providerUpdateRequired())}
+                                    heldByFailed={pendingSendsHeldByFailed()}
                                     error={pendingSend()?.error ?? null}
                                     errorReference={pendingSend()?.errorReference ?? null}
                                     retrySafe={pendingRetrySafe()}
@@ -1979,6 +1994,7 @@ export function ConversationTimeline() {
                 <ConversationQuestionPrompt
                   elementRef={setRequiredInteractionElement}
                   registerComposerAnswer={registerPromptComposerAnswer}
+                  onUnsavedKeyChange={keepUnsavedKey}
                 />
               </div>
             </Show>

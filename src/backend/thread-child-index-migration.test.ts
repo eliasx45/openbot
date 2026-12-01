@@ -61,13 +61,18 @@ function contents(db: DatabaseSync) {
   };
 }
 
-// `thread_activities_sequence` is upstream's migration 70; the fork's equal `thread_activities_thread` is dropped.
+// `thread_activities_sequence` is upstream's migration 70, `projection_turns_thread` and
+// `projection_turns_provider_session` and `projection_turns_running` its migration 73; the fork's equal indexes
+// are dropped.
 const INDEXES = {
   thread_activities_thread: [],
   thread_activities_sequence: ["thread_id", "last_event_sequence"],
-  turns_thread: ["thread_id"],
-  turns_provider_session: ["provider_session_id"],
-  turns_running: ["thread_id", "turn_id"],
+  turns_thread: [],
+  projection_turns_thread: ["thread_id"],
+  turns_provider_session: [],
+  projection_turns_provider_session: ["provider_session_id"],
+  turns_running: [],
+  projection_turns_running: ["status"],
 };
 
 function indexColumns(db: DatabaseSync) {
@@ -86,8 +91,11 @@ const NO_INDEXES = {
   thread_activities_thread: [],
   thread_activities_sequence: [],
   turns_thread: [],
+  projection_turns_thread: [],
   turns_provider_session: [],
+  projection_turns_provider_session: [],
   turns_running: [],
+  projection_turns_running: [],
 };
 
 function plan(db: DatabaseSync, sql: string): string {
@@ -164,16 +172,16 @@ describe("fork thread child indexes", () => {
     migrateOpenBotDatabase(db);
     // The ON DELETE actions run these lookups; a whole-snapshot write runs the activity delete itself.
     expect(plan(db, "SELECT 1 FROM projection_turns WHERE thread_id = ?")).toContain(
-      "USING COVERING INDEX turns_thread",
+      "USING COVERING INDEX projection_turns_thread",
     );
     expect(plan(db, "SELECT 1 FROM projection_turns WHERE provider_session_id = ?")).toContain(
-      "USING COVERING INDEX turns_provider_session",
+      "USING COVERING INDEX projection_turns_provider_session",
     );
     expect(
       plan(db, "DELETE FROM projection_thread_activities WHERE thread_id = ? AND last_event_sequence IN (1, 2)"),
     ).toContain("USING COVERING INDEX thread_activities_sequence");
     expect(plan(db, "SELECT thread_id, turn_id FROM projection_turns WHERE status = 'running'")).toContain(
-      "USING COVERING INDEX turns_running",
+      "USING INDEX projection_turns_running",
     );
     expect(db.prepare("SELECT thread_id, turn_id FROM projection_turns WHERE status = 'running'").all()).toEqual([
       { thread_id: "openbot-thread-chief", turn_id: "turn-1" },

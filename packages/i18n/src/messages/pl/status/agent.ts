@@ -12,6 +12,8 @@ export const messages = {
   "status.agent.routineSkippedUsageLimit": "Pominięto: osiągnięto limit użycia",
   "status.agent.modelSwitchedForSpentBalance":
     "{previous} nie ma już kredytów. Przełączono na {model}. Aby znowu go używać, dodaj kredyty, a potem go wybierz.",
+  "status.agent.modelSwitchedForNoLicense":
+    "Google podaje, że Twoje konto nie może używać {previous}. Przełączono na {model}. Aby spróbować ponownie, wybierz go.",
   "status.agent.modelSwitchedForRemovedModel": "Model {previous} nie jest już dostępny. Przełączono na {model}.",
   "status.agent.marketplaceSuggested": "Zaproponowano aplikację z Marketplace: {app}.",
   "status.agent.settingShown": "Pokazano ustawienie: {setting}.",

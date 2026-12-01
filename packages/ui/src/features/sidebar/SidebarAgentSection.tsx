@@ -11,7 +11,7 @@ import type { SidebarChatItem } from "./sidebar-types";
 const chatAgent = (chat: SidebarChatItem) => (chat.kind === "agent" ? chat.agent : undefined);
 const chatChannel = (chat: SidebarChatItem) => (chat.kind === "channel" ? chat.channel : undefined);
 
-export function SidebarAgentSection(sectionProps: { sectionId: string; depth: number }) {
+export function SidebarAgentSection(sectionProps: { sectionId: string; depth: number; stickyLevel: number }) {
   const {
     customSectionById,
     dragOffset,
@@ -48,6 +48,7 @@ export function SidebarAgentSection(sectionProps: { sectionId: string; depth: nu
         data-section-id={sectionId()}
         data-depth={custom() ? String(sectionProps.depth) : undefined}
         data-headless={headed() ? undefined : ""}
+        data-sticky-level={custom() && headed() ? String(sectionProps.stickyLevel) : undefined}
       >
         <Show when={headed()}>
           <SidebarSectionHeader sectionId={sectionId()} name={name()} depth={sectionProps.depth} />
@@ -63,7 +64,11 @@ export function SidebarAgentSection(sectionProps: { sectionId: string; depth: nu
               {(key) => {
                 const id = key.slice(key.indexOf(":") + 1);
                 return key.startsWith("section:") ? (
-                  <SidebarAgentSection sectionId={id} depth={sectionProps.depth + 1} />
+                  <SidebarAgentSection
+                    sectionId={id}
+                    depth={sectionProps.depth + 1}
+                    stickyLevel={headed() ? sectionProps.stickyLevel + 1 : sectionProps.stickyLevel}
+                  />
                 ) : (
                   <Show when={chatById().get(id)}>
                     {(chat) => (

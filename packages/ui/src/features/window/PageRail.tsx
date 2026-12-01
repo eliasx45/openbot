@@ -31,7 +31,7 @@ import {
   Waypoints,
 } from "@openbot/ui";
 import { AccountUsageDetails, AccountUsageWindowList } from "@openbot/ui/features/account/AccountUsageDetails";
-import type { AccountUsageProviderRow } from "@openbot/ui/features/account/account-usage-view";
+import type { AccountUsagePaceChoice, AccountUsageProviderRow } from "@openbot/ui/features/account/account-usage-view";
 import { useText } from "@openbot/ui/text";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { createContext, createMemo, createSignal, For, onCleanup, onSettled, Show, useContext } from "solid-js";
@@ -196,6 +196,7 @@ function UsageButton(props: {
   rows: readonly AccountUsageProviderRow[];
   customAgents: readonly CustomAgentUsageRailRow[];
   notice?: boolean | undefined;
+  pace: AccountUsagePaceChoice | undefined;
   onOpen: (button: HTMLElement) => void;
 }) {
   const { t, format } = useText();
@@ -244,6 +245,7 @@ function UsageButton(props: {
                   refreshDisabled
                   onRefresh={() => undefined}
                   title={null}
+                  pace={props.pace}
                 />
               </div>
             )}
@@ -438,6 +440,7 @@ export interface PageRailProps {
   pinned: readonly PageRailPinnablePage[];
   onPinChange: (page: PageRailPinnablePage, pinned: boolean) => void;
   usageRows: readonly AccountUsageProviderRow[];
+  usagePace?: AccountUsagePaceChoice | undefined;
   customAgentUsage?: readonly CustomAgentUsageRailRow[] | undefined;
   mediaCredits?: readonly MediaCreditsRailRow[] | undefined;
   onMediaCredits?: ((provider: MediaCreditsRailRow["provider"]) => void) | undefined;
@@ -988,6 +991,7 @@ export function PageRail(props: PageRailProps) {
           rows={usageRows()}
           customAgents={props.customAgentUsage ?? []}
           notice={usageLow()}
+          pace={props.usagePace}
           onOpen={props.onUsage}
         />
       ));

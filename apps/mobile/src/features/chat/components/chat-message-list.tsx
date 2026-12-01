@@ -252,6 +252,7 @@ interface ChatMessageListProps {
   onOpenTurn?: (turnId: string) => void;
   onOpenSubagents?: (messageId: string) => void;
   onOpenMemoryChanges?: (messageId: string) => void;
+  onKeepWorking?: () => void;
   questionForm?: QuestionPromptController;
   onSelectQuestion?: (messageId: string) => void;
   activityAccessory?: ReactNode;
@@ -341,6 +342,7 @@ interface MessageRowShared {
   fileAgentId: string | undefined;
   openSubagents: ((messageId: string) => void) | undefined;
   openMemoryChanges: ((messageId: string) => void) | undefined;
+  keepWorking: (() => void) | undefined;
   openFile: (
     file: MessageFileTarget,
     written: MessageFileTarget | null,
@@ -775,6 +777,12 @@ const MessageRow = memo(function MessageRow({
       <ContextResetMarkerRow key={message.id} muted={muted} />
     ) : message.kind === "no-answer" ? (
       <NoAnswerNotice key={message.id} text={message.text} />
+    ) : message.kind === "plan-stopped" ? (
+      <PlanStoppedNotice
+        key={message.id}
+        text={message.text}
+        onKeepWorking={canAnswer ? shared.keepWorking : undefined}
+      />
     ) : message.kind === "app-suggestion" ? (
       <ChatAppSuggestion key={message.id} serverId={serverId} messageId={message.id} appId={message.appId} />
     ) : message.kind === "mcp-sign-in" ? (
@@ -1014,6 +1022,7 @@ interface RowContextValue {
   shared: MessageRowShared;
   rows: readonly VisibleMessage[];
   canSend: boolean;
+  keepWorkingRowId: string | null;
   pinnedIds: ReadonlySet<string>;
   branchPoints: ReadonlySet<string>;
   animationActive: boolean;
@@ -1277,7 +1286,7 @@ function ChatRow({ item, index }: { item: VisibleMessage; index: number }) {
       revealed={revealed}
       pinned={row.pinnedIds.has(message.id)}
       branchable={row.branchPoints.has(message.id)}
-      canAnswer={message.kind === "question" && row.canSend}
+      canAnswer={(message.kind === "question" && row.canSend) || message.id === row.keepWorkingRowId}
       shared={row.shared}
     />
   );
@@ -1387,6 +1396,30 @@ function TurnFailure({ reason }: { reason: string | undefined }) {
   );
 }
 
+function PlanStoppedNotice({ text, onKeepWorking }: { text: string; onKeepWorking: (() => void) | undefined }) {
+  const { t, sourceText } = useText();
+  return (
+    <View className="gap-2 self-start px-1">
+      <Typography.Paragraph type="body-xs" numberOfLines={6} className="text-text-secondary">
+        {sourceText(text)}
+      </Typography.Paragraph>
+      {onKeepWorking ? (
+        <Button
+          size="sm"
+          variant="tertiary"
+          className="self-start rounded-full"
+          onPress={() => {
+            void haptics.selection();
+            onKeepWorking();
+          }}
+        >
+          <Button.Label className="font-sans font-semibold">{t("mobile.chat.keepWorking")}</Button.Label>
+        </Button>
+      ) : null}
+    </View>
+  );
+}
+
 function NoAnswerNotice({ text }: { text: string }) {
   const { sourceText } = useText();
   const [warning] = useCSSVariable(["--openbot-warning-text"]);
@@ -1449,6 +1482,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onOpenTurn,
   onOpenSubagents,
   onOpenMemoryChanges,
+  onKeepWorking,
   questionForm,
   onSelectQuestion,
   activityAccessory,
@@ -1828,6 +1862,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       fileAgentId: target.kind === "agent" ? target.id : undefined,
       openSubagents: onOpenSubagents,
       openMemoryChanges: onOpenMemoryChanges,
+      keepWorking: onKeepWorking,
       openFile: messageFiles.open,
       actions,
     }),
@@ -1864,6 +1899,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       target.id,
       onOpenSubagents,
       onOpenMemoryChanges,
+      onKeepWorking,
       messageFiles.open,
       actions,
     ],
@@ -1915,11 +1951,17 @@ export const ChatMessageList = memo(function ChatMessageList({
     [unreadLineColor, unreadLineAnimated],
   );
   const highlight = useMemo(() => ({ color: highlightColor, shown: highlightShown }), [highlightColor, highlightShown]);
+  const lastMessage = messages.at(-1);
+  const keepWorkingRowId =
+    onKeepWorking && canSend && !activeTurnId && !sending && !awaitingTurn && lastMessage?.kind === "plan-stopped"
+      ? lastMessage.id
+      : null;
   const rowContext = useMemo<RowContextValue>(
     () => ({
       shared,
       rows,
       canSend,
+      keepWorkingRowId,
       pinnedIds: shownPinnedIds,
       branchPoints: shownBranchPoints,
       animationActive,
@@ -1950,6 +1992,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       shared,
       rows,
       canSend,
+      keepWorkingRowId,
       shownPinnedIds,
       shownBranchPoints,
       animationActive,

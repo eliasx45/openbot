@@ -12,6 +12,8 @@ export const messages = {
   "status.agent.routineSkippedUsageLimit": "Overgeslagen: gebruikslimiet bereikt",
   "status.agent.modelSwitchedForSpentBalance":
     "{previous} heeft geen tegoed meer. Overgeschakeld naar {model}. Voeg tegoed toe en selecteer het daarna om het weer te gebruiken.",
+  "status.agent.modelSwitchedForNoLicense":
+    "Google zegt dat je account {previous} niet kan gebruiken. Overgeschakeld naar {model}. Selecteer het om het opnieuw te proberen.",
   "status.agent.modelSwitchedForRemovedModel": "{previous} is niet meer beschikbaar. Overgeschakeld naar {model}.",
   "status.agent.marketplaceSuggested": "Een app uit de marktplaats voorgesteld: {app}.",
   "status.agent.settingShown": "Een instelling getoond: {setting}.",

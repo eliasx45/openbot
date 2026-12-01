@@ -239,8 +239,6 @@ export function WorkspaceShell(props: {
         : null;
     });
 
-  const connectionShown = () =>
-    (!serversLoaded() || !scope.connection.synced || (remote() && !scope.loaded())) && !blockedRemoteServer();
   const connectionPhase = () =>
     serverWorkspacePhase({
       hostedSleep: activeServer()?.hostedSleep,
@@ -250,6 +248,12 @@ export function WorkspaceShell(props: {
       loading: activeServer()?.state === "online",
       hasContent: scope.connection.synced,
     });
+  const savedWorkspaceShown = () =>
+    remote() && !scope.connection.synced && scope.connection.hasContent && connectionPhase() === "loading";
+  const connectionShown = () =>
+    (!serversLoaded() || !scope.connection.synced || (remote() && !scope.loaded())) &&
+    !blockedRemoteServer() &&
+    !savedWorkspaceShown();
   const fullWindowLoading = () =>
     connectionShown() &&
     !scope.connection.synced &&
@@ -377,7 +381,7 @@ export function WorkspaceShell(props: {
         <WorkspaceFrame
           class={chatWindow ? "app-frame-chat-window" : windowAgentDock() ? "app-frame-agent-dock" : undefined}
           compact={layout.leftPanelCompact()}
-          initialLoading={!serversLoaded() || !scope.connection.synced}
+          initialLoading={!serversLoaded() || (!scope.connection.synced && !savedWorkspaceShown())}
           connection={
             <>
               <Show when={connectionShown() && !fullWindowLoading()}>{connectionNotice()}</Show>

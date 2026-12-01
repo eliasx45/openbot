@@ -12,6 +12,8 @@ export const messages = {
   "status.agent.routineSkippedUsageLimit": "Atlandı: kullanım sınırına ulaşıldı",
   "status.agent.modelSwitchedForSpentBalance":
     "{previous} için kredi kalmadı. {model} modeline geçildi. Yeniden kullanmak için kredi ekleyin ve sonra seçin.",
+  "status.agent.modelSwitchedForNoLicense":
+    "Google, hesabınızın {previous} kullanamayacağını söylüyor. {model} modeline geçildi. Yeniden denemek için seçin.",
   "status.agent.modelSwitchedForRemovedModel": "{previous} artık kullanılamıyor. {model} modeline geçildi.",
   "status.agent.marketplaceSuggested": "Bir Pazaryeri uygulaması önerildi: {app}.",
   "status.agent.settingShown": "Bir ayar gösterildi: {setting}.",

@@ -33,6 +33,7 @@ import { isSidebarPinsSnapshot, type SidebarPin } from "./ipc-sidebar-pins";
 import type { ServerNotificationLevel } from "./ipc-team-host";
 import { isPlannerChangedEvent, type PlannerChangedEvent } from "./planner";
 import { isBoolean, isDynamicRecord, isNumber, isString } from "./runtime-values";
+import { isModelSwitchErrorEvent, type ModelSwitchErrorEvent } from "./team-protocol/model-switch-error-v1";
 import { isWorkflowSpotEvent, type WorkflowSpotEvent } from "./team-protocol/workflow-presence-v1";
 
 export type AgentTurnOrigin = "user" | "routine" | "agent" | "unknown";
@@ -214,7 +215,8 @@ export type AgentEvent =
       turnId: string;
       subagents: AgentEndedSubagent[];
       running: boolean;
-    };
+    }
+  | ModelSwitchErrorEvent;
 
 /** A subagent in a `subagents-ended` event. `stopped` is a stop by a person or by a closed process. */
 export interface AgentEndedSubagent {
@@ -243,7 +245,7 @@ export function isAgentEvent(value: unknown): value is AgentEvent {
     case "agents-changed":
       return (
         Array.isArray(value.agents) &&
-        value.agents.length <= INPUT_LIMITS.agents &&
+        value.agents.length <= INPUT_LIMITS.hostAgents &&
         value.agents.every(isClientAgentSummary)
       );
     case "memories-changed":
@@ -466,6 +468,8 @@ export function isAgentEvent(value: unknown): value is AgentEvent {
             (subagent.status === "completed" || subagent.status === "failed" || subagent.status === "stopped"),
         )
       );
+    case "model-switch-error":
+      return isModelSwitchErrorEvent(value);
     case "usage-limit-reached":
       return (
         isIdentifier(value.agentId) &&

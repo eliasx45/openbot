@@ -11,6 +11,8 @@ export const messages = {
   "status.agent.routineSkippedUsageLimit": "已跳过：已达到使用额度上限",
   "status.agent.modelSwitchedForSpentBalance":
     "{previous} 的额度已用完。已切换到 {model}。要再次使用它，请添加额度，然后选择它。",
+  "status.agent.modelSwitchedForNoLicense":
+    "Google 表示你的账户无法使用 {previous}。已切换到 {model}。要再次尝试，请选择它。",
   "status.agent.modelSwitchedForRemovedModel": "{previous} 已不可用，已切换到 {model}。",
   "status.agent.marketplaceSuggested": "推荐了一个市场应用：{app}。",
   "status.agent.settingShown": "显示了一个设置：{setting}。",

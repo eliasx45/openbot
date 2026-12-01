@@ -198,7 +198,12 @@ export function accountModelOptions(
 ): ClientAgentModelOption[] {
   const missing = new Set(account?.missingModels ?? []);
   const listed = shared.filter((option) => !missing.has(option.id) || option.id === inUse);
-  const own = account?.models ?? [];
+  const ids = new Set(listed.map((option) => option.id));
+  const own = (account?.models ?? []).filter((option) => {
+    if (ids.has(option.id)) return false;
+    ids.add(option.id);
+    return true;
+  });
   return own.length ? [...listed, ...own] : listed;
 }
 

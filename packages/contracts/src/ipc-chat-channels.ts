@@ -266,7 +266,7 @@ export function isChannelDraft(
     (value.isolated === undefined || typeof value.isolated === "boolean") &&
     (value.browser === undefined || isChannelBrowser(value.browser)) &&
     Array.isArray(value.members) &&
-    value.members.length <= INPUT_LIMITS.agents &&
+    value.members.length <= INPUT_LIMITS.hostAgents &&
     value.members.every(isChannelMember) &&
     new Set(value.members.map((member) => member.agentId)).size === value.members.length &&
     (value.leadAgentId === null ||
@@ -485,7 +485,7 @@ function isChannelSummary(value: unknown): value is ChannelSummary {
     (value.lastMessage === null || isChannelPreview(value.lastMessage)) &&
     (value.threads === undefined ||
       (Array.isArray(value.threads) &&
-        value.threads.length <= INPUT_LIMITS.agents &&
+        value.threads.length <= INPUT_LIMITS.hostAgents &&
         value.threads.every(isChannelThread)))
   );
 }

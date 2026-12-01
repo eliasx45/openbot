@@ -15,8 +15,9 @@ import {
 import { createFormat, localeDirection, resolveLocale, translateFor, withHourCycle } from "@openbot/i18n";
 import { localizeSourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
-import { createRemoteDirectoryRefresh } from "@openbot/team-client/remote-directory";
-import { Effect, Semaphore } from "effect";
+import { ACCOUNT_LIVE_CHECK_INTERVAL_MS } from "@openbot/team-client/account-live";
+import { createRemoteDirectoryRefresh, REMOTE_ACCOUNT_CHECK_INTERVAL_MS } from "@openbot/team-client/remote-directory";
+import { Effect, Fiber, Semaphore } from "effect";
 import {
   app,
   BrowserWindow,
@@ -136,6 +137,7 @@ import { sharedTableIpcHandlers } from "./ipc/shared-table-handlers";
 import { skillIpcHandlers } from "./ipc/skill-handlers";
 import { storageIpcHandlers } from "./ipc/storage-handlers";
 import { teamIpcHandlers } from "./ipc/team-handlers";
+import { terminalIpcHandlers } from "./ipc/terminal-handlers";
 import { updateIpcHandlers } from "./ipc/update-handlers";
 import { vaultIpcHandlers } from "./ipc/vault-handlers";
 import { voiceIpcHandlers } from "./ipc/voice-handlers";
@@ -199,6 +201,12 @@ import { singleInstanceExitMessage, singleInstanceOwnerPid } from "./single-inst
 import { StartAttempts, takeForcedRendererStop, takeForcedStartFailure } from "./start-attempts";
 import { compatiblePreviousRelease, readDatabaseSchemaVersion } from "./start-recovery-release";
 import { openStartRecoveryWindow, type StartRecovery } from "./start-recovery-window";
+import {
+  LINUX_BOOT_ID_PATH,
+  restartWhenSetupIsStuck,
+  STUCK_SETUP_RECHECK_INTERVAL,
+  STUCK_SETUP_RESTART_DELAY,
+} from "./stuck-setup-restart";
 import { trustSystemCertificates } from "./system-certificates";
 import { systemHourCycle } from "./system-hour-cycle";
 import { TeardownRegistry } from "./teardown-registry";
@@ -208,6 +216,7 @@ import { macShipItDirectory, shipItInstallInProgress } from "./update-install-gu
 import { UPDATE_INSTALL_TIMEOUT_MS } from "./update-service";
 import { setInitialWindowGlass, setWindowAppearance } from "./window-appearance";
 import { placeWindowButtons } from "./window-buttons";
+import { configureWindowsGpu, windowsGpuRelaunchArguments } from "./windows-gpu-recovery";
 import { clearEarlierWindowsNotifications } from "./windows-notification-history";
 import { restartOutsideWindowsPackage } from "./windows-package-restart";
 
@@ -442,6 +451,7 @@ configureLinuxGpu({
   ownsInstance: hasSingleInstanceLock,
   server: hostedServer !== null || serverMode !== null,
 });
+const windowsGpu = configureWindowsGpu({ ownsInstance: hasSingleInstanceLock });
 const appVariant = readAppVariant(process.env.OPENBOT_APP_VARIANT, app.isPackaged);
 const appIconPath = resolveAppIconPath({
   variant: appVariant,
@@ -503,6 +513,7 @@ const macHapticFeedback = new MacHapticFeedback();
 let isQuitting = false;
 let shutdownStarted = false;
 let shutdownDone = false;
+let shutdownPromise: Promise<void> | null = null;
 let systemSessionEnding = false;
 let systemSessionEndFlushStarted = false;
 let relaunchRequested = false;
@@ -700,6 +711,7 @@ function attachWindowsSessionEndHandlers(window: BrowserWindow): void {
   if (process.platform !== "win32") return;
   window.on("query-session-end", () => {
     systemSessionEnding = true;
+    windowsGpu.setSessionEnding(true);
     isQuitting = true;
     if (systemSessionEndFlushStarted) return;
     systemSessionEndFlushStarted = true;
@@ -715,6 +727,7 @@ function attachWindowsSessionEndHandlers(window: BrowserWindow): void {
   window.hookWindowMessage(WM_ENDSESSION, (wParam) => {
     if (quitStarted || !systemSessionEnding || wParam.some((byte) => byte !== 0)) return;
     systemSessionEnding = false;
+    windowsGpu.setSessionEnding(false);
     systemSessionEndFlushStarted = false;
     isQuitting = false;
     services?.updater.resume();
@@ -722,6 +735,7 @@ function attachWindowsSessionEndHandlers(window: BrowserWindow): void {
   window.on("session-end", () => {
     recordExit("session_end");
     systemSessionEnding = true;
+    windowsGpu.setSessionEnding(true);
     isQuitting = true;
     quitStarted = true;
     hideExceptionErrorBox();
@@ -795,6 +809,7 @@ function registerIpcHandlers({
   teamStore,
   serverTimezone,
   hostTurnLimits,
+  hostAgentLimit,
   serverPersonality,
   promptCacheTtl,
   claudeUserSetup,
@@ -855,6 +870,7 @@ function registerIpcHandlers({
   dynamicIsland,
   agentDock,
   launcher,
+  agentTerminals,
   cuaDriver,
   computerUsePermissionHelp,
   storageUsage,
@@ -942,6 +958,13 @@ function registerIpcHandlers({
       platform: process.platform,
       agents: () => service.listAgents(),
       remoteServers,
+    }),
+    ...terminalIpcHandlers({
+      terminals: agentTerminals,
+      mainRendererId: () => {
+        const window = windowHolder.current;
+        return window && !window.isDestroyed() ? window.webContents.id : null;
+      },
     }),
     ...providerIpcHandlers({
       service,
@@ -1095,6 +1118,7 @@ function registerIpcHandlers({
       voiceModel: hostVoiceModel,
       signalHome: hostSignalHome,
       hostTurnLimits,
+      hostAgentLimit,
       serverPersonality,
       agentMemoryLimit,
       memoryReview,
@@ -1665,10 +1689,27 @@ if (!hasSingleInstanceLock) {
         forwardSpeechModelStatus,
         forwardVoiceServerSettings,
         forwardWorkflowNotice,
-        prepareForUpdateInstall,
+        forwardAccountCreditsChanged: () => forwardAgentEvent(LOCAL_SERVER_ID, { type: "openbot-credits-changed" }),
+        prepareForUpdateInstall: ({ staged }) =>
+          prepareForUpdateInstall(staged ? SHUTDOWN_DEADLINE_MS : UPDATE_INSTALL_TIMEOUT_MS),
         quitting: () => quitStarted,
       });
       services = built;
+      windowsGpu.onSoftwareRestart({
+        whenIdle: () => {
+          const pending = built.updater.getStatus().idleRestart;
+          if (pending && !pending.error) return;
+          try {
+            built.idleRestart.request("relaunch");
+          } catch (error) {
+            logger.warn("The restart on the CPU could not be scheduled.", toLogValue(error));
+          }
+        },
+        now: () => {
+          if (app.isPackaged) relaunchApp(app, [...process.argv.slice(1), ...windowsGpuRelaunchArguments()]);
+          app.quit();
+        },
+      });
       performance.mark("openbot:services-built");
       if (pendingSavedAppLink) acceptSavedAppLink(pendingSavedAppLink); // Fork (docs/fork/FEATURES.md #123)
       placeWindowButtons(BrowserWindow.getAllWindows());
@@ -1714,6 +1755,9 @@ if (!hasSingleInstanceLock) {
       });
       service.on("event", (event) => trace.observeAgentEvent(event));
       service.on("event", (event) => forwardAgentEvent("local", event));
+      service.on("event", (event) => {
+        if (event.type === "agents-changed") Effect.runFork(built.agentTerminals.agentsChanged());
+      });
       let webhookAgentIds = new Set(service.listAgents().map((agent) => agent.id));
       const onRoutineEvent = (event: AgentEvent): void => {
         switch (event.type) {
@@ -2029,6 +2073,25 @@ if (!hasSingleInstanceLock) {
       void runCauseEffect(built.agentInitialization.start()).catch((error) => {
         logger.error("Unable to initialize the local agent backend:", toLogValue(error));
       });
+      if (hostedServer) {
+        const stuckSetupRestart = Effect.runFork(
+          restartWhenSetupIsStuck({
+            userDataPath: app.getPath("userData"),
+            bootIdPath: LINUX_BOOT_ID_PATH,
+            delay: STUCK_SETUP_RESTART_DELAY,
+            recheckInterval: STUCK_SETUP_RECHECK_INTERVAL,
+            setupPending: () => built.agentInitialization.pending,
+            workBlockingRestart: built.describeStuckSetupRestartWork,
+            restart: Effect.sync(() => {
+              void prepareForShutdown(SHUTDOWN_DEADLINE_MS)
+                .catch((error) => logger.error("The stop before the restart failed:", toLogValue(error)))
+                .then(() => app.quit());
+            }),
+            onDiagnostic: (message) => logger.warn(message),
+          }),
+        );
+        teardown.push(0, "stuck setup restart", () => Effect.runPromise(Fiber.interrupt(stuckSetupRestart)));
+      }
 
       const directoryRefresh = createRemoteDirectoryRefresh(() => {
         const generation = centralAuthGeneration;
@@ -2066,6 +2129,8 @@ if (!hasSingleInstanceLock) {
         stopDirectoryWatch = watchRemoteHostDirectory({
           isActive: () =>
             isAppWindow(BrowserWindow.getFocusedWindow()) && built.centralAuth.getState().status === "signed_in",
+          intervalMs: () =>
+            built.accountLive.live ? ACCOUNT_LIVE_CHECK_INTERVAL_MS : REMOTE_ACCOUNT_CHECK_INTERVAL_MS,
           refresh: () => directoryRefresh.refresh(),
         });
       };
@@ -2202,29 +2267,32 @@ async function prepareForUpdateInstall(deadlineMs = UPDATE_INSTALL_TIMEOUT_MS): 
   await prepareForShutdown(deadlineMs);
 }
 
-async function prepareForShutdown(deadlineMs = SHUTDOWN_DEADLINE_MS): Promise<void> {
-  if (shutdownStarted) return;
+function prepareForShutdown(deadlineMs = SHUTDOWN_DEADLINE_MS): Promise<void> {
+  if (shutdownPromise) return shutdownPromise;
   recordExit("quit");
   shutdownStarted = true;
   isQuitting = true;
   hideExceptionErrorBox();
   forceExitAfterShutdownDeadline(deadlineMs);
-  try {
-    if (services) Effect.runFork(services.updater.stop());
-    await runCauseEffect(windows.flushMainWindowBounds()).catch((error) =>
-      logger.error("Unable to save the main window position:", toLogValue(error)),
-    );
-    session.defaultSession.flushStorageData();
-    hideWindowsForQuit();
-    services?.dynamicIsland.destroy();
-    services?.agentDock.destroy();
-    services?.launcher?.destroy(); // Fork ("⌥Space launcher"): gives the hotkey back.
-    forkHub.eventKit?.dispose(); // Fork ("Planner calendar sync"): the EventKit helper.
-    macHapticFeedback.destroy();
-    await teardown.runAll();
-    if (serverSafeMode) await Effect.runPromise(serverSafeMode.stop);
-    runMarker?.clean();
-  } finally {
-    shutdownDone = true;
-  }
+  shutdownPromise = (async () => {
+    try {
+      if (services) Effect.runFork(services.updater.stop());
+      await runCauseEffect(windows.flushMainWindowBounds()).catch((error) =>
+        logger.error("Unable to save the main window position:", toLogValue(error)),
+      );
+      session.defaultSession.flushStorageData();
+      hideWindowsForQuit();
+      services?.dynamicIsland.destroy();
+      services?.agentDock.destroy();
+      services?.launcher?.destroy(); // Fork ("⌥Space launcher"): gives the hotkey back.
+      forkHub.eventKit?.dispose(); // Fork ("Planner calendar sync"): the EventKit helper.
+      macHapticFeedback.destroy();
+      await teardown.runAll();
+      if (serverSafeMode) await Effect.runPromise(serverSafeMode.stop);
+      runMarker?.clean();
+    } finally {
+      shutdownDone = true;
+    }
+  })();
+  return shutdownPromise;
 }

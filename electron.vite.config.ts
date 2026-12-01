@@ -56,6 +56,7 @@ export default defineConfig({
           "voice-speech-host": resolve("src/main/voice-speech-host.ts"),
           "process-launcher-host": resolve("src/main/process-launcher-host.ts"),
           "usage-report-worker": resolve("src/backend/database/usage-report-worker.ts"),
+          "main-stall-stack-worker": resolve("src/main/main-stall-stack-worker.ts"),
         },
       },
     },

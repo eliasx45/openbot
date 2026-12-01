@@ -567,6 +567,7 @@ export class ConversationRuntime {
   ): void {
     if (snapshot.threadId && this.#forgottenExecutionThreads.has(snapshot.threadId)) return;
     this.#dropDeletedMessages(snapshot);
+    if (snapshot.threadId) this.#store.database.keepNewMessagesAfterStored(snapshot.threadId, snapshot.messages);
     sortConversationMessages(snapshot.messages);
     const digests = messageDigests();
     perfCount("conversation.emit");
@@ -887,11 +888,6 @@ export class ConversationRuntime {
     this.#deletedMessageIds.delete(threadId);
   }
 
-  clearLoadedThreads(): void {
-    this.#loadedThreads.clear();
-    this.#unloadedThreads.clear();
-  }
-
   forgetAgent(agentId: string): void {
     for (const [id, snapshot] of this.#executionSnapshots) {
       if (snapshot.agentId !== agentId) continue;
@@ -954,6 +950,7 @@ export class ConversationRuntime {
       restorePreviousState,
       () => {
         if (!published) return;
+        sortConversationMessages(published.messages);
         // A caller can hold the chat across this transaction: a sent message does while it releases a
         // routine run's card, which moves the run from needs-attention to running here. A new object
         // would leave that caller a stale copy, and its next write would store every message of that
@@ -987,6 +984,7 @@ export class ConversationRuntime {
       undefined,
       () => {
         if (!published) return;
+        sortConversationMessages(published.messages);
         const digests = messageDigests();
         this.#setSnapshot(agentId, published, digests);
         this.publishConversation(published, conversationContentSignature(published, digests.hash), digests);

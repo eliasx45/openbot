@@ -123,6 +123,7 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
       onRailLayoutChange={layout.setRailLayout}
       onRailReset={layout.resetRail}
       usageRows={usageRows()}
+      usagePace={{ shown: layout.usagePaceShown(), onChange: layout.setUsagePaceShown }}
       customAgentUsage={localAgentUsage()}
       mediaCredits={mediaCredits()}
       creditModels={creditModels()}

@@ -162,7 +162,7 @@ async function setUp() {
     browser: {
       listTabs: () => [],
       toolCanUseTab: () => false,
-      beginTakeover: () => Effect.void,
+      beginTakeover: () => Effect.succeed(true),
       endTakeover: () => {},
     },
     hostedSites: { prepareApproval: () => Effect.succeed(null), resolveApproval: () => Effect.void },

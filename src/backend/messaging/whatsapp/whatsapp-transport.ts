@@ -63,14 +63,14 @@ interface WatchBatch {
 export interface WhatsAppTransportOptions {
   runtime: WhatsAppRuntime;
   handle: WhatsAppConnectionHandle;
-  identity: WhatsAppIdentity;
+  identity: () => WhatsAppIdentity;
   workspaceId: string;
 }
 
 export class WhatsAppTransport implements MessagingTransport {
   readonly #runtime: WhatsAppRuntime;
   readonly #handle: WhatsAppConnectionHandle;
-  readonly #identity: WhatsAppIdentity;
+  readonly #identity: () => WhatsAppIdentity;
   readonly #workspaceId: string;
   readonly #seen = new Set<string>();
   readonly #pending = new Map<string, Pending>();
@@ -156,7 +156,7 @@ export class WhatsAppTransport implements MessagingTransport {
     let event: WhatsAppEvent | null;
     try {
       event = await whatsAppInbound(message, {
-        me: this.#identity,
+        me: this.#identity(),
         openedAt: session.openedAt,
         now: Date.now(),
         rules: this.#runtime.policy.rules(this.#workspaceId),
@@ -186,7 +186,7 @@ export class WhatsAppTransport implements MessagingTransport {
       return;
     }
     // Fork (#68): a watched chat's message is never one of the owner's own chat, so it is not counted.
-    if (live && event.type === "message" && event.chatJid === userJid(this.#identity.number)) {
+    if (live && event.type === "message" && event.chatJid === userJid(this.#identity().number)) {
       const limit = this.#selfChatLimit.check(sentAt(message) || Date.now(), event.message.text);
       if (limit === "pause") {
         logger.warn("The owner's own WhatsApp chat got too many requests; it gets no answers for a while.");
@@ -299,7 +299,7 @@ export class WhatsAppTransport implements MessagingTransport {
     this.#watching.delete(batch.number);
     if (batch.timer) clearTimeout(batch.timer);
     if (!this.#sink) return;
-    const selfChat = userJid(this.#identity.number);
+    const selfChat = userJid(this.#identity().number);
     this.#hand(
       {
         dedupKey: `${batch.chatJid}:${batch.headId}`,

@@ -55,9 +55,12 @@ const context = createSimpleContext({
       () => appPort().credits,
       () => signedInAccount()?.id ?? null,
     );
+    const [creditsChanges, setCreditsChanges] = createSignal(0);
     onCleanup(
       onScopedAgentEvent(appPort().agent, ({ event }) => {
-        if (event.type === "openbot-credits-changed") credits.refresh();
+        if (event.type !== "openbot-credits-changed") return;
+        credits.refresh();
+        setCreditsChanges((count) => count + 1);
       }),
     );
     const [settingsMounts, setSettingsMounts] = createSignal<SettingsPagePlacement | undefined>();
@@ -197,6 +200,7 @@ const context = createSimpleContext({
       creditsServerId: () => creditsOpen()?.serverId ?? null,
       creditsAvailable: credits.available,
       adoptCredits: credits.adopt,
+      creditsChanges,
       creditsMenu: (): CreditsMenu => ({
         state: credits.state(),
         localServerId: hostStatus().serverId,

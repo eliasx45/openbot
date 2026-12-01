@@ -104,6 +104,7 @@ describe("WhatsApp watch placement: guard on the real messaging threads", () => 
       schedule: () => {},
       queueChanged: () => {},
       busy: () => false,
+      laneBusy: () => false,
       interrupt: () => Effect.void,
       forgetThread: () => Effect.void,
       ownChat: (threadId) => threadId === mainThreadId || sideThreads.has(threadId),

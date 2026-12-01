@@ -79,7 +79,7 @@ function schemaVersion71File(): string {
 
 describe("planner schema", () => {
   it("is made after the numbered migrations of a new database, outside them", () => {
-    expect(LATEST_SCHEMA_VERSION).toBe(71);
+    expect(LATEST_SCHEMA_VERSION).toBe(73);
     const db = open(":memory:");
     migrateOpenBotDatabase(db, { appliedAt: APPLIED_AT });
     expect(plannerTables(db)).toEqual([]);
@@ -103,7 +103,7 @@ describe("planner schema", () => {
     expect(plannerTables(db)).toEqual(PLANNER_TABLES);
     expect(db.prepare("SELECT * FROM projection_agent_memories ORDER BY memory_id").all()).toEqual(before);
     expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get()).toEqual({
-      version: 71,
+      version: 73,
     });
     expectHealthy(db);
     const fresh = open(":memory:");

@@ -23,9 +23,12 @@ it("opens a local file whose link target has spaces without angle brackets", () 
   ));
 
   fireEvent.click(screen.getByRole("button", { name: "Open shared file my report.md" }));
-  expect(onOpenSharedFile).toHaveBeenCalledWith("/Users/test/OpenBot/Shared/my report.md");
+  expect(onOpenSharedFile).toHaveBeenCalledWith("/Users/test/OpenBot/Shared/my report.md", undefined);
   fireEvent.click(screen.getByRole("button", { name: "Open workspace file main.log" }));
-  expect(onOpenWorkspaceFile).toHaveBeenCalledWith("/Users/test/Library/Application Support/OpenBot/main.log");
+  expect(onOpenWorkspaceFile).toHaveBeenCalledWith(
+    "/Users/test/Library/Application Support/OpenBot/main.log",
+    undefined,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Open shared file shop front.png" }));
   expect(onOpenSharedFile).toHaveBeenLastCalledWith("/Users/test/OpenBot/Shared/shop front.png");
   expect(screen.getByText("[x](/a b.md)")).toBeTruthy();

@@ -23,6 +23,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Schema, type Scope, Semaphore } f
 import { googleSignInByOpenBot, startAcpAuthentication } from "./../acp-sign-in";
 import type { AgentClient } from "./../agent-client";
 import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "./../cli";
+import type { ProcessLaunch } from "../process-launch";
 import { type AccountReadResult, CLAUDE_CLI_API_KEY_ACCOUNT_TYPE } from "./../protocol";
 import { ProviderSignInError } from "../provider-client-effects";
 import {
@@ -88,6 +89,7 @@ export interface ProviderAccountsHost {
   defaultUsesApiKey(provider: AgentProviderId): boolean;
   signInTemp(provider: AgentProviderId): ProviderTempOptions | undefined;
   signInVariables(provider: AgentProviderId): Readonly<Record<string, string>>;
+  readonly launchProcess?: ProcessLaunch | undefined;
   authenticate(
     provider: AgentProviderId,
     cli: AgentCliInfo,
@@ -181,6 +183,7 @@ export class ProviderAccounts {
         email: defaultEmail,
         state: "connected",
         message: defaultMessage,
+        ...(this.#host.defaultUsesApiKey(provider) ? { usesApiKey: true } : {}),
       },
       ...this.#store
         .list(provider)
@@ -316,6 +319,7 @@ export class ProviderAccounts {
             timeoutMs: command.timeoutMs,
             ...(added ? {} : { logout: true }),
             privateTemp: this.#host.signInTemp(provider),
+            launchProcess: this.#host.launchProcess,
             ...(googleSignInByOpenBot(onHost) ? { openSignInPage: { site: "google", open: openExternal } } : {}),
           });
           return yield* login.done;
@@ -1015,6 +1019,7 @@ export class ProviderAccounts {
   ): Effect.Effect<void, ProviderProcessFailed | ProviderSignInError> {
     const privateTemp = this.#host.signInTemp(provider);
     const variables = this.#host.signInVariables(provider);
+    const launchProcess = this.#host.launchProcess;
     return Effect.scoped(
       Effect.gen(function* () {
         const env = { ...cliPathEnvironment(cli), ...command.env(cli), ...environment, ...variables };
@@ -1028,6 +1033,7 @@ export class ProviderAccounts {
             logoutOnly: true,
             signOutMethod: command.acpLogout === true ? undefined : command.acpLogout,
             privateTemp,
+            launchProcess,
           });
           return yield* logout.done.pipe(
             Effect.mapError((error) => (error.cause instanceof ProviderSignInError ? error.cause : error)),

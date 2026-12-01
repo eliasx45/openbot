@@ -51,14 +51,16 @@ import { localeDirection } from "@openbot/i18n";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, redactSecrets, registerSecretValue, toLogValue } from "@openbot/logging";
 import { REMOTE_ACCOUNT_CHECK_INTERVAL_MS } from "@openbot/team-client";
+import { ACCOUNT_LIVE_CHECK_INTERVAL_MS } from "@openbot/team-client/account-live";
 import { installRemoteSyncProfileSink } from "@openbot/team-client/sync-profile";
 import { ANALYTICS_GENERATIONS, openPanelTransport, ReportQueue } from "@openbot/telemetry";
 import { fileReportStorage } from "@openbot/telemetry/node";
 import { makeWASocket } from "@openbot/whatsapp/baileys";
 import { makeOpenBotSignalRepository } from "@openbot/whatsapp/signal-repository";
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Fiber, ManagedRuntime, Schema } from "effect";
 import {
   app,
+  autoUpdater,
   BrowserWindow,
   clipboard,
   desktopCapturer,
@@ -131,6 +133,7 @@ import { StorageUsageScanner, StorageUsageService } from "../backend/storage-usa
 import { TeamChatStore } from "../backend/team-chat-store";
 import { UserBrowsingLog } from "../backend/user-browsing-log";
 import { UserFilesBytes } from "../backend/user-files-bytes";
+import { setWindowsProcessTreeLauncher } from "../backend/windows-process-tree";
 import { WORKFLOW_FOLDERS_FILE, WorkflowFoldersStore } from "../backend/workflow-folders-store";
 import { clearFlatBackground } from "../backend/workflows/flat-background";
 import { workflowFileOwners } from "../backend/workflows/workflow-file-owners";
@@ -145,6 +148,7 @@ import {
   workflowNoticeEvent,
 } from "../backend/workflows/workflows";
 import { ACCOUNT_ACTIVITY_PATH, HostAccountActivity } from "./account-activity-reporter";
+import { type AccountLiveConnection, createAccountLiveConnection } from "./account-live-connection";
 import { centralAuthApiUrl, createCentralAuthManager, safeStorageCipher } from "./account-service-access";
 import { type AcpRegistry, createAcpRegistry } from "./acp-registry";
 import { AGENT_ACCESS_FILE, AgentAccessStore } from "./agent-access-store";
@@ -171,6 +175,7 @@ import {
 } from "./agent-memory-limit-preference-store";
 import { AgentNotificationLevelStore, OWNER_NOTIFICATION_KEY } from "./agent-notification-level-store";
 import { AgentTemplateService } from "./agent-template-service";
+import { AgentTerminals } from "./agent-terminals";
 import { HostAnalytics } from "./analytics";
 import { readAnalyticsInstallId } from "./analytics-install-id";
 import { analyticsInventoryDayStore, collectAnalyticsInventory } from "./analytics-inventory";
@@ -296,6 +301,11 @@ import { GlobalHotkeys, macHotkeyReaders } from "./global-hotkeys";
 import { hermesRoot } from "./hermes-import-reader";
 import { HermesImportService } from "./hermes-import-service";
 import { HermesInstaller } from "./hermes-installer";
+import {
+  HostAgentLimitPreferenceStore,
+  type HostAgentLimitSetting,
+  hostAgentLimitSetting,
+} from "./host-agent-limit-preference-store";
 import { HostEventsRuntime } from "./host-events-runtime";
 import {
   agentWebhookRoutineWriter,
@@ -303,6 +313,7 @@ import {
   hostAgentWebhookKeys,
   type WebhookDeliveryReport,
 } from "./host-events-service";
+import { HostLiveConnection } from "./host-live-connection";
 import { HostReleaseService, readInstallationMode } from "./host-release-service";
 import { HostService } from "./host-service";
 import { HostSignalHomeService, SIGNAL_HOME_PREFERENCE_FILE } from "./host-signal-home";
@@ -365,8 +376,10 @@ import type { MacHapticFeedback } from "./mac-haptic-feedback";
 import { restartFromInstalledCopy } from "./mac-installed-copy";
 import { hidePanelFromWindowSwitchers } from "./mac-panel-activation";
 import { MAC_PERMISSION_URLS } from "./mac-permission-urls";
+import { stageSquirrelUpdate } from "./mac-squirrel-stage";
 import { MACHINE_ALERTS_PREFERENCE_FILE, MachineAlertMonitor, MachineAlertPreferenceStore } from "./machine-alerts";
 import { MachineMetricsSampler } from "./machine-metrics";
+import { MainStallStackCapture } from "./main-stall-stack";
 import {
   computerUseCoveringWindowIds,
   computerUseDesktopPoint,
@@ -488,6 +501,7 @@ import { ServerMode, type ServerModeEnvironment } from "./server-mode";
 import { ServerPersonalityPreferenceStore } from "./server-personality-preference-store";
 import { ServerSetupPage } from "./server-setup-page";
 import { SERVER_TIMEZONE_PREFERENCE_FILE, ServerTimezonePreferenceStore } from "./server-timezone-preference-store";
+import { SERVER_USAGE_PATH, ServerUsageReporter } from "./server-usage-reporter";
 import {
   configureApplicationProtocol,
   configureAttachmentProtocol,
@@ -497,12 +511,13 @@ import { readSetupState, writeSetupState } from "./setup-store";
 import { OWNER_PIN_KEY, SidebarPinStore } from "./sidebar-pin-store";
 import { SignInRelayClient } from "./sign-in-relay-client";
 import { agentPrintedLink, SignInRelayHost } from "./sign-in-relay-host";
-import { SignalIngress } from "./signal-ingress";
+import { type GitHubRouteIssue, SignalIngress } from "./signal-ingress";
 import { SkillLearningPreferenceStore } from "./skill-learning-preference-store";
 import { SkillMarketplaceService } from "./skill-marketplace-service";
 import { SLACK_DEV_CALLBACK_PATH, startSlackDevCallbackServer } from "./slack-dev-callback-server";
 import { SpeechPreferenceStore } from "./speech-preference-store";
 import { StartupTiming } from "./startup-timing";
+import { workBlockingStuckSetupRestart } from "./stuck-setup-restart";
 import { AGENT_CERTIFICATES_FILE, agentCertificateEnvironment } from "./system-certificates";
 import { createSystemCliTracker } from "./system-cli-tracker";
 import { mcpSignInSharedWithOthers } from "./team-api/mcp-member-access";
@@ -527,6 +542,8 @@ import {
   loadElectronUpdater,
   supportsInstalledUpdates,
   type UpdateAdapter,
+  type UpdateInstallPreparation,
+  UpdateOperationFailure,
   UpdateService,
 } from "./update-service";
 import { listSiblingOpenBotInstances } from "./update-sibling-instances";
@@ -555,7 +572,9 @@ import { visibleWatchChannels, WatchRelayCommands } from "./watch-relay-commands
 import { createWatchRelayWantedStore, loadWatchRelayKey } from "./watch-relay-key";
 import { WatchRelayService } from "./watch-relay-service";
 import { WatchWidgetPushFailure, WatchWidgetPushService } from "./watch-widget-push";
+import { WEBHOOK_EVENT_FILES_DIRECTORY, webhookEventFiles } from "./webhook-event-files";
 import { WebhookRelay } from "./webhook-relay";
+import { windowsGpuRelaunchArguments } from "./windows-gpu-recovery";
 import { WindowsTopmostKeeper } from "./windows-topmost-keeper";
 import { createWorkflowFileExporter, type WorkflowFileExporter } from "./workflow-file-export";
 import { WorkflowFoldersService } from "./workflow-folders-service";
@@ -587,6 +606,7 @@ const USER_BROWSING_FILE = "openbot-browsing-steps-v1.json";
 const AGENT_NOTIFICATION_LEVELS_FILE = "openbot-agent-notification-levels-v1.json";
 const SIDEBAR_PINS_FILE = "openbot-sidebar-pins-v1.json";
 const HOST_TURN_LIMITS_PREFERENCE_FILE = "openbot-host-turn-limits-v1.json";
+const HOST_AGENT_LIMIT_PREFERENCE_FILE = "openbot-host-agent-limit-v1.json";
 const SERVER_PERSONALITY_PREFERENCE_FILE = "openbot-server-personality-v1.json";
 const PROMPT_CACHE_TTL_PREFERENCE_FILE = "openbot-prompt-cache-ttl-v1.json";
 const CLAUDE_USER_SETUP_PREFERENCE_FILE = "openbot-claude-user-setup-v1.json";
@@ -632,6 +652,7 @@ const PACKAGED_BUNDLE_IDENTIFIER = "app.openbot.desktop";
 const DEVELOPMENT_BUNDLE_IDENTIFIER = "com.github.Electron";
 
 const TEARDOWN_ORDER = {
+  mainStallStack: 8.5,
   resourceMonitor: 9,
   startupTiming: 9.5,
   requiredUpdate: 9.8,
@@ -649,6 +670,7 @@ const TEARDOWN_ORDER = {
   dynamicIsland: 20,
   agentDock: 20.5,
   launcher: 20.7,
+  agentTerminals: 20.75,
   machineAlerts: 21,
   themePalettes: 22,
   providerAccountsHost: 27,
@@ -674,6 +696,7 @@ const TEARDOWN_ORDER = {
   watchWidgetPush: 85.7,
   watchRelay: 85.75,
   signalIngress: 86,
+  hostLive: 89,
   host: 90,
   clientBrowser: 98,
   browserEgress: 99,
@@ -698,6 +721,7 @@ const TEARDOWN_ORDER = {
   cuaDriver: 110.5,
   mcpOAuth: 111,
   analytics: 112,
+  serverUsage: 113,
   centralAuth: 115,
   trace: 120,
   providerLog: 121,
@@ -731,7 +755,8 @@ export interface ApplicationServiceContext {
   forwardSpeechModelStatus: (status: SpeechModelStatus) => void;
   forwardVoiceServerSettings: (settings: VoiceServerSettings | null) => void;
   forwardWorkflowNotice: (notice: WorkflowNotice) => void;
-  prepareForUpdateInstall: () => Promise<void>;
+  forwardAccountCreditsChanged: () => void;
+  prepareForUpdateInstall: (install: UpdateInstallPreparation) => Promise<void>;
   quitting: () => boolean;
 }
 
@@ -769,6 +794,7 @@ export interface ApplicationServices {
   browserView: BrowserViewClient;
   updater: UpdateService;
   describeRestartReadiness: () => RestartReadiness;
+  describeStuckSetupRestartWork: () => string[];
   hostUpdateCoordinator: HostUpdateCoordinator;
   requestedUpdate: RequestedUpdate;
   idleRestart: IdleRestart;
@@ -808,6 +834,7 @@ export interface ApplicationServices {
   serverTimezone: ServerTimezonePreferenceStore;
   hostSignalHome: HostSignalHomeService;
   hostTurnLimits: HostTurnLimitsPreferenceStore;
+  hostAgentLimit: HostAgentLimitSetting;
   serverPersonality: ServerPersonalityPreferenceStore;
   promptCacheTtl: PromptCacheTtlPreferenceStore;
   claudeUserSetup: ClaudeUserSetupControl;
@@ -840,6 +867,7 @@ export interface ApplicationServices {
   remoteServers: RemoteServerManager;
   localServers: LocalServers | null;
   centralAuth: CentralAuthManager;
+  accountLive: AccountLiveConnection;
   skills: SkillMarketplaceService;
   pluginCatalog: PluginCatalogService;
   hostedSites: HostedSiteDesktopService;
@@ -872,6 +900,7 @@ export interface ApplicationServices {
   agentDock: AgentDockWindowController;
   /** Fork (docs/fork/FEATURES.md, "⌥Space launcher"): null on a server. */
   launcher: LauncherWindowController | null;
+  agentTerminals: AgentTerminals;
   cuaDriver: CuaDriverRuntime;
   computerUseHighlight: ComputerUseHighlightController;
   computerUsePermissionHelp: ComputerUsePermissionHelpWindowController;
@@ -901,8 +930,17 @@ interface MessagingServicesContext {
   sidebarLayout: SidebarLayoutStore;
   agentNotificationLevels: AgentNotificationLevelStore;
   readHostId: () => string | null;
-  issueGitHubRoute: (hostId: string) => Effect.Effect<string, RemoteWorkflowError>;
+  issueGitHubRoute: (hostId: string) => Effect.Effect<GitHubRouteIssue, RemoteWorkflowError>;
   openLink: (url: string) => Promise<void>;
+}
+
+function resolveSessionProxy(url: string): Effect.Effect<string> {
+  return Effect.tryPromise(() => session.defaultSession.resolveProxy(url)).pipe(
+    Effect.tapError(() =>
+      Effect.sync(() => logger.warn("OpenBot could not read the proxy settings. It connects directly.")),
+    ),
+    Effect.orElseSucceed(() => "DIRECT"),
+  );
 }
 
 async function createMessagingServices({
@@ -943,17 +981,11 @@ async function createMessagingServices({
     issueDiscordRoute: (hostId) => centralAuth.issueDiscordRoute(hostId).pipe(toRemoteWorkflowError),
     issueWebhookRoute: (hostId) => centralAuth.issueWebhookRoute(hostId).pipe(toRemoteWorkflowError),
     issueTelegramRoute: (hostId) => centralAuth.issueTelegramRoute(hostId).pipe(toRemoteWorkflowError),
-    issueIngressTickets: (hostId, routes) =>
-      centralAuth.issueIngressTickets(hostId, routes).pipe(toRemoteWorkflowError),
+    issueIngressTickets: (hostId, routes, ingressHome) =>
+      centralAuth.issueIngressTickets(hostId, routes, ingressHome).pipe(toRemoteWorkflowError),
     issueGitHubRoute,
     queueKey: () => loadIngressQueueKey(join(app.getPath("userData"), INGRESS_QUEUE_KEY_FILE), secretCipher),
-    resolveProxy: (url) =>
-      Effect.tryPromise(() => session.defaultSession.resolveProxy(url)).pipe(
-        Effect.tapError(() =>
-          Effect.sync(() => logger.warn("OpenBot could not read the proxy settings. Signal connects directly.")),
-        ),
-        Effect.orElseSucceed(() => "DIRECT"),
-      ),
+    resolveProxy: resolveSessionProxy,
   });
   teardown.push(TEARDOWN_ORDER.signalIngress, "the Signal ingress socket", () =>
     Effect.runPromise(signalIngress.dispose()),
@@ -1134,6 +1166,7 @@ export async function createApplicationServices({
   forwardSpeechModelStatus,
   forwardVoiceServerSettings,
   forwardWorkflowNotice,
+  forwardAccountCreditsChanged,
   prepareForUpdateInstall,
   quitting,
 }: ApplicationServiceContext): Promise<ApplicationServices> {
@@ -1383,6 +1416,8 @@ export async function createApplicationServices({
       profileRefreshing = false;
     }
   };
+  let accountLive: AccountLiveConnection | null = null;
+  const wakeAccountLive = () => accountLive?.wake();
   let profileTimer: ReturnType<typeof setTimeout> | null = null;
   const stopProfileTimer = () => {
     if (profileTimer !== null) clearTimeout(profileTimer);
@@ -1390,20 +1425,25 @@ export async function createApplicationServices({
   };
   const startProfileTimer = () => {
     stopProfileTimer();
-    profileTimer = setTimeout(() => {
-      profileTimer = null;
-      void refreshAccountProfile();
-      if (profileRefreshActive && mainWindow.isFocused()) startProfileTimer();
-    }, jitteredPollDelay(REMOTE_ACCOUNT_CHECK_INTERVAL_MS));
+    profileTimer = setTimeout(
+      () => {
+        profileTimer = null;
+        void refreshAccountProfile();
+        if (profileRefreshActive && mainWindow.isFocused()) startProfileTimer();
+      },
+      jitteredPollDelay(accountLive?.live ? ACCOUNT_LIVE_CHECK_INTERVAL_MS : REMOTE_ACCOUNT_CHECK_INTERVAL_MS),
+    );
     profileTimer.unref();
   };
   if (mainWindow.isFocused()) startProfileTimer();
   mainWindow.on("focus", startProfileTimer);
+  mainWindow.on("focus", wakeAccountLive);
   mainWindow.on("blur", stopProfileTimer);
   teardown.push(TEARDOWN_ORDER.updater, "account profile refresh", () => {
     profileRefreshActive = false;
     stopProfileTimer();
     mainWindow.removeListener("focus", startProfileTimer);
+    mainWindow.removeListener("focus", wakeAccountLive);
     mainWindow.removeListener("blur", stopProfileTimer);
     centralAuth.stopProfileRefresh();
   });
@@ -1411,13 +1451,19 @@ export async function createApplicationServices({
     join(app.getPath("userData"), AGENT_DEFAULTS_PREFERENCE_FILE),
   );
   await runCauseEffect(agentDefaults.load());
+  const hostAgentLimitPreference = new HostAgentLimitPreferenceStore(
+    join(app.getPath("userData"), HOST_AGENT_LIMIT_PREFERENCE_FILE),
+  );
+  await runCauseEffect(hostAgentLimitPreference.load());
   const store = new AgentStore(
     app.getPath("userData"),
     homedir(),
     new OpenBotDatabase(app.getPath("userData"), checkDatabaseIntegrityInHost),
     () => agentDefaults.get(),
     localServerChild?.agentRoot,
+    () => hostAgentLimitPreference.agentLimit(),
   );
+  const hostAgentLimit = hostAgentLimitSetting(hostAgentLimitPreference, () => store.agentCount());
   performance.mark("openbot:services.pre-store");
   await runCauseEffect(store.initialize());
   performance.mark("openbot:services.store");
@@ -1866,11 +1912,17 @@ export async function createApplicationServices({
     downloadRoot: providerDownloads,
     refreshProvider: () => service.refreshProvider("hermes"),
   });
+  const processLauncher = process.platform === "win32" ? new ProcessLauncher() : null;
+  if (processLauncher) {
+    setWindowsProcessTreeLauncher(processLauncher.launch);
+    teardown.push(TEARDOWN_ORDER.processLauncher, "the process launcher", () => processLauncher.dispose());
+  }
   const providerRuntimes = new ProviderRuntimeManager({
     isProviderOn: (provider) => !providerUse.off().includes(provider),
     root: providerRuntimesRoot,
     downloadRoot: providerDownloads,
     hermesInstaller,
+    ...(processLauncher ? { launchProcess: processLauncher.launch } : {}),
     updateRuntime: (runtime, install, signal, onWait) => {
       if (isManagedToolRuntime(runtime)) return install().pipe(Effect.asVoid);
       return service
@@ -2237,6 +2289,7 @@ export async function createApplicationServices({
           ownPid: process.pid,
           ownCoveringWindowIds: computerUseCoveringWindowIds(),
           previous,
+          pointer: cuaDriver.lastPointer(COMPUTER_USE_ACTION_MAX_AGE_MS),
           toDesktop: computerUseDesktopRect,
         });
       }),
@@ -2265,9 +2318,6 @@ export async function createApplicationServices({
     computerUsePermissionHelp.close();
   });
   const providerTempDirectory = join(app.getPath("userData"), "provider-temp");
-  const processLauncher = process.platform === "win32" ? new ProcessLauncher() : null;
-  if (processLauncher)
-    teardown.push(TEARDOWN_ORDER.processLauncher, "the process launcher", () => processLauncher.dispose());
   performance.mark("openbot:services.computer-use");
   if (process.platform === "win32") await Effect.runPromise(sweepProviderTemp(providerTempDirectory));
   const agentApiKeys = new AgentApiKeys(join(app.getPath("userData"), "agent-api-keys"), vault.items);
@@ -2359,6 +2409,7 @@ export async function createApplicationServices({
     mediaApprovalCredits: () => mediaApprovalCredits.get(),
     creditAsks,
     visualPreview: new ChatVisualPreviewer(),
+    remoteChatContent: () => remoteChatContent.get().enabled,
     avatarDecoder: (bytes) => !nativeImage.createFromBuffer(Buffer.from(bytes)).isEmpty(),
     setCommitCoAuthor: (enabled) => agentDefaultsSettings.update({ commitCoAuthor: enabled }),
     clearPictureBackground: (bytes) => {
@@ -2581,6 +2632,16 @@ export async function createApplicationServices({
     tables,
   });
   teardown.push(TEARDOWN_ORDER.service, "the agent service", () => runCauseEffect(service.stop()));
+  const agentTerminals = new AgentTerminals({
+    agents: () => service.listAgents(),
+    platform: process.platform,
+    environment: process.env,
+    sendOutput: (output) => sendToRenderer(windows.getMainWindow(), IPC_ENDPOINTS.terminal.output, output),
+    sendExit: (exit) => sendToRenderer(windows.getMainWindow(), IPC_ENDPOINTS.terminal.exit, exit),
+  });
+  teardown.push(TEARDOWN_ORDER.agentTerminals, "the agent terminals", () =>
+    Effect.runPromise(agentTerminals.dispose()),
+  );
   serverPersonality.onChange(() => service.responseStyleChanged());
   hostTurnLimits.onChange(() => service.turnLimitsChanged());
   let skillRevision = skillLearning.get().mode === "automatic";
@@ -3084,6 +3145,8 @@ export async function createApplicationServices({
     return state.status === "signed_in" ? state.user.id : null;
   };
   let reportWebhookDelivery: ((report: WebhookDeliveryReport) => void) | null = null;
+  const webhookFiles = webhookEventFiles(join(app.getPath("userData"), WEBHOOK_EVENT_FILES_DIRECTORY));
+  void Effect.runPromise(webhookFiles.sweep());
   const events = new HostEventsService({
     routines: service.routineRecords,
     agentKeys: hostAgentWebhookKeys(
@@ -3096,6 +3159,7 @@ export async function createApplicationServices({
     },
     cipher: secretCipher,
     relay: webhookRelay,
+    eventFiles: webhookFiles,
     accountPrincipal: webhookPrincipal,
     onDelivery: (report) => reportWebhookDelivery?.(report),
   });
@@ -3337,6 +3401,7 @@ export async function createApplicationServices({
   const hermesImport = new HermesImportService(
     {
       listAgents: () => service.listAgents(),
+      agentLimit: () => service.agentLimit(),
       createAgentProfile: (input) => service.createAgentProfile(input),
       updateAgent: (input) => service.updateAgent(input),
       deleteAgent: (agentId) => service.deleteAgent(agentId),
@@ -3620,8 +3685,39 @@ export async function createApplicationServices({
         (value) => value,
       ),
   });
+  const serverUsage = runsAsServer
+    ? new ServerUsageReporter({
+        path: join(app.getPath("userData"), "server-usage.json"),
+        analyticsOn: analyticsPreference.enabled,
+        canSend: () => resolveHostOwner() !== null && Boolean(teamStore.getIdentity()?.serverId),
+        send: (report) =>
+          centralAuth.requestAuthorized(
+            SERVER_USAGE_PATH,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ serverId: teamStore.getIdentity()?.serverId, ...report }),
+            },
+            (value) => value,
+          ),
+      })
+    : null;
+  if (serverUsage) {
+    Effect.runFork(
+      serverUsage
+        .start()
+        .pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => logger.warn("The server usage counts could not start.", toLogValue(error))),
+          ),
+        ),
+    );
+    teardown.push(TEARDOWN_ORDER.serverUsage, "server usage counts", () => Effect.runPromise(serverUsage.stop()));
+  }
   service.on("event", (event) => {
-    if (event.type === "turn-started") accountActivity.turnStarted();
+    if (event.type !== "turn-started") return;
+    accountActivity.turnStarted();
+    serverUsage?.aiTask();
   });
   let watchCommands: WatchRelayCommands | null = null;
   const watchRelay = new WatchRelayService({
@@ -3640,7 +3736,11 @@ export async function createApplicationServices({
   const host = new HostService({
     watchRelay,
     pluginCatalogLoaded: () => pluginCatalog.loaded(),
-    onMemberUse: (memberId) => accountActivity.memberUsed(memberId),
+    onMemberUse: (memberId, client) => {
+      accountActivity.memberUsed(memberId);
+      serverUsage?.memberUsed(memberId, client);
+    },
+    onClientMessage: (client) => serverUsage?.clientMessage(client),
     appVersion: app.getVersion(),
     store: teamStore,
     agents: service,
@@ -3732,6 +3832,7 @@ export async function createApplicationServices({
     agentTasks: service,
     browserProfiles,
     focusUse: hostedServer !== null,
+    agentCount: () => store.agentCount(),
     admin: {
       agents: agentAdminSettings,
       agentHost: agentHostSettings,
@@ -3773,6 +3874,7 @@ export async function createApplicationServices({
           }
         : {}),
       turnLimits: hostTurnLimits,
+      agentLimit: hostAgentLimit,
       ...(serverModeEnvironment || hostedServer
         ? {
             restart: {
@@ -3998,25 +4100,58 @@ export async function createApplicationServices({
       }),
   });
   teardown.push(TEARDOWN_ORDER.host, "the local host", () => runCauseEffect(host.shutdown()));
+  const hostLive = ManagedRuntime.make(
+    HostLiveConnection.layer({
+      apiUrl: () => centralAuth.resolveApiUrl("/"),
+      target: () => {
+        const status = host.getStatus();
+        if (status.phase !== "online" || !status.serverId) return null;
+        const credential = centralAuth.hostSiteCredential(status.serverId);
+        return credential ? { hostId: status.serverId, credential: credential.machineToken } : null;
+      },
+      resolveProxy: resolveSessionProxy,
+      warn: (message) => logger.warn(message),
+    }),
+  );
+  let hostLiveSignedIn = centralAuth.getState().status === "signed_in";
+  const refreshHostLive = (restart: boolean) =>
+    void hostLive.runPromise(HostLiveConnection.use((connection) => connection.refresh(restart)));
+  const hostLiveHostChanged = () => refreshHostLive(false);
+  const hostLiveAuthChanged = (state: CentralAuthState) => {
+    const signedIn = state.status === "signed_in";
+    const restart = signedIn !== hostLiveSignedIn;
+    hostLiveSignedIn = signedIn;
+    refreshHostLive(restart);
+  };
+  host.on("changed", hostLiveHostChanged);
+  centralAuth.on("changed", hostLiveAuthChanged);
+  refreshHostLive(false);
+  teardown.push(TEARDOWN_ORDER.hostLive, "the host live socket", () => {
+    host.off("changed", hostLiveHostChanged);
+    centralAuth.off("changed", hostLiveAuthChanged);
+    return hostLive.dispose();
+  });
   const watchTeamApi = host.watchTeamApi();
+  const watchPushHost = <T>(
+    send: (hostId: string) => Effect.Effect<T, unknown>,
+  ): Effect.Effect<T, WatchWidgetPushFailure> => {
+    const hostId = teamStore.getIdentity()?.serverId;
+    if (!hostId)
+      return Effect.fail(
+        new WatchWidgetPushFailure({ cause: new Error(sourceText("error.auth.hostCredentialUnavailable")) }),
+      );
+    return send(hostId).pipe(Effect.mapError((error) => new WatchWidgetPushFailure({ cause: error })));
+  };
   const watchWidgetPush = new WatchWidgetPushService({
     agents: service,
     hiddenAgentIds: (member) => watchTeamApi.hiddenAgentIds(member),
     channels: (member) => visibleWatchChannels(watchTeamApi, member),
     member: (memberId) => teamStore.getMember(memberId),
-    send: (push) => {
-      const hostId = teamStore.getIdentity()?.serverId;
-      if (!hostId)
-        return Effect.fail(
-          new WatchWidgetPushFailure({ cause: new Error(sourceText("error.auth.hostCredentialUnavailable")) }),
-        );
-      return centralAuth
-        .sendWatchWidgetPush(hostId, push)
-        .pipe(Effect.mapError((error) => new WatchWidgetPushFailure({ cause: error })));
-    },
+    send: (push) => watchPushHost((hostId) => centralAuth.sendWatchWidgetPush(hostId, push)),
+    sendWear: (push) => watchPushHost((hostId) => centralAuth.sendWatchWearPush(hostId, push)),
     logger,
   });
-  teardown.push(TEARDOWN_ORDER.watchWidgetPush, "the Apple Watch widget pushes", () =>
+  teardown.push(TEARDOWN_ORDER.watchWidgetPush, "the watch widget pushes", () =>
     Effect.runPromise(watchWidgetPush.dispose()),
   );
   watchCommands = new WatchRelayCommands(watchTeamApi, { widgetPush: watchWidgetPush });
@@ -4058,9 +4193,20 @@ export async function createApplicationServices({
     : undefined;
   const trace = new TraceFile({ directory: join(app.getPath("userData"), "logs") });
   teardown.push(TEARDOWN_ORDER.trace, "the trace file", () => Effect.runPromise(trace.close()));
+  const serverResources = hostedServer !== null || serverModeEnvironment !== null;
+  if (serverResources) {
+    const mainStallStack = MainStallStackCapture.start({
+      workerPath: join(__dirname, "main-stall-stack-worker.js"),
+      logsDirectory: join(app.getPath("userData"), "logs"),
+      appRoot: app.getAppPath(),
+    });
+    teardown.push(TEARDOWN_ORDER.mainStallStack, "the main stall stack capture", () =>
+      Effect.runPromise(mainStallStack.close()),
+    );
+  }
   const resourceMonitor = new ResourceMonitor({
     userDataPath: app.getPath("userData"),
-    server: hostedServer !== null || serverModeEnvironment !== null,
+    server: serverResources,
     trace,
     statementTimings,
     tabProcessIds: () => browser.tabProcessIds(),
@@ -4133,6 +4279,7 @@ export async function createApplicationServices({
     account: centralAuth,
     setTrackingEnabled: (enabled) => {
       accountActivity.setAnalyticsOn(enabled);
+      serverUsage?.setAnalyticsOn(enabled);
       analytics.setTrackingEnabled(enabled);
     },
     followed: (enabled) => {
@@ -4226,7 +4373,12 @@ export async function createApplicationServices({
         bridge: teamWebRtcBridge,
         listHosts: () => centralAuth.listRemoteHosts(),
         startSession: (hostId) => centralAuth.startRemoteSession(hostId),
-        issueTicket: (sessionId, clientPublicKey) => centralAuth.issueRemoteSessionTicket(sessionId, clientPublicKey),
+        issueTicket: (sessionId, clientPublicKey) =>
+          (accountLive?.requestTicket(sessionId, clientPublicKey) ?? Effect.succeed(null)).pipe(
+            Effect.flatMap((ticket) =>
+              ticket ? Effect.succeed(ticket) : centralAuth.issueRemoteSessionTicket(sessionId, clientPublicKey),
+            ),
+          ),
         endSession: (sessionId) => centralAuth.endRemoteSession(sessionId),
         createInvite: (hostId, input) => centralAuth.createRemoteInvite(hostId, input),
         listInvites: (hostId) => centralAuth.listRemoteInvites(hostId),
@@ -4251,6 +4403,29 @@ export async function createApplicationServices({
     },
   );
   teamWebRtcBridge.on("accountServersChanged", () => void Effect.runPromise(remoteServers.invalidateDirectory()));
+  const liveConnection = createAccountLiveConnection({
+    apiUrl: () => centralAuth.resolveApiUrl("/"),
+    bearer: () => centralAuth.liveSocketBearer(),
+    refused: (bearer) => centralAuth.liveSocketRefused(bearer),
+    resolveProxy: resolveSessionProxy,
+    changed: (topics) => {
+      if (topics.has("servers")) void Effect.runPromise(remoteServers.invalidateDirectory());
+      if (topics.has("profile")) void refreshAccountProfile();
+      if (topics.has("credits")) forwardAccountCreditsChanged();
+    },
+    presence: (presence) => remoteServers.acceptHostPresence(presence),
+    presenceLost: () => remoteServers.hostPresenceLost(),
+  });
+  accountLive = liveConnection;
+  const accountLiveAuthChanged = (state: CentralAuthState) => liveConnection.authChanged(state);
+  centralAuth.on("changed", accountLiveAuthChanged);
+  liveConnection.authChanged(centralAuth.getState());
+  powerMonitor.on("resume", wakeAccountLive);
+  teardown.push(TEARDOWN_ORDER.remoteServers, "the account live socket", () => {
+    centralAuth.off("changed", accountLiveAuthChanged);
+    powerMonitor.removeListener("resume", wakeAccountLive);
+    liveConnection.stop();
+  });
   teardown.push(TEARDOWN_ORDER.remoteServers, "the remote servers", () => {
     serverClaimWatch.stop();
     return runCauseEffect(remoteServers.stop());
@@ -4677,6 +4852,8 @@ export async function createApplicationServices({
     ...(process.platform === "darwin"
       ? {
           shipItDirectory: macShipItDirectory(),
+          stageInstall: () =>
+            stageSquirrelUpdate(autoUpdater).pipe(Effect.mapError((cause) => new UpdateOperationFailure({ cause }))),
           handoverPath: join(app.getPath("userData"), UPDATE_HANDOVER_FILE),
           installRecordPath: join(app.getPath("userData"), UPDATE_INSTALL_RECORD_FILE),
           notInstalledVersion: Effect.runSync(
@@ -4705,10 +4882,10 @@ export async function createApplicationServices({
       yield* routineResultRuntime.recover();
     }),
   );
-  const describeRestartReadiness = (): RestartReadiness =>
+  const restartReadinessWith = (agentServiceWork: readonly string[]): RestartReadiness =>
     checkRestartReadiness({
       agentWork: [
-        ...service.workBeforeRestart(),
+        ...agentServiceWork,
         ...(workflowRuntime.working() ? ["routine-run"] : []),
         ...(localServers && localServers.workingAgents().length > 0 ? ["agent-turn"] : []),
       ],
@@ -4717,6 +4894,13 @@ export async function createApplicationServices({
       activeFileTransfers: remoteServers.hasActiveTransfers(),
       updaterBusy: !updater.getStatus().managedByHost && isUpdateBusyPhase(updater.getStatus().phase),
       initializationPending: !agentInitialization.succeeded,
+    });
+  const describeRestartReadiness = (): RestartReadiness => restartReadinessWith(service.workBeforeRestart());
+  const describeStuckSetupRestartWork = (): string[] =>
+    workBlockingStuckSetupRestart({
+      turnRunning: service.hasRunningTurn() || (localServers?.workingAgents().length ?? 0) > 0,
+      agentServiceWork: service.workBeforeRestart(),
+      restartReasons: (agentServiceWork) => restartReadinessWith(agentServiceWork).reasons,
     });
   const hostUpdateCoordinator = new HostUpdateCoordinator({
     uid: typeof process.getuid === "function" ? process.getuid() : 0,
@@ -4772,7 +4956,7 @@ export async function createApplicationServices({
       }
     },
     relaunch: () => {
-      if (app.isPackaged) relaunchApp(app, process.argv.slice(1));
+      if (app.isPackaged) relaunchApp(app, [...process.argv.slice(1), ...windowsGpuRelaunchArguments()]);
       app.quit();
     },
     log: (message) => logger.info(message),
@@ -4988,6 +5172,7 @@ export async function createApplicationServices({
     serverTimezone,
     hostSignalHome,
     hostTurnLimits,
+    hostAgentLimit,
     serverPersonality,
     promptCacheTtl,
     claudeUserSetup: claudeUserSetupSetting,
@@ -5011,6 +5196,7 @@ export async function createApplicationServices({
     idleRestart,
     requiredUpdate,
     describeRestartReadiness,
+    describeStuckSetupRestartWork,
     sidebarLayout,
     sectionDefaults,
     host,
@@ -5018,6 +5204,7 @@ export async function createApplicationServices({
     remoteServers,
     localServers,
     centralAuth,
+    accountLive: liveConnection,
     skills,
     hostedSites,
     billing,
@@ -5048,6 +5235,7 @@ export async function createApplicationServices({
     dynamicIsland,
     agentDock,
     launcher,
+    agentTerminals,
     cuaDriver,
     computerUseHighlight,
     computerUsePermissionHelp,

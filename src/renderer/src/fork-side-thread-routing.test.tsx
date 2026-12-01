@@ -272,6 +272,7 @@ describe("side-thread composer routing", () => {
         followSentMessage: () => undefined,
         stopVoiceRecording: () => undefined,
         persistQueueEdit: false,
+        holdForUnsavedKey: () => false,
       });
       return { actions, setSideOpen, dispose };
     });

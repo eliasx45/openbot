@@ -10,20 +10,19 @@ import { MIGRATIONS } from "./migrations/registry";
 const BASELINE_SCHEMA_VERSION = 8;
 
 // Upstream's migration 70 (v0.81) adds `thread_activities_sequence` on the same columns as the fork's
-// `thread_activities_thread`, so the fork's copy is dropped: two equal indexes only slow every activity write.
+// `thread_activities_thread`, and upstream's migration 73 (v0.81.3) adds `projection_turns_thread`,
+// `projection_turns_provider_session` and `projection_turns_running` for the lookups of the fork's
+// `turns_thread`, `turns_provider_session` and `turns_running` (SQLite picks upstream's for each). The fork's
+// copies are dropped: equal indexes only slow every write.
 const FORK_THREAD_CHILD_INDEX_SQL = `
   DROP INDEX IF EXISTS thread_activities_thread;
-  CREATE INDEX IF NOT EXISTS turns_thread ON projection_turns(thread_id);
-  CREATE INDEX IF NOT EXISTS turns_provider_session ON projection_turns(provider_session_id)
-    WHERE provider_session_id IS NOT NULL;
-  CREATE INDEX IF NOT EXISTS turns_running ON projection_turns(thread_id, turn_id) WHERE status = 'running';
+  DROP INDEX IF EXISTS turns_thread;
+  DROP INDEX IF EXISTS turns_provider_session;
+  DROP INDEX IF EXISTS turns_running;
 `;
 
-export const FORK_SCHEMA_INDEX_NAMES: ReadonlySet<string> = new Set([
-  "turns_thread",
-  "turns_provider_session",
-  "turns_running",
-]);
+/** Indexes that the fork adds outside the numbered migrations (none since upstream's migration 73). */
+export const FORK_SCHEMA_INDEX_NAMES: ReadonlySet<string> = new Set<string>();
 
 export interface OpenBotMigrationOptions {
   appliedAt?: string;

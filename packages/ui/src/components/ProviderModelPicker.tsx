@@ -188,6 +188,9 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
     const summary = t("provider.account.poolCount", { accounts: accountsText });
     return {
       inUse: pool.inUse,
+      models: pool.accountModels
+        ? members.flatMap((account) => (account.state === "connected" ? (account.models ?? []) : []))
+        : [],
       summary:
         pool.inUse && accounts.some((account) => account.id === pool.inUse)
           ? t("provider.account.poolInUse", { pool: summary, name: providerAccountName(t, accounts, pool.inUse) })
@@ -298,8 +301,14 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
     return account ? { account, number: index + 1, name: providerAccountName(t, accounts, id) } : null;
   };
   const entryModelOptions = (key: RailKey): ClientAgentModelOption[] => {
+    const rail = railOf(key);
     const account = entryAccount(key)?.account;
-    return accountModelOptions(railModelOptions(railOf(key)), account, key === activeKey() ? props.value : null);
+    const own = account?.models ?? (key === rail ? (railPool(rail)?.models ?? []) : []);
+    return accountModelOptions(
+      railModelOptions(rail),
+      { ...account, models: own },
+      key === activeKey() ? props.value : null,
+    );
   };
   const entryStatus = (key: RailKey): AgentProviderStatus => {
     const status = railStatus(railOf(key));
@@ -732,7 +741,10 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
                             <Show when={account()}>
                               {(entry) => (
                                 <span class="provider-model-rail-account" aria-hidden="true">
-                                  <Show when={isApiKeyAccount(entry().account.id)} fallback={entry().number}>
+                                  <Show
+                                    when={entry().account.usesApiKey || isApiKeyAccount(entry().account.id)}
+                                    fallback={entry().number}
+                                  >
                                     <KeyRound />
                                   </Show>
                                 </span>

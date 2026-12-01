@@ -67,6 +67,8 @@ export const messages = defineMessages("conversation", {
   "conversation.sidePanel.tabActions": "Tab actions",
   "conversation.sidePanel.more": "More actions",
   "conversation.sidePanel.splitDown": "Split down",
+  "conversation.sidePanel.splitUp": "Split up",
+  "conversation.sidePanel.moveHere": "Move here",
   "conversation.sidePanel.moveUp": "Move to group above",
   "conversation.sidePanel.moveDown": "Move to group below",
   "conversation.sidePanel.group": "Panel group {number}",
@@ -280,4 +282,7 @@ export const messages = defineMessages("conversation", {
   "conversation.tasks.state.waitingApproval": "Waiting for your approval",
   "conversation.tasks.state.waitingAnswer": "Waits for you",
   "conversation.tasks.title": "Threads",
+  "conversation.sidePanel.pane.terminal": "Terminal",
+  "conversation.terminal.exited": "The shell stopped with code {code}.",
+  "conversation.terminal.restart": "Restart",
 });

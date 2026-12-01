@@ -8,7 +8,7 @@ import { runCauseEffect } from "../../backend/effect-boundary";
 import { phoneVideoMessages } from "../fork-phone-video";
 import type { TeamApiAgentTasks } from "./dependencies";
 import { HttpError } from "./http-error";
-import type { RouteOutcome, TeamApiRequestContext } from "./request-context";
+import { countSentMessage, type RouteOutcome, type TeamApiRequestContext } from "./request-context";
 import {
   conversationSnapshotForCapabilities,
   memberSender,
@@ -54,7 +54,13 @@ export async function routeAgentTasks(
     return json(200, agentTasksWireSnapshot(tasks.listTasks(agentId), capabilities));
   if (url.pathname !== AGENT_TASKS_ROUTES.read) requireAgentLevel(context, agentId, "chat");
   if (url.pathname === AGENT_TASKS_ROUTES.start)
-    return json(200, agentTaskWire(await startTask(tasks, agentId, body, member, context.fromChrome), capabilities));
+    return json(
+      200,
+      agentTaskWire(
+        countSentMessage(context, body, await startTask(tasks, agentId, body, member, context.fromChrome)),
+        capabilities,
+      ),
+    );
   const taskId = stringField(body, "taskId");
   switch (url.pathname) {
     case AGENT_TASKS_ROUTES.read: {
@@ -66,17 +72,21 @@ export async function routeAgentTasks(
     case AGENT_TASKS_ROUTES.send:
       return json(
         202,
-        await runCauseEffect(
-          tasks.sendMessage(
-            {
-              agentId,
-              taskId,
-              text: stringField(body, "text", false, INPUT_LIMITS.messageText),
-              ...clientMessageId(body),
-            },
-            memberSender(member),
-            undefined,
-            context.fromChrome,
+        countSentMessage(
+          context,
+          body,
+          await runCauseEffect(
+            tasks.sendMessage(
+              {
+                agentId,
+                taskId,
+                text: stringField(body, "text", false, INPUT_LIMITS.messageText),
+                ...clientMessageId(body),
+              },
+              memberSender(member),
+              undefined,
+              context.fromChrome,
+            ),
           ),
         ),
       );

@@ -8,7 +8,12 @@ import { runCauseEffect } from "../../backend/effect-boundary";
 import { phoneVideoMessages, phoneVideoPage } from "../fork-phone-video";
 import type { TeamApiAgents } from "./dependencies";
 import { HttpError } from "./http-error";
-import type { AgentRouteTarget, RouteOutcome, TeamApiRequestContext } from "./request-context";
+import {
+  type AgentRouteTarget,
+  countSentMessage,
+  type RouteOutcome,
+  type TeamApiRequestContext,
+} from "./request-context";
 import {
   conversationForCapabilities,
   markerExclusionsForCapabilities,
@@ -105,18 +110,22 @@ export async function routeAgentConversation(
     const body = await readJson(request);
     return json(
       202,
-      await runCauseEffect(
-        agents.sendMessage(
-          {
-            agentId,
-            text: stringField(body, "text", true, INPUT_LIMITS.messageText),
-            attachmentDraftIds: stringArray(body, "attachmentDraftIds"),
-            replyToMessageId: nullableString(body, "replyToMessageId"),
-            ...(isString(body.clientMessageId) ? { clientMessageId: body.clientMessageId } : {}),
-          },
-          memberSender(member),
-          isString(body.timezone) ? body.timezone : undefined,
-          context.fromChrome,
+      countSentMessage(
+        context,
+        body,
+        await runCauseEffect(
+          agents.sendMessage(
+            {
+              agentId,
+              text: stringField(body, "text", true, INPUT_LIMITS.messageText),
+              attachmentDraftIds: stringArray(body, "attachmentDraftIds"),
+              replyToMessageId: nullableString(body, "replyToMessageId"),
+              ...(isString(body.clientMessageId) ? { clientMessageId: body.clientMessageId } : {}),
+            },
+            memberSender(member),
+            isString(body.timezone) ? body.timezone : undefined,
+            context.fromChrome,
+          ),
         ),
       ),
     );
