@@ -735,6 +735,38 @@
   animation: side-dock-out-chat var(--motion-out-slow) var(--motion-ease-exit) both;
 }
 
+/* Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides never re-wrap the chat mid-slide"): the
+   chat's header, composer and edge move with the panel, but its text column keeps the narrow width (the
+   one with the panel open) for the whole slide: the scroll's end margin shrinks or grows by exactly what
+   the chat's end padding grows or shrinks, on the same clock and curve. So its lines, tables and
+   diagrams re-wrap once, at the click when the panel opens and at the end when it closes, instead of on
+   every frame (each re-wrap moved the rows above the latest one and re-measured the virtual list). */
+@keyframes side-dock-in-scroll {
+  from {
+    margin-inline-end: var(--side-dock-cover);
+  }
+  to {
+    margin-inline-end: 0;
+  }
+}
+
+@keyframes side-dock-out-scroll {
+  from {
+    margin-inline-end: 0;
+  }
+  to {
+    margin-inline-end: var(--side-dock-cover);
+  }
+}
+
+.conversation-panel[data-side-dock="opening"]:not(.side-panel-maximized) > .conversation-scroll {
+  animation: side-dock-in-scroll var(--motion-in-slow) var(--motion-ease-enter) both;
+}
+
+.conversation-panel[data-side-dock="closing"]:not(.side-panel-maximized) > .conversation-scroll {
+  animation: side-dock-out-scroll var(--motion-out-slow) var(--motion-ease-exit) both;
+}
+
 /* What is placed against the chat's end edge follows it on the same curve. */
 .conversation-panel[data-side-dock="opening"] :is(.chat-search, .agent-folders-chat-drop),
 .conversation-panel[data-side-dock="opening"] > .voice-pill-dock {

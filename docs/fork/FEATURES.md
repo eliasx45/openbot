@@ -2452,3 +2452,34 @@ Skipped features, to pick up later: [LATER.md](LATER.md).
 - **How (portable):** each backdrop layer element registers with a tiny module; a slider step writes `filter: brightness(x)` on those few layer elements only (no app re-render, no root custom property, which would restyle the whole document per step). The slider's own value is a signal read only by the slider. The save is debounced (300 ms after the drag rests) and flushed on release, so a drag writes once.
 - **Here:** `src/renderer/src/fork-backdrop-brightness.ts` (range, `localStorage` key `openbot.fork.backdropBrightness`, `trackBackdropLayer`, `useBackdropBrightnessChoice`); `features/window/WindowBackdrop.tsx` (each layer `trackBackdropLayer` in its ref, untracked on removal); `features/settings/BackdropBrightnessSetting.tsx` (the `SliderField` row, same style as Contrast) used in `SettingsGeneralTab.tsx` and `web-client/WebAccountSettings.tsx`; keys `settings.chatBackdrop.brightness.title/description` in all 15 languages.
 - **Check:** `bunx vitest run src/renderer/src/fork-backdrop-brightness.test.tsx` (no filter at 100 %; each step reaches every layer and new layers; removed layers are let go; one save per drag, at once on release; range clamp; value read at start). Proof on an invisible test copy (fake smoke data): `~/OpenBot/Shared/gotham/backdrop-brightness/` (video + RESULTS.md): 30 s drag incl. 12 fast sweeps 15↔150 %: median frame 8.3 ms (120 Hz), 1 frame over 12.5 ms (max 16.5 ms), 0 long tasks, 0 DOM changes outside the slider row; 45 % kept after a restart on the GIF.
+
+## Sidebar and side panel slides never re-wrap the chat mid-slide (fork #183, sidebar-flicker)
+- **Get:** opening or closing the left sidebar or the right side panel moves the chat without its text flickering. Lines, tables, code and diagrams re-wrap once per toggle: at the click when the chat gets narrower, at the end when it gets wider. They used to re-wrap on every frame of the side panel's slide, and in the sidebar's click frame. The header's buttons and the send button stay where they are while the sidebar slides; they no longer slide out of the window and pop back. A reader scrolled up in a chat keeps their place through a toggle or a window resize. The sidebar opens at ~108 fps instead of ~53 fps, and a second click mid-slide goes back from where the chat is.
+- **Why:** Elias, 1 Dec 2026, with a 600 fps recording of the side panel toggle next to Antigravity's: "closing or opening the left sidebar makes the chat text flicker and reflow… make the toggle as smooth as the Gemini/Antigravity reference." His recording shows a different line wrap in every captured frame, and rows jumping 20–60 px up and down while the panel moved. Antigravity's column never re-wraps.
+- **Cause:**
+  - (a) `side-panel.css` animated the chat's `padding-inline-end` every frame, so the text column's width changed every frame: 15–18 re-wraps and 12–16 diagram resizes per toggle.
+  - (b) `createChatVirtualizer.ts` cleared every measured row height on any width change. Rows off screen fell back to estimates, so the view jumped 20–24 px for a frame. A reader scrolled up lost 258 px (sidebar), or was thrown to the latest message (side panel).
+  - (c) `sidebar-slide.ts` read layout in the click's task. That laid out the chat at its new width at once: one 50–60 ms frame per toggle.
+  - (d) The sidebar slide's wide panes put the header's end and the send button off screen. They popped back 280 px at the end.
+  - (e) `SidebarRowTooltip` rebuilt every sidebar row when the closed sidebar's tooltips turned on or off.
+  - (f) The folder headers' compact-morph transitions played behind the opening slide. They re-laid out and re-painted the list (avatar filters included) every frame: ~22 dropped frames per opening.
+- **How:**
+  - `side-panel.css` `side-dock-in-scroll` / `side-dock-out-scroll`: the scroll's `margin-inline-end` animates as the exact complement of the chat's padding, with the same keyframes clock and curve. The panel, the header and the composer still move together, and the text column keeps the narrow width for the whole slide.
+  - `sidebar-slide.ts`: alongside the panes' `transform`, WAAPI animates `.conversation-panel`'s end margin, so its end edge stays still on screen. The scroll's end margin is the complement, so the text keeps the narrower of its two widths. Whether the column closes comes from `--app-frame-sidebar-column-closes` (`window.css`; a registered, non-inherited property), not from a layout read. `data-sidebar-sliding` turns off the morph transitions (`app-shell.css`). A slide stopped mid-way starts the next one where the panes are.
+  - `createChatVirtualizer.ts`: a width change keeps the measured heights (drawn rows re-measure themselves). A chat at its latest message stays pinned while rows re-wrap (`widthChangedAt`).
+  - `SidebarRowTooltip.tsx`: the row is built once (`children()`) and moved in or out of the trigger.
+  - `WorkspaceFrame.tsx`: a sidebar closed since start-up slides by its column's width.
+- **Measured:**
+  - Setup: hidden test copy, fake 1x seed. A reply with long text, a table, code and Mermaid. 1242 px window, 120 Hz. 10 toggles per row. Full report: `~/OpenBot/Shared/gotham/sidebar-flicker/RESULTS.md`, videos beside it.
+  - Sidebar: dropped frames 135 → 29; long animation frames 10 → 1; opening 53 → 108 fps, p95 25.3 → 9.3 ms.
+  - Side panel: dropped frames 25 → 0; longest frame 17 → 9.4 ms; 111 → 120 fps.
+  - Side panel main thread per toggle: layout 19–27 → 7–12 ms, paint 38–62 → 11–17 ms, resize observers 49–59 → 7–11 ms.
+  - Re-wraps per side panel toggle: 15–18 → 1.
+  - Scrolled-up reader moves 258 px (or to the latest message) → 0 px.
+  - Resize: one-frame jumps 2–3 → 0.
+- **Tests:** `bunx vitest run src/renderer/src/fork-slide-no-rewrap.dom.test.tsx src/renderer/src/fork-shell-motion.dom.test.ts src/renderer/src/fork-side-panel-one-motion.test.ts`. The new file has 9 tests: margin complement and clock, pinned edge and frozen column, no layout read, reversal, row kept across tooltip, heights kept on a width change. They fail on the old code.
+- **Not done:**
+  - One re-wrap per toggle remains, because the reply's width follows the chat's width. Antigravity's column has a fixed width.
+  - Opening the side panel narrows the text at the click, so for 250 ms an empty strip shows where the panel slides in.
+  - The sidebar still costs one 17–25 ms frame per toggle (the single re-wrap, plus thread lists mounting on open).
+  - The native window live resize was checked through a viewport override only.

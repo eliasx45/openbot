@@ -3362,6 +3362,15 @@ textarea {
   margin-top: 4px;
 }
 
+/* Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides never re-wrap the chat mid-slide"): a
+   sidebar that closes or opens out of sight (sidebar-slide.ts marks it) changes between its full and
+   compact look at once. The headers' and gaps' morph is for a sidebar dragged narrow in view; played
+   behind the slide it laid out and re-painted the whole list (avatar filters included) every frame,
+   about 20 dropped frames per opening. */
+.sidebar[data-sidebar-sliding] :is(.sidebar-chat-group, .sidebar-chat-group > header) {
+  transition: none;
+}
+
 .sidebar-compact .sidebar-chat-group > header {
   height: 0;
   overflow: hidden;
