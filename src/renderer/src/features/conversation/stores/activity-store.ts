@@ -83,8 +83,12 @@ export function createActivityStore(deps: ActivityStoreDeps) {
     const turnId = deps.activeDeliveries()[0]?.turnId ?? deps.props.activeTurnId;
     if (!turnId) return false;
     const rows = deps.shownMessages();
+    const agentId = deps.props.agent?.id;
     for (let index = rows.length - 1; index >= 0; index -= 1) {
       const row = rows[index];
+      // Fork (docs/fork/FEATURES.md #TBD): a teammate's message that started the turn is not the agent's
+      // output. Counting it hid "Thinking it through…" and left a bare avatar while the model was silent.
+      if (row?.senderAgentId !== undefined && row.senderAgentId !== agentId) continue;
       if (row?.turnId === turnId && row.author === "agent" && row.kind !== "thinking") return true;
     }
     return false;

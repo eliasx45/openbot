@@ -155,6 +155,7 @@ import type {
   ProviderHistoryRequest,
   ReadProviderHistory,
 } from "./provider-history";
+import { STEER_WAITS_FOR_FIRST_UPDATE, SteerAwaitsAnswerError } from "./steer-awaits-answer";
 import { TimeoutError } from "./with-timeout";
 
 const logger = createOpenBotLogger("acp-client");
@@ -1502,13 +1503,17 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           turn.userAnswered !== null ||
           (!steer && (turn.unprompted || turn.waitingOnUser > 0));
         if (turnChanged()) return yield* providerFailure(new Error(sourceText("error.backend.steerTurnChanged")));
+        // Fork (docs/fork/FEATURES.md #TBD): the queue's background try waits for the first update as long as
+        // the turn lasts (its end, a stop or the stall limit also end the wait), not only 10 s.
+        const patient = isRecord(params) && params[STEER_WAITS_FOR_FIRST_UPDATE] === true;
+        const firstUpdateMs = this.options.firstUpdateMs ?? ACP_FIRST_UPDATE_MS;
         if (!steer && !turn.answered)
           yield* Effect.raceFirst(
             Deferred.await(turn.answer),
-            Effect.sleep(Math.min(this.options.firstUpdateMs ?? ACP_FIRST_UPDATE_MS, ACP_STEER_FIRST_UPDATE_WAIT_MS)),
+            Effect.sleep(patient ? firstUpdateMs : Math.min(firstUpdateMs, ACP_STEER_FIRST_UPDATE_WAIT_MS)),
           );
-        if (turnChanged() || (!steer && !turn.answered))
-          return yield* providerFailure(new Error(sourceText("error.backend.steerTurnChanged")));
+        if (turnChanged()) return yield* providerFailure(new Error(sourceText("error.backend.steerTurnChanged")));
+        if (!steer && !turn.answered) return yield* providerFailure(new SteerAwaitsAnswerError());
         const messageId = getString(params, "clientUserMessageId");
         if (steer) yield* this.#steerSession(steer, thread, turn, messageId, blocks);
         else yield* turn.steerLock.withPermit(this.#steerByPrompt(thread, turn, blocks, messageId));

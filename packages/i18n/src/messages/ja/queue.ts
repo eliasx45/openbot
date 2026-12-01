@@ -18,9 +18,14 @@ export const messages = {
   "queue.item.sendNowLabel": "エージェントを停止して、キューのメッセージ {position} を今すぐ送信",
   "queue.item.sendNowTooltip": "エージェントを停止して、このメッセージを今すぐ送信",
   "queue.item.sendNow": "今すぐ送信",
-  "queue.item.notSteered": "未修正",
-  "queue.item.steerFallback.steerFailed": "方向の修正に失敗したため、メッセージはキューで待ちます。",
-  "queue.item.steerFallback.routineRun": "ルーティンを実行中のため、メッセージはキューで待ちます。",
+  "queue.item.afterTurn.providerUnsupported": "方向を修正できません: このターンの後に送信",
+  "queue.item.afterTurn.steerFailed": "方向の修正が拒否されました: このターンの後に送信",
+  "queue.item.afterTurn.routineRun": "ルーティン実行中: 終了後に送信",
+  "queue.item.steerFallback.providerUnsupported":
+    "このモデルはターンの途中でメッセージを受け取れないため、現在のターンが終わるとすぐに送信されます。",
+  "queue.item.steerFallback.steerFailed":
+    "エージェントがターンの途中でメッセージを受け取らなかったため、現在のターンが終わるとすぐに送信されます。もう一度試すには「方向を修正」をクリックしてください。",
+  "queue.item.steerFallback.routineRun": "現在ルーティンを実行中のため、終了するとすぐにメッセージが送信されます。",
   "queue.item.runAsTask": "新しいスレッドで実行",
   "queue.item.runAsTaskLabel": "キューのメッセージ {position} を新しいスレッドで実行",
   "queue.item.deleteLabel": "キューのメッセージ {position} を削除",

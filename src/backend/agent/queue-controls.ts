@@ -9,6 +9,7 @@ import type {
 } from "@openbot/contracts/ipc";
 import { QueueEditRejectedError, type QueueEditRequest } from "@openbot/contracts/team-protocol/queue-edit-v1";
 import { sourceText } from "@openbot/i18n/source";
+import { createOpenBotLogger } from "@openbot/logging";
 import { Effect, Schema } from "effect";
 import type { AgentProvider } from "../agent-client";
 import type { AgentStore } from "../agent-store";
@@ -17,6 +18,7 @@ import { promptMessage } from "../conversation-snapshots";
 import { causeHelpers } from "../effect-boundary";
 import { type MailboxStore, QUEUE_EDIT_HOLD_MS } from "../mailbox-store";
 import { decodeRecordResponse } from "../protocol";
+import { STEER_WAITS_FOR_FIRST_UPDATE, steerAwaitsAnswer } from "../steer-awaits-answer";
 import type { ConversationRuntime } from "./conversation-runtime";
 import type { CustomEndpoints } from "./custom-endpoints";
 import { agentNamesById, deliveryPromptInput, type TagReferenceSource } from "./delivery-content";
@@ -37,7 +39,11 @@ export interface QueueControlsHooks {
   liveVoiceRelayed(deliveryId: string): LiveVoiceRelayed | null;
   fromChrome(deliveryId: string): boolean;
   turnSession(turnId: string): string | undefined;
+  /** Fork (docs/fork/FEATURES.md #TBD): runs a steer that waits for a silent turn's first update. */
+  runInBackground?(effect: Effect.Effect<void>): void;
 }
+
+const logger = createOpenBotLogger("queue-controls");
 
 export interface QueueControlsOptions {
   store: AgentStore;
@@ -313,88 +319,122 @@ export class QueueControls {
           (follow) => this.#mailbox.followsUpOwnAnswer(follow),
         ),
       );
-    yield* client
-      .request(
-        "turn/steer",
-        {
-          threadId: session,
-          expectedTurnId: turnId,
-          clientUserMessageId: input.deliveryId,
-          ...(busyModeSteer && providerForAgent(agent) === "claude" && context.delivery.sender.kind !== "user"
-            ? { waitsForRunningTools: true }
-            : {}),
-          input: [
-            ...(note ? [{ type: "text" as const, text: note }] : []),
-            ...deliveryPromptInput(context, {
-              agentNames: agentNamesById(this.#store.list()),
-              snapshot,
-              routineRun: routineRun ?? this.#routines.linkedRunForDelivery(input.deliveryId),
-              skippedRoutineRuns: routineRun ? this.#routines.skippedBefore(routineRun) : null,
-              workflowRunSource:
-                context.delivery.sender.kind === "routine" ? this.#routines.workflowRunSource(input.deliveryId) : null,
-              wokenWaits: context.delivery.sender.kind === "routine" ? this.#routines.wokenWaits(input.deliveryId) : [],
-              continuesWait:
-                context.delivery.sender.kind === "routine" && this.#routines.continuesWait(input.deliveryId),
-              routineTimezone:
-                context.delivery.sender.kind === "routine"
-                  ? this.#routines.timezoneForDelivery(input.deliveryId)
-                  : undefined,
-              answeredRoutine: this.#drain.answeredRoutine(context.delivery),
-              followsUpOwnAnswer: this.#mailbox.followsUpOwnAnswer(context.delivery),
-              taskReport: this.#drain.taskReport(context),
-              taskReportWaiting: this.#drain.taskReportWaiting(context),
-              tags: this.#hooks.tagReferences(agent.id, publicThreadId),
-              liveVoice: this.#hooks.liveVoiceRelayed(input.deliveryId),
-              fromChrome: this.#hooks.fromChrome(input.deliveryId),
-              steerFramedAsUser: providerForAgent(agent) === "claude",
-              steersQuietTurn,
-            }),
-          ],
-        },
-        decodeRecordResponse,
-      )
-      .pipe(
+    const steerParams = {
+      threadId: session,
+      expectedTurnId: turnId,
+      clientUserMessageId: input.deliveryId,
+      ...(busyModeSteer && providerForAgent(agent) === "claude" && context.delivery.sender.kind !== "user"
+        ? { waitsForRunningTools: true }
+        : {}),
+      input: [
+        ...(note ? [{ type: "text" as const, text: note }] : []),
+        ...deliveryPromptInput(context, {
+          agentNames: agentNamesById(this.#store.list()),
+          snapshot,
+          routineRun: routineRun ?? this.#routines.linkedRunForDelivery(input.deliveryId),
+          skippedRoutineRuns: routineRun ? this.#routines.skippedBefore(routineRun) : null,
+          workflowRunSource:
+            context.delivery.sender.kind === "routine" ? this.#routines.workflowRunSource(input.deliveryId) : null,
+          wokenWaits: context.delivery.sender.kind === "routine" ? this.#routines.wokenWaits(input.deliveryId) : [],
+          continuesWait: context.delivery.sender.kind === "routine" && this.#routines.continuesWait(input.deliveryId),
+          routineTimezone:
+            context.delivery.sender.kind === "routine"
+              ? this.#routines.timezoneForDelivery(input.deliveryId)
+              : undefined,
+          answeredRoutine: this.#drain.answeredRoutine(context.delivery),
+          followsUpOwnAnswer: this.#mailbox.followsUpOwnAnswer(context.delivery),
+          taskReport: this.#drain.taskReport(context),
+          taskReportWaiting: this.#drain.taskReportWaiting(context),
+          tags: this.#hooks.tagReferences(agent.id, publicThreadId),
+          liveVoice: this.#hooks.liveVoiceRelayed(input.deliveryId),
+          fromChrome: this.#hooks.fromChrome(input.deliveryId),
+          steerFramedAsUser: providerForAgent(agent) === "claude",
+          steersQuietTurn,
+        }),
+      ],
+    };
+    const restoreRefused = () =>
+      this.#mailbox.restoreUnsteered(input.deliveryId, turnId).pipe(
         toQueueOperationFailed,
-        Effect.tapError(() =>
-          this.#mailbox.restoreUnsteered(input.deliveryId, turnId).pipe(
-            toQueueOperationFailed,
-            // Fork (docs/fork/FEATURES.md #132): a refused steer comes back to the queue already
-            // labelled "Not steered", not as a plain row that the reason reaches later (or never).
-            Effect.andThen(
-              liveSnapshot().activeTurnId === turnId
-                ? this.#mailbox.markSteerFallback(input.deliveryId, "steer-failed").pipe(Effect.ignore)
-                : Effect.void,
-            ),
-            Effect.andThen(
-              queueStep(() => {
-                this.#mailboxSync.syncMailboxMessages(liveSnapshot());
-                this.#mailboxSync.emitQueue(agent.id);
-                this.#drain.scheduleDrain(agent.id);
-              }),
-            ),
-          ),
+        // Fork (docs/fork/FEATURES.md #132): a refused steer comes back to the queue already
+        // labelled "Not steered", not as a plain row that the reason reaches later (or never).
+        Effect.andThen(
+          liveSnapshot().activeTurnId === turnId
+            ? this.#mailbox.markSteerFallback(input.deliveryId, "steer-failed").pipe(Effect.ignore)
+            : Effect.void,
+        ),
+        Effect.andThen(
+          queueStep(() => {
+            this.#mailboxSync.syncMailboxMessages(liveSnapshot());
+            this.#mailboxSync.emitQueue(agent.id);
+            this.#drain.scheduleDrain(agent.id);
+          }),
         ),
       );
-    const steering = this.#mailbox.getDelivery(input.deliveryId)?.delivery;
-    const joinedTurn = steering?.status === "starting" && steering.turnId === turnId;
-    if (joinedTurn) yield* this.#mailbox.markRunning(input.deliveryId, turnId).pipe(toQueueOperationFailed);
-    yield* queueStep(() => {
-      if (context.delivery.sender.kind === "user") this.#hooks.userMessageSteered?.(agent.id, turnId);
-      const current = liveSnapshot();
-      if (
-        joinedTurn &&
-        this.#conversation.isExecutionThread(current.threadId) &&
-        !current.messages.some((message) => message.id === input.deliveryId)
-      ) {
-        current.messages.push({ ...promptMessage(context, { ...context.delivery, turnId }), steered: true });
-        this.#mailboxSync.syncDeliveryMessage(current, input.deliveryId);
-      }
-      this.#mailboxSync.syncMailboxMessages(current);
-      this.#mailboxSync.emitQueue(agent.id);
-      if (joinedTurn)
-        this.#conversation.emitConversation(current, "queue.message-steered", { deliveryId: input.deliveryId });
-      else this.#conversation.emitConversation(current);
-    });
+    const send = (patient: boolean) =>
+      client
+        .request(
+          "turn/steer",
+          patient ? { ...steerParams, [STEER_WAITS_FOR_FIRST_UPDATE]: true } : steerParams,
+          decodeRecordResponse,
+        )
+        .pipe(toQueueOperationFailed);
+    const finish = queueStep(() => this.#mailbox.getDelivery(input.deliveryId)?.delivery).pipe(
+      Effect.flatMap((steering) => {
+        const joinedTurn = steering?.status === "starting" && steering.turnId === turnId;
+        return (
+          joinedTurn ? this.#mailbox.markRunning(input.deliveryId, turnId).pipe(toQueueOperationFailed) : Effect.void
+        ).pipe(Effect.as(joinedTurn));
+      }),
+      Effect.flatMap((joinedTurn) =>
+        queueStep(() => {
+          if (context.delivery.sender.kind === "user") this.#hooks.userMessageSteered?.(agent.id, turnId);
+          const current = liveSnapshot();
+          if (
+            joinedTurn &&
+            this.#conversation.isExecutionThread(current.threadId) &&
+            !current.messages.some((message) => message.id === input.deliveryId)
+          ) {
+            current.messages.push({ ...promptMessage(context, { ...context.delivery, turnId }), steered: true });
+            this.#mailboxSync.syncDeliveryMessage(current, input.deliveryId);
+          }
+          this.#mailboxSync.syncMailboxMessages(current);
+          this.#mailboxSync.emitQueue(agent.id);
+          if (joinedTurn)
+            this.#conversation.emitConversation(current, "queue.message-steered", { deliveryId: input.deliveryId });
+          else this.#conversation.emitConversation(current);
+        }),
+      ),
+    );
+    // Fork (docs/fork/FEATURES.md #TBD): a provider that steers by a second prompt refuses a steer while the
+    // turn has shown nothing yet (Gemini on high effort can think for a minute). The quick try waits 10 s,
+    // because a teammate's send waits on it; then the message stays "Steering in" and one more try waits in
+    // the background for the turn's first update, so it joins the turn as soon as the model answers. Before,
+    // it went back to the queue as "Not steered" and waited for the whole turn, and Steer did the same again.
+    const background = this.#hooks.runInBackground;
+    const awaited = yield* send(false).pipe(
+      Effect.as(false),
+      Effect.catch((failure) =>
+        background && steerAwaitsAnswer(failure.cause) && liveSnapshot().activeTurnId === turnId
+          ? Effect.succeed(true)
+          : restoreRefused().pipe(Effect.andThen(Effect.fail(failure))),
+      ),
+    );
+    if (!awaited) return yield* finish;
+    background?.(
+      send(true).pipe(
+        Effect.tapError(() => restoreRefused()),
+        Effect.andThen(finish),
+        Effect.catch((failure) =>
+          Effect.sync(() =>
+            logger.warn("A message waiting to steer a silent turn goes back to the queue.", {
+              agentId: agent.id,
+              error: failure.cause,
+            }),
+          ),
+        ),
+      ),
+    );
   }, Effect.uninterruptible);
 }
 

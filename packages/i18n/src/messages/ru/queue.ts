@@ -18,9 +18,14 @@ export const messages = {
   "queue.item.sendNowLabel": "Остановить агента и отправить сейчас сообщение {position} из очереди",
   "queue.item.sendNowTooltip": "Остановить агента и отправить это сообщение сейчас",
   "queue.item.sendNow": "Отправить сейчас",
-  "queue.item.notSteered": "Не направлено",
-  "queue.item.steerFallback.steerFailed": "Направить не удалось, поэтому сообщение ждёт в очереди.",
-  "queue.item.steerFallback.routineRun": "Сейчас выполняется регулярная задача, поэтому сообщение ждёт в очереди.",
+  "queue.item.afterTurn.providerUnsupported": "Нельзя направить: отправится после этого хода",
+  "queue.item.afterTurn.steerFailed": "Направление отклонено: отправится после этого хода",
+  "queue.item.afterTurn.routineRun": "Идёт рутина: отправится после неё",
+  "queue.item.steerFallback.providerUnsupported":
+    "Эта модель не принимает сообщения посреди хода, поэтому оно отправится сразу после текущего хода.",
+  "queue.item.steerFallback.steerFailed":
+    "Агент не принял сообщение посреди хода, поэтому оно отправится сразу после текущего хода. Нажмите «Направить», чтобы попробовать снова.",
+  "queue.item.steerFallback.routineRun": "Сейчас выполняется рутина, поэтому сообщение отправится сразу после неё.",
   "queue.item.runAsTask": "Запустить в новой ветке",
   "queue.item.runAsTaskLabel": "Запустить сообщение в очереди {position} в новой ветке",
   "queue.item.deleteLabel": "Удалить сообщение в очереди {position}",

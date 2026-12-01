@@ -78,6 +78,13 @@ describe("the steer chip", () => {
     flush();
     expect(screen.queryByText("Steering in at the next step…")).toBeNull();
     expect(screen.getByRole("button", { name: "Steer queued message 1" })).toBeEnabled();
-    expect(screen.getByText("Not steered")).toBeInTheDocument();
+    // Fork (docs/fork/FEATURES.md #TBD): the row says why and when it goes, not only "Not steered".
+    expect(screen.getByText("Steer refused: sends after this turn")).toBeInTheDocument();
+  });
+
+  it("says that a model that cannot steer gets the message after this turn", () => {
+    panel(() => [delivery("p", { sender: teammate, steerFallback: "provider-unsupported" })]);
+    expect(screen.getByText("Can't steer: sends after this turn")).toBeInTheDocument();
+    expect(screen.queryByText("Not steered")).toBeNull();
   });
 });

@@ -2460,6 +2460,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         liveVoiceRelayed: (deliveryId) => this.#liveVoiceRelayed.get(deliveryId) ?? null,
         fromChrome: (deliveryId) => this.#fromChrome.has(deliveryId),
         turnSession: (turnId) => this.#turn.turnSession(turnId),
+        runInBackground: (effect) => {
+          if (this.#scope.state._tag !== "Closed") Effect.runFork(effect.pipe(Effect.forkIn(this.#scope)));
+        },
       },
     });
     this.#turn = new TurnLifecycle({

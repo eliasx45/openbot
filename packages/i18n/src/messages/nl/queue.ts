@@ -18,9 +18,14 @@ export const messages = {
   "queue.item.sendNowLabel": "Stop de agent en verzend wachtrijbericht {position} nu",
   "queue.item.sendNowTooltip": "Stop de agent en verzend dit bericht nu",
   "queue.item.sendNow": "Nu verzenden",
-  "queue.item.notSteered": "Niet bijgestuurd",
-  "queue.item.steerFallback.steerFailed": "Bijsturen is niet gelukt, dus het bericht wacht in de wachtrij.",
-  "queue.item.steerFallback.routineRun": "Er draait nu een routine, dus het bericht wacht in de wachtrij.",
+  "queue.item.afterTurn.providerUnsupported": "Bijsturen kan niet: wordt na deze beurt verstuurd",
+  "queue.item.afterTurn.steerFailed": "Bijsturen geweigerd: wordt na deze beurt verstuurd",
+  "queue.item.afterTurn.routineRun": "Routine bezig: wordt daarna verstuurd",
+  "queue.item.steerFallback.providerUnsupported":
+    "Dit model kan midden in een beurt geen bericht aannemen, dus het wordt direct na de huidige beurt verstuurd.",
+  "queue.item.steerFallback.steerFailed":
+    "De agent nam het bericht midden in de beurt niet aan, dus het wordt direct na de huidige beurt verstuurd. Klik op Bijsturen om het opnieuw te proberen.",
+  "queue.item.steerFallback.routineRun": "Er loopt nu een routine, dus het bericht wordt direct daarna verstuurd.",
   "queue.item.runAsTask": "Uitvoeren in nieuwe thread",
   "queue.item.runAsTaskLabel": "Bericht in wachtrij {position} uitvoeren in een nieuwe thread",
   "queue.item.deleteLabel": "Bericht in wachtrij {position} verwijderen",
