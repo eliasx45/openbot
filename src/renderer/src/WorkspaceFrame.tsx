@@ -119,9 +119,7 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
   });
   createEffect(layout.sidebarClosed, (closed, previous) => {
     if (previous === undefined || closed === previous || !frame) return;
-    // A sidebar closed since start-up was never measured open: its column's width then.
-    const width = openWidth || untrack(() => (layout.leftPanelNarrow() ? LEFT_PANEL_COMPACT : layout.leftPanelWidth()));
-    return slideSidebar(frame, closed, width);
+    return slideSidebar(frame, closed, openWidth);
   });
 
   const blockedContent = () => (

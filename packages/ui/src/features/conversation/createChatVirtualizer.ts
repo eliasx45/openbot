@@ -138,8 +138,6 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   let appliedKeyRevision = -1;
   let itemKey = options.getItemKey;
   let lastMeasuredWidth = 0;
-  /** When the list's width last changed: the rows' next resizes are that re-wrap. */
-  let widthChangedAt = Number.NEGATIVE_INFINITY;
   let pendingBottomSnap = false;
   let pendingFollowLatest = false;
   /** Fork (docs/fork/FEATURES.md #165): the scroll position a switched list opens at (`openAt`), set once drawn. */
@@ -157,13 +155,9 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     getItemKey: itemKey,
     observeElementRect: (instance, cb) =>
       observeElementRect(instance, (rect) => {
-        // Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides never re-wrap the chat mid-slide"): a
-        // width change keeps the heights measured at the old width. The rows drawn re-measure themselves
-        // (their resize observer), and rows above the middle of the view keep the view where it is. Clearing
-        // the heights gave every row above the view its estimate at once, so a reader scrolled up saw the
-        // chat jump by hundreds of pixels when the sidebar or the side panel opened or closed.
-        if (rect.width > 1 && lastMeasuredWidth > 1 && Math.abs(rect.width - lastMeasuredWidth) > 1)
-          widthChangedAt = performance.now();
+        if (rect.width > 1 && lastMeasuredWidth > 1 && Math.abs(rect.width - lastMeasuredWidth) > 1) {
+          instance.itemSizeCache.clear();
+        }
         if (rect.width > 1) lastMeasuredWidth = rect.width;
         cb(rect);
       }),
@@ -263,8 +257,6 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     return media === undefined ? { kind: "unknown" } : { kind: "at", position: media };
   };
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
-    // A chat at its latest message stays there while its rows re-wrap to a new width.
-    if (performance.now() - widthChangedAt < RESIZE_CAUSE_MS && options.stickToLatest?.()) return true;
     const keep = keepsViewOnResize(
       item,
       { offset: instance.scrollOffset ?? 0, size: instance.scrollRect?.height ?? 0 },

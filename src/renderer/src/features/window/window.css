@@ -250,15 +250,6 @@
       padding-inline-end var(--panel-resize-duration, var(--openbot-duration-overlay)) cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides never re-wrap the chat mid-slide"):
-     here the sidebar's column goes away when it closes; sidebar-slide.ts reads this instead of
-     measuring (a layout read in the click's task would re-wrap the chat at its new width). */
-  .app-window
-    > .window-rail:not([hidden])
-    ~ .app-frame-edge:is([data-window-page-kind="agents"], [data-window-page-motion]) {
-    --app-frame-sidebar-column-closes: 1;
-  }
-
   .app-window
     > .window-rail:not([hidden])
     ~ .app-frame-edge:is([data-window-page-kind="agents"], [data-window-page-motion]).app-frame-sidebar-closed {
@@ -888,12 +879,6 @@
   flex: 1 1 auto;
   overflow-y: auto;
   padding-bottom: var(--openbot-space-3);
-}
-
-/* Read on the frame only (sidebar-slide.ts): not inherited, so changing it restyles nothing below. */
-@property --app-frame-sidebar-column-closes {
-  syntax: "*";
-  inherits: false;
 }
 
 @property --settings-page-fade-start {

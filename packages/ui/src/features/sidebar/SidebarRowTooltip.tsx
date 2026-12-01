@@ -1,6 +1,6 @@
 import { Tooltip } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
-import { children, createSignal, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 
 type SidebarRowTooltipProps = {
   enabled?: boolean | undefined;
@@ -11,16 +11,10 @@ type SidebarRowTooltipProps = {
   children: JSX.Element;
 };
 
-/**
- * Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides never re-wrap the chat mid-slide"): the
- * row is built once and moved into or out of the tooltip's trigger when the tooltip turns on or off
- * (the sidebar closing or opening), instead of every row being built again in the click's frame.
- */
 export function SidebarRowTooltip(props: SidebarRowTooltipProps) {
-  const row = children(() => props.children);
   return (
-    <Show when={props.enabled !== false} fallback={row()}>
-      <SidebarRowTooltipRoot {...props}>{row()}</SidebarRowTooltipRoot>
+    <Show when={props.enabled !== false} fallback={props.children}>
+      <SidebarRowTooltipRoot {...props} />
     </Show>
   );
 }
