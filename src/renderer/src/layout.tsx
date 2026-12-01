@@ -8,7 +8,7 @@ import {
   type PageRailPinnablePage,
 } from "@openbot/ui/features/window/PageRail";
 import { EMPTY_RAIL_LAYOUT, parseRailLayout, type RailLayout } from "@openbot/ui/features/window/rail-layout";
-import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import { createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { z } from "zod";
 import { readPanelWidth } from "./components/panel-width-storage";
 import {
@@ -135,7 +135,12 @@ const Layout = createSimpleContext({
       window.localStorage.getItem(LEFT_PANEL_CLOSED_STORAGE_KEY) === "true",
     );
     const leftPanelNarrow = createMemo(() => leftPanelCollapsed() || leftPanelAutoCompact());
-    const leftPanelCompact = createMemo(() => sidebarClosed() || leftPanelNarrow());
+    // Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides keep the chat still"): a sidebar that
+    // slides closed keeps its full look (rows, folders, top bar) until it is out of sight, then turns compact.
+    const [sidebarSliding, setSidebarSliding] = createSignal(false);
+    const leftPanelCompact = createMemo(() => (sidebarClosed() && !sidebarSliding()) || leftPanelNarrow());
+    /** Runs before the sidebar opens or closes (the layout is still the old one); true when it will slide. */
+    let beforeSidebarToggle: ((closed: boolean) => boolean) | undefined;
     const serverRailVisible = createMemo(
       () => platform.appInfo() !== null && platform.chatWindow === null && serverView() === "rail",
     );
@@ -176,6 +181,7 @@ const Layout = createSimpleContext({
     }
 
     function setSidebarClosed(closed: boolean): void {
+      if (closed !== untrack(sidebarClosed)) setSidebarSliding(beforeSidebarToggle?.(closed) ?? false);
       setSidebarClosedSignal(closed);
       window.localStorage.setItem(LEFT_PANEL_CLOSED_STORAGE_KEY, String(closed));
     }
@@ -252,6 +258,14 @@ const Layout = createSimpleContext({
       sidebarClosed,
       setSidebarClosed,
       expandSidebar,
+      /** The frame's slide: measures the old layout before a toggle, and says when the slide has ended. */
+      onBeforeSidebarToggle(listener: (closed: boolean) => boolean): () => void {
+        beforeSidebarToggle = listener;
+        return () => {
+          if (beforeSidebarToggle === listener) beforeSidebarToggle = undefined;
+        };
+      },
+      endSidebarSlide: () => setSidebarSliding(false),
       serverView,
       setServerView,
       serverRailVisible,

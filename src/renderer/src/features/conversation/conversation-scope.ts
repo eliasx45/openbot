@@ -1802,6 +1802,14 @@ export function createConversationViewScope(props: ConversationProps) {
   );
   const bottomDrop = createBottomDropTracker(bottomSlide);
   const chatRewrap = createRewrapFrames();
+  /**
+   * Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides keep the chat still"): the rows re-wrap when
+   * the text column's width changes, not the scroll's. While a slide holds the column (chat-column-hold.ts)
+   * the scroll's width moves and no row re-wraps; when the hold ends, the column re-wraps at a scroll width
+   * that did not change in that frame. Either way the bottom pin's move is a re-wrap, not a fold to slide.
+   */
+  const textColumnWidth = (element: HTMLElement): number =>
+    (virtualRoot?.parentElement === element ? virtualRoot.offsetWidth : 0) || element.clientWidth;
   rowsDrawnBelowBy = () => Math.max(0, bottomSlide.offset());
   /**
    * Fork (perf-streaming): the latest scroll position. A growth slide draws the rows below their place, and that
@@ -1832,7 +1840,7 @@ export function createConversationViewScope(props: ConversationProps) {
       // Fork (perf-streaming): a reply placed at its start moved every row up at once: slide them instead. The
       // slide starts first, so the virtualizer keeps the rows it still shows above the view drawn. Not while the
       // chat's width changes (the side panel slides, "The side panel and the chat move as one").
-      if (chatRewrap.changed(element.clientWidth)) bottomSlide.finish();
+      if (chatRewrap.changed(textColumnWidth(element))) bottomSlide.finish();
       else if (!isChatOpening) bottomDrop.moved(lastScrollTop, element.scrollTop, element.clientHeight);
       if (!stickToLatest) messageVirtualizer.noteScrolledTo(element.scrollTop);
       lastScrollTop = element.scrollTop;
@@ -1866,7 +1874,7 @@ export function createConversationViewScope(props: ConversationProps) {
       // (docs/fork/FEATURES.md, "The side panel and the chat move as one"): not while the chat's width
       // changes (the side panel slides): every row re-wrapped and the latest message simply stays on
       // the bottom edge; sliding the rows from where the old wrap had them was a jump.
-      if (chatRewrap.changed(element.clientWidth)) bottomSlide.finish();
+      if (chatRewrap.changed(textColumnWidth(element))) bottomSlide.finish();
       else if (stickToLatest && !isChatOpening)
         bottomDrop.moved(lastScrollTop, element.scrollTop, element.clientHeight);
       lastScrollTop = element.scrollTop;

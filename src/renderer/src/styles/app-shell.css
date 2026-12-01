@@ -3396,6 +3396,15 @@ textarea {
   margin-top: 4px;
 }
 
+/* Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides keep the chat still"): a sidebar that slides
+   (sidebar-slide.ts) or is closed changes between its full and compact look at once, out of sight. The
+   headers' and gaps' morph is for a sidebar dragged narrow in view; played behind the slide it laid out
+   and re-painted the whole list (avatar filters included) every frame. */
+:is(.sidebar[data-sidebar-sliding], .app-frame-sidebar-closed > .sidebar)
+:is(.sidebar-chat-group, .sidebar-chat-group > header) {
+  transition: none;
+}
+
 .sidebar-compact .sidebar-chat-group > header {
   height: 0;
   overflow: hidden;

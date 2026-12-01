@@ -1214,7 +1214,10 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
 
       <Show when={shownMode() === "subagent"}>{subagentPane(false)}</Show>
 
-      <Show when={activeRightPanel() === "terminal"}>{terminalPane(false)}</Show>
+      {/* Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides keep the chat still"): like the panes
+          above, the terminal stays drawn while the panel slides closed and mounted while it is closed (it
+          unmounted at the click: an empty pane slid out, and it came back empty for a few frames). */}
+      <Show when={shownMode() === "terminal"}>{terminalPane(false)}</Show>
 
       <Show
         when={

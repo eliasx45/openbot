@@ -265,17 +265,26 @@
     grid-template-columns: var(--server-rail-width) 0 0 minmax(0, 1fr);
   }
 
+  /* Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides keep the chat still"): a sidebar sliding
+     closed stays drawn until it is out of sight (sidebar-slide.ts). */
   .app-window
     > .window-rail:not([hidden])
     ~ .app-frame-edge[data-window-page-kind="agents"].app-frame-sidebar-closed
-    > .sidebar
+    > .sidebar:not([data-sidebar-sliding])
     > :not(.sidebar-topbar),
   .app-window
     > .window-rail:not([hidden])
     ~ .app-frame-edge.app-frame-sidebar-closed
-    > .sidebar[data-under-page]
+    > .sidebar[data-under-page]:not([data-sidebar-sliding])
     > :not(.sidebar-topbar) {
     visibility: hidden;
+  }
+
+  /* Here the sidebar's column goes away when it closes; sidebar-slide.ts reads this instead of measuring. */
+  .app-window
+    > .window-rail:not([hidden])
+    ~ .app-frame-edge:is([data-window-page-kind="agents"], [data-window-page-motion]) {
+    --app-frame-sidebar-column-closes: 1;
   }
 
   .app-window
@@ -879,6 +888,37 @@
   flex: 1 1 auto;
   overflow-y: auto;
   padding-bottom: var(--openbot-space-3);
+}
+
+/* Read on the frame only (sidebar-slide.ts): not inherited, so changing it restyles nothing below. */
+@property --app-frame-sidebar-column-closes {
+  syntax: "*";
+  inherits: false;
+}
+
+/* Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides keep the chat still"): while the sidebar
+   slides (sidebar-slide.ts) it is drawn above the chat, whose start edge is its end edge in every frame.
+   As the compact sidebar, it lets the top bar's band out of its box: the buttons that stay glide there to
+   their places beside the chat's header. */
+.app-frame > .sidebar[data-sidebar-sliding] {
+  z-index: 1;
+  overflow: visible;
+  clip-path: polygon(0 0, 100vw 0, 100vw var(--left-header-height), 100% var(--left-header-height), 100% 100%, 0 100%);
+}
+
+.app-frame > .sidebar[data-sidebar-sliding]:dir(rtl) {
+  clip-path: polygon(
+    100% 0,
+    -100vw 0,
+    -100vw var(--left-header-height),
+    0 var(--left-header-height),
+    0 100%,
+    100% 100%
+  );
+}
+
+.app-frame > .sidebar[data-sidebar-sliding] + .left-panel-resizer {
+  visibility: hidden;
 }
 
 @property --settings-page-fade-start {

@@ -6,6 +6,7 @@
 import { MOTION } from "@openbot/ui/motion-tokens";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import { type Accessor, createEffect, createSignal, onCleanup, untrack } from "solid-js";
+import { holdChatColumns } from "./chat-column-hold";
 import type { RightPanelMode } from "./conversation-types";
 import { isSidePanelMode } from "./stores/panels-store";
 
@@ -100,6 +101,12 @@ export function createSideDock(
   const [state, setState] = createSignal<SideDockState>(untrack(open) ? "open" : "closed");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let slideStart = 0;
+  /** Fork ("Sidebar and side panel slides keep the chat still"): the chat column held while the panel slides. */
+  let releaseColumn: (() => void) | undefined;
+  const release = () => {
+    releaseColumn?.();
+    releaseColumn = undefined;
+  };
   const clear = () => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
@@ -107,6 +114,7 @@ export function createSideDock(
   const settle = () => {
     clear();
     setState((current) => settledSideDockState(current));
+    release();
   };
   createEffect(
     () => ({ open: open(), owner: owner() }),
@@ -121,8 +129,27 @@ export function createSideDock(
         // Reversed mid-slide: start the new slide where the panel is now.
         startMs = sideDockStartMs(target, sideDockShown(current, performance.now() - slideStart));
       }
+      if (target === "opening" || target === "closing") {
+        // The chat's text column keeps its width with the panel closed for the whole slide: the panel
+        // covers the lines as it slides in and uncovers them as it slides out. It re-wraps once: at the end
+        // when the panel opens (cross-faded), at the click when it closes. A reversal keeps the width.
+        // When this runs, the click's render has laid the chat out already, with or without the panel's
+        // room (its end padding): the column's room with the panel closed is the scroll's room plus it.
+        const panel = host();
+        if (!releaseColumn && panel && !panel.classList.contains("side-panel-maximized")) {
+          const style = getComputedStyle(panel);
+          const taken = Number.parseFloat(style.paddingInlineEnd || style.paddingRight) || 0;
+          const cover = Number.parseFloat(style.getPropertyValue("--side-dock-cover")) || 0;
+          // On screen until now: the column with the panel closed (opening) or open (closing).
+          const shown = (content: number) => content + taken - (target === "closing" ? cover : 0);
+          releaseColumn = holdChatColumns(panel, "side-dock", (content) => content + taken, "wider", shown);
+        }
+      }
       setState(target);
-      if (target !== "opening" && target !== "closing") return;
+      if (target !== "opening" && target !== "closing") {
+        release();
+        return;
+      }
       slideStart = performance.now() - startMs;
       // The new keyframes exist once the attribute is set; seek them before the next frame is drawn.
       if (startMs > 0) requestAnimationFrame(() => seekSlide(host(), startMs));
@@ -130,7 +157,10 @@ export function createSideDock(
       timer = setTimeout(settle, total - startMs + SETTLE_SLACK_MS);
     },
   );
-  onCleanup(clear);
+  onCleanup(() => {
+    clear();
+    release();
+  });
   return {
     state,
     onAnimationEnd(event) {

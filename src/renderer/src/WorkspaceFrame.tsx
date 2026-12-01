@@ -21,7 +21,7 @@ import { type WindowPage, windowPageKind } from "./features/window/window-page-c
 import { useLayout } from "./layout";
 import { LEFT_PANEL_COMPACT } from "./layout-constants";
 import { usePlatform } from "./platform";
-import { slideSidebar } from "./sidebar-slide";
+import { prepareSidebarSlide, slideSidebar } from "./sidebar-slide";
 import { WorkspaceLeftPanelResizer } from "./WorkspaceLeftPanelResizer";
 
 type WorkspaceFrameProps = ParentProps<
@@ -117,9 +117,20 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
     sizes.observe(sidebar);
     return () => sizes.disconnect();
   });
+  // Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides keep the chat still"): the old layout is
+  // measured before the toggle, while it is still laid out; the slide plays once the columns changed.
+  onSettled(() =>
+    layout.onBeforeSidebarToggle((closing) => {
+      if (!frame) return false;
+      // A sidebar closed since start-up was never measured open: its column's width then.
+      const width =
+        openWidth || untrack(() => (layout.leftPanelNarrow() ? LEFT_PANEL_COMPACT : layout.leftPanelWidth()));
+      return prepareSidebarSlide(frame, closing, width);
+    }),
+  );
   createEffect(layout.sidebarClosed, (closed, previous) => {
     if (previous === undefined || closed === previous || !frame) return;
-    return slideSidebar(frame, closed, openWidth);
+    return slideSidebar(frame, closed, layout.endSidebarSlide);
   });
 
   const blockedContent = () => (

@@ -423,7 +423,8 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
         windowAgentIds={windowAgentIds()}
         compact={layout.leftPanelCompact()}
         onExpand={layout.expandSidebar}
-        onCollapse={() => layout.setSidebarClosed(true)}
+        // A sidebar sliding closed still shows its collapse button: a second click opens it again.
+        onCollapse={() => (layout.sidebarClosed() ? layout.expandSidebar() : layout.setSidebarClosed(true))}
         onOpenSearch={() => setGlobalSearchVisibility(true)}
         footer={
           <>
