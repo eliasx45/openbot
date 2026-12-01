@@ -18,11 +18,14 @@ export const messages = {
   "queue.item.sendNowLabel": "Zatrzymaj agenta i wyślij teraz wiadomość z kolejki {position}",
   "queue.item.sendNowTooltip": "Zatrzymaj agenta i wyślij tę wiadomość teraz",
   "queue.item.sendNow": "Wyślij teraz",
-  "queue.item.notSteered": "Nie pokierowano",
+  "queue.item.afterTurn.providerUnsupported": "Nie można pokierować: wyśle się po tej turze",
+  "queue.item.afterTurn.steerFailed": "Kierowanie odrzucone: wyśle się po tej turze",
+  "queue.item.afterTurn.routineRun": "Trwa rutyna: wyśle się po niej",
   "queue.item.steerFallback.providerUnsupported":
-    "Ten dostawca nie może pokierować trwającą turą, więc wiadomość czeka w kolejce.",
-  "queue.item.steerFallback.steerFailed": "Pokierowanie nie powiodło się, więc wiadomość czeka w kolejce.",
-  "queue.item.steerFallback.routineRun": "Teraz działa rutyna, więc wiadomość czeka w kolejce.",
+    "Ten model nie przyjmuje wiadomości w trakcie tury, więc wyśle się zaraz po zakończeniu bieżącej tury.",
+  "queue.item.steerFallback.steerFailed":
+    "Agent nie przyjął wiadomości w trakcie tury, więc wyśle się zaraz po zakończeniu bieżącej tury. Kliknij Pokieruj, aby spróbować ponownie.",
+  "queue.item.steerFallback.routineRun": "Trwa teraz rutyna, więc wiadomość wyśle się zaraz po jej zakończeniu.",
   "queue.item.runAsTask": "Uruchom w nowym wątku",
   "queue.item.runAsTaskLabel": "Uruchom wiadomość z kolejki {position} w nowym wątku",
   "queue.item.deleteLabel": "Usuń wiadomość z kolejki {position}",

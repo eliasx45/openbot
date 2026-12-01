@@ -18,12 +18,14 @@ export const messages = {
   "queue.item.sendNowLabel": "Agent stoppen und Nachricht {position} aus der Warteschlange jetzt senden",
   "queue.item.sendNowTooltip": "Agent stoppen und diese Nachricht jetzt senden",
   "queue.item.sendNow": "Jetzt senden",
-  "queue.item.notSteered": "Nicht gesteuert",
+  "queue.item.afterTurn.providerUnsupported": "Steuern nicht möglich: wird nach diesem Durchgang gesendet",
+  "queue.item.afterTurn.steerFailed": "Steuern abgelehnt: wird nach diesem Durchgang gesendet",
+  "queue.item.afterTurn.routineRun": "Routine läuft: wird danach gesendet",
   "queue.item.steerFallback.providerUnsupported":
-    "Dieser Anbieter kann einen laufenden Durchlauf nicht steuern. Die Nachricht wartet daher in der Warteschlange.",
+    "Dieses Modell kann mitten in einem Durchgang keine Nachricht annehmen, daher wird sie direkt nach dem aktuellen Durchgang gesendet.",
   "queue.item.steerFallback.steerFailed":
-    "Die Nachricht konnte nicht gesteuert werden und wartet daher in der Warteschlange.",
-  "queue.item.steerFallback.routineRun": "Gerade läuft eine Routine, daher wartet die Nachricht in der Warteschlange.",
+    "Der Agent hat die Nachricht mitten im Durchgang nicht angenommen, daher wird sie direkt nach dem aktuellen Durchgang gesendet. Klicke auf Steuern, um es erneut zu versuchen.",
+  "queue.item.steerFallback.routineRun": "Gerade läuft eine Routine, daher wird die Nachricht direkt danach gesendet.",
   "queue.item.runAsTask": "In neuem Thread ausführen",
   "queue.item.runAsTaskLabel": "Nachricht {position} aus der Warteschlange in einem neuen Thread ausführen",
   "queue.item.deleteLabel": "Nachricht {position} aus der Warteschlange löschen",

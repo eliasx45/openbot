@@ -18,11 +18,14 @@ export const messages = {
   "queue.item.sendNowLabel": "Ferma l’agente e invia ora il messaggio in coda {position}",
   "queue.item.sendNowTooltip": "Ferma l’agente e invia ora questo messaggio",
   "queue.item.sendNow": "Invia ora",
-  "queue.item.notSteered": "Non indirizzato",
+  "queue.item.afterTurn.providerUnsupported": "Impossibile indirizzare: inviato dopo questo turno",
+  "queue.item.afterTurn.steerFailed": "Indirizzamento rifiutato: inviato dopo questo turno",
+  "queue.item.afterTurn.routineRun": "Routine in corso: inviato dopo",
   "queue.item.steerFallback.providerUnsupported":
-    "Questo provider non può indirizzare un turno in corso, quindi il messaggio resta in coda.",
-  "queue.item.steerFallback.steerFailed": "L'indirizzamento non è riuscito, quindi il messaggio resta in coda.",
-  "queue.item.steerFallback.routineRun": "È in corso una routine, quindi il messaggio resta in coda.",
+    "Questo modello non può ricevere un messaggio a metà turno, quindi viene inviato appena termina il turno attuale.",
+  "queue.item.steerFallback.steerFailed":
+    "L'agente non ha accettato il messaggio a metà turno, quindi viene inviato appena termina il turno attuale. Fai clic su Indirizza per riprovare.",
+  "queue.item.steerFallback.routineRun": "È in corso una routine, quindi il messaggio viene inviato appena termina.",
   "queue.item.runAsTask": "Esegui in un nuovo thread",
   "queue.item.runAsTaskLabel": "Esegui il messaggio in coda {position} in un nuovo thread",
   "queue.item.deleteLabel": "Elimina il messaggio in coda {position}",

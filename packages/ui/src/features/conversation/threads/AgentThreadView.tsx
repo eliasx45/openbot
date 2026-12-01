@@ -715,7 +715,12 @@ export function AgentThreadView(props: AgentThreadViewProps) {
   const turnOutputShown = (turnId: string | null | undefined) =>
     turnId != null &&
     shownRows().some(
-      (message) => message.turnId === turnId && message.author === "agent" && message.kind !== "thinking",
+      (message) =>
+        message.turnId === turnId &&
+        message.author === "agent" &&
+        message.kind !== "thinking" &&
+        // Fork (docs/fork/FEATURES.md #TBD): a teammate's message that started the turn is not output.
+        (message.senderAgentId === undefined || message.senderAgentId === props.agent.id),
     );
   const holdsSenderRun = (message: AgentMessage) =>
     message.kind !== "thinking" &&

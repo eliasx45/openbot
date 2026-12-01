@@ -593,15 +593,14 @@ export function QueuePanel(props: QueuePanelProps) {
                       </Show>
                       <Show when={!editing() && delivery().status === "queued" && delivery().steerFallback}>
                         {(fallback) => {
+                          // Fork (docs/fork/FEATURES.md #TBD): the row says why it did not steer and that it
+                          // sends after this turn, not only "Not steered"; the tooltip has the full reason.
+                          const routine = () => fallback() === "steer-failed" && props.routineRuns;
                           const reason = () =>
-                            t(
-                              fallback() === "steer-failed" && props.routineRuns
-                                ? "queue.item.steerFallback.routineRun"
-                                : STEER_FALLBACK_REASON[fallback()],
-                            );
+                            t(routine() ? "queue.item.steerFallback.routineRun" : STEER_FALLBACK_REASON[fallback()]);
                           return (
-                            <span class="agent-queue-editing-badge" title={reason()}>
-                              {t("queue.item.notSteered")}
+                            <span class="agent-queue-editing-badge agent-queue-after-turn" title={reason()}>
+                              {t(routine() ? "queue.item.afterTurn.routineRun" : STEER_FALLBACK_LABEL[fallback()])}
                               <span class="sr-only"> {reason()}</span>
                             </span>
                           );
@@ -733,4 +732,9 @@ export function QueuePanel(props: QueuePanelProps) {
 const STEER_FALLBACK_REASON = {
   "provider-unsupported": "queue.item.steerFallback.providerUnsupported",
   "steer-failed": "queue.item.steerFallback.steerFailed",
+} as const satisfies Record<QueueSteerFallback, AppTextKey>;
+
+const STEER_FALLBACK_LABEL = {
+  "provider-unsupported": "queue.item.afterTurn.providerUnsupported",
+  "steer-failed": "queue.item.afterTurn.steerFailed",
 } as const satisfies Record<QueueSteerFallback, AppTextKey>;

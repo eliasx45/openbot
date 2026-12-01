@@ -18,11 +18,14 @@ export const messages = {
   "queue.item.sendNowLabel": "أوقف الوكيل وأرسل الرسالة {position} من قائمة الانتظار الآن",
   "queue.item.sendNowTooltip": "أوقف الوكيل وأرسل هذه الرسالة الآن",
   "queue.item.sendNow": "أرسل الآن",
-  "queue.item.notSteered": "لم يتم التوجيه",
+  "queue.item.afterTurn.providerUnsupported": "لا يمكن التوجيه: تُرسل بعد هذا الدور",
+  "queue.item.afterTurn.steerFailed": "رُفض التوجيه: تُرسل بعد هذا الدور",
+  "queue.item.afterTurn.routineRun": "روتين قيد التشغيل: تُرسل بعده",
   "queue.item.steerFallback.providerUnsupported":
-    "لا يستطيع هذا المزوّد توجيه دور قيد التشغيل، لذا تنتظر الرسالة في قائمة الانتظار.",
-  "queue.item.steerFallback.steerFailed": "لم ينجح التوجيه، لذا تنتظر الرسالة في قائمة الانتظار.",
-  "queue.item.steerFallback.routineRun": "تعمل مهمة دورية الآن، لذا تنتظر الرسالة في قائمة الانتظار.",
+    "لا يستطيع هذا النموذج استلام رسالة في منتصف الدور، لذا تُرسل فور انتهاء الدور الحالي.",
+  "queue.item.steerFallback.steerFailed":
+    "لم يستلم الوكيل الرسالة في منتصف دوره، لذا تُرسل فور انتهاء الدور الحالي. انقر على توجيه للمحاولة مرة أخرى.",
+  "queue.item.steerFallback.routineRun": "يعمل روتين الآن، لذا تُرسل الرسالة فور انتهائه.",
   "queue.item.runAsTask": "تشغيل في سلسلة جديدة",
   "queue.item.runAsTaskLabel": "تشغيل الرسالة المنتظرة {position} في سلسلة جديدة",
   "queue.item.deleteLabel": "حذف الرسالة المنتظرة {position}",

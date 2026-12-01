@@ -18,11 +18,14 @@ export const messages = {
   "queue.item.sendNowLabel": "Arrêter l’agent et envoyer maintenant le message en file {position}",
   "queue.item.sendNowTooltip": "Arrêter l’agent et envoyer ce message maintenant",
   "queue.item.sendNow": "Envoyer maintenant",
-  "queue.item.notSteered": "Non orienté",
+  "queue.item.afterTurn.providerUnsupported": "Impossible d'orienter : envoyé après ce tour",
+  "queue.item.afterTurn.steerFailed": "Orientation refusée : envoyé après ce tour",
+  "queue.item.afterTurn.routineRun": "Routine en cours : envoyé après",
   "queue.item.steerFallback.providerUnsupported":
-    "Ce fournisseur ne peut pas orienter un tour en cours : le message attend dans la file.",
-  "queue.item.steerFallback.steerFailed": "L’orientation a échoué : le message attend dans la file.",
-  "queue.item.steerFallback.routineRun": "Une routine est en cours : le message attend dans la file.",
+    "Ce modèle ne peut pas recevoir de message en plein tour, il est donc envoyé dès la fin du tour en cours.",
+  "queue.item.steerFallback.steerFailed":
+    "L'agent n'a pas pris le message en plein tour, il est donc envoyé dès la fin du tour en cours. Cliquez sur Orienter pour réessayer.",
+  "queue.item.steerFallback.routineRun": "Une routine est en cours, le message est donc envoyé dès qu'elle se termine.",
   "queue.item.runAsTask": "Exécuter dans un nouveau fil",
   "queue.item.runAsTaskLabel": "Exécuter le message en attente {position} dans un nouveau fil",
   "queue.item.deleteLabel": "Supprimer le message en attente {position}",

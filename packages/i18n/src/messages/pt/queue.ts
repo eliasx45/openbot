@@ -18,11 +18,15 @@ export const messages = {
   "queue.item.sendNowLabel": "Parar o agente e enviar agora a mensagem na fila {position}",
   "queue.item.sendNowTooltip": "Parar o agente e enviar esta mensagem agora",
   "queue.item.sendNow": "Enviar agora",
-  "queue.item.notSteered": "Não orientada",
+  "queue.item.afterTurn.providerUnsupported": "Não dá para orientar: envia após este turno",
+  "queue.item.afterTurn.steerFailed": "Orientação recusada: envia após este turno",
+  "queue.item.afterTurn.routineRun": "Rotina em execução: envia depois",
   "queue.item.steerFallback.providerUnsupported":
-    "Este provedor não pode orientar um turno em andamento, então a mensagem espera na fila.",
-  "queue.item.steerFallback.steerFailed": "A orientação falhou, então a mensagem espera na fila.",
-  "queue.item.steerFallback.routineRun": "Uma rotina está em execução, então a mensagem espera na fila.",
+    "Este modelo não aceita mensagens no meio de um turno, então ela é enviada assim que o turno atual terminar.",
+  "queue.item.steerFallback.steerFailed":
+    "O agente não aceitou a mensagem no meio do turno, então ela é enviada assim que o turno atual terminar. Clique em Orientar para tentar de novo.",
+  "queue.item.steerFallback.routineRun":
+    "Uma rotina está em execução, então a mensagem é enviada assim que ela terminar.",
   "queue.item.runAsTask": "Executar em novo tópico",
   "queue.item.runAsTaskLabel": "Executar a mensagem na fila {position} em um novo tópico",
   "queue.item.deleteLabel": "Excluir mensagem na fila {position}",
