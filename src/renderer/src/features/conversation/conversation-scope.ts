@@ -908,6 +908,19 @@ export function createConversationViewScope(props: ConversationProps) {
       if (target && sent) pendingSends.settle(target, drawnIds);
     },
   );
+  // Fork (docs/fork/FEATURES.md, "#189 A sent message never comes back at the end of the chat"): `settle` above
+  // runs for the open chat only; a send whose receipt came while its chat was in the background is settled when
+  // the chat opens, so its "sending" row never comes back below the latest reply.
+  createEffect(
+    () => {
+      const target = currentTarget();
+      return target ? composerDraftKey(target) : undefined;
+    },
+    (key) => {
+      const target = key === undefined ? undefined : untrack(currentTarget);
+      if (target) pendingSends.settleReceived(target);
+    },
+  );
   // Fork (docs/fork/FEATURES.md #144): the chat is hidden while it opens (`beginOpening`).
   // Keep a synchronous mirror alongside the Solid 2 signal so effects in the same batch see opening immediately.
   let isChatOpening = false;

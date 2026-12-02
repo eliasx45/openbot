@@ -162,6 +162,25 @@ export function createPendingSendStore() {
     publish(key);
   }
 
+  /**
+   * Fork (docs/fork/FEATURES.md, "#189 A sent message never comes back at the end of the chat"): the chat opens.
+   * A send whose receipt came while the chat was not open (`settle` runs for the open chat only) is stored by
+   * now: its message is either in the loaded page or above it. Its "sending" row went back to the end of the
+   * chat whenever the message was not in the latest page (a busy chat in the background trims to it), and stayed
+   * there until a reload. A send still in its start grace (`starting`) is left to `settle`.
+   */
+  function settleReceived(target: ConversationTarget): void {
+    const key = composerDraftKey(target);
+    const queue = queues.get(key) ?? [];
+    const received = (send: PendingSend) => send.state === "sent" && send.messageId !== null && !send.starting;
+    if (!queue.some(received)) return;
+    queues.set(
+      key,
+      queue.filter((send) => !received(send)),
+    );
+    publish(key);
+  }
+
   function unsentTexts(): Record<string, string[]> {
     return Object.fromEntries(
       Object.entries(sends).flatMap(([key, queue]) => {
@@ -179,6 +198,7 @@ export function createPendingSendStore() {
     retry,
     remove,
     settle,
+    settleReceived,
   };
 }
 
