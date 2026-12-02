@@ -95,6 +95,16 @@ function standIn(queries: { closed: boolean }[]) {
             tool_use_result: { status: "async_launched", isAsync: true, agentId: "agent-bg" },
             ...base(),
           });
+          if (text.includes("task"))
+            write({
+              type: "system",
+              subtype: "task_started",
+              task_id: "task-bg",
+              tool_use_id: "toolu_bg",
+              task_type: "local_agent",
+              description: "Background work",
+              ...base(),
+            });
         }
         assistant([{ type: "text", text: "Done." }]);
         result();
@@ -146,7 +156,13 @@ async function startClient() {
   );
   clients.push(client);
   const completed: string[] = [];
+  const started: { turnId: string; continues: unknown }[] = [];
   client.on("notification", (notification) => {
+    if (notification.method === "turn/started")
+      started.push({
+        turnId: getString(getRecord(notification.params, "turn"), "id") ?? "",
+        continues: getRecord(notification, "params")?.continues,
+      });
     if (notification.method === "turn/completed")
       completed.push(getString(getRecord(notification.params, "turn"), "id") ?? "");
   });
@@ -161,7 +177,7 @@ async function startClient() {
     await expect.poll(() => completed.length, { timeout: 5_000 }).toBeGreaterThan(before);
   };
   const holds = () => Effect.runPromise(client.holdsBackgroundWork(threadId));
-  return { client, cwd, threadId, queries, created, request, runTurn, holds };
+  return { client, cwd, threadId, queries, created, request, runTurn, holds, started, completed };
 }
 
 describe("a Claude background subagent holds its session (fork #142)", () => {
@@ -206,5 +222,59 @@ describe("a Claude background subagent holds its session (fork #142)", () => {
     await request("thread/resume", { threadId, cwd, developerInstructions: "Second." });
     expect(queries[0]?.closed).toBe(true);
     expect(queries).toHaveLength(2);
+  });
+
+  // Fork (docs/fork/FEATURES.md #TBD): Cloner, 1 Dec 2026: one background task notified 7 times without a
+  // SendMessage between; from the second wake on, `routine_no_update` was refused for a turn with no origin.
+  it("a repeat notification of the same task wakes a turn that continues the task's original turn", async () => {
+    const { threadId, created, runTurn, started, completed } = await startClient();
+    await runTurn("start bg task");
+    const origin = started[0]?.turnId;
+    expect(origin).toBeTruthy();
+    const wake = async (runId: string) => {
+      const before = completed.length;
+      const base = { parent_tool_use_id: null, session_id: threadId };
+      created[0]?.write({
+        type: "system",
+        subtype: "task_notification",
+        task_id: "task-bg",
+        tool_use_id: "toolu_bg",
+        run_id: runId,
+        status: "completed",
+        summary: "Finished.",
+        ...base,
+        uuid: randomUUID(),
+      });
+      created[0]?.write({
+        type: "assistant",
+        message: {
+          id: `msg_${randomUUID()}`,
+          type: "message",
+          role: "assistant",
+          model: "claude-test",
+          content: [{ type: "text", text: "Noted." }],
+        },
+        ...base,
+        uuid: randomUUID(),
+      });
+      created[0]?.write({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: "Noted.",
+        ...base,
+        uuid: randomUUID(),
+        duration_ms: 1,
+        duration_api_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: { input_tokens: 1, output_tokens: 1 },
+        permission_denials: [],
+      });
+      await expect.poll(() => completed.length, { timeout: 5_000 }).toBeGreaterThan(before);
+      return started.at(-1);
+    };
+    expect((await wake("run-1"))?.continues).toEqual([origin]);
+    expect((await wake("run-2"))?.continues).toEqual([origin]);
   });
 });

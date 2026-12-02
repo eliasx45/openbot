@@ -461,6 +461,7 @@ interface ThreadRuntime {
   unreportedTasks: ClaudeBackgroundTask[];
   awaitsResultTurn: boolean;
   taskTurns: Map<string, string | typeof SUBAGENT_OWNED_TASK>;
+  notifiedTaskTurns: Map<string, string | typeof SUBAGENT_OWNED_TASK>;
   endedTaskTurns: (string | null)[];
   endedTaskReports: { origin: string; text: string }[];
   subagentLimit: { resetsAt: number | null; text: string } | null;
@@ -541,6 +542,7 @@ const SKIPPED_PROMPT_RETRIES = MAX_RUNS + 1;
 const CLAUDE_STOP_HOOK_FEEDBACK = "Stop hook feedback:\n";
 
 const SUBAGENT_OWNED_TASK = Symbol("subagent-owned task");
+const NOTIFIED_TASK_TURNS_LIMIT = 64;
 
 interface ClaudeBackgroundTask {
   id: string;
@@ -2093,6 +2095,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       unreportedTasks: [],
       awaitsResultTurn: false,
       taskTurns: new Map(),
+      notifiedTaskTurns: new Map(),
       endedTaskTurns: [],
       endedTaskReports: [],
       subagentLimit: null,
@@ -2766,8 +2769,17 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         const origin = startedTaskOrigin(runtime.taskTurns, message, turn);
         if (origin !== undefined) runtime.taskTurns.set(message.task_id, origin);
       } else if (message.subtype === "task_notification") {
-        const owner = runtime.taskTurns.get(message.task_id);
+        // Fork (docs/fork/FEATURES.md #188): a task can notify again without a new `task_started`
+        // (Cloner, 1 Dec 2026: 7 notifications of one subagent). The repeat keeps the task's origin,
+        // so its wake is not a turn with no origin that refuses `routine_no_update`.
+        const owner = runtime.taskTurns.get(message.task_id) ?? runtime.notifiedTaskTurns.get(message.task_id);
         runtime.taskTurns.delete(message.task_id);
+        runtime.notifiedTaskTurns.delete(message.task_id);
+        if (owner !== undefined) runtime.notifiedTaskTurns.set(message.task_id, owner);
+        for (const taskId of runtime.notifiedTaskTurns.keys()) {
+          if (runtime.notifiedTaskTurns.size <= NOTIFIED_TASK_TURNS_LIMIT) break;
+          runtime.notifiedTaskTurns.delete(taskId);
+        }
         if (owner !== SUBAGENT_OWNED_TASK) this.#noteEndedTask(runtime, message, message.task_id, owner ?? null);
       }
     }
