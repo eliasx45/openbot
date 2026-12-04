@@ -12,7 +12,7 @@
  */
 
 import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { AgentEvent, AgentWait } from "@openbot/contracts/ipc";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
@@ -216,7 +216,7 @@ export class ForkWaitConditions {
         return openBotToolFailure(error instanceof Error ? error.message : String(error));
       }
     }
-    if (input.file !== undefined && !input.file.startsWith("/"))
+    if (input.file !== undefined && !isAbsoluteWaitPath(input.file))
       return openBotToolFailure("file must be an absolute path.");
     const deliveries = this.#mailbox.findDeliveriesByTurn(caller.agentId, params.turnId);
     const request =
@@ -638,4 +638,12 @@ function shortName(text: string): string {
   if (text.length <= INPUT_LIMITS.routineName) return text;
   const cut = text.slice(0, INPUT_LIMITS.routineName - 1);
   return `${/[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut}…`;
+}
+
+/**
+ * Fork (docs/fork/FEATURES.md, "#190 A file wait takes a Windows path"): `C:\\…` and `\\\\server\\share\\…` are
+ * absolute on a Windows host; only a path starting with "/" was taken, so every wait_until file on Windows failed.
+ */
+export function isAbsoluteWaitPath(file: string): boolean {
+  return posix.isAbsolute(file) || win32.isAbsolute(file);
 }

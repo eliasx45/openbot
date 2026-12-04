@@ -2503,3 +2503,9 @@ Skipped features, to pick up later: [LATER.md](LATER.md).
 - **How:** `pending-send-store.ts` `settleReceived(target)` drops a chat's sends that have their receipt (`sent`, a message id, past the 3 s start grace); `conversation-scope.ts` calls it whenever the open chat changes (keyed by `composerDraftKey`). A send still sending, or in its start grace, is left to `settle` as before.
 - **Check:** `bunx vitest run src/renderer/src/fork-sent-row-end.dom.test.ts` (2: a send received in the background is settled when its chat opens though its message is above the loaded page; one without a receipt, in its start grace or of another chat stays). E2E on an invisible test copy with the perf smoke seed and the fake Codex: `scripts/fork/selected-row-end/pending-e2e.ts` (attach a 17 MB screenshot, send, switch chats in the same moment, 30 background turns, come back): before, the `pending:` row is the last row (#34) at the end of the chat; after, no `pending:` row. Videos and contact sheets: `~/OpenBot/Agents/agent-bcacc8db-a3a6-484c-b400-36553a681e47/gotham/selected-row-end/`.
 - **Not done:** the selection toolbar stays where it was when its selected row scrolls out of the drawn rows (its range is gone from the page); seen while testing, not changed.
+
+## A file wait takes a Windows path (fork #190, wait-windows-path)
+- **Get:** `openbot.wait_until` with `file` accepts an absolute Windows path (`C:\…`, `C:/…`, `\\server\share\…`), so a bot on a Windows host can wait for a file.
+- **Why:** 4 Dec 2026, Ham's PC: GothHam's wait on `C:\Users\USER\OpenBot\Shared\ham-icons\<job>\DONE.json` was refused with "file must be an absolute path."
+- **How:** `fork-wait-conditions.ts` `isAbsoluteWaitPath` (POSIX or win32 `isAbsolute`) replaces the `startsWith("/")` check.
+- **Check:** `bunx vitest run src/backend/fork-wait-windows-path.test.ts` (absolute POSIX and Windows paths pass; `done.json`, `jobs\done.json`, `C:done.json` are refused).
