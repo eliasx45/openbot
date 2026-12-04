@@ -8,8 +8,8 @@
  * - quiet: the teammate's turn that handles it runs, and nothing new came from it (no step, no output)
  *   for `QUIET_MS` (20 min); not while the teammate holds a declared wait (`wait_until`, `await_event`)
  *   or holds its turn open for background subagents after an answer (Antigravity, Claude);
- * - looping: in that turn, the last `LOOP_REPEATS` (4) tool calls were the same call, or the last
- *   `LOOP_FAILURES` (3) tool calls failed;
+ * - looping: in that turn, the last `LOOP_REPEATS` (4) tool calls were the same call (same tool and
+ *   arguments, with arguments seen: #193), or the last `LOOP_FAILURES` (3) tool calls failed;
  * - overdue: the request's `dueMinutes` passed without a reply.
  *
  * A sweep every `SWEEP_MS` (60 s) gives each lead one wake for all its new flags, only while its own
@@ -47,7 +47,19 @@ const watchdogThresholds = () => ({
 const GAP_MS = () => envNumber("OPENBOT_FORK_TEAM_WATCHDOG_GAP_MS", 5 * 60_000);
 const TOOL_LOG_TURNS = 200;
 const TOOL_LOG_STEPS = 64;
-const SIGNATURE_KEYS = ["arguments", "input", "rawInput", "command", "path", "file_path", "pattern", "query", "url"];
+const SIGNATURE_KEYS = [
+  "arguments",
+  "input",
+  "rawInput",
+  "command",
+  "path",
+  "file_path",
+  "pattern",
+  "query",
+  "url",
+] as const;
+/** The arguments of a tool call that the watchdog compares. */
+type StepArguments = Partial<Pick<ThreadItem, (typeof SIGNATURE_KEYS)[number]>>;
 
 function teamWatchdogEnabled(): boolean {
   return process.env.OPENBOT_FORK_TEAM_WATCHDOG !== "0";
@@ -61,6 +73,12 @@ export interface WatchToolStep {
   name: string;
   /** The tool and its arguments: equal for the same call. */
   signature: string;
+  /**
+   * Fork (docs/fork/FEATURES.md #193): some of the call's arguments were seen. Many provider items name
+   * only the tool (Claude's `Edit`, `Write`, `Agent`, MCP tools), so two of them with the same signature
+   * are not known to be the same call.
+   */
+  argumentsSeen: boolean;
   startedAt: number;
   endedAt: number | null;
   failed: boolean;
@@ -69,6 +87,8 @@ export interface WatchToolStep {
 /** The tool calls of running turns, as the turn's items arrive (`TurnLifecycle`). */
 export class TurnToolLog {
   readonly #turns = new Map<string, WatchToolStep[]>();
+  /** Fork (#193): the arguments seen in all updates of a step's item so far. */
+  readonly #arguments = new WeakMap<WatchToolStep, StepArguments>();
 
   observe(turnId: string, item: ThreadItem, completed: boolean, failed: boolean, now = Date.now()): void {
     const itemId = typeof item.id === "string" ? item.id : null;
@@ -85,13 +105,19 @@ export class TurnToolLog {
     const name = toolCallName(item) ?? item.type;
     let step = steps.find((candidate) => candidate.itemId === itemId);
     if (!step) {
-      step = { itemId, name, signature: signature(name, item), startedAt: now, endedAt: null, failed: false };
+      step = { itemId, name, signature: "", argumentsSeen: false, startedAt: now, endedAt: null, failed: false };
       steps.push(step);
       if (steps.length > TOOL_LOG_STEPS) steps.splice(0, steps.length - TOOL_LOG_STEPS);
     }
     step.name = name;
-    // The arguments can come in later updates of the item; the last one has them all.
-    step.signature = signature(name, item);
+    // The arguments can come in later updates of the item. Fork (docs/fork/FEATURES.md #193): an update
+    // can also drop them (Claude's started `Read` item has its `path`, its completed item has none), so
+    // the step keeps every argument any update showed. Robin, 4 Dec 2026: four Reads of four different
+    // images were reported as "the same call, `Read {}`", and the lead interrupted a working turn.
+    const args = { ...this.#arguments.get(step), ...argumentParts(item) };
+    this.#arguments.set(step, args);
+    step.signature = `${name} ${stableJson(args)}`;
+    step.argumentsSeen = Object.keys(args).length > 0;
     if (completed && step.endedAt === null) {
       step.endedAt = now;
       step.failed = failed;
@@ -107,9 +133,10 @@ export class TurnToolLog {
   }
 }
 
-function signature(name: string, item: ThreadItem): string {
-  const parts = SIGNATURE_KEYS.flatMap((key) => (item[key] === undefined ? [] : [[key, item[key]]]));
-  return `${name} ${stableJson(Object.fromEntries(parts))}`;
+function argumentParts(item: ThreadItem): StepArguments {
+  const parts: StepArguments = {};
+  for (const key of SIGNATURE_KEYS) if (item[key] !== undefined) parts[key] = item[key];
+  return parts;
 }
 
 function stableJson(value: unknown): string {
@@ -127,19 +154,55 @@ export function loopEvidence(
   steps: readonly WatchToolStep[],
   since: number,
   limits: { repeats: number; failures: number },
-): { kind: "same-call" | "failures"; count: number; name: string; signature: string; lastAt: number } | null {
+): {
+  kind: "same-call" | "failures";
+  count: number;
+  /** How many of the counted calls failed. */
+  failed: number;
+  name: string;
+  signature: string;
+  lastAt: number;
+} | null {
   const done = steps.filter((step) => step.endedAt !== null && step.startedAt >= since);
   const last = done.at(-1);
   if (!last || last.endedAt === null) return null;
+  // Fork (docs/fork/FEATURES.md #193): calls whose arguments were never seen are not known to be the same
+  // call; a truly empty call that fails is caught by the failures below.
   let same = 0;
-  for (let index = done.length - 1; index >= 0 && done[index]?.signature === last.signature; index -= 1) same += 1;
+  let sameFailed = 0;
+  for (let index = done.length - 1; last.argumentsSeen && index >= 0; index -= 1) {
+    const step = done[index];
+    if (step?.signature !== last.signature) break;
+    same += 1;
+    if (step.failed) sameFailed += 1;
+  }
   if (same >= limits.repeats)
-    return { kind: "same-call", count: same, name: last.name, signature: last.signature, lastAt: last.endedAt };
+    return {
+      kind: "same-call",
+      count: same,
+      failed: sameFailed,
+      name: last.name,
+      signature: last.signature,
+      lastAt: last.endedAt,
+    };
   let failed = 0;
   for (let index = done.length - 1; index >= 0 && done[index]?.failed; index -= 1) failed += 1;
   if (failed >= limits.failures)
-    return { kind: "failures", count: failed, name: last.name, signature: last.signature, lastAt: last.endedAt };
+    return {
+      kind: "failures",
+      count: failed,
+      failed,
+      name: last.name,
+      signature: last.signature,
+      lastAt: last.endedAt,
+    };
   return null;
+}
+
+/** Fork (#193): whether the repeated calls failed, so the lead can tell a stuck turn from a poll. */
+function sameCallOutcome(count: number, failed: number): string {
+  if (failed === 0) return "each one succeeded";
+  return failed === count ? "each one failed" : `${failed} of them failed`;
 }
 
 /** What the watchdog knows of the teammate's work on a request. */
@@ -224,7 +287,7 @@ export function watchFlags(input: {
         flag(
           "looping",
           loop.kind === "same-call"
-            ? `looping: its last ${loop.count} tool calls were the same call, \`${excerpt(loop.signature, 160)}\`, the last at ${time(loop.lastAt)}.`
+            ? `looping: its last ${loop.count} tool calls were the same call, \`${excerpt(loop.signature, 160)}\` (${sameCallOutcome(loop.count, loop.failed)}), the last at ${time(loop.lastAt)}.`
             : `looping: its last ${loop.count} tool calls failed, the last \`${loop.name}\` at ${time(loop.lastAt)}.`,
         ),
       );

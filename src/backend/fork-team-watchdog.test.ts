@@ -54,6 +54,7 @@ function step(index: number, minutes: number, extra: Partial<WatchToolStep> = {}
     itemId: `item-${index}`,
     name: "shell",
     signature: `shell {"command":"ls ${index}"}`,
+    argumentsSeen: true,
     startedAt: at(minutes),
     endedAt: at(minutes),
     failed: false,
@@ -167,6 +168,36 @@ describe("looping", () => {
       false,
     );
     expect(loopEvidence(log.steps("turn-1"), 0, THRESHOLDS)).toBeNull();
+  });
+
+  // Fork (docs/fork/FEATURES.md #193): Claude's items of `Edit`, `Write`, `Agent` and MCP tools name only the
+  // tool, and its completed `Read` item drops the path its started item had.
+  it("keeps the arguments an earlier update showed, and does not call steps without arguments the same call", () => {
+    const log = new TurnToolLog();
+    for (const index of [1, 2, 3, 4]) {
+      const item = { type: "toolCall", id: `read-${index}`, name: "Read" };
+      log.observe("turn-1", { ...item, status: "in_progress", path: `/f_${index}.png` }, false, false, at(index));
+      log.observe("turn-1", { ...item, status: "completed" }, true, false, at(index));
+    }
+    expect(log.steps("turn-1").map((entry) => entry.signature)).toEqual(
+      [1, 2, 3, 4].map((index) => `Read {"path":"/f_${index}.png"}`),
+    );
+    expect(loopEvidence(log.steps("turn-1"), 0, THRESHOLDS)).toBeNull();
+    for (const index of [1, 2, 3, 4])
+      log.observe("turn-2", { type: "toolCall", id: `edit-${index}`, name: "Edit", status: "completed" }, true, false);
+    expect(loopEvidence(log.steps("turn-2"), 0, THRESHOLDS)).toBeNull();
+    const blind = [1, 2, 3, 4].map((index) => step(index, index, { signature: "Edit {}", argumentsSeen: false }));
+    expect(patterns(flags({ mate: teammate({ steps: blind }), minutes: 5 }))).toEqual([]);
+  });
+
+  it("says whether the repeated calls failed", () => {
+    const same = (index: number, failed: boolean) =>
+      step(index, index, { signature: 'shell {"command":"ls"}', failed });
+    const evidence = (failed: boolean[]) =>
+      flags({ mate: teammate({ steps: failed.map((value, index) => same(index, value)) }), minutes: 5 })[0]?.evidence;
+    expect(evidence([false, false, false, false])).toContain("(each one succeeded)");
+    expect(evidence([false, true, false, true])).toContain("(2 of them failed)");
+    expect(evidence([true, true, true, true])).toContain("(each one failed)");
   });
 });
 
