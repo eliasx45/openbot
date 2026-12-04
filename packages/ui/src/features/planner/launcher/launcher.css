@@ -13,8 +13,26 @@
   background: transparent;
 }
 
+/* Fork 194: menus in the launcher are solid. Their frost blurs only this window's own pixels, so over the clear
+   margin a 65 % fill let the app behind show through. */
+:root[data-surface="launcher"] {
+  --ui-popover-frost: 100%;
+  --ui-popover-frost-filter: none;
+  /* LAUNCHER_MENU_MAX_HEIGHT (planner-launcher.ts): the window grows by the room for this, so menus open down. */
+  --launcher-menu-max: 280px;
+}
+
+/* Fork (docs/fork/FEATURES.md, "The launcher reads on any background", fork 194): one solid rounded panel holds
+   the tabs, the line, the hint and the body (Spotlight / Raycast), so it reads on any window behind, dark or light:
+   the panel is the sheet (canvas in light), its cards the surface, with a hairline edge and a shadow that fits the
+   window's clear margin. */
 .launcher-stage {
-  --launcher-fill: var(--openbot-bg-surface-raised);
+  --launcher-surface: var(--openbot-bg-sheet);
+  --launcher-fill: var(--openbot-bg-surface);
+  --launcher-edge: color-mix(in srgb, var(--openbot-text-primary) 14%, transparent);
+  --launcher-card-edge: color-mix(in srgb, var(--openbot-text-primary) 6%, transparent);
+  --launcher-shadow-color: var(--openbot-shadow-menu);
+  --launcher-pill-hover: color-mix(in srgb, var(--openbot-text-primary) 7%, transparent);
   --launcher-red: var(--openbot-file-red);
   --launcher-red-soft: var(--openbot-file-red-soft);
   --today-red: var(--openbot-file-red);
@@ -31,14 +49,31 @@
   font-size: var(--openbot-text-md);
 }
 
+:root[data-openbot-color-scheme="light"] .launcher-stage {
+  --launcher-surface: var(--openbot-bg-canvas);
+  --launcher-shadow-color: color-mix(in srgb, var(--openbot-text-primary) 20%, transparent);
+}
+
 .launcher-panel {
   display: flex;
   width: 100%;
   max-width: 640px;
   height: max-content;
+  /* Fork 194: never taller than the window can grow on this screen (minus the clear margin): the body scrolls. */
+  max-height: calc(var(--launcher-max-height, 640px) - 48px);
   flex-direction: column;
+  padding: 8px;
+  border-radius: var(--openbot-radius-modal);
+  background: var(--launcher-surface);
+  box-shadow:
+    0 0 0 1px var(--launcher-edge),
+    0 10px 22px -8px var(--launcher-shadow-color);
   gap: 8px;
   transform-origin: 50% 24px;
+}
+
+.launcher-panel > * {
+  flex: none;
 }
 
 /* Hidden until the page has played its enter (the window shows with nothing in it). */
@@ -51,12 +86,11 @@
 .launcher-tabs {
   --ui-fused-tabs-fill: var(--launcher-fill);
   --ui-fused-tabs-fillet: 10px;
-  filter: drop-shadow(0 10px 28px var(--openbot-shadow-popover-ambient));
 }
 
 .launcher-tabs .ui-fused-tabs-row {
-  gap: 6px;
-  padding-inline: 10px;
+  gap: 4px;
+  padding-inline: 12px;
 }
 
 .launcher-tabs .ui-fused-tabs-tab {
@@ -64,10 +98,14 @@
   margin-bottom: 4px;
   padding-inline: 12px;
   border-radius: var(--openbot-radius-pill);
-  background: color-mix(in srgb, var(--launcher-fill) 82%, transparent);
+  background: transparent;
   color: var(--openbot-text-muted);
   font-size: var(--openbot-text-sm);
   font-weight: var(--openbot-weight-semibold);
+}
+
+.launcher-tabs .ui-fused-tabs-tab:hover {
+  background: var(--launcher-pill-hover);
 }
 
 .launcher-tabs .ui-fused-tabs-tab[aria-selected="true"] {
@@ -173,16 +211,28 @@
   font-size: var(--openbot-text-sm);
 }
 
-/* The body card. */
-.launcher-body {
+/* The body card. Fork 194: it shrinks (and scrolls) when the panel meets the window's limit on a short screen. */
+.launcher-panel > .launcher-body {
+  display: flex;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
   overflow: hidden;
   border-radius: var(--openbot-radius-xl);
   background: var(--launcher-fill);
-  box-shadow: var(--openbot-shadow-raised);
+  box-shadow: 0 0 0 1px var(--launcher-card-edge);
+}
+
+.launcher-body > .ui-cross-blur,
+.launcher-body .ui-cross-blur-layer:not([data-leaving]) {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
 }
 
 .launcher-body-scroll {
   max-height: 420px;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 8px;
@@ -263,14 +313,27 @@
   text-decoration: line-through;
 }
 
+/* Fork 194: one line; a long snippet or place ends in "…" instead of running past the card. */
 .launcher-row-meta {
   display: flex;
+  min-width: 0;
   max-width: 100%;
-  flex-wrap: wrap;
   align-items: center;
   color: var(--openbot-text-muted);
   font-size: var(--openbot-text-sm);
   gap: 6px;
+  white-space: nowrap;
+}
+
+.launcher-row-meta > * {
+  flex: none;
+}
+
+.launcher-row-meta > .launcher-row-meta-text {
+  overflow: hidden;
+  min-width: 0;
+  flex: 0 1 auto;
+  text-overflow: ellipsis;
 }
 
 .launcher-row-meta [data-late] {
@@ -412,7 +475,7 @@
   padding: 0 8px 0 14px;
   border-radius: var(--openbot-radius-xl);
   background: var(--launcher-fill);
-  box-shadow: var(--openbot-shadow-raised);
+  box-shadow: 0 0 0 1px var(--launcher-card-edge);
   color: var(--openbot-text-muted);
   font-size: var(--openbot-text-sm);
   gap: 8px;
@@ -425,8 +488,11 @@
 }
 
 .launcher-ask-hint-text {
+  overflow: hidden;
   min-width: 0;
   flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .launcher-ask-hint[data-asking] .launcher-ask-hint-text {
@@ -435,11 +501,40 @@
 
 .launcher-ask-bot.ui-button {
   height: 26px;
+  max-width: 45%;
+  flex: none;
   padding: 0 8px;
   font-size: var(--openbot-text-sm);
 }
 
+.launcher-ask-bot-label {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Fork 194: the Ask bot menu opens down into the room the window grew for it, and scrolls past that height. */
+.launcher-bot-menu.ui-action-menu {
+  max-height: min(var(--launcher-menu-max), var(--kb-popper-content-available-height, var(--launcher-menu-max)));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.launcher-bot-menu-name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .launcher-answer {
+  /* Fork 194: a long answer scrolls inside the card instead of growing past the window. */
+  max-height: 420px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 6px 10px 10px;
   font-size: var(--openbot-text-md);
   line-height: 1.45;
@@ -468,7 +563,8 @@
 .launcher-menu {
   display: flex;
   min-width: 200px;
-  max-height: 280px;
+  /* Fork 194: no taller than the room left in the window (the window grew by the menu's room first). */
+  max-height: min(var(--launcher-menu-max), var(--kb-popper-content-available-height, var(--launcher-menu-max)));
   flex-direction: column;
   overflow: auto;
   padding: 4px;

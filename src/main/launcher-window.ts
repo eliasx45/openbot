@@ -31,6 +31,8 @@ import {
   LAUNCHER_MAX_HEIGHT,
   LAUNCHER_MIN_HEIGHT,
   launcherAccelerator,
+  launcherMaxHeight,
+  launcherResizedBounds,
   launcherTakesFocus,
   launcherWindowBounds,
 } from "@openbot/contracts/planner-launcher";
@@ -81,6 +83,8 @@ export class LauncherWindowController {
   #closing: ReturnType<typeof setTimeout> | null = null;
   #returnTo: BrowserWindow | null = null;
   #height = FIRST_HEIGHT;
+  /** Fork 194: the work area of the screen the window opened on (its height never runs past its bottom). */
+  #workArea: Rectangle | null = null;
   #lastShown: LauncherShown | null = null;
   #registration = { registered: false, refused: false };
   #conflicts: LauncherHotkeyConflict[] = [];
@@ -188,6 +192,7 @@ export class LauncherWindowController {
       focused: focus,
       trigger,
       requestedAt,
+      ...(this.#workArea ? { maxHeight: launcherMaxHeight(window.getBounds().y, this.#workArea) } : {}),
     };
     this.#lastShown = shown;
     // The page resets and starts its enter while the window comes up.
@@ -226,8 +231,12 @@ export class LauncherWindowController {
     if (!window || !Number.isFinite(height)) return;
     this.#height = Math.round(Math.min(Math.max(height, LAUNCHER_MIN_HEIGHT), LAUNCHER_MAX_HEIGHT));
     const bounds = window.getBounds();
-    if (Math.abs(bounds.height - this.#height) < 1) return;
-    window.setBounds({ ...bounds, height: this.#height }, false);
+    // Fork 194: the top stays put and the height stops at the bottom of the screen the window is on.
+    const next = this.#workArea
+      ? launcherResizedBounds(bounds, this.#workArea, this.#height)
+      : { ...bounds, height: this.#height };
+    if (Math.abs(bounds.height - next.height) < 1) return;
+    window.setBounds(next, false);
   }
 
   /** Brings the main window forward on an item from the launcher, and closes the launcher. */
@@ -347,6 +356,7 @@ export class LauncherWindowController {
   #place(window: BrowserWindow): void {
     const { screen } = this.#options;
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    this.#workArea = display.workArea;
     window.setBounds(launcherWindowBounds(display.workArea, this.#height), false);
   }
 

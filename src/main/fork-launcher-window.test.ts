@@ -180,6 +180,8 @@ const SCREENS = [
   { id: 1, workArea: { x: 0, y: 25, width: 1512, height: 920 } },
   { id: 2, workArea: { x: 1512, y: 0, width: 2560, height: 1415 } },
   { id: 3, workArea: { x: -1920, y: 0, width: 1920, height: 1080 } },
+  // Fork 194: a short screen far right.
+  { id: 4, workArea: { x: 5000, y: 0, width: 1280, height: 600 } },
 ];
 
 function displayAt(x: number): Display {
@@ -324,5 +326,19 @@ describe("launcher window", () => {
     expect(launcher.raw.getBounds().height).toBe(420);
     instance.setHeight(5_000);
     expect(launcher.raw.getBounds().height).toBe(640);
+  });
+
+  // Fork 194: the window grows down only to the bottom of its own screen, keeps its top, and tells the page.
+  it("stops at the bottom of a short screen and keeps its top", async () => {
+    const { instance, launcher } = controller({ cursor: { x: 5100, y: 100 } });
+    await instance.open({ tab: "ask" }, "hotkey");
+    const placed = launcher.raw.getBounds();
+    const shown = shownEvents(launcher.sent).at(-1);
+    expect(shown).toMatchObject({ tab: "ask", maxHeight: 600 - placed.y });
+    instance.setHeight(5_000);
+    const grown = launcher.raw.getBounds();
+    expect(grown).toMatchObject({ x: placed.x, y: placed.y, height: 600 - placed.y });
+    instance.setHeight(200);
+    expect(launcher.raw.getBounds()).toMatchObject({ y: placed.y, height: 200 });
   });
 });

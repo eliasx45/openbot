@@ -46,6 +46,11 @@ export interface LauncherShown {
   trigger: LauncherTrigger;
   /** When the hotkey (or the tool) asked, in ms since the epoch (`performance.timeOrigin + now`). */
   requestedAt: number;
+  /**
+   * Fork 194: the tallest the window may grow on this screen (from where it opened to the bottom of the work
+   * area), so the panel fits its body and an open menu inside it instead of being cut off by the window.
+   */
+  maxHeight?: number | undefined;
 }
 
 export function isLauncherShown(value: unknown): value is LauncherShown {
@@ -56,7 +61,8 @@ export function isLauncherShown(value: unknown): value is LauncherShown {
     isString(value.query) &&
     typeof value.focused === "boolean" &&
     isOneOf(LAUNCHER_TRIGGERS, value.trigger) &&
-    isNumber(value.requestedAt)
+    isNumber(value.requestedAt) &&
+    (value.maxHeight === undefined || isNumber(value.maxHeight))
   );
 }
 
@@ -505,4 +511,52 @@ export function launcherWindowBounds(workArea: Area, height: number): Area {
     width,
     height: clamped,
   };
+}
+
+/*
+ * Fork (docs/fork/FEATURES.md, "The launcher reads on any background", fork #194): the window follows the page's
+ * height without clipping or jumping.
+ * - A picker, the ⌘Return actions and the Ask bot menu hang below the line. While one is open the window grows by
+ *   LAUNCHER_MENU_ROOM first, so the menu opens downward inside it: never flipped up over the tabs and never cut by
+ *   the window's edge. A longer menu scrolls (LAUNCHER_MENU_MAX_HEIGHT).
+ * - The window's top stays where it opened (the panel never jumps); it grows down at most to the bottom of the work
+ *   area of its own screen, and the page gets that limit (`LauncherShown.maxHeight`) to fit its body inside.
+ */
+export const LAUNCHER_MENU_MAX_HEIGHT = 280;
+export const LAUNCHER_MENU_ROOM = LAUNCHER_MENU_MAX_HEIGHT + 20;
+
+/** The window height the page asks for: the panel, the clear margin for its shadow, and room for an open menu. */
+export function launcherWindowHeight(panelHeight: number, menuOpen: boolean): number {
+  return Math.ceil(panelHeight + LAUNCHER_WINDOW_MARGIN * 2 + (menuOpen ? LAUNCHER_MENU_ROOM : 0));
+}
+
+/** The tallest the window may be with its top at `top` on a screen with this work area. */
+export function launcherMaxHeight(top: number, workArea: Area): number {
+  return Math.round(Math.max(LAUNCHER_MIN_HEIGHT, Math.min(LAUNCHER_MAX_HEIGHT, workArea.y + workArea.height - top)));
+}
+
+/** The window's bounds for a height the page asks for: same place, the height clamped to its screen. */
+export function launcherResizedBounds(current: Area, workArea: Area, height: number): Area {
+  const fitted = Math.round(Math.min(Math.max(height, LAUNCHER_MIN_HEIGHT), launcherMaxHeight(current.y, workArea)));
+  return { ...current, height: fitted };
+}
+
+/** Fork 194: the bot the Ask tab will ask, named the same in the menu's button, the hint and the line's placeholder. */
+export interface LauncherAskTarget {
+  /** True for "Best fit" (no bot picked in the menu). */
+  auto: boolean;
+  /** The bot by name: the picked one, or the best fit for the typed question once it is known; null: not yet. */
+  name: string | null;
+}
+
+export function launcherAskTarget(input: {
+  /** The bot picked in the menu (its name; null or "" when none is picked or it is gone). */
+  chosen: string | null;
+  /** The best fit the backend found for `question`. */
+  autoPick: string | null;
+  question: string;
+}): LauncherAskTarget {
+  if (input.chosen) return { auto: false, name: input.chosen };
+  // A pick for an older question (the line was cleared) names no one.
+  return { auto: true, name: input.question.trim() !== "" && input.autoPick ? input.autoPick : null };
 }

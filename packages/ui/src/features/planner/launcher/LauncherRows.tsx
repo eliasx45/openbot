@@ -8,6 +8,11 @@ import { CheckboxComplete } from "@openbot/ui/planner-motion/CheckboxComplete";
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
+/** Fork 194: a real pointer move (not the one Chromium sends when content moves under a resting pointer). */
+function pointerMoved(event: PointerEvent): boolean {
+  return event.movementX !== 0 || event.movementY !== 0;
+}
+
 export function LauncherSection(props: { label: string }): JSX.Element {
   return <p class="launcher-section">{props.label}</p>;
 }
@@ -39,8 +44,10 @@ export function LauncherRow(props: LauncherRowProps): JSX.Element {
       data-tone={props.tone}
       data-entity={props.entity}
       data-id={props.itemId}
-      onPointerMove={() => {
-        if (!props.active) props.onHover(props.index);
+      onPointerMove={(event) => {
+        // Fork 194: only a pointer that moved takes the highlight. Chromium also sends a move when rows change
+        // under a resting pointer (a tab switch, a scroll), which stole the arrow keys' row.
+        if (!props.active && pointerMoved(event)) props.onHover(props.index);
       }}
     >
       {props.leading}
@@ -265,8 +272,8 @@ export function LauncherMenu(props: LauncherMenuProps): JSX.Element {
               data-active={index() === props.active ? "" : undefined}
               data-danger={item.danger ? "" : undefined}
               data-menu-item={item.id}
-              onPointerMove={() => {
-                if (index() !== props.active) props.onHover(index());
+              onPointerMove={(event: PointerEvent) => {
+                if (index() !== props.active && pointerMoved(event)) props.onHover(index());
               }}
               onPointerDown={(event: PointerEvent) => event.preventDefault()}
               onClick={() => props.onPick(item)}

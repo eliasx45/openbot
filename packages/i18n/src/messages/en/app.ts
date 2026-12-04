@@ -614,7 +614,9 @@ export const messages = defineMessages("app", {
   "app.launcher.placeholder.events": "Add an event…",
   "app.launcher.placeholder.calendar": "Add a task for this day…",
   "app.launcher.placeholder.notes": "Add a note…",
-  "app.launcher.placeholder.ask": "Ask a bot anything…",
+  // Fork 194: the line's placeholder names the bot the Ask tab will ask, like the menu's button and the hint.
+  "app.launcher.placeholder.ask": "Ask the best-fit bot anything…",
+  "app.launcher.placeholder.askBot": "Ask {bot} anything…",
   "app.launcher.capture": "Launcher",
   "app.launcher.escape": "Close the launcher",
   "app.launcher.escapeKey": "esc",
@@ -659,6 +661,7 @@ export const messages = defineMessages("app", {
   "app.launcher.ask.failed": "{bot} could not answer.",
   "app.launcher.ask.anyBot": "the best-fit bot",
   "app.launcher.ask.auto": "Best fit",
+  "app.launcher.ask.autoNamed": "Best fit: {bot}",
   "app.launcher.ask.pickBot": "Pick the bot to ask",
   "app.launcher.ask.openThread": "Open the chat",
   "app.launcher.settings.title": "Quick launcher",

@@ -12,8 +12,8 @@ import type { PlannerEvent, PlannerTask } from "@openbot/contracts/planner";
 import { isPlannerChangedEvent } from "@openbot/contracts/planner";
 import {
   isLauncherTab,
+  LAUNCHER_MAX_HEIGHT,
   LAUNCHER_TABS,
-  LAUNCHER_WINDOW_MARGIN,
   type LauncherAskAnswer,
   type LauncherBotPick,
   type LauncherOpenItem,
@@ -21,12 +21,14 @@ import {
   type LauncherShown,
   type LauncherTab,
   launcherApplyPick,
+  launcherAskTarget,
   launcherCapture,
   launcherCaptureKind,
   launcherCaptureTokens,
   launcherEscapeLayer,
   launcherPickerQuery,
   launcherStepTab,
+  launcherWindowHeight,
 } from "@openbot/contracts/planner-launcher";
 import { parsePlannerQuickAdd } from "@openbot/contracts/planner-quick-add";
 import { plannerAddDays, plannerLocalDate, plannerWeekday } from "@openbot/contracts/planner-today";
@@ -35,6 +37,7 @@ import {
   Button,
   CalendarClock,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -112,6 +115,7 @@ import {
   PLANNER_TABS,
   taskRowOf,
 } from "./launcher-data";
+import { LauncherMenuRoom } from "./launcher-menu-room";
 import { createLauncherSearchSources, launcherSearchItem } from "./launcher-search";
 
 const TAB_LABEL = {
@@ -158,8 +162,10 @@ const PRIORITY_TOKENS = [
   { token: "!low", priority: 1 },
 ] as const;
 
-/** Extra window height below the panel while a picker or the actions hang under it. */
-const MENU_ROOM = 300;
+/** Fork 194: how long a menu that asked for room waits for the window to have grown (one or two frames). */
+const ROOM_WAIT_MS = 150;
+/** Fork 194: the window shrinks back after a closed menu's exit has played (menu-motion's 150 ms). */
+const ROOM_RELEASE_MS = 180;
 const RELOAD_DEBOUNCE_MS = 120;
 const BOT_PICK_DEBOUNCE_MS = 200;
 /** The reads run in the main process; the panel's enter runs on the compositor, so they start right away. */
@@ -203,6 +209,17 @@ declare global {
 
 const nowEpoch = () => performance.timeOrigin + performance.now();
 
+/** Fork 194: the bot menu's check (the planner menus' radio mark). */
+function BotMark(props: { on: boolean }) {
+  return (
+    <span class="ui-menu-check" data-checked={props.on ? "" : undefined} aria-hidden="true">
+      <Show when={props.on}>
+        <Check />
+      </Show>
+    </span>
+  );
+}
+
 function dateOf(day: string): Date {
   return new Date(`${day}T12:00:00`);
 }
@@ -232,6 +249,11 @@ export function LauncherSurface() {
   const [knownTags, setKnownTags] = createSignal<string[]>([]);
   const [focused, setFocused] = createSignal(false);
   const [doneIds, setDoneIds] = createSignal<ReadonlySet<string>>(new Set());
+  // Fork 194: the Ask bot menu is opened through here (pointer or ⌘Return), and every menu opens only once the
+  // window has grown to hold it (`menuRoom`), so it never flips up over the tabs or gets cut by the window.
+  const [botMenuWanted, setBotMenuWanted] = createSignal(false);
+  const [menuRoom, setMenuRoom] = createSignal(false);
+  const [maxHeight, setMaxHeight] = createSignal(LAUNCHER_MAX_HEIGHT);
   let input: HTMLInputElement | undefined;
   let mirror: HTMLDivElement | undefined;
   let panel: HTMLDivElement | undefined;
@@ -396,6 +418,7 @@ export function LauncherSurface() {
     return items;
   });
   const pickerOpen = () => pickerItems().length > 0;
+  const menuWanted = () => actionsOpen() || pickerOpen() || botMenuWanted();
 
   createEffect(pickerQuery, (found) => {
     setPickerIndex(0);
@@ -411,13 +434,34 @@ export function LauncherSurface() {
 
   /* ---------------------------------------------------------------- open, close */
 
-  const reportHeight = () => {
-    if (!panel) return;
-    const room = actionsOpen() || pickerOpen() ? MENU_ROOM : 0;
-    void api.launcher
-      .setHeight(Math.ceil(panel.offsetHeight + LAUNCHER_WINDOW_MARGIN * 2 + room))
-      .catch(() => undefined);
+  const reportHeight = (room: boolean = menuWanted() || menuRoom()): Promise<number> => {
+    if (!panel) return Promise.resolve(0);
+    const height = launcherWindowHeight(panel.offsetHeight, room);
+    return api.launcher.setHeight(height).then(
+      () => height,
+      () => height,
+    );
   };
+
+  /** Fork 194: resolves once the window is as tall as asked (or as tall as its screen lets it be). */
+  const viewportReaches = (height: number) =>
+    new Promise<void>((done) => {
+      const target = Math.min(height, maxHeight()) - 1;
+      const started = performance.now();
+      const check = () => {
+        if (window.innerHeight >= target || performance.now() - started > ROOM_WAIT_MS) done();
+        else requestAnimationFrame(check);
+      };
+      check();
+    });
+
+  const room = new LauncherMenuRoom({
+    grow: (withRoom) => reportHeight(withRoom),
+    settle: viewportReaches,
+    ready: setMenuRoom,
+    releaseMs: ROOM_RELEASE_MS,
+  });
+  createEffect(menuWanted, (wanted) => room.want(wanted));
 
   const focusInput = () => {
     if (!focused()) return;
@@ -429,6 +473,7 @@ export function LauncherSurface() {
     const again = shown.seq === seq && open();
     seq = shown.seq;
     setFocused(shown.focused);
+    if (shown.maxHeight) setMaxHeight(shown.maxHeight);
     if (again) {
       // The hotkey on a launcher an agent opened: it has the keyboard now.
       queueMicrotask(focusInput);
@@ -452,6 +497,7 @@ export function LauncherSurface() {
     setCaret(shown.query.length);
     setActive(0);
     setActionsOpen(false);
+    setBotMenuWanted(false);
     setPickerClosedAt(null);
     setPanelState("open");
     flush();
@@ -486,7 +532,7 @@ export function LauncherSurface() {
     }
     focusInput();
     if (shown.query) input?.setSelectionRange(shown.query.length, shown.query.length);
-    reportHeight();
+    void reportHeight();
   };
 
   let closing = false;
@@ -494,6 +540,7 @@ export function LauncherSurface() {
     if (!open() || closing) return;
     closing = true;
     setActionsOpen(false);
+    setBotMenuWanted(false);
     const finish = () => {
       closing = false;
       setPanelState("closed");
@@ -534,7 +581,7 @@ export function LauncherSurface() {
     ];
     let observer: ResizeObserver | undefined;
     if (panel && typeof ResizeObserver === "function") {
-      observer = new ResizeObserver(() => reportHeight());
+      observer = new ResizeObserver(() => void reportHeight());
       observer.observe(panel);
     }
     return () => {
@@ -546,12 +593,8 @@ export function LauncherSurface() {
     if (reloadTimer) clearTimeout(reloadTimer);
     if (botTimer) clearTimeout(botTimer);
     if (prefetchTimer) clearTimeout(prefetchTimer);
+    room.dispose();
   });
-
-  createEffect(
-    () => actionsOpen() || pickerOpen(),
-    () => reportHeight(),
-  );
 
   /* ---------------------------------------------------------------- tabs, rows */
 
@@ -560,6 +603,7 @@ export function LauncherSurface() {
     setTab(next);
     setActive(0);
     setActionsOpen(false);
+    setBotMenuWanted(false);
     setPickerClosedAt(null);
     setToast(null);
     flush();
@@ -741,10 +785,26 @@ export function LauncherSurface() {
     void api.planner.undo({ changeId: current.changeId }).then(() => load(tab()));
   };
 
-  const askBotName = () => {
+  /** Fork 194: the bot the Ask tab will ask, named the same in the menu's button, the hint and the placeholder. */
+  const askTarget = createMemo(() => {
     const chosen = botChoice();
-    if (chosen) return search.agents().find((agent) => agent.id === chosen)?.name ?? "";
-    return autoBot()?.name ?? t("app.launcher.ask.anyBot");
+    return launcherAskTarget({
+      chosen: chosen ? (search.agents().find((agent) => agent.id === chosen)?.name ?? null) : null,
+      autoPick: autoBot()?.name ?? null,
+      question: query(),
+    });
+  });
+  const askBotName = () => askTarget().name ?? t("app.launcher.ask.anyBot");
+  const askButtonLabel = () => {
+    const target = askTarget();
+    if (!target.auto) return target.name ?? "";
+    return target.name ? t("app.launcher.ask.autoNamed", { bot: target.name }) : t("app.launcher.ask.auto");
+  };
+  const askPlaceholder = () => {
+    const target = askTarget();
+    return target.auto
+      ? t("app.launcher.placeholder.ask")
+      : t("app.launcher.placeholder.askBot", { bot: target.name ?? "" });
   };
 
   const sendAsk = async () => {
@@ -870,6 +930,10 @@ export function LauncherSurface() {
     }
     if (key === "Escape") {
       event.preventDefault();
+      if (botMenuWanted()) {
+        setBotMenuWanted(false);
+        return;
+      }
       const layer = launcherEscapeLayer({ picker: pickerOpen(), actions: actionsOpen() });
       if (layer === "picker") {
         const found = pickerQuery();
@@ -885,6 +949,11 @@ export function LauncherSurface() {
     }
     if (key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
+      // Fork 194: on Ask, ⌘Return opens the bot menu (the arrow keys move in it, Return picks, Esc closes it).
+      if (askHintShown() && !asking()) {
+        setBotMenuWanted(true);
+        return;
+      }
       if (selectable().length === 0) return;
       setActionIndex(0);
       setActionsOpen(true);
@@ -983,7 +1052,9 @@ export function LauncherSurface() {
                 meta={
                   <>
                     <span>{timeOf(event())}</span>
-                    <Show when={event().location}>{(where) => <span>{where()}</span>}</Show>
+                    <Show when={event().location}>
+                      {(where) => <span class="launcher-row-meta-text">{where()}</span>}
+                    </Show>
                   </>
                 }
                 hint={<CornerDownLeft />}
@@ -1033,7 +1104,7 @@ export function LauncherSurface() {
                   </LauncherIcon>
                 }
                 title={<LauncherHighlight text={hit().title} query={query()} />}
-                meta={hit().snippet ? <span>{hit().snippet}</span> : undefined}
+                meta={hit().snippet ? <span class="launcher-row-meta-text">{hit().snippet}</span> : undefined}
                 hint={<CornerDownLeft />}
                 onHover={hover}
                 onOpen={open}
@@ -1117,7 +1188,13 @@ export function LauncherSurface() {
         active={active() === props.index}
         leading={leading()}
         title={<LauncherHighlight text={title()} query={query()} />}
-        meta={detail() ? <LauncherHighlight text={detail() ?? ""} query={query()} /> : undefined}
+        meta={
+          detail() ? (
+            <span class="launcher-row-meta-text">
+              <LauncherHighlight text={detail() ?? ""} query={query()} />
+            </span>
+          ) : undefined
+        }
         hint={<CornerDownLeft />}
         onHover={(index) => setActive(index)}
         onOpen={() => openItem(launcherSearchItem(result))}
@@ -1311,25 +1388,41 @@ export function LauncherSurface() {
     return true;
   };
 
-  const askHint = () => {
-    if (tab() !== "ask" || query().trim() === "") return null;
+  /** The Ask hint shows from the first keystroke until the answer. */
+  const askHintShown = createMemo(() => {
+    if (tab() !== "ask" || query().trim() === "") return false;
     const phase = ask().phase;
-    if (phase === "answered" || phase === "failed") return null;
-    const asking = phase === "asking";
-    const bot = asking ? ask().bot : askBotName();
-    return (
+    return phase !== "answered" && phase !== "failed";
+  });
+  const asking = () => ask().phase === "asking";
+  const hintBot = () => (asking() ? ask().bot : askBotName());
+
+  // Fork 194: built once while the hint shows and updated in place: rebuilding it when the bot changed made a
+  // second menu that opened as the first one closed (a pick left the menu open).
+  const askHint = () => (
+    <Show when={askHintShown()}>
       <LauncherAskHint
         icon={<Sparkles />}
-        asking={asking}
-        text={asking ? t("app.launcher.ask.asking", { bot }) : t("app.launcher.ask.hint", { bot })}
+        asking={asking()}
+        text={
+          asking() ? t("app.launcher.ask.asking", { bot: hintBot() }) : t("app.launcher.ask.hint", { bot: hintBot() })
+        }
         enterIcon={<CornerDownLeft />}
         bot={
-          asking ? (
-            <LineSkeleton pending pendingLabel={t("app.launcher.ask.asking", { bot })}>
-              {null}
-            </LineSkeleton>
-          ) : (
-            <DropdownMenu.Root placement="bottom-end" gutter={4}>
+          <Show
+            when={!asking()}
+            fallback={
+              <LineSkeleton pending pendingLabel={t("app.launcher.ask.asking", { bot: hintBot() })}>
+                {null}
+              </LineSkeleton>
+            }
+          >
+            <DropdownMenu.Root
+              open={botMenuWanted() && menuRoom()}
+              onOpenChange={setBotMenuWanted}
+              placement="bottom-end"
+              gutter={12}
+            >
               <DropdownMenu.Trigger
                 as={Button}
                 type="button"
@@ -1337,30 +1430,49 @@ export function LauncherSurface() {
                 size="xs"
                 class="launcher-ask-bot"
                 tabindex={-1}
-                aria-label={t("app.launcher.ask.pickBot")}
+                title={t("app.launcher.ask.pickBot")}
+                aria-label={`${t("app.launcher.ask.pickBot")}: ${askButtonLabel()}`}
+                aria-keyshortcuts="Meta+Enter"
               >
-                {botChoice() ? bot : t("app.launcher.ask.auto")}
+                <span class="launcher-ask-bot-label">{askButtonLabel()}</span>
                 <ChevronDown />
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
-                <DropdownMenu.Content class="planner-menu" aria-label={t("app.launcher.ask.pickBot")}>
-                  <DropdownMenu.Item onSelect={() => setBotChoice(null)}>
-                    {t("app.launcher.ask.auto")}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Separator />
-                  <For each={search.agents()}>
-                    {(agent) => (
-                      <DropdownMenu.Item onSelect={() => setBotChoice(agent.id)}>{agent.name}</DropdownMenu.Item>
-                    )}
-                  </For>
+                <DropdownMenu.Content
+                  class="planner-menu launcher-bot-menu"
+                  aria-label={t("app.launcher.ask.pickBot")}
+                  onCloseAutoFocus={(event) => {
+                    // Back to the line: typing goes on there, and the next Esc closes the launcher.
+                    event.preventDefault();
+                    focusInput();
+                  }}
+                >
+                  <DropdownMenu.RadioGroup
+                    value={botChoice() ?? ""}
+                    onChange={(value) => setBotChoice(value === "" ? null : value)}
+                  >
+                    <DropdownMenu.RadioItem value="" closeOnSelect>
+                      <BotMark on={botChoice() === null} />
+                      <span class="launcher-bot-menu-name">{t("app.launcher.ask.auto")}</span>
+                    </DropdownMenu.RadioItem>
+                    <DropdownMenu.Separator />
+                    <For each={search.agents()}>
+                      {(agent) => (
+                        <DropdownMenu.RadioItem value={agent.id} closeOnSelect>
+                          <BotMark on={botChoice() === agent.id} />
+                          <span class="launcher-bot-menu-name">{agent.name}</span>
+                        </DropdownMenu.RadioItem>
+                      )}
+                    </For>
+                  </DropdownMenu.RadioGroup>
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-          )
+          </Show>
         }
       />
-    );
-  };
+    </Show>
+  );
 
   const between = () => (
     <>
@@ -1384,6 +1496,7 @@ export function LauncherSurface() {
   return (
     <div
       class="launcher-stage"
+      style={{ "--launcher-max-height": `${maxHeight()}px` }}
       onPointerDown={(event) => {
         // A press beside the panel (the window's clear margin) closes it, like a click on another app.
         if (event.target === event.currentTarget) close();
@@ -1410,7 +1523,7 @@ export function LauncherSurface() {
         capture={
           <LauncherCapture
             value={query()}
-            placeholder={t(PLACEHOLDER[launcherCaptureKind(tab())])}
+            placeholder={tab() === "ask" ? askPlaceholder() : t(PLACEHOLDER[launcherCaptureKind(tab())])}
             label={t("app.launcher.capture")}
             icon={TAB_ICON[tab()]()}
             tokens={tokens()}
@@ -1433,7 +1546,7 @@ export function LauncherSurface() {
         body={body}
       />
       <LauncherMenu
-        open={pickerOpen() && open()}
+        open={pickerOpen() && open() && menuRoom()}
         label={t(
           pickerQuery()?.kind === "date"
             ? "app.launcher.picker.date"
@@ -1453,7 +1566,7 @@ export function LauncherSurface() {
         onHover={setPickerIndex}
       />
       <LauncherMenu
-        open={actionsOpen() && open()}
+        open={actionsOpen() && open() && menuRoom()}
         label={t("app.launcher.actions")}
         title={t("app.launcher.actions")}
         items={actionItems()}
