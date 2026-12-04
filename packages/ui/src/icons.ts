@@ -220,6 +220,8 @@ export { default as UserRound } from "lucide-solid/icons/user-round";
 export { default as UserRoundPen } from "lucide-solid/icons/user-round-pen";
 export { default as UserRoundPlus } from "lucide-solid/icons/user-round-plus";
 export { default as UsersRound } from "lucide-solid/icons/users-round";
+// Fork (docs/fork/FEATURES.md #192 "Video volume slider"): the low-volume speaker.
+export { default as Volume1 } from "lucide-solid/icons/volume-1";
 export { default as Volume2 } from "lucide-solid/icons/volume-2";
 export { default as VolumeX } from "lucide-solid/icons/volume-x";
 export { default as Wallet } from "lucide-solid/icons/wallet";

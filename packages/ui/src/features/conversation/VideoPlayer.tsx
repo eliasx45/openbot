@@ -1,19 +1,9 @@
-import {
-  Button,
-  Download,
-  Maximize2,
-  Minimize2,
-  Pause,
-  Play,
-  SeekSlider,
-  Spinner,
-  Volume2,
-  VolumeX,
-} from "@openbot/ui";
+import { Button, Download, Maximize2, Minimize2, Pause, Play, SeekSlider, Spinner } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
 import { createSignal, createStore, onCleanup, Show } from "solid-js";
 import { useText } from "../../text";
 import { PlaybackSpeedControl } from "./PlaybackSpeedControl";
+import { VideoVolumeControl } from "./VideoVolumeControl";
 import {
   VideoReviewCommentButton,
   VideoReviewLayer,
@@ -55,7 +45,6 @@ interface VideoPlayerState {
   time: number;
   duration: number;
   dragged: number | null;
-  muted: boolean;
   fullScreen: boolean;
   buffering: boolean;
 }
@@ -67,7 +56,6 @@ export function VideoPlayer(props: VideoPlayerProps) {
     time: 0,
     duration: 0,
     dragged: null,
-    muted: false,
     fullScreen: false,
     buffering: false,
   });
@@ -103,9 +91,6 @@ export function VideoPlayer(props: VideoPlayerProps) {
     else video.pause();
   };
 
-  const toggleSound = () => {
-    if (video) video.muted = !video.muted;
-  };
   const toggleFullScreen = () => {
     if (!frame) return;
     if (frame.matches(":popover-open")) frame.hidePopover();
@@ -173,12 +158,6 @@ export function VideoPlayer(props: VideoPlayerProps) {
             onWaiting={() => setBuffering(true)}
             onPlaying={() => setBuffering(false)}
             onCanPlay={() => setBuffering(false)}
-            onVolumeChange={(event) => {
-              const { muted } = event.currentTarget;
-              setPlayer((state) => {
-                state.muted = muted;
-              });
-            }}
             onTimeUpdate={(event) => {
               const time = event.currentTarget.currentTime;
               setPlayer((state) => {
@@ -289,17 +268,8 @@ export function VideoPlayer(props: VideoPlayerProps) {
           <PlaybackSpeedControl video={videoElement()} />
         </Show>
         <Show when={props.fullControls}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            type="button"
-            aria-label={player.muted ? t("chat.video.unmute") : t("chat.video.mute")}
-            aria-pressed={player.muted ? "true" : "false"}
-            disabled={!props.src}
-            onClick={toggleSound}
-          >
-            {player.muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
-          </Button>
+          {/* Fork (docs/fork/FEATURES.md #192 "Video volume slider"): mute plus a volume slider, kept for every video. */}
+          <VideoVolumeControl video={videoElement()} disabled={!props.src} />
           <Button
             variant="ghost"
             size="icon-sm"

@@ -1731,7 +1731,10 @@ button.chat-action-target:active,
   background: var(--openbot-media-control-surface);
   color: var(--openbot-media-control-text);
   backdrop-filter: blur(12px);
-  transition: background-color var(--openbot-duration-hover) ease;
+  /* Fork (docs/fork/FEATURES.md, fork 192 "Video volume slider"): it comes back after the volume pill has left. */
+  transition:
+    background-color var(--openbot-duration-hover) ease,
+    opacity var(--openbot-duration-normal) var(--openbot-ease-out) 300ms;
 }
 
 .ui-button.media-generation-play:hover:not(:disabled) {
@@ -1778,6 +1781,8 @@ button.chat-action-target:active,
 }
 
 .media-generation-bar {
+  /* Fork (docs/fork/FEATURES.md, fork 192 "Video volume slider"): the volume slider reads the bar's width. */
+  container-type: inline-size;
   display: flex;
   position: absolute;
   right: 0;
@@ -2163,4 +2168,126 @@ button.chat-action-target:active,
 /* The title line is beside the player, not in it: the bar stays while the pointer is on the speed. */
 .media-generation-stage:has(> .media-stage-details .media-speed:hover) .media-generation-bar {
   opacity: 1;
+}
+
+/* Fork (docs/fork/FEATURES.md, fork 192 "Video volume slider"): the speaker and its volume slider. The slider
+   shows on hover or keyboard focus, stays while it is dragged, and leaves a moment after the pointer, so a
+   pass over the speaker does not flash it. A wide bar (full screen, a wide preview) keeps a slot for it
+   left of the speaker, so nothing moves when it shows; a narrow bar (a chat card) shows it in a small pill
+   above the speaker, over the picture, so it covers no other control. The bar is the size container. */
+.media-volume {
+  display: inline-flex;
+  position: relative;
+  flex: none;
+  align-items: center;
+}
+
+.media-volume-pop {
+  position: absolute;
+  right: -4px;
+  bottom: 100%;
+  padding-bottom: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px) scale(0.96);
+  transform-origin: bottom right;
+  transition:
+    opacity var(--openbot-duration-fast) var(--openbot-ease-in) var(--openbot-duration-overlay),
+    transform var(--openbot-duration-fast) var(--openbot-ease-in) var(--openbot-duration-overlay);
+}
+
+.media-volume:is(:hover, [data-adjusting], :has(:focus-visible)) .media-volume-pop {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition:
+    opacity var(--openbot-duration-normal) var(--openbot-ease-out),
+    transform var(--openbot-duration-normal) var(--openbot-ease-out);
+}
+
+/* In a small card the pill would reach the big play button in the middle: it steps aside while the volume
+   is set (the bar has its own play button). */
+.media-generation-player:has(.media-volume:is(:hover, [data-adjusting], :has(:focus-visible)))
+.ui-button.media-generation-play {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--openbot-duration-normal) var(--openbot-ease-out);
+}
+
+.ui-seek-slider.media-volume-slider {
+  box-sizing: border-box;
+  width: 92px;
+  height: 28px;
+  align-items: center;
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-media-control-surface);
+  padding-inline: 10px;
+  backdrop-filter: blur(12px);
+}
+
+.media-volume-slider .ui-seek-slider-track,
+.media-volume-slider .ui-seek-slider-picture {
+  width: 100%;
+  height: 16px;
+}
+
+/* A press on the pill's padding counts as a press on the track's nearest end. */
+.media-volume-slider .ui-seek-slider-picture {
+  position: relative;
+}
+
+.media-volume-slider .ui-seek-slider-picture::before {
+  position: absolute;
+  inset: -6px -10px;
+  content: "";
+}
+
+.media-volume-fill {
+  width: 100%;
+  height: 3px;
+  align-self: center;
+  border-radius: var(--openbot-radius-pill);
+  background: linear-gradient(
+    90deg,
+    var(--openbot-media-control-text) var(--media-volume),
+    var(--openbot-media-control-track) var(--media-volume)
+  );
+}
+
+.media-volume-slider .ui-seek-slider-thumb {
+  top: 50%;
+  bottom: auto;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  background: var(--openbot-media-control-text);
+  opacity: 1;
+}
+
+@container (width >= 560px) {
+  .media-volume-pop {
+    position: static;
+    order: -1;
+    padding: 0;
+    transform: translateX(6px);
+    transform-origin: right center;
+  }
+
+  .ui-seek-slider.media-volume-slider {
+    width: 84px;
+    background: none;
+    padding-inline: 8px 6px;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-volume-pop {
+    transform: none;
+    transition: opacity 0s linear var(--openbot-duration-overlay);
+  }
+
+  .media-volume:is(:hover, [data-adjusting], :has(:focus-visible)) .media-volume-pop {
+    transition: none;
+  }
 }

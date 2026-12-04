@@ -178,6 +178,7 @@
     "./features/conversation/VoicePill": "./src/features/conversation/VoicePill.tsx",
     "./features/conversation/VideoGeneration": "./src/features/conversation/VideoGeneration.tsx",
     "./features/conversation/playback-speed": "./src/features/conversation/playback-speed.ts",
+    "./features/conversation/video-volume": "./src/features/conversation/video-volume.ts",
     "./features/conversation/VoicePlayer": "./src/features/conversation/VoicePlayer.tsx",
     "./features/conversation/branch-points": "./src/features/conversation/branch-points.ts",
     "./features/conversation/chat-grouping": "./src/features/conversation/chat-grouping.ts",

@@ -365,6 +365,7 @@ export const messages = {
   "chat.video.time": "{elapsed} / {duration}",
   "chat.video.mute": "動画をミュート",
   "chat.video.unmute": "動画のミュートを解除",
+  "chat.video.volume": "音量",
   "chat.video.speed": "再生速度",
   "chat.video.slower": "遅く",
   "chat.video.faster": "速く",

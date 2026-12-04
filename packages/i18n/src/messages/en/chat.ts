@@ -382,6 +382,7 @@ export const messages = defineMessages("chat", {
   "chat.video.time": "{elapsed} / {duration}",
   "chat.video.mute": "Mute video",
   "chat.video.unmute": "Unmute video",
+  "chat.video.volume": "Volume",
   "chat.video.speed": "Playback speed",
   "chat.video.slower": "Slower",
   "chat.video.faster": "Faster",

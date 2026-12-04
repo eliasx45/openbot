@@ -377,6 +377,7 @@ export const messages = {
   "chat.video.time": "{elapsed} / {duration}",
   "chat.video.mute": "השתקת הסרטון",
   "chat.video.unmute": "ביטול השתקת הסרטון",
+  "chat.video.volume": "עוצמת השמע",
   "chat.video.speed": "מהירות הפעלה",
   "chat.video.slower": "לאט יותר",
   "chat.video.faster": "מהר יותר",

@@ -381,6 +381,7 @@ export const messages = {
   "chat.video.time": "{elapsed} / {duration}",
   "chat.video.mute": "Couper le son de la vidéo",
   "chat.video.unmute": "Réactiver le son de la vidéo",
+  "chat.video.volume": "Volume",
   "chat.video.speed": "Vitesse de lecture",
   "chat.video.slower": "Plus lent",
   "chat.video.faster": "Plus rapide",

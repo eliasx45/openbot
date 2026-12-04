@@ -388,6 +388,7 @@ export const messages = {
   "chat.video.time": "{elapsed} / {duration}",
   "chat.video.mute": "Videonun sesini kapat",
   "chat.video.unmute": "Videonun sesini aç",
+  "chat.video.volume": "Ses düzeyi",
   "chat.video.speed": "Oynatma hızı",
   "chat.video.slower": "Daha yavaş",
   "chat.video.faster": "Daha hızlı",

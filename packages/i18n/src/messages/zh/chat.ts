@@ -370,6 +370,7 @@ export const messages = {
   "chat.video.time": "{elapsed} / {duration}",
   "chat.video.mute": "将视频静音",
   "chat.video.unmute": "取消视频静音",
+  "chat.video.volume": "音量",
   "chat.video.speed": "播放速度",
   "chat.video.slower": "减速",
   "chat.video.faster": "加速",

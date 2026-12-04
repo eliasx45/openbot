@@ -20,6 +20,7 @@ import {
 } from "@openbot/ui";
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { useText } from "../../../text";
+import { isVolumeSliderKey } from "../video-volume";
 import { videoCommentThumb } from "./video-comment-frames";
 import {
   DRAGGED_KINDS,
@@ -516,6 +517,9 @@ export function VideoReviewLayer(props: {
 
   function onKey(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.isComposing) return;
+    // Fork (docs/fork/FEATURES.md #192 "Video volume slider"): a volume slider focused with Tab keeps its
+    // arrows; after a click or drag on it, ← → still step frames.
+    if (isVolumeSliderKey(event)) return;
     const handled = () => {
       event.preventDefault();
       event.stopImmediatePropagation();
