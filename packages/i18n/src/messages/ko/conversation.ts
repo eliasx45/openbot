@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "이전 스레드 보기",
   "conversation.threads.restore": "복원",
   "conversation.threads.deleteUndo.title": "{title}을(를) 삭제했어요",
+  "conversation.threads.archiveThread": "{title} 보관",
+  "conversation.threads.archiveUndo.title": "{title}을(를) 보관했어요",
   "conversation.threads.hold.threadLimit": {
     other: "빈 자리를 기다리는 중이에요. 지금 스레드 {count}개가 실행 중이에요.",
   },

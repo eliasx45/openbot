@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "以前のスレッドを表示",
   "conversation.threads.restore": "復元",
   "conversation.threads.deleteUndo.title": "{title} を削除しました",
+  "conversation.threads.archiveThread": "{title} をアーカイブ",
+  "conversation.threads.archiveUndo.title": "{title} をアーカイブしました",
   "conversation.threads.hold.threadLimit": { other: "空きを待っています。実行中のスレッド: {count} 件" },
   "conversation.threads.view.label": "スレッド {title}",
   "conversation.threads.view.startedByAgent": "{name} がこのスレッドを開始しました。",

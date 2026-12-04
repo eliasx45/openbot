@@ -1,25 +1,15 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import {
-  Archive,
-  ArrowRightToLine,
-  CircleX,
-  ContextMenu,
-  Input,
-  PanelRight,
-  PencilLine,
-  SlidingTabs,
-  Trash2,
-  X,
-} from "@openbot/ui";
+import { ArrowRightToLine, CircleX, ContextMenu, Input, PanelRight, PencilLine, SlidingTabs, X } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, flush, onSettled, Show } from "solid-js";
 import { modelPickerFit } from "../model-picker-fit";
+import { ThreadArchiveItems } from "./ThreadArchiveItems";
 import { ThreadStatusText, ThreadTabIcon, threadAttention } from "./ThreadStatusMark";
 import { ThreadTabGhost } from "./ThreadTabGhost";
 import { ThreadTitle } from "./ThreadTitle";
 import { setCarriedThreadTab, sidePanelTabRow, swallowNextClick } from "./thread-tab-drag";
-import { MAIN_THREAD_ID, type ThreadHeaderProps, type ThreadItem, threadBusy } from "./thread-types";
+import { MAIN_THREAD_ID, type ThreadHeaderProps, type ThreadItem } from "./thread-types";
 
 const FADE = 24;
 const DRAG_START = 4;
@@ -460,10 +450,6 @@ export function ThreadTabs(props: ThreadHeaderProps) {
   const hasOthers = () => props.tabs.some((thread) => thread.id !== targetId());
   const hasTabsToTheRight = () => targetIndex() < props.tabs.length - 1;
   const isSide = () => target()?.kind === "side";
-  const targetBusy = () => {
-    const thread = target();
-    return thread ? threadBusy(thread.status) : false;
-  };
   const canRename = () => renamable(props, target());
   const canDelete = () => isSide() && props.onDelete !== undefined;
   const canMoveToSide = () => isSide() && props.onMoveToSide !== undefined;
@@ -554,26 +540,13 @@ export function ThreadTabs(props: ThreadHeaderProps) {
               <ArrowRightToLine class="agent-context-icon size-4" aria-hidden="true" />
               <span>{t("conversation.threads.closeRight")}</span>
             </ContextMenu.Item>
-            <Show when={isSide() && (props.onArchive !== undefined || canDelete())}>
-              <ContextMenu.Separator />
-              <Show when={props.onArchive}>
-                {(archive) => (
-                  <ContextMenu.Item disabled={targetBusy()} onSelect={() => archive()(targetId())}>
-                    <Archive class="agent-context-icon size-4" aria-hidden="true" />
-                    <span>{t("conversation.threads.archive")}</span>
-                  </ContextMenu.Item>
-                )}
-              </Show>
-              <Show when={canDelete()}>
-                <ContextMenu.Item
-                  class="ui-action-menu-danger"
-                  disabled={targetBusy() || target()?.status.kind === "queued"}
-                  onSelect={() => props.onDelete?.(targetId())}
-                >
-                  <Trash2 class="agent-context-icon size-4" aria-hidden="true" />
-                  <span>{t("common.delete")}</span>
-                </ContextMenu.Item>
-              </Show>
+            <Show when={isSide() && (props.onArchive !== undefined || canDelete()) ? target() : undefined}>
+              {(thread) => (
+                <>
+                  <ContextMenu.Separator />
+                  <ThreadArchiveItems thread={thread()} onArchive={props.onArchive} onDelete={props.onDelete} />
+                </>
+              )}
             </Show>
           </ContextMenu.Content>
         </ContextMenu.Portal>

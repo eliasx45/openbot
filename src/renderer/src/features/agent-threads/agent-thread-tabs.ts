@@ -25,6 +25,14 @@ const OTHER_WINDOW_DELAY_MS = 5_000;
 /** Closed tabs that ⇧⌘T can open again, newest last, as in a browser. */
 const MAX_CLOSED_TABS = 25;
 
+/** Where a thread's tab was, so Undo (of an archive or a delete) puts it back there. */
+interface TabPlace {
+  before: AgentThreadTabs;
+  wasActive: boolean;
+  index: number;
+  sideIndex: number;
+}
+
 interface ClosedTab {
   agentId: string;
   id: string;
@@ -239,10 +247,64 @@ export function createAgentThreadTabs(options: AgentThreadTabsOptions) {
     writeTabs(agentId, { open: keptIds(agentId), active: active === MAIN_THREAD_ID ? null : active, side });
   }
 
+  function tabPlace(agentId: string, id: string): TabPlace {
+    return {
+      before: storedTabs(agentId),
+      wasActive: activeId(agentId) === id,
+      index: tabOrder(agentId).indexOf(id),
+      sideIndex: keptSideIds(agentId).indexOf(id),
+    };
+  }
+
+  function putBack(agentId: string, id: string, place: TabPlace): void {
+    if (place.sideIndex >= 0) {
+      const side = keptSideIds(agentId).filter((other) => other !== id);
+      side.splice(Math.min(place.sideIndex, side.length), 0, id);
+      const active = activeId(agentId);
+      writeTabs(agentId, { open: keptIds(agentId), active: active === MAIN_THREAD_ID ? null : active, side });
+      return;
+    }
+    if (place.index < 0) return;
+    const open = openIds(agentId).filter((other) => other !== id);
+    open.splice(Math.max(0, place.index - 1), 0, id);
+    writeTabs(agentId, {
+      open: withRestingTabs(agentId, open, []),
+      active: place.wasActive ? id : (place.before.active ?? null),
+    });
+  }
+
+  /**
+   * Fork #195: archiving (the tab's or a row's Archive, a strip chip's ×) shows a toast with Undo, which opens the
+   * thread again where it was. The thread stays readable in the Archived list.
+   */
   async function archive(agentId: string, id: string): Promise<void> {
-    if (!(await tasks.closeTask(agentId, id)) || !scopeIsCurrent()) return;
+    const entry = task(agentId, id);
+    const server = serverId();
+    const place = tabPlace(agentId, id);
+    // The chip, row or tab goes at once; it comes back if the archive fails, or shows under Archived once done.
+    setHiddenThread(id, true);
+    const closed = await tasks.closeTask(agentId, id, server);
+    if (!scopeIsCurrent()) return;
+    setHiddenThread(id, false);
+    if (!closed) return;
     if (storedTabs(agentId).side.includes(id)) closeSideTab(agentId, id);
     else closeTab(agentId, id);
+    if (!entry) return;
+    const toastId = `agent-thread-archive-${server}-${id}`;
+    let undone = false;
+    async function undo(): Promise<void> {
+      if (undone) return;
+      undone = true;
+      queueMicrotask(() => toast.dismiss(toastId));
+      if (!scopeIsCurrent() || !(await tasks.reopenTask(agentId, id, server)) || !scopeIsCurrent()) return;
+      putBack(agentId, id, place);
+    }
+    const { t } = currentText();
+    toast(t("conversation.threads.archiveUndo.title", { title: entry.title }), {
+      id: toastId,
+      duration: TOAST_DURATION,
+      action: { label: t("conversation.threads.deleteUndo.action"), onClick: () => void undo() },
+    });
   }
 
   async function restore(agentId: string, id: string): Promise<void> {
@@ -275,30 +337,14 @@ export function createAgentThreadTabs(options: AgentThreadTabsOptions) {
     const entry = task(agentId, id);
     if (!entry || hidden().has(id)) return;
     const server = serverId();
-    const before = storedTabs(agentId);
-    const wasActive = activeId(agentId) === id;
-    const index = tabOrder(agentId).indexOf(id);
-    const sideIndex = keptSideIds(agentId).indexOf(id);
+    const place = tabPlace(agentId, id);
     const restore = entry.state !== "closed";
     closeTab(agentId, id);
     setHiddenThread(id, true);
 
     function showTab(): void {
       setHiddenThread(id, false);
-      if (sideIndex >= 0) {
-        const side = keptSideIds(agentId).filter((other) => other !== id);
-        side.splice(Math.min(sideIndex, side.length), 0, id);
-        const active = activeId(agentId);
-        writeTabs(agentId, { open: keptIds(agentId), active: active === MAIN_THREAD_ID ? null : active, side });
-        return;
-      }
-      if (index < 0) return;
-      const open = openIds(agentId).filter((other) => other !== id);
-      open.splice(Math.max(0, index - 1), 0, id);
-      writeTabs(agentId, {
-        open: withRestingTabs(agentId, open, []),
-        active: wasActive ? id : (before.active ?? null),
-      });
+      putBack(agentId, id, place);
     }
 
     if (restore && !(await tasks.closeTask(agentId, id, server))) {

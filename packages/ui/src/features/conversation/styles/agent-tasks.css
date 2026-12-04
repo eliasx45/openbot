@@ -26,25 +26,110 @@
   min-width: 0;
 }
 
+/* Fork 195: the chip is a pill that holds two buttons, the thread (fills the pill) and, on a stopped or
+   failed thread, a × that archives it. Same size and type as when the chip was one button. */
 .side-threads-strip-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   max-width: 320px;
-  padding: 3px 10px 3px 8px;
+  height: var(--openbot-control-lg);
   border-radius: var(--openbot-radius-pill);
   border: 1px solid var(--border-subtle, color-mix(in srgb, currentColor 14%, transparent));
   background: var(--surface-elevated, transparent);
   color: inherit;
-  font-size: var(--openbot-text-sm);
+  font-family: var(--openbot-font-sans);
+  font-size: var(--openbot-text-lg);
+  font-weight: var(--openbot-weight-medium);
   line-height: 1.3;
-  cursor: pointer;
   white-space: nowrap;
+  user-select: none;
   flex: 0 0 auto;
+  transition:
+    border-color var(--openbot-duration-hover) ease,
+    box-shadow var(--openbot-duration-hover) ease;
 }
 
-.side-threads-strip-chip:hover {
+/* As before (the chip was a ghost button): the whole pill takes the control hover fill. */
+.side-threads-strip-chip:is(:hover, [data-menu-open]) {
   border-color: var(--border-strong, color-mix(in srgb, currentColor 28%, transparent));
+  background: var(--openbot-bg-control-hover);
+  color: var(--openbot-text-primary);
+}
+
+.side-threads-strip-chip:has(.side-threads-strip-open:focus-visible) {
+  box-shadow: var(--openbot-focus-ring);
+}
+
+.side-threads-strip-open {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  height: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  border: 0;
+  border-radius: inherit;
+  outline: 0;
+  background: transparent;
+  padding: 0 10px 0 8px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The pill shows hover and focus for both its buttons; the thread button adds none of its own (over the ghost
+   button's hover, whose :not() chain weighs more than one class). */
+.side-threads-strip-chip .side-threads-strip-open.ui-button:is(:hover, :focus-visible) {
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+}
+
+/* Room for the ×'s focus ring, clear of the detail text. */
+.side-threads-strip-chip:has(.side-threads-strip-dismiss) .side-threads-strip-open {
+  padding-inline-end: 6px;
+}
+
+/* As the tab's close ×: a 16 px circle, a 14 px ×, the control hover and active fills. */
+.side-threads-strip-dismiss {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
+  margin-inline-end: 8px;
+  border: 0;
+  border-radius: var(--openbot-radius-pill);
+  outline: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--openbot-text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--openbot-duration-hover) ease,
+    color var(--openbot-duration-hover) ease,
+    box-shadow var(--openbot-duration-hover) ease;
+}
+
+.side-threads-strip-dismiss > svg {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+}
+
+.side-threads-strip-chip:is(:hover, [data-menu-open]) .side-threads-strip-dismiss {
+  background: var(--openbot-bg-control-hover);
+  color: var(--openbot-text-primary);
+}
+
+.side-threads-strip-chip .side-threads-strip-dismiss.ui-button:hover {
+  background: var(--openbot-bg-control-active);
+  color: var(--openbot-text-primary);
+}
+
+.side-threads-strip-dismiss:focus-visible {
+  box-shadow: var(--openbot-focus-ring);
+  color: var(--openbot-text-primary);
 }
 
 .side-threads-strip-chip[data-status="waiting"] {

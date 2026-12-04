@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "عرض السلاسل الأقدم",
   "conversation.threads.restore": "استعادة",
   "conversation.threads.deleteUndo.title": "تم حذف {title}",
+  "conversation.threads.archiveThread": "أرشفة {title}",
+  "conversation.threads.archiveUndo.title": "تمت أرشفة {title}",
   "conversation.threads.hold.threadLimit": {
     zero: "بانتظار سلسلة متاحة. لا تعمل أي سلسلة الآن.",
     one: "بانتظار سلسلة متاحة. تعمل سلسلة واحدة الآن.",

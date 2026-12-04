@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "Pokaż starsze wątki",
   "conversation.threads.restore": "Przywróć",
   "conversation.threads.deleteUndo.title": "Usunięto: {title}",
+  "conversation.threads.archiveThread": "Archiwizuj: {title}",
+  "conversation.threads.archiveUndo.title": "Zarchiwizowano: {title}",
   "conversation.threads.hold.threadLimit": {
     one: "Czekanie na wolny wątek. Działa {count} wątek.",
     few: "Czekanie na wolny wątek. Działają {count} wątki.",

@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "Oudere threads tonen",
   "conversation.threads.restore": "Herstellen",
   "conversation.threads.deleteUndo.title": "{title} verwijderd",
+  "conversation.threads.archiveThread": "{title} archiveren",
+  "conversation.threads.archiveUndo.title": "{title} gearchiveerd",
   "conversation.threads.hold.threadLimit": {
     one: "Wachten op een vrije thread. Er draait nu {count} thread.",
     other: "Wachten op een vrije thread. Er draaien nu {count} threads.",

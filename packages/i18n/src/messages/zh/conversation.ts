@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "显示更早的话题",
   "conversation.threads.restore": "恢复",
   "conversation.threads.deleteUndo.title": "{title} 已删除",
+  "conversation.threads.archiveThread": "归档 {title}",
+  "conversation.threads.archiveUndo.title": "{title} 已归档",
   "conversation.threads.hold.threadLimit": { other: "正在等待空位。当前有 {count} 个话题在运行。" },
   "conversation.threads.view.label": "话题 {title}",
   "conversation.threads.view.startedByAgent": "该话题由 {name} 发起。",

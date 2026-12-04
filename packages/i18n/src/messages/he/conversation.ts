@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "הצגת שרשורים ישנים יותר",
   "conversation.threads.restore": "שחזור",
   "conversation.threads.deleteUndo.title": "{title} נמחק",
+  "conversation.threads.archiveThread": "העברת {title} לארכיון",
+  "conversation.threads.archiveUndo.title": "{title} הועבר לארכיון",
   "conversation.threads.hold.threadLimit": {
     one: "ממתין לשרשור פנוי. שרשור אחד פועל כעת.",
     two: "ממתין לשרשור פנוי. שני שרשורים פועלים כעת.",

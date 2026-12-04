@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "Ver hilos anteriores",
   "conversation.threads.restore": "Restaurar",
   "conversation.threads.deleteUndo.title": "{title} eliminado",
+  "conversation.threads.archiveThread": "Archivar {title}",
+  "conversation.threads.archiveUndo.title": "{title} archivado",
   "conversation.threads.hold.threadLimit": {
     one: "Esperando un hilo libre. Se ejecuta {count} hilo.",
     other: "Esperando un hilo libre. Se ejecutan {count} hilos.",

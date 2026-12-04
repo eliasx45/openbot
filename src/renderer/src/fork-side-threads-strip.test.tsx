@@ -2,7 +2,7 @@ import type { AgentTask } from "@openbot/contracts/ipc";
 import { SideThreadsStrip, visibleSideThreads } from "@openbot/ui/features/conversation/threads/SideThreadsStrip";
 import { agentTaskThreadStatus, sideThreadItem } from "@openbot/ui/features/conversation/threads/thread-items";
 import { fireEvent, render, screen } from "@solidjs/testing-library";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 function makeTask(overrides: Partial<AgentTask>): AgentTask {
   return {
@@ -30,6 +30,15 @@ function makeTask(overrides: Partial<AgentTask>): AgentTask {
 }
 
 describe("SideThreadsStrip main-chat live visibility", () => {
+  // Fork #195: stopped and failed chips leave after 24 h, so the clock sits just after the fixtures' time.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("maps interrupted tasks to stopped status and carries progress and error", () => {
     const stopped = makeTask({ id: "t-stop", title: "Stopped scan", state: "idle", outcome: "interrupted" });
     expect(agentTaskThreadStatus(stopped, undefined)).toEqual({ kind: "stopped" });

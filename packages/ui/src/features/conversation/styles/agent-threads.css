@@ -438,6 +438,80 @@
   text-align: end;
 }
 
+/* Fork 195: the context-menu trigger of a thread row covers the whole item (its padding too), so a right-click
+   anywhere on the row opens Archive / Delete. */
+.agent-threads-menu-row {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+  margin: calc(var(--openbot-space-1-5) * -1) calc(var(--ui-menu-inset) * -1);
+  padding: var(--openbot-space-1-5) var(--ui-menu-inset);
+}
+
+/* The thread list is a modal menu: it turns pointer events off on the page. Its rows' (non-modal) context menu
+   takes them back, or a click on Archive / Delete would go to the row under it. */
+.agent-threads-row-menu {
+  pointer-events: auto;
+}
+
+.agent-threads-menu-trailing {
+  display: grid;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-items: end;
+}
+
+.agent-threads-menu-trailing > * {
+  grid-area: 1 / 1;
+}
+
+/* As the tab's close ×: a 16 px circle with a 14 px icon, in place of the time while the row is hovered. It sits
+   above the faded time (opacity under 1 lifts the time into a layer of its own, over a plain sibling). */
+.agent-threads-menu-archive {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
+  border-radius: var(--openbot-radius-pill);
+  color: var(--openbot-text-muted);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--openbot-duration-hover) ease,
+    background-color var(--openbot-duration-hover) ease;
+}
+
+.agent-threads-menu-archive > svg {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
+}
+
+.agent-threads-menu-time {
+  transition: opacity var(--openbot-duration-hover) ease;
+}
+
+.agent-threads-menu-item:is(:hover, [data-menu-open])
+  .agent-threads-menu-trailing:has(.agent-threads-menu-archive)
+  .agent-threads-menu-time {
+  opacity: 0;
+}
+
+.agent-threads-menu-item:is(:hover, [data-menu-open]) .agent-threads-menu-archive {
+  background: var(--openbot-bg-control-hover);
+  color: var(--openbot-text-primary);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.agent-threads-menu-item .agent-threads-menu-archive:hover {
+  background: var(--openbot-bg-control-active);
+}
+
 .agent-threads-state {
   display: inline-flex;
   height: 16px;

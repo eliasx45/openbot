@@ -173,7 +173,14 @@ export function ConversationView(props: ConversationProps) {
         <ConversationHeader />
         {props.notice}
         <Show when={!sideThreadOpen() && props.threads}>
-          {(threads) => <SideThreadsStrip threads={threads().header.threads} onOpen={threads().header.onOpen} />}
+          {(threads) => (
+            <SideThreadsStrip
+              threads={threads().header.threads}
+              onOpen={threads().header.onOpen}
+              onArchive={threads().header.onArchive}
+              onDelete={threads().header.onDelete}
+            />
+          )}
         </Show>
 
         {/* Fork (docs/fork/FEATURES.md, "video-comments"): full-screen chat videos add frame comments to the pile. */}

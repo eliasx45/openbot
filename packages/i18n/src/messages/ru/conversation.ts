@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "Показать прежние ветки",
   "conversation.threads.restore": "Восстановить",
   "conversation.threads.deleteUndo.title": "Удалено: {title}",
+  "conversation.threads.archiveThread": "Архивировать: {title}",
+  "conversation.threads.archiveUndo.title": "Архивировано: {title}",
   "conversation.threads.hold.threadLimit": {
     one: "Ожидание свободной ветки. Сейчас выполняется {count} ветка.",
     few: "Ожидание свободной ветки. Сейчас выполняются {count} ветки.",

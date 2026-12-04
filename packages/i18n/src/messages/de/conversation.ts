@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "Ältere Threads zeigen",
   "conversation.threads.restore": "Wiederherstellen",
   "conversation.threads.deleteUndo.title": "{title} gelöscht",
+  "conversation.threads.archiveThread": "{title} archivieren",
+  "conversation.threads.archiveUndo.title": "{title} archiviert",
   "conversation.threads.hold.threadLimit": {
     one: "Warten auf einen freien Thread. {count} Thread läuft gerade.",
     other: "Warten auf einen freien Thread. {count} Threads laufen gerade.",

@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "Eski dizileri göster",
   "conversation.threads.restore": "Geri yükle",
   "conversation.threads.deleteUndo.title": "{title} silindi",
+  "conversation.threads.archiveThread": "{title} arşivle",
+  "conversation.threads.archiveUndo.title": "{title} arşivlendi",
   "conversation.threads.hold.threadLimit": {
     one: "Boş bir mesaj dizisi bekleniyor. {count} mesaj dizisi çalışıyor.",
     other: "Boş bir mesaj dizisi bekleniyor. {count} mesaj dizisi çalışıyor.",

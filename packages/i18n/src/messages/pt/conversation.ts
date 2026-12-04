@@ -98,6 +98,8 @@ export const messages = {
   "conversation.threads.archivedOlder": "Ver tópicos anteriores",
   "conversation.threads.restore": "Restaurar",
   "conversation.threads.deleteUndo.title": "{title} excluído",
+  "conversation.threads.archiveThread": "Arquivar {title}",
+  "conversation.threads.archiveUndo.title": "{title} arquivado",
   "conversation.threads.hold.threadLimit": {
     one: "Aguardando um tópico livre. {count} tópico em execução.",
     other: "Aguardando um tópico livre. {count} tópicos em execução.",

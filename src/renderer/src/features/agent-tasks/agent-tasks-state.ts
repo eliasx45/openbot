@@ -741,6 +741,17 @@ export function createAgentTasks(options: AgentTasksOptions) {
       () => port().closeTask({ agentId, taskId }, serverId),
       "conversation.threads.error.archive",
     );
+    // Fork #195: the thread is archived now, not when the next task list comes (an archive from a strip chip's ×
+    // would otherwise leave the chip up for that round trip).
+    if (done !== null && scopeIsCurrent())
+      setState((current) => {
+        const inSnapshot = current.snapshots[agentId]?.tasks.find((entry) => entry.id === taskId);
+        if (!inSnapshot || inSnapshot.state === "closed") return;
+        const now = new Date().toISOString();
+        inSnapshot.state = "closed";
+        inSnapshot.closedAt = now;
+        inSnapshot.updatedAt = now;
+      });
     return done !== null;
   }
 
