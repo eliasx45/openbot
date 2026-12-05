@@ -1,4 +1,5 @@
 import type { AgentApproval, AgentPromptQuestion, AgentRuntimeApproval } from "@openbot/contracts/ipc";
+import { markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
 
 export function reconcilePendingRequests<Item extends { requestId: string | number; agentId: string }>(
   current: readonly Item[],
@@ -55,7 +56,13 @@ interface PromptRequest {
 }
 
 function longerText(cut: string, whole: string | undefined) {
-  return whole !== undefined && whole.length > cut.length && whole.startsWith(cut) ? whole : cut;
+  if (whole === undefined || whole.length <= cut.length) return cut;
+  if (whole.startsWith(cut)) return whole;
+  // Fork (docs/fork/FEATURES.md #100): the runtime snapshot cuts a question with `markdownPreviewSource`, which
+  // ends the cut with "…" and can cut the plain text of its Markdown; the whole text still wins over that cut.
+  const stem = cut.replace(/…\s*$/u, "").trimEnd();
+  if (stem.length === cut.length || stem.length === 0) return cut;
+  return whole.startsWith(stem) || markdownPreviewText(whole).startsWith(stem) ? whole : cut;
 }
 
 function withWholeQuestion(cut: AgentPromptQuestion, whole: AgentPromptQuestion | undefined): AgentPromptQuestion {
