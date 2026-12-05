@@ -20,6 +20,7 @@ import { Effect } from "effect";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import type { AgentClient, DiagnosticOrigin } from "../src/backend/agent-client";
 import type { ClaudeCliInfo } from "../src/backend/cli";
+import { forkHub } from "../src/backend/fork-hub";
 import type { AppServerNotification, AppServerRequest, RequestId, ResponseDecoder } from "../src/backend/protocol";
 import { providerSync } from "../src/backend/provider-client-effects";
 import type { ReadProviderHistory } from "../src/backend/provider-history";
@@ -903,9 +904,10 @@ try {
     const agent = agentOf(mover.id);
     assert.equal(agent.model, BACKUP, "The agent is on the backup model.");
     assert.equal(agent.usageLimitReturn?.model, PRIMARY, "The agent keeps its own model to go back to.");
-    assert.equal(agent.usageLimitReturn?.cause, "provider-error", "The return names the spent quota.");
+    // Upstream #18512: a quota failure is a usage limit, so the return has no provider-error cause.
+    assert.equal(agent.usageLimitReturn?.cause, undefined, "The return names a usage limit.");
     assert.deepEqual(errorsFor(mover.id, since), [], "No error shows for the moved turn.");
-    const notes = await markers(mover.id, MODEL_SWITCH_ITEM_TYPES["provider-error"]);
+    const notes = await markers(mover.id, MODEL_SWITCH_ITEM_TYPES["usage-limit"]);
     assert.deepEqual(notes, [sourceText("status.agent.modelSwitchedForLimit", { model: modelName(BACKUP) })]);
     const switchErrors = switchErrorsFor(mover.id, since);
     assert.equal(switchErrors.length, 1, "The switch sends the provider error for the toast.");
@@ -924,7 +926,7 @@ try {
     const setup = JSON.parse(read.text);
     assert.equal(setup.model, BACKUP, "read_agent shows the backup model.");
     assert.equal(setup.usageLimitReturn?.model, PRIMARY, "read_agent names the model to go back to.");
-    assert.equal(setup.usageLimitReturn?.cause, "provider-error", "read_agent names the spent quota.");
+    assert.equal(setup.usageLimitReturn?.cause, undefined, "read_agent names a usage limit.");
     return { model: setup.model, usageLimitReturn: setup.usageLimitReturn };
   });
 
@@ -977,7 +979,7 @@ try {
     assert.equal(agent.reasoningEffort, effortOnBackup, "The agent keeps the effort chosen on the backup.");
     assert.equal(agent.fastMode, false, "The agent keeps the Standard speed chosen on the backup.");
     assert.equal(agent.usageLimitReturn, undefined, "Nothing is left to go back to.");
-    const notes = await markers(mover.id, MODEL_SWITCH_ITEM_TYPES["provider-error-ended"]);
+    const notes = await markers(mover.id, MODEL_SWITCH_ITEM_TYPES["usage-limit-ended"]);
     assert.deepEqual(notes, [sourceText("status.agent.modelReturnedAfterLimit", { model: modelName(PRIMARY) })]);
     return { notes };
   });
@@ -1188,6 +1190,9 @@ try {
     );
     assert.equal(agentOf(dropper.id).model, PRIMARY, "The agent stays on its own model.");
     assert.ok(errorsFor(dropper.id, since).length > 0, "The error shows.");
+    // Fork ("Agents ride out a network drop"): the drop opened a network resume that runs the message
+    // again 30 s later, in whichever check runs then; it has its own tests, so it is closed here.
+    forkHub.networkResume?.turnCompleted(dropper.id);
     failing([]);
     await restart();
     return { status: outcome.status };
@@ -1237,9 +1242,9 @@ try {
     assert.deepEqual(ran, [PRIMARY, BACKUP], "The thread ran on the own model, then on the backup.");
     assert.equal(agentOf(threader.id).model, BACKUP, "The agent is on the backup model.");
     const switched = sourceText("status.agent.modelSwitchedForLimit", { model: modelName(BACKUP) });
-    const taskNotes = taskMarkers(threader.id, task.id, MODEL_SWITCH_ITEM_TYPES["provider-error"]);
+    const taskNotes = taskMarkers(threader.id, task.id, MODEL_SWITCH_ITEM_TYPES["usage-limit"]);
     assert.deepEqual(taskNotes, [switched], "The stopped thread shows the switch.");
-    assert.deepEqual(await markers(threader.id, MODEL_SWITCH_ITEM_TYPES["provider-error"]), [switched]);
+    assert.deepEqual(await markers(threader.id, MODEL_SWITCH_ITEM_TYPES["usage-limit"]), [switched]);
     failing([]);
     await restart();
     return { taskId: task.id, ran, taskNotes };
@@ -1466,7 +1471,8 @@ try {
     const kept = agentOf(agent.id);
     assert.equal(kept.provider, "codex", "The agent stays on its own provider.");
     assert.equal(kept.usageLimitReturn ?? null, null, "Nothing to go back to.");
-    assert.deepEqual(await markers(agent.id, MODEL_SWITCH_ITEM_TYPES["provider-error"]), [], "No switch note.");
+    for (const type of [MODEL_SWITCH_ITEM_TYPES["provider-error"], MODEL_SWITCH_ITEM_TYPES["usage-limit"]])
+      assert.deepEqual(await markers(agent.id, type), [], "No switch note.");
     return { outcome };
   });
 

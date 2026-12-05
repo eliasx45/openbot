@@ -9620,8 +9620,9 @@ function withoutRuntimeFields(update: AgentUpdate): AgentUpdate {
 const MODEL_SWITCH_TEXT = {
   "usage-limit": "status.agent.modelSwitchedForLimit",
   "usage-limit-ended": "status.agent.modelReturnedAfterLimit",
-  // Fork #81: only a spent quota that the gate does not hold moves the agent this way now, so its
-  // notes read as a usage limit. The names stay: stored notes and returns keep them.
+  // Fork #81: only a spent quota moves the agent to a backup, so these notes read as a usage limit too.
+  // Upstream #18512 (v0.84) stores a quota failover as "usage-limit" with no cause; the "provider-error"
+  // names stay for notes and returns saved before that.
   "provider-error": "status.agent.modelSwitchedForLimit",
   "provider-error-ended": "status.agent.modelReturnedAfterLimit",
 } as const;
