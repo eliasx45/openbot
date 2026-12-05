@@ -153,13 +153,22 @@ the Wear OS watch pushes (`POST /v2/remote/hosts/:hostId/wear-push`); see
 
 The Notification Service Extension of the app (`apps/mobile/plugins/with-notification-service.js`,
 `NotificationService.swift`) opens the seal with the keys that the app writes into the App Group
-file `push-notifications.json`, and shows the agent name and the text. It refuses content that names
-another server than the one whose keys open it. A notification that it cannot open shows the app
-name and the fixed sentence `mobile.app.notification.unreadable` in the language of the app, not an
-empty body. The app writes this sentence into `push-notifications.json` with the keys. The extension
-keeps a copy without file protection in `push-notification-unreadable.txt`, because iOS does not let
-it read the keys file before the first unlock after a restart. Sign-out deletes both files. iOS groups
-the notifications that the extension cannot open into one stack (thread `openbot.unopened`).
+file `push-notifications.json`, and shows the agent name and the text. For main-chat replies with
+previews on, the host also seals up to 1,500 characters of the redacted reply (shortened to fit
+`NOTIFICATION_SEALED_LIMIT`), its message ID, and its timestamp; the extension writes the sealed
+payload into `push-notification-inbox/` in the App Group (at most 20 files, protected until first
+unlock). It deletes the files older than 24 hours only when it stores a new one, so a file stays
+longer while no reply arrives and the app stays closed; the app skips such a file. When the app
+enters the foreground after unlock, it drains those files into an
+in-memory view in `MobileConversationStore` so the reply shows before WebRTC reconnects, and clears
+each preview once live messages arrive; sign-out, session expiry, and server removal delete the
+folder or the removed server's files. It refuses content that names another server than the one
+whose keys open it. A notification that it cannot open shows the app name and the fixed sentence
+`mobile.app.notification.unreadable` in the language of the app, not an empty body. The app writes
+this sentence into `push-notifications.json` with the keys. The extension keeps a copy without file
+protection in `push-notification-unreadable.txt`, because iOS does not let it read the keys file
+before the first unlock after a restart. Sign-out deletes both files. iOS groups the notifications
+that the extension cannot open into one stack (thread `openbot.unopened`).
 
 The app writes the keys file in one step (native module `OpenBotPushKeys`: `Data.write` with
 `.atomic` in `modules/push-keys` on iOS, a temporary file and a rename in `AtomicFiles` of
@@ -215,10 +224,40 @@ Else it opens the agent's chat at once and reads the thread list from the host
 (`agent-tasks-v1`); when the thread is a side thread, it opens on top of that chat. While the app is
 on screen, a notification of the chat or the side thread that shows is not shown again.
 
+## Android Live Updates
+
+The Android app shows the same views as the iPhone Live Activities. The agent view and the voice
+conversation are ongoing notifications that ask Android to promote them
+(`setRequestPromotedOngoing`), so Android 16 and later show them as Live Updates in the status bar
+and on the lock screen. Older versions show them as ongoing notifications. `LiveUpdates.kt` in
+`apps/mobile/modules/android-notifications` builds them from the same props as the iOS widget:
+the title and the detail as big text, the rows or the unread agents as lines, the compact text as the
+status bar chip (`setShortCriticalText`), and up to three buttons, each an `openbot://` link that
+`+native-intent.tsx` reads as on iOS. Text that the widget shows as Markdown shows as plain text.
+`agent-live-activity.android.ts` and `voice-call-activity.android.ts` give `use-live-activity.ts` and
+`VoiceCallActivitySync` the same interface as the iOS loaders, so the publish, dismissal and restart
+rules are the same. The user can swipe the agent view away; then `isActive` is false, as for a
+dismissed Live Activity. An `AlarmManager` alarm at the stale time shows the stale text, as the
+widget does at its stale date.
+
+While the phone is away, the active host sends the updates through Firebase Cloud Messaging
+(`live-activity-push-android-v1`, `POST /v1/live-activity/android-registration`). The registration
+has the Firebase token instead of the APNs token and environment. `LiveActivityPushService` keeps it
+with the iOS registrations and builds and seals the props in the same way, with the same priority
+rules (`urgent` instead of priority 10). The host sends `{ token, sessionId, event, sealed, timestamp,
+staleAt, urgent }` to `POST /v2/remote/hosts/:hostId/android-live-update`. The Worker checks the
+credential, its own key in `LIVE_ACTIVITY_RATE_LIMITER` (`live-update:host:<hostId>`) and the session,
+and sends a data message with `liveUpdate` (`update` or `end`), `timestamp`, `staleAt` and `sealed`,
+with priority `HIGH` when `urgent`, a 15-minute TTL and the collapse key `openbot-live-update`.
+`OpenBotMessagingService.kt` gives the message to `LiveUpdates.applyPush`, which changes only a view
+that shows, ignores an update older than the last one, and opens the seal with the keys of the
+active host that the app writes into `live-update-keys.json`. A seal that it cannot open shows the
+fallback view as stale. A host advertises the capability only when it has an Android sender.
+
 ## Android notifications
 
 An Android phone gets the same notifications in the same conditions, through Firebase Cloud
-Messaging. Android has no Live Activity, so the host does not check one. The phone registers with
+Messaging. The host does not check the Android Live Update before it sends a notification. The phone registers with
 every connected server that supports `push-notifications-android-v1`
 (`POST /v1/push-notifications/android-registration`): the Firebase token of the app, the secret of
 that host, the language, the level, a mute end, the preview switch, and the sound. A registration
@@ -494,6 +533,17 @@ serialized: the same browser, or two workspaces where one path contains the othe
 started with until it ends, and a task with an active assignment starts no second owner. An update
 still waits for channel work on all of the host (`hasActiveWork`). These controls do not restrict
 provider process privileges.
+
+`ChannelService.taskWaits` gives the reason why each queued task waits, and the channel shows it
+above the composer (#6067, #19371). `agent-busy` names the other channel where the owner works.
+`channel-full` names the agents that hold the 2 places (`workingAgentIds`). `resource` names the
+browser, or the last part of the folder path (`folderName`, never the full path), and the agent that
+uses it first (`holderAgentId`): the agent of a running assignment in any channel, or of an older
+queued task that the scheduler lets go first. A peer with `channel-task-waits-v2` (protocol 10) gets
+these fields. A peer with only `channel-task-waits-v1` gets no `resource` wait and a `channel-full`
+wait without names, as before. The host leaves out the names of agents that the viewer cannot see.
+When the active assignments of a channel change, the other channels with a queued task that reserves
+a resource are read again, so the note stays current.
 
 A channel turn can use `ask_ui`, the plan card (`acknowledge_request`) and `html_render`. The
 question, the card and the visual reply are copied into the channel, so each member who reads the
@@ -779,8 +829,12 @@ must not reach any host. Only Signal has it (`TELEGRAM_BOT_TOKENS`), and the con
   (`telegram_chat_routes`, `telegram_link_codes`: hashes only, no chat name), routes the chat to that
   host's socket at once, and passes the update on with `linked: true`; the host makes the
   connection only on that flag, because anyone in a routed chat can send a `/start` with any code.
-  The open code holds the host's socket until the link or its expiry, as no connection may hold it. When
-  the Worker refuses the link (`telegram_chat_taken` for a chat of another account, `telegram_chat_limit`,
+  The open code holds the host's socket until the link or its expiry, as no connection may hold it. In a
+  direct chat only its Telegram user can send the code, so a valid code of another account moves the
+  chat to that account; the Worker sends `telegram-route-revoked` for the old route, and the old host
+  shows the chat as not linked. A stale claim, for example after a Disconnect that could not reach the
+  Worker, then cannot block the user. When
+  the Worker refuses the link (`telegram_chat_taken` for a group of another account, `telegram_chat_limit`,
   `telegram_link_invalid` for an expired or used code) or does not answer, Signal does not pass the
   update on. It posts one `status.messaging.telegramLink*` reply in the chat, at most once in 30 s for
   each chat and reason: a generic text in a group (the try-again text when the Worker did not answer),
@@ -1010,7 +1064,15 @@ is one linked number (`workspace_id` is the number in digits).
   that long. After the third stalled handler in an hour, the session drops the socket and shows
   `error` until Reconnect or a wake of the computer. When WhatsApp does not confirm a post within 10
   seconds after the send, and no other post waits for its ack, the session reconnects too; this does
-  not count as a stall. Posts wait up to 5 minutes
+  not count as a stall. Routine results and the agent's `messaging_post` tool set
+  `WhatsAppPostNeedsConfirmation`: a part of such a post that WhatsApp does not confirm in those 10
+  seconds fails with `WhatsAppPostUnconfirmed` (`not_confirmed`) after OpenBot sends the other parts.
+  The routine run history shows it as uncertain with Send again, not as sent, and `messaging_post`
+  tells the agent that WhatsApp did not confirm it, so the agent asks the user to check the chat.
+  OpenBot still keeps the post in the chat history, its thread and the agent's ping, so a post that
+  arrives late is in the agent's context and a reply to it reaches the agent. OpenBot does not send it
+  again by itself, so a post that arrives late is not doubled. File uploads and other posts still count
+  as sent after a slow ack. Posts wait up to 5 minutes
   for the socket, keep at least a second between posts to one chat, and get their message id before
   the send, so an echo in the owner's own chat is never read as a request.
 - **Link.** `WhatsAppConnect` pairs a new device in a new store (QR code, or a pairing code for a
@@ -1040,6 +1102,9 @@ is one linked number (`workspace_id` is the number in digits).
   and its copy, and an edit changes the text, only when the sender is the saved `author_id`: the sender
   chooses the message id. A group admin's delete of another person's message is not followed. `MessagingService` deletes the rows and copies older than 90 days at start and
   each hour, also those of a number that is off; a disconnect deletes all of them for the connection.
+  `messaging_history` gives each WhatsApp message a `direction` from the saved `author_id`: `outgoing`
+  when it is the linked number (the owner's messages from any device and OpenBot's posts), else
+  `incoming`. The number's own chat and a row with an empty `author_id` get none.
 - **Joined servers.** `connectors-v1` and `routine-results-v1` stay as released: a host leaves
   WhatsApp out of both, and the desktop IPC endpoints `messaging:*-whatsapp-*` are local only. A client
   that sends `routine-results-whatsapp-v1` also gets the WhatsApp numbers in the routine-results

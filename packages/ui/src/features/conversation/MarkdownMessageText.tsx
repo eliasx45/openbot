@@ -1,5 +1,6 @@
 import { fileReferenceName, isFileReference } from "@openbot/brand/file-reference";
 import { attachmentReferenceAt } from "@openbot/contracts/attachment-references";
+import { isChatChartLanguage } from "@openbot/contracts/chat-chart";
 import {
   blockChatMath,
   chatMathBlockInterrupts,
@@ -23,6 +24,7 @@ import { useText } from "../../text";
 import { AttachmentReferenceVisual, attachmentReferenceTone } from "./AttachmentReference";
 import { CodeBlock } from "./CodeBlock";
 import { CodePreview } from "./CodePreview";
+import { useCodePreviewKind } from "./chat-chart-view";
 import { type MessageCodeBlock, parseCodeInfo } from "./DataTable";
 import { type FileChipPeek, FilePagePeek } from "./FilePagePeek";
 import { maskEmphasisInMath } from "./inline-math-mask";
@@ -498,7 +500,7 @@ export function markdownBlockShape(token: Token, excerpt: boolean | undefined, s
       if (excerpt) return "code:excerpt";
       const { language } = parseCodeInfo(tokenIs(token, "code") ? (token.lang ?? "") : "");
       if (language.toLowerCase() === "math" && !streaming) return "code:math";
-      const preview = chatPreviewKind(language);
+      const preview = isChatChartLanguage(language) ? "chart" : chatPreviewKind(language);
       return preview ? `code:preview:${preview}` : "code";
     }
     case "text":
@@ -533,6 +535,7 @@ function MarkdownBlock(props: {
   streaming?: boolean;
   streamingTailAfter?: number | undefined;
 }) {
+  const codePreviewKind = useCodePreviewKind();
   const initial = untrack(() => props.token);
   const current = () => props.token;
   switch (initial.type) {
@@ -623,7 +626,7 @@ function MarkdownBlock(props: {
       // Fork #151: a registered fence (the planner's item cards) shows as its component.
       const fence = messageFence(initialInfo.language);
       if (fence) return <Dynamic component={fence} code={code().text} streaming={props.streaming === true} />;
-      const preview = chatPreviewKind(initialInfo.language);
+      const preview = codePreviewKind(initialInfo.language);
       if (preview)
         return (
           <CodePreview

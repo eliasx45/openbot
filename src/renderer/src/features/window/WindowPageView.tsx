@@ -5,6 +5,8 @@ import { createMemo, Loading, Match, Show, Switch } from "solid-js";
 import {
   AgentUsagePanel,
   CrmPage,
+  DashboardPage,
+  EmailPage,
   LibraryPanel,
   PlannerNotesPage,
   PlannerTasksPage,
@@ -144,6 +146,16 @@ export function WindowPageView() {
               <Match when={shown().view === "crm"}>
                 <Loading>
                   <CrmPage serverId={serverId()} />
+                </Loading>
+              </Match>
+              <Match when={shown().view === "dashboard"}>
+                <Loading>
+                  <DashboardPage serverId={serverId()} />
+                </Loading>
+              </Match>
+              <Match when={shown().view === "email"}>
+                <Loading>
+                  <EmailPage serverId={serverId()} />
                 </Loading>
               </Match>
             </Switch>

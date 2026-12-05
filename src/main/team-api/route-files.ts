@@ -5,6 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { ATTACHMENT_LIMITS, INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { canAdministerServer } from "@openbot/contracts/ipc";
 import { TEAM_API_ROUTES, WORKSPACE_FILE_EXACT_PATH_QUERY } from "@openbot/contracts/team-api-routes";
+import { readAttachmentRange } from "@openbot/contracts/team-protocol/attachment-ranges-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect, Semaphore } from "effect";
 import { runCauseEffect } from "../../backend/effect-boundary";
@@ -54,7 +55,7 @@ export async function routeFiles(
       attachmentUploads.withPermits(1)(
         Effect.gen(function* () {
           const bytes = yield* remoteCall(() => readBinary(request, ATTACHMENT_LIMITS.fileBytes));
-          return yield* agents.prepareImportedAttachments([], [{ name, mimeType, bytes }]);
+          return yield* agents.prepareImportedAttachments([], [{ name, mimeType, bytes }], { preserveOnRestart: true });
         }),
       ),
     );
@@ -71,16 +72,24 @@ export async function routeFiles(
     if (method === "GET") {
       if (attachmentAllowed && !attachmentAllowed(attachmentId))
         throw new HttpError(404, sourceText("error.team.attachmentNotFound"));
+      const range = readAttachmentRange(url.searchParams);
+      if (range === "invalid") throw new HttpError(400, "The attachment range is invalid.");
       // Fork ("Videos play on the phone"): a phone copy's id names the copy, not a mailbox file.
       const attachment =
         forkPhoneVideo.current?.resolveCopy(attachmentId) ??
         (await runCauseEffect(mailbox.resolveAttachment(attachmentId)));
       if (!attachment) throw new HttpError(404, sourceText("error.team.attachmentNotFound"));
-      return sendFile(response, attachment.path, null, (size) => ({
-        "Content-Type": attachment.mimeType || "application/octet-stream",
-        "Content-Length": String(size),
-        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(basename(attachment.path))}`,
-      }));
+      return sendFile(
+        response,
+        attachment.path,
+        null,
+        (size) => ({
+          "Content-Type": attachment.mimeType || "application/octet-stream",
+          "Content-Length": String(size),
+          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(basename(attachment.path))}`,
+        }),
+        range,
+      );
     }
   }
   const previewMatch = url.pathname.match(/^\/v1\/attachments\/([^/]+)\/preview$/);
@@ -109,7 +118,7 @@ export async function routeFiles(
     }
     if (sharedFileAllowed && !sharedFileAllowed(sharedPath))
       throw new HttpError(404, sourceText("error.team.attachmentNotFound"));
-    const sharedFile = await runCauseEffect(agents.resolveSharedFile(sharedPath));
+    const sharedFile = await runCauseEffect(agents.resolveSharedFile(sharedPath)).catch(rethrowWorkspacePathError);
     if (sharedFile.size > ATTACHMENT_LIMITS.fileBytes) {
       throw new HttpError(413, sourceText("error.team.sharedFileTooLarge"));
     }

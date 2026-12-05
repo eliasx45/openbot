@@ -1,0 +1,18 @@
+import type { OpenBotDesktopApi } from "@openbot/contracts/ipc";
+import { onScopedAgentEvent } from "../../agent-event-hub";
+
+export interface DashboardPort {
+  storage: Pick<OpenBotDesktopApi["storage"], "getDashboard" | "changeDashboard">;
+  onDashboardChanged: (serverId: string, listener: (cards: number) => void) => () => void;
+}
+
+export function dashboardPort(): DashboardPort {
+  const api = window.openbot;
+  return {
+    storage: api.storage,
+    onDashboardChanged: (serverId, listener) =>
+      onScopedAgentEvent(api.agent, (scoped) => {
+        if (scoped.serverId === serverId && scoped.event.type === "dashboard-changed") listener(scoped.event.cards);
+      }),
+  };
+}

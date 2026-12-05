@@ -21,11 +21,14 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "Impossible d'orienter : envoyé après ce tour",
   "queue.item.afterTurn.steerFailed": "Orientation refusée : envoyé après ce tour",
   "queue.item.afterTurn.routineRun": "Routine en cours : envoyé après",
+  "queue.item.afterTurn.agentRequest": "Demande d'agent en cours : envoyé après",
   "queue.item.steerFallback.providerUnsupported":
     "Ce modèle ne peut pas recevoir de message en plein tour, il est donc envoyé dès la fin du tour en cours.",
   "queue.item.steerFallback.steerFailed":
     "L'agent n'a pas pris le message en plein tour, il est donc envoyé dès la fin du tour en cours. Cliquez sur Orienter pour réessayer.",
   "queue.item.steerFallback.routineRun": "Une routine est en cours, le message est donc envoyé dès qu'elle se termine.",
+  "queue.item.steerFallback.agentRequest":
+    "La demande d'un autre agent est en cours, le message est donc envoyé dès qu'elle se termine.",
   "queue.item.runAsTask": "Exécuter dans un nouveau fil",
   "queue.item.runAsTaskLabel": "Exécuter le message en attente {position} dans un nouveau fil",
   "queue.item.deleteLabel": "Supprimer le message en attente {position}",

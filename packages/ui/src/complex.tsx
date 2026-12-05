@@ -17,6 +17,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   merge,
   onCleanup,
   onSettled,
@@ -25,6 +26,7 @@ import {
   useContext,
 } from "solid-js";
 import { useMenuMotion } from "./menu-motion";
+import { useTypeAheadSpaceGuard } from "./menu-type-ahead";
 import { createPresence } from "./presence";
 import { createPressedPopupCue } from "./utils";
 
@@ -32,6 +34,29 @@ type OpenChangeHandler = (open: boolean) => void;
 
 function withBaseClass(baseClass: string, className: string | undefined): string {
   return className ? `${baseClass} ${className}` : baseClass;
+}
+
+function returnsFromSubmenu(event: FocusEvent): boolean {
+  const from = event.relatedTarget;
+  const menu = event.currentTarget;
+  return (
+    event.target instanceof Element &&
+    event.target.getAttribute("aria-haspopup") === "true" &&
+    from instanceof Node &&
+    menu instanceof Node &&
+    !menu.contains(from)
+  );
+}
+
+function focusInWithSettledKey<T>(
+  upstream: () => JSX.EventHandlerUnion<T, FocusEvent> | undefined,
+): JSX.EventHandler<T, FocusEvent> {
+  return (event) => {
+    const handler = upstream();
+    if (typeof handler === "function") handler(event);
+    else if (handler) handler[0](handler[1], event);
+    if (returnsFromSubmenu(event)) flush();
+  };
 }
 
 function focusRestoreHandler(upstream: () => OpenChangeHandler | undefined): OpenChangeHandler {
@@ -519,15 +544,19 @@ export const DropdownMenu: DropdownMenuApi = {
   },
   Content: (props) => {
     const motion = useMenuMotion();
+    const typeAheadSpace = useTypeAheadSpaceGuard();
     const focus = useContext(MenuFocusContext);
     let content: HTMLElement | undefined;
     onCleanup(() => focus?.releaseContent(content));
     return (
       <DropdownMenuPrimitive.Content
+        data-kb-top-layer=""
         {...props}
+        onFocusIn={focusInWithSettledKey(() => props.onFocusIn)}
         ref={[
           props.ref,
           motion,
+          typeAheadSpace,
           (element) => {
             content = element;
             focus?.setContent(element);
@@ -549,7 +578,15 @@ export const DropdownMenu: DropdownMenuApi = {
   SubTrigger: DropdownMenuPrimitive.SubTrigger,
   SubContent: (props) => {
     const motion = useMenuMotion();
-    return <DropdownMenuPrimitive.SubContent {...props} ref={[props.ref, motion]} />;
+    const typeAheadSpace = useTypeAheadSpaceGuard();
+    return (
+      <DropdownMenuPrimitive.SubContent
+        data-kb-top-layer=""
+        {...props}
+        onFocusIn={focusInWithSettledKey(() => props.onFocusIn)}
+        ref={[props.ref, motion, typeAheadSpace]}
+      />
+    );
   },
   Item: MenuItemAfterClose,
   CheckboxItem: (props) => <DropdownMenuPrimitive.CheckboxItem data-cuelume-toggle="" {...props} />,
@@ -585,15 +622,19 @@ export const ContextMenu: ContextMenuApi = {
   Trigger: (props) => <ContextMenuPrimitive.Trigger {...props} />,
   Content: (props) => {
     const motion = useMenuMotion();
+    const typeAheadSpace = useTypeAheadSpaceGuard();
     const focus = useContext(MenuFocusContext);
     let content: HTMLElement | undefined;
     onCleanup(() => focus?.releaseContent(content));
     return (
       <ContextMenuPrimitive.Content
+        data-kb-top-layer=""
         {...props}
+        onFocusIn={focusInWithSettledKey(() => props.onFocusIn)}
         ref={[
           props.ref,
           motion,
+          typeAheadSpace,
           (element) => {
             content = element;
             focus?.setContent(element);
@@ -615,7 +656,15 @@ export const ContextMenu: ContextMenuApi = {
   SubTrigger: ContextMenuPrimitive.SubTrigger,
   SubContent: (props) => {
     const motion = useMenuMotion();
-    return <ContextMenuPrimitive.SubContent {...props} ref={[props.ref, motion]} />;
+    const typeAheadSpace = useTypeAheadSpaceGuard();
+    return (
+      <ContextMenuPrimitive.SubContent
+        data-kb-top-layer=""
+        {...props}
+        onFocusIn={focusInWithSettledKey(() => props.onFocusIn)}
+        ref={[props.ref, motion, typeAheadSpace]}
+      />
+    );
   },
   Item: MenuItemAfterClose,
   RadioGroup: (props) => <ContextMenuPrimitive.RadioGroup {...props} />,

@@ -21,11 +21,14 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "方向を修正できません: このターンの後に送信",
   "queue.item.afterTurn.steerFailed": "方向の修正が拒否されました: このターンの後に送信",
   "queue.item.afterTurn.routineRun": "ルーティン実行中: 終了後に送信",
+  "queue.item.afterTurn.agentRequest": "エージェントの依頼を実行中: 終了後に送信",
   "queue.item.steerFallback.providerUnsupported":
     "このモデルはターンの途中でメッセージを受け取れないため、現在のターンが終わるとすぐに送信されます。",
   "queue.item.steerFallback.steerFailed":
     "エージェントがターンの途中でメッセージを受け取らなかったため、現在のターンが終わるとすぐに送信されます。もう一度試すには「方向を修正」をクリックしてください。",
   "queue.item.steerFallback.routineRun": "現在ルーティンを実行中のため、終了するとすぐにメッセージが送信されます。",
+  "queue.item.steerFallback.agentRequest":
+    "現在別のエージェントの依頼を実行中のため、終了するとすぐにメッセージが送信されます。",
   "queue.item.runAsTask": "新しいスレッドで実行",
   "queue.item.runAsTaskLabel": "キューのメッセージ {position} を新しいスレッドで実行",
   "queue.item.deleteLabel": "キューのメッセージ {position} を削除",

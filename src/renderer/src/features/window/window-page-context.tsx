@@ -20,6 +20,8 @@ export type WindowPage =
   | "usage"
   | "library"
   | "crm"
+  | "email"
+  | "dashboard"
   | "apps" // Fork (docs/fork/FEATURES.md #123)
   | PlannerPage // Fork (docs/fork/FEATURES.md #146): today, planner-tasks, calendar, habits, analytics, notes, collections, views
   | "marketplace"
@@ -255,6 +257,16 @@ const context = createSimpleContext({
         leavePricing();
         const serverId = activeServerId();
         if (serverId) usage.openCrm(serverId, source, connectors);
+      },
+      openEmail(source: HTMLElement | null) {
+        leavePricing();
+        const serverId = activeServerId();
+        if (serverId) usage.openEmail(serverId, source);
+      },
+      openDashboard(source: HTMLElement | null) {
+        leavePricing();
+        const serverId = activeServerId();
+        if (serverId) usage.openDashboard(serverId, source);
       },
       openSettings(source: HTMLElement | null) {
         leavePricing();

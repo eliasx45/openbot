@@ -1,25 +1,47 @@
 import type { PlannerPage } from "@openbot/contracts/planner";
 import { CRM_CAPABILITY } from "@openbot/contracts/team-protocol/crm-v1";
 import { createEffect, createMemo, createSignal, createStore, untrack } from "solid-js";
+import { usePlatform } from "../../platform";
 import { createSimpleContext } from "../../simple-context";
 import { createCrmEnabled } from "../crm/crm-enabled";
 import { desktopCrmHost } from "../crm/crm-port";
+import { serverHasEmail } from "../email/email-access";
+import { createEmailEnabled } from "../email/email-enabled";
+import { desktopEmailHost } from "../email/email-port";
 import { serverCanAdminister } from "../servers/server-capabilities";
 import { useServers } from "../servers/servers-context";
 
 // Fork (docs/fork/FEATURES.md #123): "apps", the saved apps of this computer.
-type HostPaneView = "usage" | "schedule" | "tasks" | "workflows" | "library" | "crm" | "apps" | PlannerPage;
+type HostPaneView =
+  | "usage"
+  | "schedule"
+  | "tasks"
+  | "workflows"
+  | "library"
+  | "crm"
+  | "email"
+  | "dashboard"
+  | "apps"
+  | PlannerPage;
 
 const context = createSimpleContext({
   name: "UsageProvider",
   init: () => {
+    const platform = usePlatform();
+    const emailWindow = platform.emailWindow;
+    const dashboardWindow = platform.dashboardWindow;
+    const pageWindow = emailWindow ?? dashboardWindow;
+    const windowView = (): HostPaneView => {
+      if (emailWindow) return "email";
+      return dashboardWindow ? "dashboard" : "usage";
+    };
     const [state, setState] = createStore<{
       serverId: string | null;
       agentId?: string | undefined;
       view: HostPaneView;
     }>({
-      serverId: null,
-      view: "usage",
+      serverId: pageWindow?.serverId ?? null,
+      view: windowView(),
     });
     const [workflowRequest, setWorkflowRequest] = createSignal<{ serverId: string; workflowId: string }>();
     const [crmConnectorsRequest, setCrmConnectorsRequest] = createSignal<string>();
@@ -34,9 +56,20 @@ const context = createSimpleContext({
         return serverId === undefined ? undefined : desktopCrmHost(serverId);
       }),
     );
+    const emailServerId = createMemo(() => {
+      const server = activeServer();
+      return serverHasEmail(server) ? server.id : undefined;
+    });
+    const email = createEmailEnabled(
+      createMemo(() => {
+        const serverId = emailServerId();
+        return serverId === undefined ? undefined : desktopEmailHost(serverId);
+      }),
+    );
     let trigger: HTMLElement | null = null;
 
     function open(view: HostPaneView, serverId: string, source: HTMLElement | null, agentId?: string) {
+      if (pageWindow) return;
       trigger = source;
       setState((draft) => {
         draft.serverId = serverId;
@@ -80,6 +113,14 @@ const context = createSimpleContext({
       open("crm", serverId, source);
     }
 
+    function openEmail(serverId: string, source: HTMLElement | null) {
+      open("email", serverId, source);
+    }
+
+    function openDashboard(serverId: string, source: HTMLElement | null) {
+      open("dashboard", serverId, source);
+    }
+
     let previousServer = untrack(activeServerId);
     createEffect(activeServerId, (serverId) => {
       if (serverId !== previousServer && untrack(() => state.serverId))
@@ -92,6 +133,7 @@ const context = createSimpleContext({
     });
 
     function clear() {
+      if (pageWindow) return;
       setWorkflowRequest(undefined);
       setCrmConnectorsRequest(undefined);
       setState((draft) => {
@@ -112,7 +154,10 @@ const context = createSimpleContext({
       openApps,
       openPlannerPage,
       openCrm,
+      openEmail,
+      openDashboard,
       crmEnabled: crm.enabled,
+      emailEnabled: email.enabled,
       crmConnectorsRequest,
       takeCrmConnectorsRequest: () => setCrmConnectorsRequest(undefined),
       closeUsage() {

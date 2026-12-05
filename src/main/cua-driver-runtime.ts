@@ -137,8 +137,14 @@ export function cuaDriverCommandAlias(input: CuaDriverCommandAliasInput): string
  * long-running service, and the agents' `mcp --socket` proxies only connect to it. Without it, the
  * arguments are the ones OpenBot always used.
  */
-function cuaDriverServeArgs(socketPath: string, existingProfile: boolean): string[] {
-  return ["serve", "--socket", socketPath, "--no-overlay", ...(existingProfile ? ["--grant", "existing-profile"] : [])];
+function cuaDriverServeArgs(socketPath: string, existingProfile: boolean, drawsCursor = false): string[] {
+  return [
+    "serve",
+    "--socket",
+    socketPath,
+    ...(drawsCursor ? [] : ["--no-overlay"]),
+    ...(existingProfile ? ["--grant", "existing-profile"] : []),
+  ];
 }
 
 export interface CuaDriverRuntimeOptions {
@@ -149,6 +155,7 @@ export interface CuaDriverRuntimeOptions {
   supported: boolean;
   hostBundleId: string;
   platform: NodeJS.Platform;
+  drawsCursor?: boolean;
   spawnProcess?: SpawnDriverProcess;
   onDiagnostic?: (message: string) => void;
   readPermissions?: (config: McpServerConfig, platform: NodeJS.Platform) => Promise<readonly ComputerUsePermission[]>;
@@ -396,7 +403,7 @@ export class CuaDriverRuntime {
     const existingProfile = this.#options.existingChromeProfile?.() === true;
     const tapListening = yield* this.#startTap(socketPath);
     const child = yield* cuaSync(() =>
-      this.#spawn(executable, cuaDriverServeArgs(socketPath, existingProfile), {
+      this.#spawn(executable, cuaDriverServeArgs(socketPath, existingProfile, this.#options.drawsCursor === true), {
         cwd: dirname(executable),
         env: {
           ...process.env,

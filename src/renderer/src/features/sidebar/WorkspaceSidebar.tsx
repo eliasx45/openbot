@@ -120,7 +120,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
     () => new Set(agentList().flatMap((agent) => ((agentUnreadReplies()[agent.id] ?? 0) > 0 ? [agent.id] : []))),
   );
   const newAgentThread = () =>
-    agentTasks.available() && !platform.chatWindow
+    agentTasks.available() && !platform.secondaryWindow
       ? (agentId: string) => {
           if (selectAgent(agentId)) agentThreads.startNew(agentId);
         }
@@ -285,7 +285,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
   const activeAgentId = () => (activeDirectMember() || channels.state.selectedId ? "" : (activeAgent()?.id ?? ""));
   const agentChatShown = (agentId: string) => agentId === activeAgentId() && !windowPage.conversationCovered();
   const sideThreads = createMemo(() =>
-    platform.chatWindow
+    platform.secondaryWindow
       ? undefined
       : sidebarAgentThreads({
           tasks: agentTasks,

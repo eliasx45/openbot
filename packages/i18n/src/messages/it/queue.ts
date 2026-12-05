@@ -21,11 +21,14 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "Impossibile indirizzare: inviato dopo questo turno",
   "queue.item.afterTurn.steerFailed": "Indirizzamento rifiutato: inviato dopo questo turno",
   "queue.item.afterTurn.routineRun": "Routine in corso: inviato dopo",
+  "queue.item.afterTurn.agentRequest": "Richiesta di un agente in corso: inviato dopo",
   "queue.item.steerFallback.providerUnsupported":
     "Questo modello non può ricevere un messaggio a metà turno, quindi viene inviato appena termina il turno attuale.",
   "queue.item.steerFallback.steerFailed":
     "L'agente non ha accettato il messaggio a metà turno, quindi viene inviato appena termina il turno attuale. Fai clic su Indirizza per riprovare.",
   "queue.item.steerFallback.routineRun": "È in corso una routine, quindi il messaggio viene inviato appena termina.",
+  "queue.item.steerFallback.agentRequest":
+    "È in corso la richiesta di un altro agente, quindi il messaggio viene inviato appena termina.",
   "queue.item.runAsTask": "Esegui in un nuovo thread",
   "queue.item.runAsTaskLabel": "Esegui il messaggio in coda {position} in un nuovo thread",
   "queue.item.deleteLabel": "Elimina il messaggio in coda {position}",

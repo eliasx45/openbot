@@ -316,6 +316,7 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
       reached: () => Effect.void,
       failed: () => {},
       notOffered: () => {},
+      passesOver: () => false,
     }),
     planContinuation: fake<DrainSchedulerOptions["planContinuation"]>({ claim: () => null, cancel: () => {} }),
     tasks: {
@@ -329,6 +330,8 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
     hooks: {
       emitError: () => {},
       isStopping: () => stopping.value,
+      stopNote: () => undefined,
+      clearStopNote: () => {},
       isDeleting: () => false,
       servesModel: () => true,
       redactMcp: (text) => text,

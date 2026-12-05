@@ -21,12 +21,15 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "Não dá para orientar: envia após este turno",
   "queue.item.afterTurn.steerFailed": "Orientação recusada: envia após este turno",
   "queue.item.afterTurn.routineRun": "Rotina em execução: envia depois",
+  "queue.item.afterTurn.agentRequest": "Pedido de agente em execução: envia depois",
   "queue.item.steerFallback.providerUnsupported":
     "Este modelo não aceita mensagens no meio de um turno, então ela é enviada assim que o turno atual terminar.",
   "queue.item.steerFallback.steerFailed":
     "O agente não aceitou a mensagem no meio do turno, então ela é enviada assim que o turno atual terminar. Clique em Orientar para tentar de novo.",
   "queue.item.steerFallback.routineRun":
     "Uma rotina está em execução, então a mensagem é enviada assim que ela terminar.",
+  "queue.item.steerFallback.agentRequest":
+    "O pedido de outro agente está em execução, então a mensagem é enviada assim que ele terminar.",
   "queue.item.runAsTask": "Executar em novo tópico",
   "queue.item.runAsTaskLabel": "Executar a mensagem na fila {position} em um novo tópico",
   "queue.item.deleteLabel": "Excluir mensagem na fila {position}",

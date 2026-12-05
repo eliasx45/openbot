@@ -253,6 +253,7 @@ interface Chain {
   earlierSteps: ReadonlySet<string>;
   /** Fork: the note of a goal turn (`ForkGoals`), which replaces the plan note. */
   goalNote?: string;
+  evidence: ReadonlySet<string>;
   origin?: string | undefined;
 }
 
@@ -300,6 +301,7 @@ export class PlanContinuation {
     nextStep?: boolean;
     origin?: string | undefined;
     worked: boolean;
+    evidence?: readonly (string | null)[];
   }): ({ kind: ContinuationKind } & ContinuationCount) | typeof STOPPED | FinishCheckPending | null {
     const key = laneKey(input.agentId, input.taskId);
     const previous = this.#chains.get(key);
@@ -318,8 +320,17 @@ export class PlanContinuation {
     const open = plan ? openSteps(plan, earlierSteps) : [];
     const openSignature = JSON.stringify(open.map(stepKey));
     const answer = input.answer?.trim() ?? "";
+    const earlierEvidence = chained ? previous.evidence : new Set<string>();
+    const turnEvidence = input.evidence ?? [];
+    const repeatsEvidence =
+      chained &&
+      previous.kind === "finishCheck" &&
+      turnEvidence.length > 0 &&
+      turnEvidence.every((key) => key !== null && earlierEvidence.has(key));
+    const worked = input.worked && !repeatsEvidence;
+    const evidence = new Set([...earlierEvidence, ...turnEvidence.filter((key) => key !== null)]);
     const stepsMoved = chained && previous.openSteps !== openSignature;
-    const progressed = stepsMoved || (input.worked && !(chained && answer.length > 0 && previous.answer === answer));
+    const progressed = stepsMoved || (worked && !(chained && answer.length > 0 && previous.answer === answer));
     const idleTurns = progressed ? 0 : (chained ? previous.idleTurns : 0) + 1;
     const mayRepeat = idleTurns <= IDLE_TURN_LIMIT;
     const earlierGaps = chained ? previous.earlierGaps : [];
@@ -340,6 +351,7 @@ export class PlanContinuation {
         plan,
         openSteps: openSignature,
         earlierSteps,
+        evidence,
         origin: input.origin,
       });
       return { kind: "check", continuations: count, earlierGaps };
@@ -347,7 +359,7 @@ export class PlanContinuation {
     if (
       chained &&
       previous.kind === "finishCheck" &&
-      !input.worked &&
+      !worked &&
       open.length === 0 &&
       answer.length > 0 &&
       !stoppedBeforeNextStep(input.answer)
@@ -374,6 +386,7 @@ export class PlanContinuation {
         plan,
         openSteps: openSignature,
         earlierSteps,
+        evidence,
         origin: input.origin,
       });
       return { kind: "check", continuations: count, earlierGaps };
@@ -392,6 +405,7 @@ export class PlanContinuation {
       plan,
       openSteps: openSignature,
       earlierSteps,
+      evidence,
       origin: input.origin,
     });
     return { kind, ...shown };
@@ -416,6 +430,7 @@ export class PlanContinuation {
       plan: null,
       openSteps: "[]",
       earlierSteps: new Set(),
+      evidence: new Set(),
       failureContinued: false,
       goalNote: goal.note,
     });
@@ -520,6 +535,7 @@ export class PlanContinuation {
       plan,
       openSteps: JSON.stringify((plan ? openSteps(plan, earlierSteps) : []).map(stepKey)),
       earlierSteps,
+      evidence: chained ? previous.evidence : new Set(),
     });
     return { kind, ...shown };
   }

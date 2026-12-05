@@ -590,6 +590,7 @@
   padding-block: var(--openbot-space-2);
   color: var(--openbot-text-muted);
   line-height: var(--openbot-leading-sm);
+  text-align: center;
   white-space: normal;
   overflow-wrap: anywhere;
 }

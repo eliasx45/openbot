@@ -20,13 +20,14 @@ const { createRendererForwarders } = await import("./renderer-forwarders");
 function forwarders() {
   return createRendererForwarders({
     getMainWindow: () => null,
-    getChatWindows: () => [],
+    getSecondaryWindows: () => [],
     chatWindowTarget: () => null,
     getAgentService: () => null,
     getHostService: () => null,
     getHostAnalytics: () => null,
     getRemoteServerManager: () => null,
     ownAgentNotificationLevels: () => new Map(),
+    ownNotificationRules: () => null,
     showMainWindow: () => {},
     getTranslate: () => translateFor("en"),
     getFormat: () => {

@@ -21,11 +21,13 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "لا يمكن التوجيه: تُرسل بعد هذا الدور",
   "queue.item.afterTurn.steerFailed": "رُفض التوجيه: تُرسل بعد هذا الدور",
   "queue.item.afterTurn.routineRun": "روتين قيد التشغيل: تُرسل بعده",
+  "queue.item.afterTurn.agentRequest": "طلب وكيل قيد التشغيل: تُرسل بعده",
   "queue.item.steerFallback.providerUnsupported":
     "لا يستطيع هذا النموذج استلام رسالة في منتصف الدور، لذا تُرسل فور انتهاء الدور الحالي.",
   "queue.item.steerFallback.steerFailed":
     "لم يستلم الوكيل الرسالة في منتصف دوره، لذا تُرسل فور انتهاء الدور الحالي. انقر على توجيه للمحاولة مرة أخرى.",
   "queue.item.steerFallback.routineRun": "يعمل روتين الآن، لذا تُرسل الرسالة فور انتهائه.",
+  "queue.item.steerFallback.agentRequest": "يعمل الآن طلب من وكيل آخر، لذا تُرسل الرسالة فور انتهائه.",
   "queue.item.runAsTask": "تشغيل في سلسلة جديدة",
   "queue.item.runAsTaskLabel": "تشغيل الرسالة المنتظرة {position} في سلسلة جديدة",
   "queue.item.deleteLabel": "حذف الرسالة المنتظرة {position}",

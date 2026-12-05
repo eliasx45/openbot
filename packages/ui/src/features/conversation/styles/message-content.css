@@ -689,7 +689,7 @@
 }
 
 .message-entry-agent
-  .ui-bubble:is([data-holds-data-table], [data-holds-code], [data-holds-block-image])
+  .ui-bubble:is([data-holds-data-table], [data-holds-code], [data-holds-block-image], [data-holds-block-table])
   > .ui-bubble-content {
   width: 100%;
 }
@@ -776,6 +776,11 @@
   transform: scale(0.96);
 }
 
+:where(.ui-button).message-code-wrap[aria-pressed="true"] {
+  background: var(--openbot-bg-control-active);
+  color: var(--openbot-text-primary);
+}
+
 :where(.ui-button).message-code-copy::after {
   position: absolute;
   width: 40px;
@@ -819,7 +824,6 @@
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: var(--openbot-icon-stroke);
 }
 
 .message-code-scroll {
@@ -855,10 +859,13 @@
 }
 
 .message-code-pre {
-  width: max-content;
   min-width: 100%;
   margin: 0;
   font: inherit;
+}
+
+.message-code-block:not([data-wrap]) .message-code-pre {
+  width: max-content;
 }
 
 .message-code-pre > code {
@@ -1243,7 +1250,6 @@
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: var(--openbot-icon-stroke);
 }
 
 .message-citation-ref:hover,
@@ -1409,8 +1415,8 @@
 }
 
 .message-reply-unavailable-icon {
-  width: 13px;
-  height: 13px;
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
   flex: none;
 }
 
@@ -1798,7 +1804,6 @@
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: calc(var(--openbot-icon-stroke) * 20 / 24);
 }
 
 [data-slot="bubble"][data-author="user"] .message-file-reference {
@@ -1831,6 +1836,12 @@
   font-weight: var(--openbot-weight-medium);
 }
 
+.message-ended-label {
+  margin: 0;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+}
+
 .attachment-file-visual {
   --file-reference-color: var(--openbot-file-default);
   --file-reference-soft: var(--openbot-file-default-soft);
@@ -1847,13 +1858,13 @@
 }
 
 .attachment-file-visual svg {
-  width: 22px;
-  height: 22px;
+  width: var(--openbot-icon-lg);
+  height: var(--openbot-icon-lg);
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: var(--openbot-icon-stroke-lg);
+  stroke-width: 1.5;
 }
 
 .reference-chip.message-reference-chip .reference-chip-icon,

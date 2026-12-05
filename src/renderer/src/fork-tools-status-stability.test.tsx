@@ -321,6 +321,8 @@ describe("thinking row stability across turn finish and error (createScrollStore
         setMarkingRead: () => undefined,
         setComposerError: () => undefined,
         pendingMessages: () => [],
+        arrivalPlacedSendIds: () => new Set(),
+        ownSendTimes: () => new Map(),
         handedOverRowKeys: () => new Map(),
         elements: {
           scrollElement: () => undefined,

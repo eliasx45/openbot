@@ -230,6 +230,8 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused,
   copyViewSelection: unused,
   importSignIn: unused,
+  changeElementNotes: unused,
+  takeElementNotes: unused,
 };
 
 interface ToolLog {

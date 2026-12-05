@@ -250,6 +250,7 @@ function setup(port: AgentTasksPort) {
       pageable: () => false,
       aroundReadable: () => false,
       archivedPageable: () => true,
+      queuesListed: () => false,
       reloadKey: () => 0,
     });
     const tabs = createAgentThreadTabs({ serverId: () => "local", activeAgentId: () => AGENT_ID, tasks });

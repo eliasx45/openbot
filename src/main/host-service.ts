@@ -54,7 +54,7 @@ import {
   SIGNED_OUT_CHANNEL_MEMBER_ID,
   type WorkflowGraph,
 } from "@openbot/contracts/ipc";
-import type { LiveActivityRelayPush } from "@openbot/contracts/live-activity-relay";
+import type { AndroidLiveUpdateRelayPush, LiveActivityRelayPush } from "@openbot/contracts/live-activity-relay";
 import type { ServerAppearance } from "@openbot/contracts/team-protocol/host-appearance-v1";
 import type { HostRestartState } from "@openbot/contracts/team-protocol/host-update-v1";
 import type { WorkflowSpotEvent, WorkflowSpotInput } from "@openbot/contracts/team-protocol/workflow-presence-v1";
@@ -85,6 +85,8 @@ import {
   type VerifiedRemoteSessionTicket,
 } from "./central-auth-manager";
 import { LiveActivityPushService, LiveActivitySendFailure } from "./live-activity-push";
+import { notificationRulesQuietAgents } from "./notification-rule-filters";
+import type { NotificationRulesStore } from "./notification-rules-store";
 import type { PushNotificationStore } from "./push-notification-store";
 import {
   type NotificationRelayRequest,
@@ -107,7 +109,11 @@ import {
 import { RemoteWorkflowError, remoteDecode } from "./remote-service-effects";
 import { memberAuditChanges, memberAuditName, type ServerAuditStore } from "./server-audit-store";
 import { OWNER_PIN_KEY, type SidebarPinStore } from "./sidebar-pin-store";
-import type { TeamApiAgentNotificationLevels, TeamApiSidebarPins } from "./team-api/dependencies";
+import type {
+  TeamApiAgentNotificationLevels,
+  TeamApiNotificationRules,
+  TeamApiSidebarPins,
+} from "./team-api/dependencies";
 import { workflowGraphVisible } from "./team-api/workflow-visibility";
 import { TeamApiServer } from "./team-api-server";
 import type { RemoteDirectoryMember, TeamIdentity, TeamStore } from "./team-store";
@@ -152,6 +158,7 @@ interface HostServiceOptions {
   bitwardenConnector?: ForwardedApiOptions["bitwardenConnector"];
   passwordManagers?: ForwardedApiOptions["passwordManagers"];
   vault?: ForwardedApiOptions["vault"];
+  nearWallet?: ForwardedApiOptions["nearWallet"];
   providerHostSignIns?: ForwardedApiOptions["providerHostSignIns"];
   providerAccounts?: ForwardedApiOptions["providerAccounts"];
   providerUsageResets?: ForwardedApiOptions["providerUsageResets"];
@@ -159,6 +166,7 @@ interface HostServiceOptions {
   mcpToolRuntimePreparation?: ForwardedApiOptions["mcpToolRuntimePreparation"];
   storage?: ForwardedApiOptions["storage"];
   libraryFolders?: ForwardedApiOptions["libraryFolders"];
+  dashboard?: ForwardedApiOptions["dashboard"];
   machine?: ForwardedApiOptions["machine"];
   backgroundProcesses?: ForwardedApiOptions["backgroundProcesses"];
   liveVoice?: ForwardedApiOptions["liveVoice"];
@@ -173,9 +181,11 @@ interface HostServiceOptions {
   workflows?: ForwardedApiOptions["workflows"];
   workflowFolders?: ForwardedApiOptions["workflowFolders"];
   crm?: ForwardedApiOptions["crm"];
+  email?: ForwardedApiOptions["email"];
   hiddenAgents?: ForwardedApiOptions["hiddenAgents"];
   routineRunPlaces?: ForwardedApiOptions["routineRunPlaces"];
   agentNotificationLevels?: AgentNotificationLevelStore;
+  notificationRules?: NotificationRulesStore;
   sidebarPins?: SidebarPinStore;
   agentAccess?: AgentAccessStore;
   serverAudit?: Pick<ServerAuditStore, "read" | "record">;
@@ -260,12 +270,16 @@ interface HostServiceOptions {
     hostId: string,
     push: LiveActivityRelayPush,
   ) => Effect.Effect<"sent" | "gone", RemoteWorkflowError>;
+  sendAndroidLiveUpdate?: (
+    hostId: string,
+    push: AndroidLiveUpdateRelayPush,
+  ) => Effect.Effect<"sent" | "gone", RemoteWorkflowError>;
   sendPushNotification?: (
     hostId: string,
     request: NotificationRelayRequest,
   ) => Effect.Effect<"sent" | "gone", RemoteWorkflowError>;
   pushNotificationStore?: PushNotificationStore;
-  hostComputerInUse?: (event: AgentEvent | null) => boolean;
+  hostComputerInUse?: (event: AgentEvent | null, awayAfterMs: number) => boolean;
   signInWaits?: ConstructorParameters<typeof PushNotificationService>[0]["signInWaits"];
   workflowNotices?: WorkflowNoticeSource;
   awayAfterMs?: number;
@@ -420,19 +434,25 @@ export class HostService extends EventEmitter<HostEvents> {
       },
     });
     const sendLiveActivityPush = options.sendLiveActivityPush;
+    const sendAndroidLiveUpdate = options.sendAndroidLiveUpdate;
+    const relayToHost = <Push>(
+      send: (hostId: string, push: Push) => Effect.Effect<"sent" | "gone", RemoteWorkflowError>,
+      push: Push,
+    ) => {
+      const hostId = options.store.getIdentity()?.serverId;
+      if (!hostId)
+        return Effect.fail(
+          new LiveActivitySendFailure({ cause: new Error(sourceText("error.auth.hostCredentialUnavailable")) }),
+        );
+      return send(hostId, push).pipe(Effect.mapError(({ cause }) => new LiveActivitySendFailure({ cause })));
+    };
     this.#liveActivityPush = sendLiveActivityPush
       ? new LiveActivityPushService({
           agents: options.agents,
-          send: (push) => {
-            const hostId = options.store.getIdentity()?.serverId;
-            if (!hostId)
-              return Effect.fail(
-                new LiveActivitySendFailure({ cause: new Error(sourceText("error.auth.hostCredentialUnavailable")) }),
-              );
-            return sendLiveActivityPush(hostId, push).pipe(
-              Effect.mapError(({ cause }) => new LiveActivitySendFailure({ cause })),
-            );
-          },
+          send: (push) => relayToHost(sendLiveActivityPush, push),
+          ...(sendAndroidLiveUpdate
+            ? { sendAndroid: (push: AndroidLiveUpdateRelayPush) => relayToHost(sendAndroidLiveUpdate, push) }
+            : {}),
           randomBytes: (size) => new Uint8Array(randomBytes(size)),
           memberActive: (memberId) => {
             const member = options.store.getMember(memberId);
@@ -440,6 +460,12 @@ export class HostService extends EventEmitter<HostEvents> {
           },
           sideThreadOfTurn: (agentId, turnId) =>
             options.agentTasks?.listTasks(agentId).tasks.find((task) => task.activeTurnId === turnId)?.threadId ?? null,
+          quietAgentIds: (memberId) => {
+            const rules = options.notificationRules?.savedRules(this.#notificationKey(memberId));
+            if (!rules) return new Set();
+            const agentIds = options.agents.listAgents().map((agent) => agent.id);
+            return notificationRulesQuietAgents(rules, agentIds, "phone", Date.now());
+          },
           logger,
         })
       : undefined;
@@ -477,8 +503,10 @@ export class HostService extends EventEmitter<HostEvents> {
             ...(options.awayAfterMs === undefined ? {} : { awayAfterMs: options.awayAfterMs }),
             ...(options.idleRequestAfterMs === undefined ? {} : { idleRequestAfterMs: options.idleRequestAfterMs }),
             ...(options.hostIdleSeconds === undefined ? {} : { hostIdleSeconds: options.hostIdleSeconds }),
-            atHostComputer: (memberId, event) =>
-              memberId === options.store.getOwnerMemberId() && (options.hostComputerInUse?.(event) ?? false),
+            atHostComputer: (memberId, event, awayAfterMs) =>
+              memberId === options.store.getOwnerMemberId() &&
+              (options.hostComputerInUse?.(event, awayAfterMs) ?? false),
+            memberRules: (memberId) => options.notificationRules?.savedRules(this.#notificationKey(memberId)) ?? null,
             memberLevels: (memberId) => {
               const key = this.#notificationKey(memberId);
               return {
@@ -511,6 +539,7 @@ export class HostService extends EventEmitter<HostEvents> {
       ...(options.bitwardenConnector === undefined ? {} : { bitwardenConnector: options.bitwardenConnector }),
       ...(options.passwordManagers === undefined ? {} : { passwordManagers: options.passwordManagers }),
       ...(options.vault === undefined ? {} : { vault: options.vault }),
+      ...(options.nearWallet === undefined ? {} : { nearWallet: options.nearWallet }),
       ...(options.providerHostSignIns === undefined ? {} : { providerHostSignIns: options.providerHostSignIns }),
       ...(options.providerAccounts === undefined ? {} : { providerAccounts: options.providerAccounts }),
       ...(options.providerUsageResets === undefined ? {} : { providerUsageResets: options.providerUsageResets }),
@@ -520,6 +549,7 @@ export class HostService extends EventEmitter<HostEvents> {
         : { mcpToolRuntimePreparation: options.mcpToolRuntimePreparation }),
       ...(options.storage === undefined ? {} : { storage: options.storage }),
       ...(options.libraryFolders === undefined ? {} : { libraryFolders: options.libraryFolders }),
+      ...(options.dashboard === undefined ? {} : { dashboard: options.dashboard }),
       ...(options.machine === undefined ? {} : { machine: options.machine }),
       ...(options.backgroundProcesses === undefined ? {} : { backgroundProcesses: options.backgroundProcesses }),
       ...(options.liveVoice === undefined ? {} : { liveVoice: options.liveVoice }),
@@ -534,12 +564,16 @@ export class HostService extends EventEmitter<HostEvents> {
       ...(options.workflows === undefined ? {} : { workflows: options.workflows }),
       ...(options.workflowFolders === undefined ? {} : { workflowFolders: options.workflowFolders }),
       ...(options.crm === undefined ? {} : { crm: options.crm }),
+      ...(options.email === undefined ? {} : { email: options.email }),
       ...(options.hiddenAgents === undefined ? {} : { hiddenAgents: options.hiddenAgents }),
       ...(options.routineRunPlaces === undefined ? {} : { routineRunPlaces: options.routineRunPlaces }),
       ...(options.agentNotificationLevels === undefined
         ? {}
         : { agentNotificationLevels: this.#agentNotificationLevels(options.agentNotificationLevels) }),
       ...(options.sidebarPins === undefined ? {} : { sidebarPins: this.#sidebarPins(options.sidebarPins) }),
+      ...(options.notificationRules === undefined
+        ? {}
+        : { notificationRules: this.#notificationRules(options.notificationRules) }),
       ...(options.agentAccess === undefined ? {} : { agentAccess: options.agentAccess }),
       ...(options.serverAudit === undefined ? {} : { serverAudit: options.serverAudit }),
       ...(options.agentTasks === undefined ? {} : { agentTasks: options.agentTasks }),
@@ -1662,6 +1696,20 @@ export class HostService extends EventEmitter<HostEvents> {
     };
   }
 
+  #notificationRules(store: NotificationRulesStore): TeamApiNotificationRules {
+    return {
+      rules: (memberId) => store.rules(this.#notificationKey(memberId)),
+      setDefaults: (memberId, defaults) => store.setDefaults(this.#notificationKey(memberId), defaults),
+      setException: (memberId, exception) => store.setException(this.#notificationKey(memberId), exception),
+      removeException: (memberId, input) => store.removeException(this.#notificationKey(memberId), input),
+      subscribe: (listener) =>
+        store.subscribe((key) => {
+          const memberId = key === OWNER_NOTIFICATION_KEY ? this.#options.store.getOwnerMemberId() : key;
+          if (memberId) listener(memberId);
+        }),
+    };
+  }
+
   #sidebarPinKey(memberId: string): string {
     return memberId === this.#options.store.getOwnerMemberId() ? OWNER_PIN_KEY : memberId;
   }
@@ -1696,6 +1744,7 @@ export class HostService extends EventEmitter<HostEvents> {
     if (!store || memberId === this.#options.store.getOwnerMemberId()) return Effect.void;
     return store
       .removeMember(memberId)
+      .pipe(Effect.andThen(this.#options.notificationRules?.removeMember(memberId) ?? Effect.void))
       .pipe(
         Effect.catch((error) =>
           Effect.sync(() => logger.warn("The removed member's notification levels did not save.", toLogValue(error))),

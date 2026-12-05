@@ -135,13 +135,14 @@ export function ScrollEdges(props: {
       dirty: true,
     };
     const measure = () => queueEdges(edges);
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    const unobserve = observeEdgeResize(
+      element.firstElementChild ? [element, element.firstElementChild] : [element],
+      measure,
+    );
     element.addEventListener("scroll", measure, { passive: true });
     const stopWatching = watchVisibility(element, edges);
     return () => {
-      observer.disconnect();
+      unobserve();
       stopWatching();
       edges.visible = false;
       cancelFrameBatch(edges);
@@ -230,6 +231,33 @@ export function ScrollEdges(props: {
       {edge(1)}
     </div>
   );
+}
+
+const edgeMeasures = new Map<Element, () => void>();
+let edgeResizeObserver: ResizeObserver | undefined;
+
+function measureResizedEdges(entries: ResizeObserverEntry[]) {
+  const measures = new Set<() => void>();
+  for (const entry of entries) {
+    const measure = edgeMeasures.get(entry.target);
+    if (measure) measures.add(measure);
+  }
+  for (const measure of measures) measure();
+}
+
+function observeEdgeResize(elements: Element[], measure: () => void): () => void {
+  edgeResizeObserver ??= new ResizeObserver(measureResizedEdges);
+  const observer = edgeResizeObserver;
+  for (const element of elements) {
+    edgeMeasures.set(element, measure);
+    observer.observe(element);
+  }
+  return () => {
+    for (const element of elements) {
+      edgeMeasures.delete(element);
+      observer.unobserve(element);
+    }
+  };
 }
 
 function clippingAncestors(element: HTMLElement): HTMLElement[] {

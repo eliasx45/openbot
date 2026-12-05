@@ -1,17 +1,30 @@
 import type { AgentProviderRef } from "@openbot/contracts/agent-providers";
-import { isNarrationItemId, showsNarration } from "@openbot/contracts/conversation-narration";
+import {
+  isNarrationItemId,
+  isProgressBubbleItemId,
+  narrationKey,
+  showsNarration,
+} from "@openbot/contracts/conversation-narration";
 import type { AgentMessage } from "@openbot/ui/data";
 import { type Accessor, createMemo, createProjection } from "solid-js";
 import { formatMessageTime } from "../../app-message-projection";
-import { sameItems } from "./timeline-identity";
+import { sameItems, sameSet } from "./timeline-identity";
+import { isTurnAnswer } from "./turn-steps";
 
-export function narrationRows(thinking: AgentMessage, provider: AgentProviderRef | undefined): AgentMessage[] {
+type NarrationItemFilter = (id: string, provider: AgentProviderRef | undefined) => boolean;
+
+export function narrationRows(
+  thinking: AgentMessage,
+  provider: AgentProviderRef | undefined,
+  shownItem: NarrationItemFilter = isProgressBubbleItemId,
+  answers?: ReadonlyMap<string, ReadonlySet<string>>,
+): AgentMessage[] {
   const items = thinking.items ?? [];
   const rows: AgentMessage[] = [];
-  const shown = new Set<string>();
+  const shown = new Set<string>(thinking.turnId === undefined ? undefined : answers?.get(thinking.turnId));
   for (const [index, body] of items.entries()) {
     const id = thinking.itemIds?.[index];
-    if (!id || !isNarrationItemId(id, provider) || !showsNarration(body, shown)) continue;
+    if (!id || !shownItem(id, provider) || !showsNarration(body, shown)) continue;
     const createdAt = thinking.itemCreatedAt?.[index];
     rows.push({
       id,
@@ -31,11 +44,26 @@ export function narrationRows(thinking: AgentMessage, provider: AgentProviderRef
 }
 
 // Fork (docs/fork/FEATURES.md, perf F4): one row object per narration item, whose fields change in place.
+// Upstream (#21805): `answers` (turnAnswerTexts) hides a progress note that repeats the turn's answer; only this
+// turn's set is read, so a new message elsewhere does not rebuild the rows.
 export function createNarrationRows(
   thinking: AgentMessage,
   provider: () => AgentProviderRef | undefined,
+  answers?: () => ReadonlyMap<string, ReadonlySet<string>>,
 ): Accessor<readonly AgentMessage[]> {
-  const plain = createMemo(() => narrationRows(thinking, provider()));
+  const answered = createMemo(() => (thinking.turnId === undefined ? undefined : answers?.().get(thinking.turnId)), {
+    equals: sameSet,
+  });
+  const plain = createMemo(() => {
+    const turnId = thinking.turnId;
+    const texts = answered();
+    return narrationRows(
+      thinking,
+      provider(),
+      isProgressBubbleItemId,
+      turnId !== undefined && texts ? new Map([[turnId, texts]]) : undefined,
+    );
+  });
   const byId = createProjection<Record<string, AgentMessage>>((draft) => {
     for (const row of plain()) {
       const current = draft[row.id];
@@ -76,6 +104,21 @@ function writeChangedFields(current: AgentMessage, next: AgentMessage): void {
   if (current.turnId !== next.turnId) current.turnId = next.turnId;
 }
 
+export function turnAnswerTexts(messages: readonly AgentMessage[]): Map<string, Set<string>> {
+  const answers = new Map<string, Set<string>>();
+  for (const message of messages) {
+    if (message.turnId === undefined || !isTurnAnswer(message)) continue;
+    const texts = answers.get(message.turnId) ?? new Set<string>();
+    texts.add(narrationKey(message.body));
+    answers.set(message.turnId, texts);
+  }
+  return answers;
+}
+
+export function questionContextRows(thinking: AgentMessage, provider: AgentProviderRef | undefined): AgentMessage[] {
+  return narrationRows(thinking, provider, isNarrationItemId);
+}
+
 /**
  * Fork (docs/fork/FEATURES.md, thread-bugs B2): a thread's rows in the "natural" style, as the main
  * chat shows them: each progress note of a turn as its own row (so a reply that became a progress
@@ -88,9 +131,10 @@ export function naturalThreadRows(
   held: (message: AgentMessage) => boolean,
 ): AgentMessage[] {
   const turns: AgentMessage[][] = [];
+  const answers = turnAnswerTexts(messages);
   const listed = messages.flatMap((message) => {
     if (message.kind !== "thinking") return [message];
-    const rows = [...narrationRows(message, provider), message];
+    const rows = [...narrationRows(message, provider, isProgressBubbleItemId, answers), message];
     turns.push(rows);
     return rows;
   });

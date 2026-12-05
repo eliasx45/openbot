@@ -62,6 +62,10 @@
   padding-top: var(--openbot-chat-marker-gap);
 }
 
+.virtual-chat-row[data-grouped="sender"] {
+  padding-top: var(--openbot-chat-sender-gap);
+}
+
 .virtual-chat-row-activity {
   padding-top: 0;
 }
@@ -92,6 +96,10 @@
 
 .virtual-chat-row[data-grouped][data-reply-flash]::before {
   top: var(--openbot-chat-marker-gap);
+}
+
+.virtual-chat-row[data-grouped="sender"][data-reply-flash]::before {
+  top: var(--openbot-chat-sender-gap);
 }
 
 @keyframes reply-flash {
@@ -215,13 +223,13 @@
 }
 
 .scroll-to-latest-button svg {
-  width: 22px;
-  height: 22px;
+  width: var(--openbot-icon-lg);
+  height: var(--openbot-icon-lg);
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: var(--openbot-icon-stroke-lg);
+  stroke-width: 1.5;
 }
 
 .scroll-to-latest-dismiss svg {
@@ -255,8 +263,8 @@
 }
 
 .scroll-to-latest-button .scroll-to-latest-reply-icon {
-  width: 18px;
-  height: 18px;
+  width: var(--openbot-icon-md);
+  height: var(--openbot-icon-md);
 }
 
 .scroll-to-latest-button:active,

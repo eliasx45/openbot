@@ -54,6 +54,7 @@ const RAIL_PINNED_BY_DEFAULT: ReadonlySet<PageRailPinnablePage> = new Set([
   "usage",
   "library",
   "crm",
+  "email",
   "apps", // Fork (docs/fork/FEATURES.md #123)
 ]);
 
@@ -142,7 +143,7 @@ const Layout = createSimpleContext({
     /** Runs before the sidebar opens or closes (the layout is still the old one); true when it will slide. */
     let beforeSidebarToggle: ((closed: boolean) => boolean) | undefined;
     const serverRailVisible = createMemo(
-      () => platform.appInfo() !== null && platform.chatWindow === null && serverView() === "rail",
+      () => platform.appInfo() !== null && !platform.secondaryWindow && serverView() === "rail",
     );
 
     function updateResponsiveSidebar(): void {
@@ -204,6 +205,13 @@ const Layout = createSimpleContext({
       try {
         window.localStorage.setItem(RAIL_PINS_STORAGE_KEY, JSON.stringify(choices));
       } catch {}
+    }
+
+    function railPinnedWithContent(pagesWithContent: readonly PageRailPinnablePage[]): readonly PageRailPinnablePage[] {
+      const pinned = railPinned();
+      const choices = railPinChoices();
+      const added = pagesWithContent.filter((page) => choices[page] !== false && !pinned.includes(page));
+      return added.length === 0 ? pinned : [...pinned, ...added];
     }
 
     function setRailHidden(item: PageRailHideableItem, hidden: boolean): void {
@@ -272,6 +280,7 @@ const Layout = createSimpleContext({
       sidebarChatOrder,
       setSidebarChatOrder,
       railPinned,
+      railPinnedWithContent,
       setRailPinned,
       railHidden,
       setRailHidden,

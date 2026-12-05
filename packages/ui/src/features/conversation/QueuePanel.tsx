@@ -23,6 +23,7 @@ interface QueuePanelProps {
   onSteer?: ((deliveryId: string) => void) | undefined;
   sendsNow?: boolean | undefined;
   routineRuns?: boolean | undefined;
+  agentRequestRuns?: boolean | undefined;
   onRunAsTask?: ((deliveryId: string) => void) | undefined;
   /** Fork (docs/fork/FEATURES.md #132): resolves false when the host kept the message, so its row comes back. */
   onCancel: (deliveryId: string) => unknown;
@@ -593,14 +594,34 @@ export function QueuePanel(props: QueuePanelProps) {
                       </Show>
                       <Show when={!editing() && delivery().status === "queued" && delivery().steerFallback}>
                         {(fallback) => {
-                          // Fork (docs/fork/FEATURES.md #TBD): the row says why it did not steer and that it
+                          // Fork (docs/fork/FEATURES.md #185): the row says why it did not steer and that it
                           // sends after this turn, not only "Not steered"; the tooltip has the full reason.
-                          const routine = () => fallback() === "steer-failed" && props.routineRuns;
+                          // Upstream #21999: a turn that runs another agent's request holds a user's message too.
+                          const busy = () =>
+                            fallback() !== "steer-failed"
+                              ? undefined
+                              : props.routineRuns
+                                ? "routineRun"
+                                : props.agentRequestRuns
+                                  ? "agentRequest"
+                                  : undefined;
                           const reason = () =>
-                            t(routine() ? "queue.item.steerFallback.routineRun" : STEER_FALLBACK_REASON[fallback()]);
+                            t(
+                              busy() === undefined
+                                ? STEER_FALLBACK_REASON[fallback()]
+                                : busy() === "routineRun"
+                                  ? "queue.item.steerFallback.routineRun"
+                                  : "queue.item.steerFallback.agentRequest",
+                            );
                           return (
                             <span class="agent-queue-editing-badge agent-queue-after-turn" title={reason()}>
-                              {t(routine() ? "queue.item.afterTurn.routineRun" : STEER_FALLBACK_LABEL[fallback()])}
+                              {t(
+                                busy() === undefined
+                                  ? STEER_FALLBACK_LABEL[fallback()]
+                                  : busy() === "routineRun"
+                                    ? "queue.item.afterTurn.routineRun"
+                                    : "queue.item.afterTurn.agentRequest",
+                              )}
                               <span class="sr-only"> {reason()}</span>
                             </span>
                           );

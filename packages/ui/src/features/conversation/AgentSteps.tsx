@@ -1,5 +1,6 @@
 import type { ConversationMemoryChange } from "@openbot/contracts/ipc";
 import { countConversationMemoryChanges } from "@openbot/contracts/ipc";
+import { markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
 import { createEffect, createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 import { Badge } from "../../badge";
 import { Button } from "../../button";
@@ -79,6 +80,7 @@ export function AgentStepList(props: {
       class="agent-steps-viewport"
       aria-label={t("chat.steps.list")}
       data-capped={capped() ? "" : undefined}
+      data-live={props.live ? "" : undefined}
       data-scrolls={scrolls() ? "" : undefined}
       tabindex={scrolls() ? 0 : undefined}
     >
@@ -137,19 +139,18 @@ function MemoryStepBody(props: { change: ConversationMemoryChange }) {
 
 function TextStepBody(props: { step: AgentStep; newest: boolean }) {
   const text = useText();
+  const thinking = () => props.step.kind === "thinking";
   const label = () => {
     if (props.step.kind === "memory") return "";
-    return props.step.kind === "thinking" ? props.step.text : text.sourceText(props.step.text);
+    return props.step.kind === "thinking" ? markdownPreviewText(props.step.text) : text.sourceText(props.step.text);
   };
+  const shines = () => props.newest && !thinking();
   const error = () => (props.step.kind === "progress" && props.step.error ? props.step.error : undefined);
   return (
     <div class={error() ? "agent-step-failed" : "agent-step-body"}>
-      <span
-        class={["agent-step-text", { "agent-activity-label": props.newest }]}
-        dir={props.step.kind === "thinking" ? "auto" : undefined}
-      >
+      <span class={["agent-step-text", { "agent-activity-label": shines() }]} dir={thinking() ? "auto" : undefined}>
         {label()}
-        <Show when={props.newest}>
+        <Show when={shines()}>
           <ActivityShine text={label()} />
         </Show>
       </span>

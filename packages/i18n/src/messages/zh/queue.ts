@@ -21,10 +21,12 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "无法引导：本轮结束后发送",
   "queue.item.afterTurn.steerFailed": "引导被拒：本轮结束后发送",
   "queue.item.afterTurn.routineRun": "例行任务运行中：结束后发送",
+  "queue.item.afterTurn.agentRequest": "其他助手的请求运行中：结束后发送",
   "queue.item.steerFallback.providerUnsupported": "此模型无法在一轮进行中接收消息，因此会在当前这一轮结束后立即发送。",
   "queue.item.steerFallback.steerFailed":
     "智能体没有在本轮进行中接收这条消息，因此会在当前这一轮结束后立即发送。点击“引导”可重试。",
   "queue.item.steerFallback.routineRun": "例行任务正在运行，因此消息会在它结束后立即发送。",
+  "queue.item.steerFallback.agentRequest": "另一个助手的请求正在运行，因此消息会在它结束后立即发送。",
   "queue.item.runAsTask": "在新话题中运行",
   "queue.item.runAsTaskLabel": "在新话题中运行排队消息 {position}",
   "queue.item.deleteLabel": "删除排队消息 {position}",

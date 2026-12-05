@@ -144,6 +144,7 @@ describe("a queued send", () => {
     voiceRecordingDraftId: null,
     queued: true,
     starting: false,
+    unconfirmed: false,
     ...overrides,
   });
   const rows = (sends: PendingSend[], deliveries: QueueDelivery[], matched = new Map<string, string>()) =>

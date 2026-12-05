@@ -72,10 +72,11 @@ import {
   serverRoleCanAdminister,
   serverSupportsCapability,
 } from "../servers/server-capabilities";
-import { speechModelReady } from "../speech/speech-model";
+import { speechModelMissing, speechModelReady } from "../speech/speech-model";
 import { recordingGone, speechReading, spokenReply } from "../speech/speech-playback";
 import {
   recordingWaveform,
+  reportSpeechVoiceMissing,
   seekRecording,
   seekSpokenReply,
   toggleReadAloud,
@@ -108,7 +109,7 @@ import { useMessageBackdropAction, watchAgentBackdrops } from "./message-backdro
 import { createMessageFileChips } from "./message-file-chips";
 import { createMessageImageFiles, decodedPath } from "./message-image-files";
 import { createMessagePdfPages } from "./message-pdf-pages";
-import { useNearPaymentApproval } from "./near-payment-approval";
+import { nearWalletApi, useNearPaymentApproval } from "./near-payment-approval";
 import { RoutineChatCard } from "./RoutineChatCard";
 import { createChatWebhookRoutines, RoutineWebhookChatCard } from "./RoutineWebhookChatCard";
 import { createRoutineRunFailures, type RoutineRunFailureSource } from "./routine-run-failures";
@@ -130,6 +131,11 @@ function markerOnlyMessage(message: AgentMessage): boolean {
 function frozenUiBlock(message: AgentMessage | undefined): ConversationUiBlock | undefined {
   const block = message?.uiBlock;
   return block && block.state.status !== "pending" ? block : undefined;
+}
+
+function linkedFileName(path: string): string {
+  const name = decodedPath(path.replace(/#.*$/u, "")).split(/[/\\]/u).pop() ?? "";
+  return name.replace(/:\d+(?::\d+)?$/u, "");
 }
 
 function rowDrawsTime(message: AgentMessage): boolean {
@@ -217,6 +223,7 @@ export function ConversationTimeline() {
     presentedQueueDeliveries,
     providerUpdateRequired,
     previewAttachment,
+    openAttachedCopy,
     props,
     mcpServers,
     sendCardMessage,
@@ -267,6 +274,7 @@ export function ConversationTimeline() {
     () => timelineMessages(),
     (rows) => arrivalClock.note(rows.map((row) => row.id)),
   );
+  const ChannelMessageStatus = channel?.MessageStatus;
   const { t, format } = useText();
   const chatDay = createChatDayClock();
   const subagentModels = createMemo(() => subagentModelNames(props.modelOptions));
@@ -280,7 +288,14 @@ export function ConversationTimeline() {
   const readAloudAction = (message: AgentMessage) => {
     const agentId = props.agent?.id;
     if (props.runtime || !agentId || message.author !== "agent" || message.streaming || !message.body.trim()) return;
-    if (!speechModelReady() || !speechTextFromMarkdown(message.body)) return;
+    const ready = speechModelReady();
+    if (!ready && !speechModelMissing()) return;
+    if (!speechTextFromMarkdown(message.body)) return;
+    if (!ready)
+      return {
+        reading: false,
+        onToggle: () => reportSpeechVoiceMissing(props.appSettingOpener?.("voice.read-replies")),
+      };
     return {
       reading: speechReading()?.messageId === message.id,
       onToggle: () =>
@@ -363,7 +378,7 @@ export function ConversationTimeline() {
       };
     }
     const agentId = props.agent?.id;
-    if (!agentId || !spokenReplyIds().has(message.id) || !readAloudAction(message)) return;
+    if (!agentId || !spokenReplyIds().has(message.id) || !speechModelReady() || !readAloudAction(message)) return;
     const summary = spokenReply(message.id);
     return {
       kind: "reply" as const,
@@ -405,8 +420,8 @@ export function ConversationTimeline() {
   const checkFileChip = runtime.agent.checkFileChips ? createMessageFileChips(runtime.agent) : undefined;
   const pdfPages = props.runtime ? undefined : createMessagePdfPages(runtime.agent);
   const showsPdfPeek = () => props.server?.kind === "local" && checkFileChip !== undefined;
-  const { payment: nearPayment, wallet: nearWallet } = useNearPaymentApproval(
-    () => props.server?.kind === "local" && !props.runtime,
+  const { payment: nearPayment, wallet: nearWallet } = useNearPaymentApproval(() =>
+    nearWalletApi(props.server, props.runtime),
   );
   const withdrawFeedback = createMemo(() => {
     const agentId = props.agent?.id;
@@ -445,6 +460,25 @@ export function ConversationTimeline() {
     if (props.messages.length !== held.rows || props.activeTurnId !== held.turnId) return undefined;
     return held.approval;
   });
+  const [answeredApproval, setAnsweredApproval] = createSignal<AgentApproval | null>(null);
+  const holdAnswered = (approval: AgentApproval) => (held: boolean) => {
+    if (held) setAnsweredApproval(approval);
+    else if (untrack(answeredApproval) === approval) setAnsweredApproval(null);
+  };
+  createEffect(
+    () => `${props.server?.id ?? ""}/${props.agent?.id ?? ""}`,
+    () => {
+      setAnsweredApproval(null);
+    },
+  );
+  const heldNearPayment = (approval: AgentApproval) => {
+    let last: ReturnType<typeof nearPayment>;
+    return () => {
+      const found = nearPayment(approval);
+      if (found) last = found;
+      return found ?? (answeredApproval() === approval ? last : undefined);
+    };
+  };
   const approvalCard = (approval: AgentApproval) => (
     <ApprovalCard
       approval={approval}
@@ -454,6 +488,7 @@ export function ConversationTimeline() {
       onReject={() => props.onRespondToApproval("decline")}
       onAlwaysAllow={props.onAlwaysAllowApproval}
       media={props.mediaApproval}
+      onHold={holdAnswered(approval)}
     />
   );
   async function approve(approval: AgentApproval) {
@@ -1147,9 +1182,17 @@ export function ConversationTimeline() {
                     .flatMap((candidate) => candidate.attachments ?? [])
                     .filter((attachment) => attachment.name === path);
                 };
-                const turnAttachment = (path: string) => {
-                  const matches = turnAttachmentsNamed(path);
-                  return matches.length === 1 ? matches[0] : undefined;
+                const linkedAttachment = (path: string) => {
+                  const matches = new Map(
+                    turnAttachmentsNamed(linkedFileName(path)).map(
+                      (attachment) => [attachment.id, attachment] as const,
+                    ),
+                  );
+                  return matches.size === 1 ? matches.values().next().value : undefined;
+                };
+                const attachedCopy = (path: string) => {
+                  const attachment = linkedAttachment(path);
+                  return attachment ? () => openAttachedCopy(attachment, "tab") : undefined;
                 };
                 const imageScope = () => ({
                   serverId: props.server?.id ?? "local",
@@ -1160,11 +1203,17 @@ export function ConversationTimeline() {
                   turnAttachmentsNamed(decodedPath(file.path)).length > 0
                     ? Promise.resolve(null)
                     : (messageImageFiles?.load(file, imageScope()) ?? Promise.resolve(null));
-                const writtenFile = (asWritten: string | undefined) => {
+                const writtenFile = (asWritten: string | undefined, path: string) => {
                   const agentId = workspaceAgentId();
-                  return asWritten && agentId
-                    ? () => openWorkspaceFile(asWritten, undefined, agentId, "tab", turnAttachment(asWritten))
-                    : undefined;
+                  if (!asWritten || !agentId) return undefined;
+                  return () =>
+                    openWorkspaceFile(
+                      asWritten,
+                      undefined,
+                      agentId,
+                      "tab",
+                      linkedAttachment(asWritten) ?? linkedAttachment(path),
+                    );
                 };
                 const hostless = createMemo(() => message()?.id.startsWith(PENDING_SEND_ID_PREFIX) === true);
                 const turnStep = createMemo(() => message()?.itemType === "commentary");
@@ -1369,6 +1418,11 @@ export function ConversationTimeline() {
                                     {(suggestion) => (
                                       <SkillSuggestionChatCard
                                         messageId={message()?.id ?? initialMessage.id}
+                                        pressKey={{
+                                          serverId: props.server?.id ?? "local",
+                                          agentId: props.agent?.id ?? "",
+                                          messageId: message()?.id ?? initialMessage.id,
+                                        }}
                                         suggestion={suggestion()}
                                         outcome={skillSuggestionOutcome(
                                           timelineMessages(),
@@ -1702,7 +1756,7 @@ export function ConversationTimeline() {
                   </Show>
                 );
                 const messageReadAloud = () =>
-                  spokenReplyIds().has((message() ?? initialMessage).id)
+                  spokenReplyIds().has((message() ?? initialMessage).id) && speechModelReady()
                     ? undefined
                     : readAloudAction(message() ?? initialMessage);
                 // Fork (docs/fork/FEATURES.md, "Pin any message"): an agent's reply inside a turn (narration,
@@ -1817,7 +1871,9 @@ export function ConversationTimeline() {
                             onOpenLink={(url) => void openExternalMessageUrl(url)}
                             onPreview={(attachment) => void previewAttachment(attachment)}
                             onAttachmentAction={attachmentAction}
-                            onOpenSharedFile={(path, asWritten) => openSharedFile(path, "tab", writtenFile(asWritten))}
+                            onOpenSharedFile={(path, asWritten) =>
+                              openSharedFile(path, "tab", writtenFile(asWritten, path) ?? attachedCopy(path))
+                            }
                             onOpenWorkspaceFile={
                               workspaceAgentId()
                                 ? (path, asWritten) =>
@@ -1826,8 +1882,8 @@ export function ConversationTimeline() {
                                       undefined,
                                       workspaceAgentId(),
                                       "tab",
-                                      turnAttachment(path),
-                                      writtenFile(asWritten),
+                                      linkedAttachment(path),
+                                      writtenFile(asWritten, path),
                                     )
                                 : undefined
                             }
@@ -1876,6 +1932,11 @@ export function ConversationTimeline() {
                             }
                             actions={
                               <>
+                                <Show when={ChannelMessageStatus ? message()?.id : undefined} keyed>
+                                  {(messageId) =>
+                                    ChannelMessageStatus && <ChannelMessageStatus messageId={messageId} />
+                                  }
+                                </Show>
                                 <Show when={pending()}>
                                   <PendingSendStatus
                                     state={pendingState()}
@@ -2026,22 +2087,26 @@ export function ConversationTimeline() {
                 </>
               )}
             </Show>
-            <Show keyed when={props.approval ?? heldFeedback()}>
-              {(approval) => (
-                <Loading>
-                  <Show when={nearPayment(approval)} fallback={approvalCard(approval)}>
-                    {(payment) => (
-                      <NearPaymentCard
-                        payment={payment()}
-                        status={nearWallet.state.status}
-                        actions={nearWallet.actions}
-                        onApprove={() => approve(approval)}
-                        onReject={() => props.onRespondToApproval("decline")}
-                      />
-                    )}
-                  </Show>
-                </Loading>
-              )}
+            <Show keyed when={props.approval ?? heldFeedback() ?? answeredApproval()}>
+              {(approval) => {
+                const payment = heldNearPayment(approval);
+                return (
+                  <Loading>
+                    <Show when={payment()} fallback={approvalCard(approval)}>
+                      {(pending) => (
+                        <NearPaymentCard
+                          payment={pending()}
+                          status={nearWallet.state.status}
+                          actions={nearWallet.actions}
+                          onApprove={() => approve(approval)}
+                          onReject={() => props.onRespondToApproval("decline")}
+                          onHold={holdAnswered(approval)}
+                        />
+                      )}
+                    </Show>
+                  </Loading>
+                );
+              }}
             </Show>
             <Show when={props.usageLimitAsk}>
               {(ask) => (
@@ -2051,6 +2116,7 @@ export function ConversationTimeline() {
                   agentName={ask().agentName}
                   resetsAt={ask().resetsAt}
                   options={ask().options}
+                  workspaceOnlyNote={ask().workspaceOnlyNote}
                   onSend={ask().onSend}
                   onWait={ask().onWait}
                 />

@@ -61,6 +61,7 @@ function setup(firstFailure: Error) {
     findDeliveriesByTurn: () => [],
     hasOwnReplyFrom: () => false,
     followsUpOwnAnswer: () => false,
+    answersHandledRequest: () => false,
   };
   const snapshot = { agentId: "agent-1", threadId: "thread-1", activeTurnId: TURN, messages: [], revision: 0 };
   const controls = new QueueControls({
@@ -90,6 +91,7 @@ function setup(firstFailure: Error) {
       workflowRunSource: () => null,
       wokenWaits: () => [],
       continuesWait: () => false,
+      workflowStepFeedsWork: () => false,
       timezoneForDelivery: () => undefined,
     }),
     drain: stub({

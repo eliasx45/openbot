@@ -28,6 +28,7 @@ import {
   CHANNEL_PAGE_TASKS_CAPABILITY,
   CHANNEL_SEEN_SUBTASKS_CAPABILITY,
   CHANNEL_TASK_WAITS_CAPABILITY,
+  CHANNEL_TASK_WAITS_V2_CAPABILITY,
 } from "@openbot/contracts/team-protocol/current";
 import { SETTING_LINK_MARKERS_CAPABILITY } from "@openbot/contracts/team-protocol/setting-link-markers-v1";
 import { sourceText } from "@openbot/i18n/source";
@@ -177,7 +178,14 @@ export function channelReadPage(
     seenSubtasks && beforeSequence === undefined
       ? channels.store.withSeenDependencies(channelId, newest.tasks)
       : newest.tasks;
-  const waits = taskWaits ? visibleWaits(sees, channels.taskWaits(channelId, newest.tasks), hiddenAgentIds) : [];
+  const waits = taskWaits
+    ? visibleWaits(
+        sees,
+        channels.taskWaits(channelId, newest.tasks),
+        hiddenAgentIds,
+        capabilities.has(CHANNEL_TASK_WAITS_V2_CAPABILITY),
+      )
+    : [];
   const withWaits = <Page extends { tasks: ChannelTask[] }>(value: Page): Page & { waits?: ChannelTaskWait[] } => {
     const kept = waits.filter((wait) => value.tasks.some((task) => task.id === wait.taskId));
     return kept.length ? { ...value, waits: kept } : value;
@@ -239,10 +247,20 @@ function visibleWaits(
   seesChannel: (channelId: string) => boolean,
   waits: readonly ChannelTaskWait[],
   hiddenAgentIds: ReadonlySet<string>,
+  blockers: boolean,
 ): ChannelTaskWait[] {
-  return waits.filter(
-    (wait) => !hiddenAgentIds.has(wait.agentId) && (wait.reason !== "agent-busy" || seesChannel(wait.channelId)),
-  );
+  return waits.flatMap((wait): ChannelTaskWait[] => {
+    if (hiddenAgentIds.has(wait.agentId)) return [];
+    if (wait.reason === "agent-busy") return seesChannel(wait.channelId) ? [wait] : [];
+    if (wait.reason === "channel-full") {
+      const { workingAgentIds, ...rest } = wait;
+      const working = workingAgentIds?.filter((id) => !hiddenAgentIds.has(id)) ?? [];
+      return [blockers && working.length ? { ...rest, workingAgentIds: working } : rest];
+    }
+    if (!blockers) return [];
+    const { holderAgentId, ...rest } = wait;
+    return [holderAgentId && !hiddenAgentIds.has(holderAgentId) ? wait : rest];
+  });
 }
 
 // Fork (docs/fork/FEATURES.md #107): a member reaches a channel through its channel level, not its agents.

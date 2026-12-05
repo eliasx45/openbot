@@ -201,7 +201,7 @@ interface LiveSession {
 }
 
 interface SentAsk {
-  readonly words: string;
+  readonly words: readonly string[];
   readonly userLines: number;
   readonly deliveryId: string;
 }
@@ -230,7 +230,8 @@ export class LiveVoice {
     owner: LiveVoiceOwner | null = null,
   ) {
     const agent = yield* liveStep(() => this.#hooks.agent(input.agentId));
-    return yield* this.#open(agent, input.sdp, voice, false, owner);
+    // Upstream #22515: the agent's own voice comes first; a preview plays the voice it names.
+    return yield* this.#open(agent, input.sdp, agent.liveVoice ?? voice, false, owner);
   });
 
   readonly preview = Effect.fn("LiveVoice.preview")(function* (this: LiveVoice, input: VoiceLivePreview) {
@@ -251,7 +252,7 @@ export class LiveVoice {
     this: LiveVoice,
     agent: AgentSummary,
     offer: string,
-    voice: CodexLiveVoice | null,
+    liveVoice: CodexLiveVoice | null,
     preview: boolean,
     owner: LiveVoiceOwner | null,
   ) {
@@ -362,7 +363,7 @@ export class LiveVoice {
             // Fork: a voice preview only speaks a sample, so it gets no relay rules.
             ...(preview ? {} : { initialItems: [{ role: "developer", text: voiceRules(name) }] }),
             delegationAckFiller: false,
-            ...(voice ? { voice } : {}),
+            ...(liveVoice ? { voice: liveVoice } : {}),
           },
           decodeRecordResponse,
         )
@@ -500,7 +501,9 @@ export class LiveVoice {
     const partial = takePartial(session, pending);
     if (partial) heard.push(partial);
     const said = heard.flatMap((line) => (line.role === "user" ? [line.text] : [])).join("\n");
-    return this.#hooks.send(session.agentId, { shown: said || text, request: text, heard }, session.owner?.sender).pipe(
+    const userLines = session.userLines;
+    const sent = this.#repeatsAfterSpeech(session, text, said) ? said : text;
+    return this.#hooks.send(session.agentId, { shown: said || text, request: sent, heard }, session.owner?.sender).pipe(
       Effect.match({
         onFailure: (failure) => {
           const replaced = partial !== null && session.userLineGiven;
@@ -514,7 +517,7 @@ export class LiveVoice {
         },
         onSuccess: (deliveryId) => {
           if (!this.#sessions.has(session.id)) return;
-          session.lastAsk = { words: requestWords(text), userLines: session.userLines, deliveryId };
+          session.lastAsk = { words: [...new Set([requestWords(text), requestWords(sent)])], userLines, deliveryId };
           session.updates.set(deliveryId, { since, texts: new Set(), speech: new Set() });
           const ask = this.#wait(session, request, deliveryId);
           if (waits && ask && this.#asks.has(ask)) this.#say(session, Effect.succeed(QUEUED_NOTICE), false);
@@ -525,11 +528,18 @@ export class LiveVoice {
 
   #repeatedAsk(session: LiveSession, text: string): { deliveryId: string; reply: LiveVoiceReply | null } | null {
     const last = session.lastAsk;
-    if (!last || last.userLines !== session.userLines || last.words !== requestWords(text)) return null;
+    if (!last || last.userLines !== session.userLines || !last.words.includes(requestWords(text))) return null;
     const reply = this.#hooks.reply(session.agentId, last.deliveryId);
     if (reply && !reply.success) return null;
     logger.info("Live voice gave the same request again without new speech. It is not sent again.");
     return { deliveryId: last.deliveryId, reply };
+  }
+
+  #repeatsAfterSpeech(session: LiveSession, text: string, said: string): boolean {
+    const last = session.lastAsk;
+    if (!said || !last || session.userLines <= last.userLines || !last.words.includes(requestWords(text))) return false;
+    logger.info("Live voice gave its previous request again after new speech. The new speech is sent in its place.");
+    return true;
   }
 
   #wait(session: LiveSession, request: AppServerRequest, deliveryId: string): PendingAsk | null {
@@ -738,6 +748,10 @@ function takePartial(session: LiveSession, pending: OpenUserLine | null): LiveVo
 
 function toolResult(reply: LiveVoiceReply): DynamicToolResult {
   const long = reply.success && Buffer.byteLength(reply.text) > RELAY_VERBATIM_BYTES;
-  const text = long ? `${LONG_ANSWER_MARK}\n${reply.text}` : reply.text;
+  const text = long ? `${LONG_ANSWER_MARK}\n${reply.text}` : spokenReply(reply);
   return { contentItems: [{ type: "inputText", text }], success: reply.success };
+}
+
+function spokenReply(reply: LiveVoiceReply): string {
+  return (reply.success && speechTextFromMarkdown(reply.text)) || reply.text;
 }

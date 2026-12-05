@@ -94,7 +94,10 @@ export function CustomBackdrop(props: {
   const sandbox = () => (staticPage() ? CHAT_VISUAL_STATIC_SANDBOX : CHAT_VISUAL_FRAME_SANDBOX);
   const motion = useBackdropMotion();
   return (
-    <div class="chat-backdrop chat-backdrop-custom" aria-hidden="true">
+    <div
+      class={["chat-backdrop chat-backdrop-custom", { "chat-backdrop-page": props.source.kind === "page" }]}
+      aria-hidden="true"
+    >
       <Switch>
         <Match when={props.source.kind === "image" ? props.source.url : undefined}>
           {(url) => (

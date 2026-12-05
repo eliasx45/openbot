@@ -187,6 +187,8 @@ async function startHost() {
       dispatchViewInput: unusedBrowser,
       copyViewSelection: unusedBrowser,
       importSignIn: unusedBrowser,
+      changeElementNotes: unusedBrowser,
+      takeElementNotes: unusedBrowser,
     },
     sidebarLayout: sidebar,
     appVersion: VERSION,

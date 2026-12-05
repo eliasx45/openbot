@@ -23,11 +23,14 @@ export const messages = defineMessages("queue", {
   "queue.item.afterTurn.providerUnsupported": "Can't steer: sends after this turn",
   "queue.item.afterTurn.steerFailed": "Steer refused: sends after this turn",
   "queue.item.afterTurn.routineRun": "Routine running: sends after it",
+  "queue.item.afterTurn.agentRequest": "Agent request running: sends after it",
   "queue.item.steerFallback.providerUnsupported":
     "This model can't take a message in the middle of a turn, so it sends right after the current turn ends.",
   "queue.item.steerFallback.steerFailed":
     "The agent did not take the message in the middle of its turn, so it sends right after the current turn ends. Click Steer to try again.",
   "queue.item.steerFallback.routineRun": "A routine is running now, so the message sends right after it ends.",
+  "queue.item.steerFallback.agentRequest":
+    "Another agent's request is running now, so the message sends right after it ends.",
   "queue.item.runAsTask": "Run in new thread",
   "queue.item.runAsTaskLabel": "Run queued message {position} in a new thread",
   "queue.item.deleteLabel": "Delete queued message {position}",

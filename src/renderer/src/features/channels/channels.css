@@ -753,3 +753,12 @@
   background: var(--openbot-bg-control-active);
   color: var(--openbot-text-primary);
 }
+
+.message-entry-user.message-entry-actions-beside
+  .message-shell
+  > .message-stack
+  + .message-action-row:has(> .channel-message-wait) {
+  order: 1;
+  flex-basis: 100%;
+  justify-content: flex-end;
+}

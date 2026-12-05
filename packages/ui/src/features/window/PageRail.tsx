@@ -17,7 +17,9 @@ import {
   EyeOff,
   GalleryVerticalEnd,
   Gauge,
+  LayoutDashboard,
   ListChecks,
+  Mail,
   MotionTooltip,
   Pin,
   PinOff,
@@ -401,6 +403,7 @@ function MediaCreditsButton(props: { row: MediaCreditsRailRow; onOpen: (button: 
 
 export type PageRailPage =
   | "agents"
+  | "dashboard"
   | "workflows"
   | "tasks"
   | "schedule"
@@ -410,11 +413,13 @@ export type PageRailPage =
   | "crm"
   | "apps" // Fork (docs/fork/FEATURES.md #123)
   | PlannerPage // Fork (docs/fork/FEATURES.md #146)
+  | "email"
   | "marketplace"
   | "credits"
   | "settings";
 
 export const PAGE_RAIL_PINNABLE_PAGES = [
+  "dashboard",
   "workflows",
   "tasks",
   "schedule",
@@ -424,6 +429,7 @@ export const PAGE_RAIL_PINNABLE_PAGES = [
   "crm",
   "apps", // Fork (docs/fork/FEATURES.md #123)
   ...PLANNER_PAGES, // Fork (docs/fork/FEATURES.md #146)
+  "email",
 ] as const satisfies readonly PageRailPage[];
 export type PageRailPinnablePage = (typeof PAGE_RAIL_PINNABLE_PAGES)[number];
 
@@ -445,6 +451,8 @@ export interface PageRailProps {
   mediaCredits?: readonly MediaCreditsRailRow[] | undefined;
   onMediaCredits?: ((provider: MediaCreditsRailRow["provider"]) => void) | undefined;
   onAgents: () => void;
+  onDashboard?: ((button: HTMLElement) => void) | undefined;
+  onDashboardWindow?: (() => void) | undefined;
   onWorkflows?: (() => void) | undefined;
   onPreloadWorkflows?: (() => void) | undefined;
   onTasks?: ((button: HTMLElement) => void) | undefined;
@@ -458,6 +466,8 @@ export interface PageRailProps {
   onApps?: ((button: HTMLElement) => void) | undefined;
   /** Fork (docs/fork/FEATURES.md #146): the planner pages, only while "Planner (preview)" is on. */
   onPlannerPage?: ((page: PlannerPage, button: HTMLElement) => void) | undefined;
+  onEmail?: ((button: HTMLElement) => void) | undefined;
+  onEmailWindow?: (() => void) | undefined;
   onMarketplace?: (() => void) | undefined;
   onCredits?: (() => void) | undefined;
   creditBalance?: number | undefined;
@@ -683,6 +693,19 @@ export function PageRail(props: PageRailProps) {
   const pages = createMemo((): RailPage[] => {
     const list: RailPage[] = [];
     const { onWorkflows, onTasks, onSchedule } = props;
+    const onDashboard = props.onDashboard;
+    if (onDashboard) {
+      const onDashboardWindow = props.onDashboardWindow;
+      list.push({
+        id: "dashboard",
+        label: t("app.rail.dashboard"),
+        icon: LayoutDashboard,
+        open: onDashboard,
+        menu: onDashboardWindow && [
+          { label: t("dashboard.page.openWindow"), icon: AppWindow, open: () => onDashboardWindow() },
+        ],
+      });
+    }
     if (onWorkflows) {
       list.push({
         id: "workflows",
@@ -734,6 +757,17 @@ export function PageRail(props: PageRailProps) {
           icon: page.icon,
           open: (button) => onPlannerPage(page.id, button),
         });
+    const onEmail = props.onEmail;
+    if (onEmail) {
+      const onEmailWindow = props.onEmailWindow;
+      list.push({
+        id: "email",
+        label: t("app.rail.email"),
+        icon: Mail,
+        open: onEmail,
+        menu: onEmailWindow && [{ label: t("email.page.openWindow"), icon: AppWindow, open: () => onEmailWindow() }],
+      });
+    }
     return list;
   });
 

@@ -13,8 +13,9 @@ import { registerPlannerItemCards } from "./features/planner/planner-item-cards"
 import { readSavedAppWindowId, SavedAppWindow } from "./features/saved-apps/fork-saved-app-window";
 import { createRemoteChatContent, RemoteChatContentProvider } from "./features/servers/remote-chat-content";
 import { WindowBackdropBubbles } from "./features/window/backdrop-bubbles";
-import { readChatWindowTarget } from "./features/window/chat-window";
+import { readChatWindowTarget, readDashboardWindowTarget, readEmailWindowTarget } from "./features/window/chat-window";
 import { syncGlassContrast } from "./fork-glass-contrast";
+import { syncWindowButtonsScale } from "./interface-size";
 import { syncLogoColor } from "./logo-color";
 import { startRendererTiming } from "./renderer-timing";
 import "./styles.css";
@@ -40,14 +41,17 @@ registerPlannerItemCards(); // Fork (docs/fork/FEATURES.md #151): ```openbot-pla
 syncAppearance({ windowGlass: true });
 syncGlassContrast();
 syncLogoColor();
+syncWindowButtonsScale();
 startActionSounds();
 startRendererTiming();
 
 // Fork (docs/fork/FEATURES.md #123): a saved app's own window shows only the app.
 const savedAppWindowId = readSavedAppWindowId(window.location.search);
 const chatWindow = readChatWindowTarget(window.location.search);
+const emailWindow = readEmailWindowTarget(window.location.search);
+const dashboardWindow = readDashboardWindowTarget(window.location.search);
 // Fork (docs/fork/FEATURES.md #164): the main window's first chat goes first; work it does not need waits.
-if (!savedAppWindowId && !chatWindow) markStartupPending();
+if (!savedAppWindowId && !chatWindow && !emailWindow && !dashboardWindow) markStartupPending();
 
 installWindowFailureReports();
 
@@ -59,7 +63,7 @@ render(
           <SavedAppWindow id={savedAppWindowId} />
         ) : (
           <WindowBackdropBubbles>
-            <App chatWindow={chatWindow} />
+            <App chatWindow={chatWindow} emailWindow={emailWindow} dashboardWindow={dashboardWindow} />
           </WindowBackdropBubbles>
         )}
       </RemoteChatContentProvider>

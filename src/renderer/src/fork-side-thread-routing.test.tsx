@@ -91,6 +91,7 @@ function makeAgentTasks(port: AgentTasksPort) {
     pageable: () => false,
     aroundReadable: () => false,
     archivedPageable: () => true,
+    queuesListed: () => false,
     reloadKey: () => 0,
   });
 }

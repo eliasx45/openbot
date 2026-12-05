@@ -233,6 +233,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     openSidebarFileExternally,
     openWorkspaceFolder,
     openWorkspaceFolderEntry,
+    openPreviewPageFile,
     previewQuoteId,
     previewFileKey,
     reloadSidebarFile,
@@ -957,10 +958,14 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
               newChatEditable={props.server?.kind === "local" || props.remoteNewChatLoaded === true}
               quickAcknowledgementEditable={props.server?.kind === "local" || props.remotePlanCardLoaded === true}
               builtinMemoryEditable={props.server?.kind === "local" || props.remoteBuiltinMemoryLoaded === true}
+              voiceEditable={
+                props.server?.kind === "local" || serverSupportsCapability(props.server, "agent-voices-v1")
+              }
               fastMode={fastMode()}
               ultrafast={ultrafast()}
               onFastModeChange={fastModeChange()}
               backupModelsEditable={props.server?.kind === "local" || props.remoteBackupModelsLoaded === true}
+              backupModelEffortEditable={serverCanAdminister(props.server, "agent-backup-model-effort-v1")}
               usageLimited={props.usageLimited}
               providerFailed={props.providerFailed}
               defaultBusyMessageMode={props.defaultBusyMessageMode}
@@ -1162,6 +1167,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
                 sourceUrl={openedAttachmentUrl(attached()?.previewUrl)}
                 pageUrl={htmlAttachmentPageUrl(attached()) ?? file().preview?.pageUrl}
                 pageHtml={props.runtime?.visualPage ? htmlFilePageHtml(attached(), file().preview) : undefined}
+                onOpenPageFile={attached() ? undefined : openPreviewPageFile}
                 fileKey={previewFileKey()}
                 pdfPositionKey={pdfPositionKey(file().ownerAgentId, previewFileKey())}
                 pdfFramePositions={pdfFramePositions()}

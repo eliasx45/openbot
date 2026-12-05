@@ -448,7 +448,7 @@ export function foldCodexSubagentItem(
   models?: CodexSubagentModels,
 ): ConversationSubagent[] | null {
   const subagents = current.map((subagent) => ({ ...subagent, steps: [...subagent.steps] }));
-  if (item.type === "subAgentActivity") return foldCodexSubagentActivity(subagents, item, models);
+  if (item.type === "subAgentActivity") return foldCodexSubagentModels(subagents, item, models);
   let changed = false;
   const receivers = Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds.filter(isString) : [];
   if (item.tool === "spawnAgent") {
@@ -504,7 +504,7 @@ export interface CodexSubagentModels {
 
 const CODEX_RESOLVED_LIMIT = 48;
 
-function foldCodexSubagentActivity(
+function foldCodexSubagentModels(
   subagents: ConversationSubagent[],
   item: DynamicRecord,
   models: CodexSubagentModels | undefined,
@@ -534,6 +534,56 @@ function foldCodexSubagentActivity(
     changed = true;
   }
   return changed ? subagents : null;
+}
+
+export function foldCodexSubagentActivity(
+  current: readonly ConversationSubagent[],
+  item: DynamicRecord,
+  now: string,
+  models?: CodexSubagentModels,
+): ConversationSubagent[] | null {
+  if (!isString(item.agentThreadId)) return null;
+  const id = item.agentThreadId;
+  const subagents = current.map((subagent) => ({ ...subagent, steps: [...subagent.steps] }));
+  const subagent = subagents.find((candidate) => candidate.id === id);
+  if (item.kind === "started" || item.kind === "interacted") {
+    if (subagent) return null;
+    // Fork (FEATURES.md #78): the model and effort Codex resolved for the thread, else the parent's;
+    // the model is not shown as the agent type.
+    const resolved = models?.resolved.get(id);
+    models?.resolved.delete(id);
+    subagents.push({
+      id,
+      title: codexAgentName(item.agentPath) ?? id,
+      agentType: null,
+      prompt: null,
+      status: "running",
+      startedAt: now,
+      endedAt: null,
+      steps: [],
+      error: null,
+      ...subagentModelFields(
+        {
+          model: resolved?.model ?? (isString(item.model) ? item.model : null),
+          effort: resolved?.effort ?? (isString(item.reasoningEffort) ? item.reasoningEffort : null),
+        },
+        models?.parent,
+      ),
+    });
+    return subagents;
+  }
+  const status = item.kind === "completed" ? "completed" : item.kind === "interrupted" ? "stopped" : null;
+  return subagent && status && endSubagent(subagent, status, now) ? subagents : null;
+}
+
+function codexAgentName(agentPath: unknown): string | null {
+  if (!isString(agentPath)) return null;
+  return (
+    agentPath
+      .split("/")
+      .map((part) => part.trim())
+      .findLast(Boolean) ?? null
+  );
 }
 
 function codexSubagentStatus(status: unknown): Exclude<ConversationSubagentStatus, "running"> | null {

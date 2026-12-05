@@ -215,6 +215,12 @@ function questionDetail(questions: readonly { question: string }[]): string | nu
   return markdownPreviewText(questions[0]?.question ?? "") || null;
 }
 
-function approvalDetail(approval: { command: string | null; reason: string | null }): string | null {
-  return approval.command?.trim() || markdownPreviewText(approval.reason ?? "") || null;
+function approvalDetail(approval: {
+  command: string | null;
+  reason: string | null;
+  permissions: object | null;
+}): string | null {
+  const command = approval.command?.trim() || null;
+  const reason = markdownPreviewText(approval.reason ?? "") || null;
+  return approval.permissions ? reason || command : command || reason;
 }

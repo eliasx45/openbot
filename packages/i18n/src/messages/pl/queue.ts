@@ -21,11 +21,14 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "Nie można pokierować: wyśle się po tej turze",
   "queue.item.afterTurn.steerFailed": "Kierowanie odrzucone: wyśle się po tej turze",
   "queue.item.afterTurn.routineRun": "Trwa rutyna: wyśle się po niej",
+  "queue.item.afterTurn.agentRequest": "Trwa prośba agenta: wyśle się po niej",
   "queue.item.steerFallback.providerUnsupported":
     "Ten model nie przyjmuje wiadomości w trakcie tury, więc wyśle się zaraz po zakończeniu bieżącej tury.",
   "queue.item.steerFallback.steerFailed":
     "Agent nie przyjął wiadomości w trakcie tury, więc wyśle się zaraz po zakończeniu bieżącej tury. Kliknij Pokieruj, aby spróbować ponownie.",
   "queue.item.steerFallback.routineRun": "Trwa teraz rutyna, więc wiadomość wyśle się zaraz po jej zakończeniu.",
+  "queue.item.steerFallback.agentRequest":
+    "Trwa teraz prośba innego agenta, więc wiadomość wyśle się zaraz po jej zakończeniu.",
   "queue.item.runAsTask": "Uruchom w nowym wątku",
   "queue.item.runAsTaskLabel": "Uruchom wiadomość z kolejki {position} w nowym wątku",
   "queue.item.deleteLabel": "Usuń wiadomość z kolejki {position}",

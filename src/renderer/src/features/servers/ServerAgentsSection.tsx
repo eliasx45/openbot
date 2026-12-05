@@ -3,12 +3,16 @@ import {
   type AgentDefaultSetting,
   type AgentDefaultsAgentValues,
   type AgentDefaultsOverview,
+  type AgentVoiceChange,
+  type AgentVoiceChanges,
   agentDefaultChoiceValues,
   type OpenBotDesktopApi,
   type UpdateAgentDefaultsInput,
+  withAgentVoiceChange,
 } from "@openbot/contracts/ipc";
 import { Alert, AlertContent, AlertDescription, ItemGroup, SettingsSection } from "@openbot/ui";
 import type { RoleAgent } from "@openbot/ui/features/servers/ServerRoles";
+import { AgentVoicesList, type AgentVoiceValue } from "@openbot/ui/features/settings/AgentVoiceSelect";
 import {
   type AgentDefaultsAgent,
   agentDefaultSettingTitle,
@@ -32,15 +36,18 @@ export type HostAgentDefaultsCalls = Pick<
   "getAgentDefaultsOverview" | "updateAgentDefaultsOverview" | "setAgentDefaultChoice"
 >;
 
+type VoicedAgent = RoleAgent & AgentVoiceValue;
+
 export interface ServerAgentDefaultsOptions {
   calls?: HostAgentDefaultsCalls;
-  listAgents: () => Promise<readonly RoleAgent[]>;
+  listAgents: () => Promise<readonly VoicedAgent[]>;
+  setAgentVoices?: (input: AgentVoiceChanges) => Promise<unknown>;
   onAgentsChanged?: (listener: (serverId: string) => void) => () => void;
 }
 
 interface AgentsState {
   overview: AgentDefaultsOverview | null;
-  profiles: readonly RoleAgent[];
+  profiles: VoicedAgent[];
   loadFailed: boolean;
   setting: AgentDefaultSetting | null;
 }
@@ -59,6 +66,14 @@ function ownValues(values: AgentDefaultsAgentValues): Omit<AgentDefaultsAgent, k
     ...(values.quickAcknowledgement === null ? {} : { quickAcknowledgement: values.quickAcknowledgement }),
     ...(values.busyMessageMode === null ? {} : { busyMessageMode: values.busyMessageMode }),
   };
+}
+
+function showVoicesSaveFailure(error: unknown): void {
+  const { t, errorMessage } = currentText();
+  actionToast.error(errorMessage(error, t("agentSettings.voice.list.saveFailed")), {
+    id: "server-settings-agent-voices-save-failed",
+    report: { operation: "settings", source: "action", cause_code: "unknown" },
+  });
 }
 
 function showSaveFailure(error: unknown): void {
@@ -102,6 +117,7 @@ export function createServerAgentsSection(
     serverCanAdminister(props.server, "media-approval-credits-v1") && actionsAvailable()
       ? props.mediaApprovalCredits
       : undefined;
+  const voicesAvailable = () => defaultsAvailable() && serverCanAdminister(props.server, "agent-voices-v1");
   const available = () =>
     defaultsAvailable() || Boolean(timezone() || turnLimits() || voiceModel() || mediaApprovalCredits());
 
@@ -143,7 +159,7 @@ export function createServerAgentsSection(
     if (!options) return;
     if (options.onAgentsChanged) return options.onAgentsChanged(listener);
     return onScopedAgentEvent(window.openbot.agent, ({ serverId, event }) => {
-      if (event.type === "agents-changed") listener(serverId);
+      if (event.type === "agents-changed" || event.type === "agent-voices-changed") listener(serverId);
     });
   });
 
@@ -221,6 +237,32 @@ export function createServerAgentsSection(
     );
   }
 
+  function changeVoices(entries: readonly AgentVoiceChange[]): void {
+    const serverId = props.server.id;
+    const input: AgentVoiceChanges = { agents: [...entries] };
+    const send =
+      props.agentDefaults?.setAgentVoices ?? ((voices) => window.openbot.agent.setAgentVoices(voices, serverId));
+    writes++;
+    setState((draft) => {
+      for (const entry of entries) {
+        const index = draft.profiles.findIndex((item) => item.id === entry.agentId);
+        const profile = draft.profiles[index];
+        if (profile) draft.profiles[index] = withAgentVoiceChange(profile, entry);
+      }
+    });
+    send(input)
+      .catch((error: unknown) => {
+        showVoicesSaveFailure(error);
+        reloadAfterWrites = true;
+      })
+      .finally(() => {
+        writes--;
+        if (writes > 0 || !reloadAfterWrites) return;
+        reloadAfterWrites = false;
+        if (serverId === props.server.id) load(serverId);
+      });
+  }
+
   const scope = () => (local() ? "computer" : "server");
 
   function Panel() {
@@ -292,6 +334,14 @@ export function createServerAgentsSection(
         </Show>
         <Show when={defaultsAvailable()}>
           <AgentDefaults />
+        </Show>
+        <Show when={!state.setting && voicesAvailable() && state.overview}>
+          <AgentVoicesList
+            agents={state.profiles}
+            onChange={changeVoices}
+            disabled={Boolean(busy())}
+            menuMount={host.menuMount()}
+          />
         </Show>
       </>
     );

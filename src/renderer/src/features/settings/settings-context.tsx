@@ -183,6 +183,7 @@ const Settings = createSimpleContext({
     let autoDownloadUpdatesChanged = false;
     let allowRemoteUpdatesChanged = false;
     let autoInstallUpdatesChanged = false;
+    let earlyAccessUpdatesChanged = false;
     let notificationPreferenceChanged = false;
     let busyMessageModeChanged = false;
     let agentDefaultsChanged = false;
@@ -194,6 +195,7 @@ const Settings = createSimpleContext({
     let keepAwakeChanged = false;
     let keepAwakeOnBatteryChanged = false;
     let quitGuardChanged = false;
+    let useGpuChanged = false;
 
     createEffect(
       () => ({
@@ -219,7 +221,7 @@ const Settings = createSimpleContext({
             window.localStorage.setItem(ANALYTICS_APP_VERSION_STORAGE_KEY, info.version);
           } catch {}
         }
-        if (analyticsOpened || platform.chatWindow) return;
+        if (analyticsOpened || platform.secondaryWindow) return;
         analyticsOpened = true;
         desktopAnalytics.track("desktop_app_opened", {
           setup_completed: setup.completed,
@@ -309,6 +311,14 @@ const Settings = createSimpleContext({
           (preference) => preference.autoInstall,
         );
       }
+      if (previous.earlyAccessUpdates !== value.earlyAccessUpdates) {
+        earlyAccessUpdatesChanged = true;
+        persistField(
+          "earlyAccessUpdates",
+          settingsPort().update.setPreference({ earlyAccess: value.earlyAccessUpdates }),
+          (preference) => preference.earlyAccess,
+        );
+      }
       if (
         previous.desktopNotifications !== value.desktopNotifications ||
         previous.notificationPreview !== value.notificationPreview
@@ -364,6 +374,14 @@ const Settings = createSimpleContext({
           "quitGuard",
           settingsPort().setAppBehaviorPreference({ quitGuard: value.quitGuard }),
           (preference) => preference.quitGuard,
+        );
+      }
+      if (value.useGpu !== null && previous.useGpu !== value.useGpu) {
+        useGpuChanged = true;
+        persistField(
+          "useGpu",
+          settingsPort().setAppBehaviorPreference({ useGpu: value.useGpu }),
+          (preference) => preference.useGpu,
         );
       }
       if (!sameExternalLinkTarget(previous.externalLinkTarget, value.externalLinkTarget)) {
@@ -492,10 +510,12 @@ const Settings = createSimpleContext({
       const unsubscribeUpdates = settingsPort().update.onPreference((preference) => {
         autoDownloadUpdatesChanged = true;
         autoInstallUpdatesChanged = true;
+        earlyAccessUpdatesChanged = true;
         setGeneralSettings((current) => ({
           ...current,
           autoDownloadUpdates: preference.autoDownload,
           autoInstallUpdates: preference.autoInstall,
+          earlyAccessUpdates: preference.earlyAccess,
         }));
       });
       const unsubscribeIsland = settingsPort().dynamicIsland.onPreference((preference) => {
@@ -589,6 +609,7 @@ const Settings = createSimpleContext({
                 ? current.allowRemoteUpdates
                 : preference.allowRemoteUpdates,
               autoInstallUpdates: autoInstallUpdatesChanged ? current.autoInstallUpdates : preference.autoInstall,
+              earlyAccessUpdates: earlyAccessUpdatesChanged ? current.earlyAccessUpdates : preference.earlyAccess,
             }));
           }),
         settingsPort()
@@ -623,6 +644,8 @@ const Settings = createSimpleContext({
                 ? current.keepAwakeOnBattery
                 : preference.keepAwakeOnBattery,
               quitGuard: quitGuardChanged ? current.quitGuard : preference.quitGuard,
+              useGpu: useGpuChanged ? current.useGpu : preference.useGpu,
+              useGpuAtStart: preference.useGpuAtStart,
             }));
           }),
         settingsPort()
@@ -647,7 +670,7 @@ const Settings = createSimpleContext({
               notificationPreview: preference.messagePreview,
             }));
           }),
-        platform.chatWindow
+        platform.secondaryWindow
           ? Promise.resolve()
           : settingsPort()
               .dynamicIsland.getPreference()
@@ -668,7 +691,7 @@ const Settings = createSimpleContext({
         .getApprovalAutomation()
         .then(setApprovalAutomation)
         .catch(() => undefined);
-      if (platform.chatWindow) return;
+      if (platform.secondaryWindow) return;
       void settingsPort()
         .dynamicIsland.getBuiltInDisplayGeometry()
         .then((geometry) => setBuiltInDisplayGeometry(geometry))

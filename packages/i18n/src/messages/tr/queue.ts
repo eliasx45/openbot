@@ -21,11 +21,14 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "Yönlendirilemiyor: bu turdan sonra gönderilir",
   "queue.item.afterTurn.steerFailed": "Yönlendirme reddedildi: bu turdan sonra gönderilir",
   "queue.item.afterTurn.routineRun": "Rutin çalışıyor: ardından gönderilir",
+  "queue.item.afterTurn.agentRequest": "Ajan isteği çalışıyor: ardından gönderilir",
   "queue.item.steerFallback.providerUnsupported":
     "Bu model tur ortasında mesaj alamaz, bu yüzden mesaj mevcut tur biter bitmez gönderilir.",
   "queue.item.steerFallback.steerFailed":
     "Ajan mesajı tur ortasında almadı, bu yüzden mesaj mevcut tur biter bitmez gönderilir. Yeniden denemek için Yönlendir'e tıklayın.",
   "queue.item.steerFallback.routineRun": "Şu anda bir rutin çalışıyor, bu yüzden mesaj o biter bitmez gönderilir.",
+  "queue.item.steerFallback.agentRequest":
+    "Şu anda başka bir ajanın isteği çalışıyor, bu yüzden mesaj o biter bitmez gönderilir.",
   "queue.item.runAsTask": "Yeni mesaj dizisinde çalıştır",
   "queue.item.runAsTaskLabel": "Kuyruktaki {position} numaralı mesajı yeni bir mesaj dizisinde çalıştır",
   "queue.item.deleteLabel": "Kuyruktaki mesajı sil {position}",

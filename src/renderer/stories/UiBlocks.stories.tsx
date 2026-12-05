@@ -141,6 +141,26 @@ const studySpec: UiFormSpec = {
   ],
 };
 
+const longSegmentedFormSpec: UiFormSpec = {
+  type: "form",
+  title: "Publish the car finder",
+  fields: [
+    {
+      id: "live",
+      kind: "segmented",
+      label: "Show the live animation during",
+      options: ["The agent's search for a matching car", "The review of one listing", "Both"],
+    },
+    {
+      id: "audience",
+      kind: "segmented",
+      label: "Who can open the public agent",
+      options: ["All accounts that bought a pack, also with no recipe", "Everyone", "I will decide after the test"],
+    },
+  ],
+  submit: "Confirm",
+};
+
 function answered(spec: UiBlockSpec, response: UiBlockResponse): UiBlockState {
   return { status: "answered", response, outcome: uiBlockOutcomeText(spec, response) };
 }
@@ -307,6 +327,10 @@ export const FormPending: Story = {
 
 export const FormMathHints: Story = {
   render: (args) => <LiveForm spec={studySpec} onRespond={args.onRespond} />,
+};
+
+export const FormLongSegmentedOptions: Story = {
+  render: (args) => <LiveForm spec={longSegmentedFormSpec} onRespond={args.onRespond} />,
 };
 
 export const FormAnswered: Story = {

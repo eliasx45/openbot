@@ -28,7 +28,13 @@ import { groupAgentMessageMarkers, markOpenAgentMessages, teammateTurnAnswers } 
 import type { ConversationProps, ConversationTarget } from "../conversation-types";
 import { summarizeHostedSiteMessages } from "../hosted-site-timeline";
 import { playLatestArrival } from "../latest-arrival";
-import { createNarrationRows, placeTurnRowsByTime, placeUpdatesAfterSteers } from "../narration-rows";
+import {
+  createNarrationRows,
+  placeTurnRowsByTime,
+  placeUpdatesAfterSteers,
+  questionContextRows,
+  turnAnswerTexts,
+} from "../narration-rows";
 import {
   expandRoutineRunGroups,
   groupRoutineRunMarkers,
@@ -84,6 +90,8 @@ export interface ScrollStoreDeps {
   setMarkingRead: (reading: boolean) => void;
   setComposerError: (error: string | null, targetOverride?: ConversationTarget) => void;
   pendingMessages: () => AgentMessage[];
+  arrivalPlacedSendIds: () => ReadonlySet<string>;
+  ownSendTimes: () => ReadonlyMap<string, number>;
   handedOverRowKeys: () => ReadonlyMap<string, string>;
   elements: ScrollElements;
   sticky: ScrollStickyState;
@@ -91,6 +99,8 @@ export interface ScrollStoreDeps {
   /** The chat opens (a switch): its rows in view are drawn and measured in the switch's task. */
   opening: () => boolean;
 }
+
+const ROW_ARRIVALS_SLACK = 200;
 
 export function createScrollStore(deps: ScrollStoreDeps) {
   const scrollFades = createScrollFades();
@@ -184,25 +194,30 @@ export function createScrollStore(deps: ScrollStoreDeps) {
         if (
           message.turnId &&
           message.createdAt &&
+          message.body.trim() &&
           isTurnAnswer(message) &&
-          !times.has(message.turnId) &&
-          message.body.trim()
+          !times.has(message.turnId)
         )
           times.set(message.turnId, message.createdAt);
       return times;
     },
     { equals: sameMap },
   );
+  // Upstream (#21805): a progress note that repeats its turn's answer is not shown.
+  const answerTexts = createMemo(() => turnAnswerTexts(deps.props.messages), {
+    equals: (left, right) => sameMap(left, right, sameSet),
+  });
+  const turnProvider = (thinking: AgentMessage) =>
+    deps.props.channel ? deps.props.channel.author(thinking).agent?.provider : deps.props.agent?.provider;
+  // Upstream (#21421): all the agent text of the turn above a waiting question card.
+  const turnQuestionContext = (thinking: AgentMessage): AgentMessage[] =>
+    questionContextRows(thinking, turnProvider(thinking));
   const turnParts = mapArray(
     () => deps.props.messages,
     (message): ThinkingPart | undefined => (message.kind === "thinking" ? thinkingPart(message) : undefined),
   );
   function thinkingPart(thinking: AgentMessage): ThinkingPart {
-    const provider = () => {
-      const channel = deps.props.channel;
-      return channel ? channel.author(thinking).agent?.provider : deps.props.agent?.provider;
-    };
-    const narration = createNarrationRows(thinking, provider);
+    const narration = createNarrationRows(thinking, () => turnProvider(thinking), answerTexts);
     const rows = createMemo(
       (): readonly AgentMessage[] => {
         if (deps.props.responseStyle !== "natural") return NO_ROWS;
@@ -252,18 +267,10 @@ export function createScrollStore(deps: ScrollStoreDeps) {
       ? placeTurnRowsByTime(listed, turnRowsList)
       : placeUpdatesAfterSteers(listed, turnRowsList);
     const complete = progressUpdates ? shown.filter((message) => !held(message)) : shown;
-    const narrationOf = new Map<AgentMessage, ThinkingPart>();
-    deps.props.messages.forEach((message, index) => {
-      const part = parts[index];
-      if (part) narrationOf.set(message, part);
-    });
-    const turnNarration = (thinking: AgentMessage): AgentMessage[] => [
-      ...(narrationOf.get(thinking)?.narration() ?? []),
-    ];
     return reuseRows(
       previous,
       summarizeHostedSiteMessages(
-        withQuestionContext(complete, deps.props.messages, deps.props.prompt?.turnId, turnNarration),
+        withQuestionContext(complete, deps.props.messages, deps.props.prompt?.turnId, turnQuestionContext),
       ),
     );
   });
@@ -339,11 +346,40 @@ export function createScrollStore(deps: ScrollStoreDeps) {
       return () => clearTimeout(timer);
     },
   );
+  const rowArrivals = new Map<string, number>();
+  let rowArrivalOwner: string | undefined;
+  let rowArrivalsLoaded = false;
   const drawnMessages = createMemo((previous: AgentMessage[] | undefined) => {
     const { held } = promptHold();
+    const rows = placeRoutineRunTurns(
+      summarizeRoutineRunMessages(shownMessages()),
+      routineRunTurns(),
+      openRoutineRuns(),
+    );
+    const pending = deps.pendingMessages();
+    const owner = `${deps.props.server?.id ?? "local"}:${conversationOwnerId(deps.props) ?? ""}`;
+    if (owner !== rowArrivalOwner) {
+      rowArrivalOwner = owner;
+      rowArrivals.clear();
+      rowArrivalsLoaded = false;
+    }
+    const known = rows.some((row) => rowArrivals.has(row.id));
+    const lastEarlier = rows.findLastIndex((row) => rowArrivals.get(row.id) === 0);
+    const appends = rowArrivalsLoaded && pending.length > 0 && (known || rowArrivals.size === 0);
+    const now = Date.now();
+    rows.forEach((row, index) => {
+      if (!rowArrivals.has(row.id)) rowArrivals.set(row.id, appends && index > lastEarlier ? now : 0);
+    });
+    if (rowArrivals.size > rows.length + ROW_ARRIVALS_SLACK) {
+      const shown = new Set(rows.map((row) => row.id));
+      for (const id of rowArrivals.keys()) if (!shown.has(id)) rowArrivals.delete(id);
+    }
+    if (deps.props.loaded) rowArrivalsLoaded = true;
+    const placedIds = deps.arrivalPlacedSendIds();
+    const placed = pending.filter((message) => placedIds.has(message.id));
     const drawn = [
-      ...placeRoutineRunTurns(summarizeRoutineRunMessages(shownMessages()), routineRunTurns(), openRoutineRuns()),
-      ...deps.pendingMessages(),
+      ...placePendingByArrival(rows, placed, rowArrivals, deps.ownSendTimes()),
+      ...pending.filter((message) => !placedIds.has(message.id)),
     ];
     return reuseRows(previous, held.size === 0 ? drawn : drawn.filter((message) => !held.has(message.id)));
   });
@@ -732,9 +768,64 @@ export function withQuestionContext(
         : undefined;
     return context ? [context, message] : [message];
   });
-  const waiting = contextOf(waitingTurnId);
-  if (!waiting) return rows;
-  const turnEnd = rows.findLastIndex((message) => message.turnId === waitingTurnId) + 1;
-  const at = turnEnd > 0 ? turnEnd : rows.length;
-  return [...rows.slice(0, at), waiting, ...rows.slice(at)];
+  const waitingThinking = waitingTurnId ? thinkingByTurn.get(waitingTurnId) : undefined;
+  if (!waitingTurnId || !waitingThinking) return rows;
+  const turnText = narration(waitingThinking);
+  const since = questionContextStart(messages, waitingTurnId);
+  const recent = turnText.filter((row) => !since || !row.createdAt || row.createdAt > since);
+  const context = (recent.length > 0 ? recent : turnText.slice(-1)).filter(
+    (row, index, all) => !placed.has(row.id) && (index === all.length - 1 || !row.streaming),
+  );
+  return context.reduce((placedRows, row) => placeInTurn(placedRows, row, waitingTurnId), rows);
+}
+
+function questionContextStart(messages: readonly AgentMessage[], turnId: string): string | undefined {
+  let start: string | undefined;
+  for (const message of messages) {
+    const boundary = message.author === "you" || Boolean(message.questionPrompt?.resolution);
+    if (message.turnId === turnId && boundary && message.createdAt && (!start || message.createdAt > start))
+      start = message.createdAt;
+  }
+  return start;
+}
+
+function placeInTurn(rows: AgentMessage[], row: AgentMessage, turnId: string): AgentMessage[] {
+  const writtenAt = row.createdAt;
+  const later = writtenAt
+    ? rows.findIndex(
+        (message) =>
+          message.turnId === turnId &&
+          message.kind !== "thinking" &&
+          message.createdAt !== undefined &&
+          message.createdAt > writtenAt,
+      )
+    : -1;
+  const turnEnd = rows.findLastIndex((message) => message.turnId === turnId) + 1;
+  const at = later >= 0 ? later : turnEnd > 0 ? turnEnd : rows.length;
+  return [...rows.slice(0, at), row, ...rows.slice(at)];
+}
+
+function placePendingByArrival(
+  rows: AgentMessage[],
+  pending: readonly AgentMessage[],
+  arrivals: ReadonlyMap<string, number>,
+  ownSendTimes: ReadonlyMap<string, number>,
+): AgentMessage[] {
+  const firstPending = pending[0];
+  if (!firstPending) return rows;
+  const sentAt = (message: AgentMessage) => Date.parse(message.createdAt ?? "");
+  const arrivedAt = (row: AgentMessage) => ownSendTimes.get(row.id) ?? arrivals.get(row.id) ?? 0;
+  const firstSentAt = sentAt(firstPending);
+  const later = rows.findLastIndex((row) => !(arrivedAt(row) >= firstSentAt)) + 1;
+  const laterRows = rows.slice(later);
+  const slots = pending.map((message) => {
+    const slot = laterRows.findIndex((row) => arrivedAt(row) >= sentAt(message));
+    return slot < 0 ? laterRows.length : slot;
+  });
+  const pendingAt = (slot: number) => pending.filter((_, index) => slots[index] === slot);
+  return [
+    ...rows.slice(0, later),
+    ...laterRows.flatMap((row, slot) => [...pendingAt(slot), row]),
+    ...pendingAt(laterRows.length),
+  ];
 }

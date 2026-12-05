@@ -17,6 +17,13 @@ git merge upstream/main
 
 Before committing the merge: `grep -n 'forkUpdatesAllowed &&' src/main/application-services.ts` must still find the updater gate (upstream's AGENTS.md allows no unit tests, so there is no test for it), then click the launcher.
 
+### Upstream merge 5 Dec 2026 (v0.84.0, 523 commits, up to 5d91975cfb)
+
+- 150 files conflicted (269 hunks); each kept upstream's change plus the fork's. The commit message lists the judgement calls. Upstream's migration 74 (channel work indexes) does not touch the fork's schema additions.
+- Upstream added Thai (`th`) and Traditional Chinese (`zh-Hant`, made from `zh` by `bun run i18n:check --fix`). Fork keys that Thai lacks show in English and are listed in `packages/i18n/untranslated.json` (`--accept=th`). Thai texts of keys the fork removed or reworded (usage left → used, backup-model notes, #185 queue texts) were dropped.
+- Fork behaviour re-applied on new upstream code: a user message that waits for another agent's request (#21999) uses the fork's #185 queue labels (`queue.item.afterTurn.agentRequest`), not upstream's "Not steered"; backup models switch only at a usage limit (#81) also in upstream's new e2e checks and backup-model texts; upstream's new event listeners (email, dashboard, NEAR wallet, notification rules) go through the fork's agent event hub (perf F5); upstream's notification rules see channels through the fork's channel levels (#107); upstream's static live steps list (#21872) is not taken, so the fork's measured slide stays; upstream's #21390 (an ACP agent's text before a tool step only in the collapsed steps) is not taken, so an Antigravity agent's replies to steers stay in the chat (#95, `isProgressBubbleItemId`).
+- Upstream changes Elias sees: Email and Dashboard pages and windows, chart previews and code line wrap in chats, a call button beside the mic, a redesigned Voice settings tab, a reasoning effort per backup model, notification rules, Thai and Traditional Chinese.
+
 ### Upstream merge 29 Nov 2026 (v0.81.2, 930 commits)
 
 - Why: a database that upstream 0.81.1 migrated (schema 71) was refused by the fork (schema 67). The fork now reads schema 71: upstream's migrations 68 to 71 (workflow paused, messaging sender mode, thread activity sequence index, sync change sequence). The fork has no numbered migration of its own, so the numbers cannot collide.

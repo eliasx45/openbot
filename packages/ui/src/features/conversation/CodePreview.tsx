@@ -1,17 +1,15 @@
-import {
-  type ChatPreviewKind,
-  chatHtmlPreviewDocument,
-  mermaidMayLoadRemoteContent,
-} from "@openbot/contracts/chat-preview";
+import { chatChartFenceType, parseChatChart } from "@openbot/contracts/chat-chart";
+import { chatHtmlPreviewDocument, mermaidMayLoadRemoteContent } from "@openbot/contracts/chat-preview";
 import { Button, Dialog, Maximize2, SlidingTabs } from "@openbot/ui";
 import { prefersReducedMotion } from "@openbot/ui/utils";
-import type { JSX } from "@solidjs/web";
-import { createSignal, Match, onSettled, Show, Switch, untrack } from "solid-js";
+import { Dynamic, type JSX } from "@solidjs/web";
+import { createMemo, createSignal, Errored, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { ScrollEdges } from "../../components/ScrollEdges";
 import { documentColorScheme } from "../../document-color-scheme";
 import { useText } from "../../text";
 import { CodeBlock } from "./CodeBlock";
 import { CloseIcon } from "./ConversationIcons";
+import { type CodePreviewKind, useChatChartView } from "./chat-chart-view";
 import { noteChatRowContent } from "./chat-row-content";
 import { createMermaidPreview, type MermaidPreview } from "./createMermaidPreview";
 import { createSmoothHeightResize } from "./createSmoothHeightResize";
@@ -31,12 +29,18 @@ const SWITCH_SNAP_PX = 400;
 
 export function CodePreview(props: {
   block: MessageCodeBlock;
-  kind: ChatPreviewKind;
+  kind: CodePreviewKind;
   streaming?: boolean;
   onOpenLink: (url: string) => void;
   remoteContent?: boolean | undefined;
 }) {
   const { t } = useText();
+  const chartView = useChatChartView();
+  const chart = createMemo(() =>
+    props.kind === "chart" && !props.streaming ? parseChatChart(props.block.code, props.block.language) : null,
+  );
+  const chartUndrawn = () => props.kind === "chart" && !props.streaming && chart() === null;
+  const chartFailed = () => chartUndrawn() && chatChartFenceType(props.block.language) === undefined;
   const [remoteAllowed, setRemoteAllowed] = createSignal(false);
   const remoteBlocked = () =>
     props.kind === "mermaid" &&
@@ -94,7 +98,8 @@ export function CodePreview(props: {
     if (!failure) return undefined;
     return failure.status === "timeout" ? t("chat.preview.diagramTooSlow") : t("chat.preview.diagramUnavailable");
   };
-  const previewable = () => !props.streaming && (!diagramFailure() || retryableFailure() !== undefined);
+  const previewable = () =>
+    !props.streaming && (!diagramFailure() || retryableFailure() !== undefined) && !chartUndrawn();
   // Fork #145: Copy on a drawn diagram also carries the drawing, as the chat shows it (see
   // mermaid-clipboard.ts); a diagram that doesn't draw copies its source only.
   const copyDiagramHtml = async (): Promise<string | undefined> => {
@@ -107,9 +112,30 @@ export function CodePreview(props: {
     const background = backgroundBehind(body, scheme === "light" ? "rgb(255, 255, 255)" : "rgb(31, 31, 31)");
     return mermaidClipboardHtml(props.block.code, selfContainedSvg(drawn.svg, background));
   };
-  const title = () => (props.kind === "html" ? t("chat.preview.htmlTitle") : t("chat.preview.mermaidTitle"));
+  const title = () => {
+    if (props.kind === "html") return t("chat.preview.htmlTitle");
+    if (props.kind === "chart") return chart()?.title || t("chat.preview.chartTitle");
+    return t("chat.preview.mermaidTitle");
+  };
   const content = (fill: boolean) => (
     <Switch>
+      <Match when={props.kind === "chart" && chartView}>
+        {(view) => (
+          <Show when={chart()}>
+            {(spec) => (
+              <Errored
+                fallback={
+                  <p class="message-preview-status" role="status">
+                    {t("chat.preview.chartInvalid")}
+                  </p>
+                }
+              >
+                <Dynamic component={view()} spec={spec()} title={title()} />
+              </Errored>
+            )}
+          </Show>
+        )}
+      </Match>
       <Match when={props.kind === "html"}>
         <HtmlPreviewFrame html={props.block.code} title={title()} fill={fill} onOpenLink={props.onOpenLink} />
       </Match>
@@ -172,7 +198,7 @@ export function CodePreview(props: {
         <Switch
           fallback={
             <>
-              <span>{t("chat.preview.diagramInvalid")}</span>
+              <span>{props.kind === "chart" ? t("chat.preview.chartInvalid") : t("chat.preview.diagramInvalid")}</span>
               <Show when={invalidDiagramMessage()}>
                 {(message) => (
                   <pre class="message-preview-failure-detail" dir="ltr">
@@ -207,6 +233,7 @@ export function CodePreview(props: {
       <CodeBlock
         block={props.block}
         streaming={props.streaming}
+        canWrap={!previewable() || view() === "code"}
         actions={
           <Show when={previewable()}>
             <SlidingTabs.List class="message-preview-switch" aria-label={t("chat.preview.switchLabel")}>
@@ -231,7 +258,7 @@ export function CodePreview(props: {
             </Button>
           </Show>
         }
-        body={previewable() ? previewViews : diagramFailure() ? failedDiagram : undefined}
+        body={previewable() ? previewViews : diagramFailure() || chartFailed() ? failedDiagram : undefined}
         copyHtml={props.kind === "mermaid" ? copyDiagramHtml : undefined}
       />
       <Show when={expanded() && previewable()}>
@@ -336,7 +363,7 @@ const CONTENT_FADE_OUT: KeyframeAnimationOptions = { duration: 120, easing: "lin
 
 function PreviewDialog(props: {
   title: string;
-  kind: ChatPreviewKind;
+  kind: CodePreviewKind;
   origin: () => HTMLElement | undefined;
   onClosed: () => void;
   children: JSX.Element;

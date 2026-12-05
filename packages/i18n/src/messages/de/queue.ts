@@ -21,11 +21,14 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "Steuern nicht möglich: wird nach diesem Durchgang gesendet",
   "queue.item.afterTurn.steerFailed": "Steuern abgelehnt: wird nach diesem Durchgang gesendet",
   "queue.item.afterTurn.routineRun": "Routine läuft: wird danach gesendet",
+  "queue.item.afterTurn.agentRequest": "Agentenanfrage läuft: wird danach gesendet",
   "queue.item.steerFallback.providerUnsupported":
     "Dieses Modell kann mitten in einem Durchgang keine Nachricht annehmen, daher wird sie direkt nach dem aktuellen Durchgang gesendet.",
   "queue.item.steerFallback.steerFailed":
     "Der Agent hat die Nachricht mitten im Durchgang nicht angenommen, daher wird sie direkt nach dem aktuellen Durchgang gesendet. Klicke auf Steuern, um es erneut zu versuchen.",
   "queue.item.steerFallback.routineRun": "Gerade läuft eine Routine, daher wird die Nachricht direkt danach gesendet.",
+  "queue.item.steerFallback.agentRequest":
+    "Gerade läuft eine Anfrage eines anderen Agenten, daher wird die Nachricht direkt danach gesendet.",
   "queue.item.runAsTask": "In neuem Thread ausführen",
   "queue.item.runAsTaskLabel": "Nachricht {position} aus der Warteschlange in einem neuen Thread ausführen",
   "queue.item.deleteLabel": "Nachricht {position} aus der Warteschlange löschen",

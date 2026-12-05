@@ -24,7 +24,7 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
     startChatDragging,
     userHiddenSince,
   } = useSidebarScope();
-  const { t, format } = useText();
+  const { t, format, sourceText } = useText();
   const fileDrop = createFileDropTarget(() => ({ kind: "agent", id: rowProps.agent.id }));
   const title = () => rowProps.agent.title.trim();
   const lockLabel = () => agentAccessLockLabel(rowProps.agent, t);
@@ -47,7 +47,11 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
     const current = state();
     return rowProps.waiting && current?.kind === "waiting" ? current : undefined;
   };
-  const detail = () => hiddenDetail() || wait()?.detail || rowProps.agent.preview;
+  const waitDetail = () => {
+    const current = wait()?.detail;
+    return current ? sourceText(current) : "";
+  };
+  const detail = () => hiddenDetail() || waitDetail() || rowProps.agent.preview;
   const labelDetail = () => (wait()?.detail ? "" : `. ${hiddenLabel()}${detail()}`);
   const [menuOpen, setMenuOpen] = createSignal(false);
   const [rowElement, setRowElement] = createSignal<HTMLElement>();
@@ -62,7 +66,7 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
   const stateLabel = () => {
     const current = state();
     return current?.kind === "routine" || current?.kind === "waiting" || current?.kind === "limited"
-      ? sidebarAgentStateLabel(current, t, format)
+      ? sidebarAgentStateLabel(current, t, format, sourceText)
       : "";
   };
   const routineLabel = () => (state()?.kind === "routine" || limit() ? stateLabel() : "");
@@ -171,7 +175,7 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
           </span>
         </span>
         <Show when={state()}>
-          {(state) => <span class="sr-only">{sidebarAgentStateLabel(state(), t, format)}</span>}
+          {(state) => <span class="sr-only">{sidebarAgentStateLabel(state(), t, format, sourceText)}</span>}
         </Show>
       </ContextMenu.Trigger>
       <SidebarAgentContextMenu agent={rowProps.agent} pinned={false} userHidden={hiddenByUser()} />

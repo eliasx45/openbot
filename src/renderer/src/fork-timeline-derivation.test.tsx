@@ -92,6 +92,8 @@ function mountStore(messages: () => AgentMessage[], activeTurnId: () => string |
       setMarkingRead: () => undefined,
       setComposerError: () => undefined,
       pendingMessages: () => [],
+      arrivalPlacedSendIds: () => new Set(),
+      ownSendTimes: () => new Map(),
       handedOverRowKeys: () => new Map(),
       elements: {
         scrollElement: () => undefined,

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { TeamBoard } from "@openbot/contracts/fork-team-board";
 import {
   type AgentTaskInput,
+  agentVoiceUpdateOf,
   analyticsQuery,
   assertAnalyticsScope,
   assertHostAnalyticsScope,
@@ -25,7 +26,9 @@ import {
   isAgentModelOption,
   isConversationResyncInput,
   LOCAL_SERVER_ID,
+  type NotificationScope,
   parseAgentAnalyticsInput,
+  parseAgentVoiceChanges,
   parseAskSideQuestion,
   parseChannelCommand,
   parseChannelRead,
@@ -34,6 +37,7 @@ import {
   parseHostAnalyticsInput,
   parseLocalBrowserSecretResponse,
   parseReadMediaApprovalInput,
+  parseRemoveNotificationExceptionInput,
   parseResetAgentSessionSetting,
   parseRespondToCreditsHoldInput,
   parseRespondToMediaApprovalInput,
@@ -42,6 +46,8 @@ import {
   parseSetAgentHiddenInput,
   parseSetAgentNotificationLevelInput,
   parseSetAgentSessionSetting,
+  parseSetNotificationDefaultsInput,
+  parseSetNotificationExceptionInput,
   parseSetSidebarPinsInput,
   remoteBrowserSecretResponse,
   type SetSidebarPinsInput,
@@ -129,6 +135,7 @@ import {
   AGENT_USAGE_LIMIT_CAPABILITY,
   AGENT_USAGE_LIMIT_ROUTES,
 } from "@openbot/contracts/team-protocol/agent-usage-limit-v1";
+import { AGENT_VOICES_CAPABILITY } from "@openbot/contracts/team-protocol/agent-voices-v1";
 import {
   AGENT_WAITS_CAPABILITY,
   AGENT_WAITS_ROUTES,
@@ -225,6 +232,7 @@ import type { AgentService } from "../../backend/agent-service";
 import { runCauseEffect } from "../../backend/effect-boundary";
 import { canConfineProcesses } from "../../backend/process-confinement";
 import type { SidebarLayoutStore } from "../../backend/sidebar-layout-store";
+import type { DashboardService } from "../dashboard-service";
 import type { NotificationChat } from "../desktop-notifications";
 import type { HostService } from "../host-service";
 import type { LibraryFoldersService } from "../library-folders-service";
@@ -376,6 +384,7 @@ export interface AgentIpcDependencies {
   service: AgentService;
   sidebarLayout: SidebarLayoutStore;
   libraryFolders: Pick<LibraryFoldersService, "removeAgent">;
+  dashboard: Pick<DashboardService, "removeAgent">;
   sidebarPins: SidebarPinStore;
   host: HostService;
   remoteServers: RemoteServerManager;
@@ -393,6 +402,7 @@ export function agentIpcHandlers({
   service,
   sidebarLayout,
   libraryFolders,
+  dashboard,
   sidebarPins,
   host,
   remoteServers,
@@ -480,6 +490,15 @@ export function agentIpcHandlers({
       accountLogger.warn("The account of a new remote agent was not set. The agent uses the provider's own sign-in.");
       return agent;
     }
+  };
+  const requireLocalNotificationTarget = (scope: NotificationScope, id: string): void => {
+    if (scope === "agent" && !service.listAgents().some((agent) => agent.id === id))
+      throw new Error(sourceText("error.team.agentNotFound"));
+    if (
+      scope === "channel" &&
+      !service.channels.store.list(host.channelActor().id, true).some((channel) => channel.id === id)
+    )
+      throw new Error(sourceText("error.backend.channelNotFound"));
   };
   return {
     agent: {
@@ -692,6 +711,25 @@ export function agentIpcHandlers({
         local: (request) => service.forkTeamBoard(request),
         remote: (): TeamBoard => ({ generatedAt: new Date().toISOString(), windowHours: 24, leads: [] }),
       }),
+      getNotificationRules: scopedQueryHandler({
+        local: () => runCauseEffect(remoteServers.notificationRules(LOCAL_SERVER_ID)),
+        remote: (serverId) => runCauseEffect(remoteServers.notificationRules(serverId)),
+      }),
+      setNotificationDefaults: scopedHandler(parseSetNotificationDefaultsInput, {
+        local: (input) => runCauseEffect(remoteServers.setNotificationDefaults(LOCAL_SERVER_ID, input)),
+        remote: (input, serverId) => runCauseEffect(remoteServers.setNotificationDefaults(serverId, input)),
+      }),
+      setNotificationException: scopedHandler(parseSetNotificationExceptionInput, {
+        local: (input) => {
+          requireLocalNotificationTarget(input.exception.scope, input.exception.id);
+          return runCauseEffect(remoteServers.setNotificationException(LOCAL_SERVER_ID, input));
+        },
+        remote: (input, serverId) => runCauseEffect(remoteServers.setNotificationException(serverId, input)),
+      }),
+      removeNotificationException: scopedHandler(parseRemoveNotificationExceptionInput, {
+        local: (input) => runCauseEffect(remoteServers.removeNotificationException(LOCAL_SERVER_ID, input)),
+        remote: (input, serverId) => runCauseEffect(remoteServers.removeNotificationException(serverId, input)),
+      }),
       listAgents: scopedQueryHandler({
         local: () => service.listAgents(),
         remote: (serverId) =>
@@ -703,6 +741,7 @@ export function agentIpcHandlers({
                 ),
                 remoteServers.readAgentColors(serverId).pipe(Effect.catch(() => Effect.void)),
                 remoteServers.readChatColors(serverId).pipe(Effect.catch(() => Effect.void)),
+                remoteServers.readAgentVoices(serverId).pipe(Effect.catch(() => Effect.void)),
               ],
               { concurrency: "unbounded" },
             ).pipe(Effect.map(([agents]) => remoteServers.withAgentColors(serverId, agents))),
@@ -1059,7 +1098,10 @@ export function agentIpcHandlers({
               ? { ...agent, providerAccountId }
               : agent;
           }
-          const { providerAccountId, avatarColor, chatColor, ...fields } = input;
+          const { providerAccountId, avatarColor, chatColor, liveVoice, spokenVoice, ...fields } = input;
+          const voiceChanged = liveVoice !== undefined || spokenVoice !== undefined;
+          if (voiceChanged && !remoteServers.supportsCapability(serverId, AGENT_VOICES_CAPABILITY))
+            throw new Error(sourceText("error.team.agentVoicesUnsupported"));
           if (
             providerAccountId !== undefined &&
             !remoteServers.supportsCapability(serverId, PROVIDER_ACCOUNTS_CAPABILITY)
@@ -1074,6 +1116,12 @@ export function agentIpcHandlers({
             )
           )
             throw new Error(sourceText("error.team.chatColorsUnsupported"));
+          if (voiceChanged)
+            await runCauseEffect(
+              remoteServers.setAgentVoices(serverId, {
+                agents: [{ agentId: input.agentId, live: liveVoice, spoken: spokenVoice }],
+              }),
+            );
           if (chatColors && chatColor !== undefined)
             await runCauseEffect(
               remoteServers.setAgentChatColor(serverId, { agentId: input.agentId, color: chatColor }),
@@ -1083,7 +1131,8 @@ export function agentIpcHandlers({
           const update = colors && avatarColor ? rest : fields;
           if (colors && avatarColor !== undefined)
             await runCauseEffect(remoteServers.setAgentColor(serverId, { agentId: input.agentId, color: avatarColor }));
-          const colourRouted = (chatColors && chatColor !== undefined) || (colors && avatarColor !== undefined);
+          const colourRouted =
+            voiceChanged || (chatColors && chatColor !== undefined) || (colors && avatarColor !== undefined);
           const profileChanged =
             !colourRouted || Object.entries(update).some(([key, value]) => key !== "agentId" && value !== undefined);
           const patched = profileChanged
@@ -1112,6 +1161,13 @@ export function agentIpcHandlers({
             : { ...agent, providerAccountId };
         },
       }),
+      setAgentVoices: scopedHandler(parseAgentVoiceChanges, {
+        local: (input) =>
+          runCauseEffect(
+            Effect.forEach(input.agents, (entry) => service.updateAgent(agentVoiceUpdateOf(entry)), { discard: true }),
+          ),
+        remote: (input, serverId) => runCauseEffect(remoteServers.setAgentVoices(serverId, input)),
+      }),
       setAvatar: scopedHandler(parseSetAgentAvatar, {
         local: (parsed) => runCauseEffect(service.setAvatar(parsed.agentId, parsed.image)),
         remote: (parsed, serverId) =>
@@ -1122,6 +1178,7 @@ export function agentIpcHandlers({
           await runCauseEffect(service.deleteAgent(agentId));
           await runCauseEffect(sidebarLayout.removeAgent(agentId));
           await runCauseEffect(libraryFolders.removeAgent(agentId));
+          await runCauseEffect(dashboard.removeAgent(agentId));
         },
         remote: async (agentId, serverId) => {
           await runCauseEffect(

@@ -21,11 +21,14 @@ export const messages = {
   "queue.item.afterTurn.providerUnsupported": "Нельзя направить: отправится после этого хода",
   "queue.item.afterTurn.steerFailed": "Направление отклонено: отправится после этого хода",
   "queue.item.afterTurn.routineRun": "Идёт рутина: отправится после неё",
+  "queue.item.afterTurn.agentRequest": "Идёт запрос агента: отправится после него",
   "queue.item.steerFallback.providerUnsupported":
     "Эта модель не принимает сообщения посреди хода, поэтому оно отправится сразу после текущего хода.",
   "queue.item.steerFallback.steerFailed":
     "Агент не принял сообщение посреди хода, поэтому оно отправится сразу после текущего хода. Нажмите «Направить», чтобы попробовать снова.",
   "queue.item.steerFallback.routineRun": "Сейчас выполняется рутина, поэтому сообщение отправится сразу после неё.",
+  "queue.item.steerFallback.agentRequest":
+    "Сейчас выполняется запрос другого агента, поэтому сообщение отправится сразу после него.",
   "queue.item.runAsTask": "Запустить в новой ветке",
   "queue.item.runAsTaskLabel": "Запустить сообщение в очереди {position} в новой ветке",
   "queue.item.deleteLabel": "Удалить сообщение в очереди {position}",

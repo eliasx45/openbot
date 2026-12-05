@@ -2,6 +2,7 @@ import { Button, Download, Maximize2, Minimize2, Pause, Play, SeekSlider, Spinne
 import type { JSX } from "@solidjs/web";
 import { createSignal, createStore, onCleanup, Show } from "solid-js";
 import { useText } from "../../text";
+import { mediaCrossOrigin } from "./media-origin";
 import { PlaybackSpeedControl } from "./PlaybackSpeedControl";
 import { VideoVolumeControl } from "./VideoVolumeControl";
 import {
@@ -141,8 +142,8 @@ export function VideoPlayer(props: VideoPlayerProps) {
               setVideoElement(element);
               props.ref?.(element);
             }}
+            crossorigin={props.review && CORS_VIDEO_URL.test(url()) ? "anonymous" : mediaCrossOrigin(url())}
             src={url()}
-            crossorigin={props.review && CORS_VIDEO_URL.test(url()) ? "anonymous" : undefined}
             playsinline
             preload={props.preload ?? "metadata"}
             autoplay={props.autoplay}

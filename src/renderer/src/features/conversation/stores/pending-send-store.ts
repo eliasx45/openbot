@@ -19,6 +19,7 @@ export interface PendingSend {
   error: string | null;
   errorReference: string | null;
   retrySafe: boolean;
+  unconfirmed: boolean;
   voiceRecordingDraftId: string | null;
   queued: boolean;
   starting: boolean;
@@ -32,6 +33,10 @@ const START_GRACE_MS = 3000;
 
 export function pendingSendRetrySafe(send: PendingSend, now = Date.now()): boolean {
   return send.retrySafe && now - Date.parse(send.createdAt) < RETRY_WINDOW_MS;
+}
+
+export function pendingSendHoldsQueue(send: PendingSend): boolean {
+  return send.state !== "sent" && !send.unconfirmed;
 }
 
 export function createPendingSendStore() {
@@ -52,7 +57,7 @@ export function createPendingSendStore() {
   function pump(key: string): void {
     const queue = queues.get(key) ?? [];
     if (queue.some((send) => send.state === "sending")) return;
-    const next = queue.find((send) => send.state !== "sent");
+    const next = queue.find(pendingSendHoldsQueue);
     const deliver = next ? deliverers.get(next.clientMessageId) : undefined;
     if (next?.state !== "waiting" || !deliver) return;
     next.state = "sending";
@@ -82,6 +87,7 @@ export function createPendingSendStore() {
         } else if ("unconfirmed" in result) {
           next.state = "failed";
           next.retrySafe = false;
+          next.unconfirmed = true;
         } else {
           next.state = "failed";
           next.error = result.error;
@@ -104,6 +110,7 @@ export function createPendingSendStore() {
       queued: false,
       ...input,
       starting: false,
+      unconfirmed: false,
       clientMessageId: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
       state: "waiting",
@@ -131,6 +138,18 @@ export function createPendingSendStore() {
     send.state = "waiting";
     send.error = null;
     send.errorReference = null;
+    publish(key);
+    pump(key);
+  }
+
+  function confirm(target: ConversationTarget, clientMessageId: string, messageId: string): void {
+    const key = composerDraftKey(target);
+    const send = find(key, clientMessageId);
+    if (send?.state !== "failed" || !send.unconfirmed) return;
+    deliverers.delete(clientMessageId);
+    send.state = "sent";
+    send.unconfirmed = false;
+    send.messageId = messageId;
     publish(key);
     pump(key);
   }
@@ -184,7 +203,7 @@ export function createPendingSendStore() {
   function unsentTexts(): Record<string, string[]> {
     return Object.fromEntries(
       Object.entries(sends).flatMap(([key, queue]) => {
-        const texts = queue.filter((send) => send.state !== "sent").map((send) => send.draft.text);
+        const texts = queue.filter(pendingSendHoldsQueue).map((send) => send.draft.text);
         return texts.length ? [[key, texts]] : [];
       }),
     );
@@ -196,6 +215,7 @@ export function createPendingSendStore() {
     unsentTexts,
     add,
     retry,
+    confirm,
     remove,
     settle,
     settleReceived,

@@ -82,6 +82,7 @@ async function createRecoveryUpdater(
     currentVersion,
     enabled: true,
     autoDownload: true,
+    earlyAccess: preference.earlyAccess,
     beforeInstall: () => beforeInstall(UPDATE_INSTALL_TIMEOUT_MS + STALLED_INSTALL_DIALOG_MS),
     checkSiblingInstances: () =>
       listSiblingOpenBotInstances({

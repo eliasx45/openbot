@@ -15,6 +15,7 @@ import { redactText } from "@openbot/logging";
 export interface ToolOutcome {
   tool: string | null;
   result: string | null;
+  evidence: string | null;
 }
 
 interface RunningTrace {
@@ -62,6 +63,7 @@ export class TurnTraces {
       error?: string | null;
       tool?: string | null;
       result?: string | null;
+      evidence?: string | null;
     },
   ): void {
     const trace = this.#turns.get(turnId);
@@ -106,11 +108,12 @@ export class TurnTraces {
     if (event.completed && step.endedAt === null) step.endedAt = now;
     if (event.completed && event.failed) step.failed = true;
     if (event.completed) trace.open.delete(itemId);
-    if (step.kind === "tool" && (event.tool || event.result)) {
+    if (step.kind === "tool" && (event.tool || event.result || event.evidence)) {
       const outcome = trace.outcomes.get(itemId);
       trace.outcomes.set(itemId, {
         tool: outcome?.tool ?? event.tool ?? null,
         result: event.result ?? outcome?.result ?? null,
+        evidence: event.evidence ?? outcome?.evidence ?? null,
       });
     }
   }
