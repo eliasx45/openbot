@@ -277,4 +277,60 @@ describe("a Claude background subagent holds its session (fork #142)", () => {
     expect((await wake("run-1"))?.continues).toEqual([origin]);
     expect((await wake("run-2"))?.continues).toEqual([origin]);
   });
+
+  // Cloner, 4 Dec 2026: 78 Bash tasks of other subagents ended between two notifications of one subagent
+  // (each Bash call over about 3 s is a task). They pushed its origin out of the last 64, and 48 wakes refused
+  // `routine_no_update`. The event shapes are from a probe of CLI 2.1.336.
+  it("keeps a subagent's origin while other subagents end many tasks of their own", async () => {
+    const { threadId, created, runTurn, started, completed } = await startClient();
+    await runTurn("start bg task");
+    const origin = started[0]?.turnId;
+    expect(origin).toBeTruthy();
+    const write = (message: Message) =>
+      created[0]?.write({ parent_tool_use_id: null, session_id: threadId, uuid: randomUUID(), ...message });
+    const wake = async (runId: string) => {
+      const before = completed.length;
+      write({ type: "system", subtype: "task_started", task_id: "task-bg", run_id: runId, task_type: "local_agent" });
+      write({ type: "system", subtype: "task_updated", task_id: "task-bg", patch: { status: "completed" } });
+      write({ type: "system", subtype: "task_notification", task_id: "task-bg", run_id: runId, status: "completed" });
+      write({
+        type: "assistant",
+        message: {
+          id: `msg_${randomUUID()}`,
+          type: "message",
+          role: "assistant",
+          model: "claude-test",
+          content: [{ type: "text", text: "ok" }],
+        },
+      });
+      write({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: "ok",
+        duration_ms: 1,
+        duration_api_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: { input_tokens: 1, output_tokens: 1 },
+        permission_denials: [],
+      });
+      await expect.poll(() => completed.length, { timeout: 5_000 }).toBeGreaterThan(before);
+      return started.at(-1);
+    };
+    expect((await wake("run-1"))?.continues).toEqual([origin]);
+    for (let index = 0; index < 80; index++) {
+      const taskId = `bash-${index}`;
+      write({
+        type: "system",
+        subtype: "task_started",
+        task_id: taskId,
+        task_type: "local_bash",
+        owned_by_subagent: true,
+        parent_task_id: `other-agent-${index % 6}`,
+      });
+      write({ type: "system", subtype: "task_notification", task_id: taskId, status: "completed" });
+    }
+    expect((await wake("run-2"))?.continues).toEqual([origin]);
+  });
 });

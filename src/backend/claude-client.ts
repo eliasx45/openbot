@@ -641,6 +641,23 @@ function endedBackgroundTaskReport(
   return `Background task ${status}${summary ? `: ${summary}` : "."}${output}`;
 }
 
+/**
+ * Fork (docs/fork/FEATURES.md #188): keeps the newest notified tasks, but drops the subagents' own tasks
+ * first. Each Bash call of a subagent that runs a few seconds is a task of its own, and busy subagents
+ * end dozens a minute (Cloner, 4 Dec 2026: 78 in 7 minutes); they pushed out the origin of a subagent
+ * that notifies again, and its wake refused `routine_no_update`.
+ */
+function trimNotifiedTaskTurns(tasks: Map<string, string | typeof SUBAGENT_OWNED_TASK>): void {
+  for (const [taskId, owner] of tasks) {
+    if (tasks.size <= NOTIFIED_TASK_TURNS_LIMIT) return;
+    if (owner === SUBAGENT_OWNED_TASK) tasks.delete(taskId);
+  }
+  for (const taskId of tasks.keys()) {
+    if (tasks.size <= NOTIFIED_TASK_TURNS_LIMIT) return;
+    tasks.delete(taskId);
+  }
+}
+
 function startedTaskOrigin(
   taskTurns: ReadonlyMap<string, string | typeof SUBAGENT_OWNED_TASK>,
   message: ClaudeStreamMessage,
@@ -2922,10 +2939,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         runtime.taskTurns.delete(message.task_id);
         runtime.notifiedTaskTurns.delete(message.task_id);
         if (owner !== undefined) runtime.notifiedTaskTurns.set(message.task_id, owner);
-        for (const taskId of runtime.notifiedTaskTurns.keys()) {
-          if (runtime.notifiedTaskTurns.size <= NOTIFIED_TASK_TURNS_LIMIT) break;
-          runtime.notifiedTaskTurns.delete(taskId);
-        }
+        trimNotifiedTaskTurns(runtime.notifiedTaskTurns);
         if (owner !== SUBAGENT_OWNED_TASK) this.#noteEndedTask(runtime, message, message.task_id, owner ?? null);
       }
     }
