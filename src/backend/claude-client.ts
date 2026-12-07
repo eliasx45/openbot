@@ -3099,7 +3099,8 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         if (CLAUDE_ACCESS_DENIED.test(text)) turn.accessDenied = true;
         queryLogger.warn("Claude refused the sign-in of a turn.", { error: redactText(text) });
       }
-      if (message.error === "billing_error") turn.billingFailed = true;
+      // Fork (docs/fork/FEATURES.md #196): Claude CLI emits `oauth_org_not_allowed` when a subscription payment is past due.
+      if (message.error === "billing_error" || message.error === "oauth_org_not_allowed") turn.billingFailed = true;
       if (message.error === "model_not_found") turn.modelNotFound = true;
       if (message.error && message.error !== "max_output_tokens") return;
       this.#closeBlockedReply(runtime);

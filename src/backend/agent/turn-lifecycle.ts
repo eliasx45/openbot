@@ -259,6 +259,8 @@ const POOL_PASS_OVER_CAUSES: ReadonlySet<CauseCode> = new Set([
   "usage_limit",
   "provider_unavailable",
   "authentication",
+  // Fork (docs/fork/FEATURES.md #196): a past-due or refused-billing account is passed over like a refused sign-in.
+  "billing",
   "model_not_found",
 ]);
 
@@ -1738,7 +1740,7 @@ export class TurnLifecycle {
     return {
       resetDelayMs,
       spent: failover.quiet === true && resetDelayMs === null && isBalanceDiagnostic(failover.message),
-      refused: causeCode === "authentication",
+      refused: causeCode === "authentication" || causeCode === "billing",
       notOffered: causeCode === "model_not_found" && provider === "claude",
       unlicensed: isGeminiLicenseRefusal(provider, failover.message),
       usageLimit: causeCode === "usage_limit",
