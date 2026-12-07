@@ -1002,6 +1002,8 @@ export class TurnLifecycle {
       return "no";
     if (!this.#mayContinue(agentId, taskId, turnId, deliveries)) return "no";
     if (this.#subagentTurns.has(agentId)) return "no";
+    // Fork: a teammate still works on this lane's request; its reply wakes the agent (empty-plan-nudges, 7 Dec 2026).
+    if (this.#mailbox.awaitsTeammate(agentId, taskId, null)) return "no";
     return waitsForUser(answer) ? "only" : "allowed";
   }
 
