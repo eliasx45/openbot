@@ -472,6 +472,7 @@ interface ThreadRuntime {
   taskTurns: Map<string, string | typeof SUBAGENT_OWNED_TASK>;
   notifiedTaskTurns: Map<string, string | typeof SUBAGENT_OWNED_TASK>;
   endedTaskTurns: (string | null)[];
+  endedTaskIds: string[];
   endedTaskReports: { origin: string; text: string }[];
   subagentLimit: { resetsAt: number | null; text: string } | null;
   lastOutputAt: number;
@@ -2248,6 +2249,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       taskTurns: new Map(),
       notifiedTaskTurns: new Map(),
       endedTaskTurns: [],
+      endedTaskIds: [],
       endedTaskReports: [],
       subagentLimit: null,
       lastOutputAt: Date.now(),
@@ -2579,8 +2581,10 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     };
     const continues =
       unprompted && !runtime.endedTaskTurns.includes(null) ? runtime.endedTaskTurns.filter(isString) : [];
+    const taskIds = continues.length > 0 ? runtime.endedTaskIds : [];
     const taskReports = continues.length > 0 ? runtime.endedTaskReports : [];
     runtime.endedTaskTurns = [];
+    runtime.endedTaskIds = [];
     runtime.endedTaskReports = [];
     if (!unprompted) runtime.subagentLimit = null;
     runtime.activeTurn = turn;
@@ -2596,6 +2600,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         turn: { id: turnId, status: "inProgress" },
         ...(unprompted ? { unprompted } : {}),
         ...(continues.length > 0 ? { continues } : {}),
+        ...(taskIds.length > 0 ? { taskIds } : {}),
         ...(taskReports.length > 0 ? { taskReports } : {}),
       },
     });
@@ -2607,6 +2612,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     const report = endedBackgroundTaskReport(runtime.subagents, message, taskId);
     if (!turn) {
       runtime.endedTaskTurns.push(origin);
+      runtime.endedTaskIds.push(taskId);
       if (origin !== null && report !== null) runtime.endedTaskReports.push({ origin, text: report });
       if (isString(message.run_id))
         runtime.nextTurnId = claudeTaskTurnId(
@@ -2617,7 +2623,13 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     } else if (turn.unprompted && origin !== turn.id)
       this.emit("notification", {
         method: "openbot/turn-continues",
-        params: { threadId: runtime.id, turnId: turn.id, continues: origin, ...(report ? { report } : {}) },
+        params: {
+          threadId: runtime.id,
+          turnId: turn.id,
+          continues: origin,
+          taskId,
+          ...(report ? { report } : {}),
+        },
       });
   }
 

@@ -469,6 +469,7 @@ interface RunningTurn {
   unprompted: boolean;
   reports: Map<string, string>;
   continues: readonly string[];
+  taskIds: readonly string[];
   taskReports: Map<string, string[]>;
 }
 
@@ -530,6 +531,8 @@ export class TurnLifecycle {
   readonly #noUpdateSteps = new Map<string, Set<string>>();
   readonly #quietTurns = new Set<string>();
   readonly #followUpTurns = new Set<string>();
+  /** Fork (docs/fork/FEATURES.md #197, repeat-wake-quiet-per-task): (thread, origin, taskId) keys already shown once. */
+  readonly #reportedTasks = new Set<string>();
   readonly #quietChannelTurns = new Set<string>();
   readonly #quietEmptyAnswers = new Set<string>();
   /** Fork (docs/fork/FEATURES.md #131): turns whose hung provider OpenBot ended, from `turn/completed`. */
@@ -753,6 +756,7 @@ export class TurnLifecycle {
     this.#lastResults.clear();
     this.#quietTurns.clear();
     this.#followUpTurns.clear();
+    this.#reportedTasks.clear();
     this.#failoverTurns.clear();
     this.#failoverRetries.clear();
     this.#runningTurns.clear();
@@ -1535,7 +1539,7 @@ export class TurnLifecycle {
       !running.acted ||
       !NO_ANSWER_CHECKED_PROVIDERS.has(source.provider) ||
       this.#noUpdateTurns.has(turnId) ||
-      this.#continuesQuietTurns(running.continues, []) ||
+      this.#continuesQuietTurns(running, []) ||
       this.#conversation.isRoutineSession(threadId) ||
       !this.#noAnswerNoticeThread(agentId, threadId)
     )
@@ -1975,6 +1979,8 @@ export class TurnLifecycle {
           reports: new Map(),
           continues:
             unprompted && isRecord(params) && Array.isArray(params.continues) ? params.continues.filter(isString) : [],
+          taskIds:
+            unprompted && isRecord(params) && Array.isArray(params.taskIds) ? params.taskIds.filter(isString) : [],
           taskReports: unprompted ? startedTaskReports(params) : new Map(),
         });
         this.#traces.begin(turnId, new Date().toISOString());
@@ -2289,7 +2295,13 @@ export class TurnLifecycle {
         const running = this.#runningTurns.get(turnId);
         if (!running) return;
         const origin = isRecord(params) && isString(params.continues) ? params.continues : null;
+        const taskId = getString(params, "taskId");
+        const hadIds = running.taskIds.length === running.continues.length;
         running.continues = origin !== null && running.continues.length > 0 ? [...running.continues, origin] : [];
+        running.taskIds =
+          origin !== null && taskId !== null && hadIds && running.continues.length > 0
+            ? [...running.taskIds, taskId]
+            : [];
         const report = getString(params, "report");
         if (origin !== null && report !== null && running.continues.length > 0)
           running.taskReports.set(origin, [...(running.taskReports.get(origin) ?? []), report]);
@@ -2801,7 +2813,7 @@ export class TurnLifecycle {
     const deliveries = this.#mailbox.findDeliveriesByTurn(agentId, turnId);
     const running = this.#runningTurns.get(turnId);
     if (
-      this.#continuesQuietTurns(running?.continues, deliveries) ||
+      this.#continuesQuietTurns(running, deliveries) ||
       this.#resultsAfterAnswer(this.#threadSnapshot(agentId, threadId), turnId, deliveries)
     ) {
       this.#noUpdateTurns.add(turnId);
@@ -2836,7 +2848,7 @@ export class TurnLifecycle {
     if (!this.#noUpdateTurns.has(turnId)) return false;
     const deliveries = this.#mailbox.findDeliveriesByTurn(agentId, turnId);
     return (
-      this.#continuesQuietTurns(running.continues, deliveries) ||
+      this.#continuesQuietTurns(running, deliveries) ||
       this.#quietRoutineTurn(agentId, threadId, deliveries, true) ||
       this.#resultsAfterAnswer(this.#threadSnapshot(agentId, threadId), turnId, deliveries)
     );
@@ -2871,12 +2883,18 @@ export class TurnLifecycle {
     );
   }
 
-  #continuesQuietTurns(continues: readonly string[] | undefined, deliveries: readonly DeliveryContext[]): boolean {
-    return (
-      deliveries.length === 0 &&
-      continues !== undefined &&
-      continues.length > 0 &&
-      continues.every((turnId) => this.#quietTurns.has(turnId) || this.#followUpTurns.has(turnId))
+  #continuesQuietTurns(
+    running: Pick<RunningTurn, "threadId" | "continues" | "taskIds"> | undefined,
+    deliveries: readonly DeliveryContext[],
+  ): boolean {
+    const continues = running?.continues;
+    if (deliveries.length > 0 || continues === undefined || continues.length === 0) return false;
+    const pairedIds = running !== undefined && running.taskIds.length === continues.length;
+    return continues.every(
+      (origin, index) =>
+        this.#quietTurns.has(origin) ||
+        this.#followUpTurns.has(origin) ||
+        (pairedIds && this.#reportedTasks.has(reportedTaskKey(running.threadId, origin, running.taskIds[index] ?? ""))),
     );
   }
 
@@ -3513,7 +3531,7 @@ export class TurnLifecycle {
         this.#resultsAfterAnswer(snapshot, turnId, deliveries);
       const quietTurn =
         settles &&
-        (this.#continuesQuietTurns(running?.continues, deliveries) ||
+        (this.#continuesQuietTurns(running, deliveries) ||
           this.#quietRoutineTurn(agentId, snapshot.threadId, deliveries, noUpdateCalled, resultSent) ||
           lateResult);
       const silentTaskReport =
@@ -3533,8 +3551,21 @@ export class TurnLifecycle {
       if (quiet && quietTurn) keepNewest(this.#quietTurns, turnId);
       if (quiet && quietTurn && deliveries.some(({ delivery }) => delivery.sender.kind === "routine"))
         this.#hooks.routineRunEndedQuiet?.(turnId);
-      if (settles && running?.unprompted && deliveries.length === 0 && running.continues.length > 0)
+      if (settles && running?.unprompted && deliveries.length === 0 && running.continues.length > 0) {
         keepNewest(this.#followUpTurns, turnId);
+        // Fork (docs/fork/FEATURES.md #197, repeat-wake-quiet-per-task): once a wake for a specific
+        // (thread, origin, taskId) settles visibly, repeat/interim notifications for that same taskId
+        // may end quiet with `routine_no_update`, while other parallel subagents from the same origin
+        // still require showing their first result.
+        if (!quiet && running.taskIds.length === running.continues.length) {
+          for (let index = 0; index < running.continues.length; index += 1) {
+            const origin = running.continues[index];
+            const taskId = running.taskIds[index];
+            if (origin !== undefined && taskId !== undefined)
+              keepNewest(this.#reportedTasks, reportedTaskKey(running.threadId, origin, taskId));
+          }
+        }
+      }
       if (!quiet) this.#quietChannelTurns.delete(turnId);
       const latestAssistant = latestTurnAnswer(snapshot.messages, turnId);
       const markerAnswer =
@@ -5495,6 +5526,10 @@ function endedTaskReportNote(reason: string | null, fallback: string): string {
     "Evidence: none",
     "Unblock: The teammate's chat has the task result. Send the request again if you still need the answer.",
   ].join("\n");
+}
+
+function reportedTaskKey(threadId: string, origin: string, taskId: string): string {
+  return `${threadId}\u0000${origin}\u0000${taskId}`;
 }
 
 function startedTaskReports(params: unknown): Map<string, string[]> {
