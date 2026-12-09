@@ -6,12 +6,14 @@ import {
   chatMathStart,
   inlineChatMath,
 } from "@openbot/contracts/chat-math";
-import { tokenizeTableWithMath } from "@openbot/contracts/chat-table-math";
+import { maskEmphasisInMath, tokenizeTableWithMath } from "@openbot/contracts/chat-table-math";
 import { chatTagReferences } from "@openbot/contracts/chat-tag-references";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { Marked, type Token, Tokenizer, type TokensList } from "marked";
 import markedCjkFriendly from "marked-cjk-friendly";
 import { nextPhoneNumberIndex, phoneNumberAtStart } from "./chat-phone-number";
+
+const cjkEmphasis = markedCjkFriendly().tokenizer;
 
 const markdown = new Marked({
   gfm: true,
@@ -24,6 +26,16 @@ const markdown = new Marked({
     table(source) {
       const tokenize = (text: string) => Tokenizer.prototype.table.call(this, text);
       return tokenizeTableWithMath(source, this.rules.block.table, tokenize, this.lexer);
+    },
+    emStrong(source, masked, previous) {
+      const mathMasked = maskEmphasisInMath(source, masked);
+      const cjk = cjkEmphasis?.emStrong ? cjkEmphasis.emStrong.call(this, source, mathMasked, previous) : false;
+      return cjk === false ? Tokenizer.prototype.emStrong.call(this, source, mathMasked, previous) : cjk;
+    },
+    del(source, masked, previous) {
+      const mathMasked = maskEmphasisInMath(source, masked);
+      const cjk = cjkEmphasis?.del ? cjkEmphasis.del.call(this, source, mathMasked, previous) : false;
+      return cjk === false ? Tokenizer.prototype.del.call(this, source, mathMasked, previous) : cjk;
     },
   },
   extensions: [
@@ -116,7 +128,6 @@ const markdown = new Marked({
     },
   ],
 });
-markdown.use(markedCjkFriendly());
 
 function parseChatMarkdown(body: string): TokensList {
   return markdown.lexer(body);

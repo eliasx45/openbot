@@ -46,7 +46,7 @@ function blockLine(line: string): string {
   if (task) return `${task[1] === " " ? "☐" : "☑"} ${text.slice(task[0].length)}`;
   text = text.replace(/^[-*+]\s+/u, "• ");
   if (text.startsWith("|")) {
-    return splitTableRow(text)
+    return splitTableRow(text, true, true)
       .map((cell) => cell.trim())
       .filter(Boolean)
       .join(" · ");

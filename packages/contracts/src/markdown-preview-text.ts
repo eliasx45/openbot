@@ -1,7 +1,7 @@
 import { Marked, type Token, Tokenizer, type Tokens } from "marked";
 import { attachmentReferenceAt } from "./attachment-references";
 import { blockChatMath, chatMathBlockStart, chatMathStart, inlineChatMath } from "./chat-math";
-import { tokenizeTableWithMath } from "./chat-table-math";
+import { maskEmphasisInMath, tokenizeTableWithMath } from "./chat-table-math";
 import { chatTagReferences, expandChatTagReferences } from "./chat-tag-references";
 import { chatTermFenceId } from "./chat-terms";
 import { texPreviewText } from "./tex-preview-text";
@@ -13,6 +13,12 @@ const markdown = new Marked({
     table(source) {
       const tokenize = (text: string) => Tokenizer.prototype.table.call(this, text);
       return tokenizeTableWithMath(source, this.rules.block.table, tokenize, this.lexer);
+    },
+    emStrong(source, masked, previous) {
+      return Tokenizer.prototype.emStrong.call(this, source, maskEmphasisInMath(source, masked), previous);
+    },
+    del(source, masked, previous) {
+      return Tokenizer.prototype.del.call(this, source, maskEmphasisInMath(source, masked), previous);
     },
   },
   extensions: [

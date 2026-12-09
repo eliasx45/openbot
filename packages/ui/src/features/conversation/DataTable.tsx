@@ -141,7 +141,7 @@ export function dataTableMarkdown(table: Pick<DataTableBlock, "headers" | "align
 }
 
 function escapedCellText(text: string): string {
-  return text.replace(/\\(?=[\\|]|$)/gu, "\\\\").replace(/\|/gu, "\\|");
+  return text.replace(/\\(?=\||$)/gu, "\\\\").replace(/\|/gu, "\\|");
 }
 
 function renderedCellText(cell: HTMLTableCellElement): string {
@@ -338,9 +338,8 @@ function parseTableAt(
   if (startIndex + 2 >= lines.length) return null;
   if (incompleteLastLine && startIndex + 1 === lines.length - 1) return null;
 
-  const separatorCells = parseRow(lines[startIndex + 1] ?? "");
-  let headers = parseRow(lines[startIndex] ?? "");
-  if (headers && headers.length !== separatorCells?.length) headers = parseRow(lines[startIndex] ?? "", false);
+  const separatorCells = parseRow(lines[startIndex + 1] ?? "", false, false);
+  const headers = separatorCells ? parseRowForColumns(lines[startIndex] ?? "", separatorCells.length, true) : null;
   if (!headers || headers.length < 2 || !separatorCells || separatorCells.length !== headers.length) return null;
 
   const alignments: DataTableAlignment[] = [];
@@ -355,7 +354,7 @@ function parseTableAt(
   while (nextIndex < lines.length) {
     if (incompleteLastLine && nextIndex === lines.length - 1) break;
     const line = lines[nextIndex] ?? "";
-    const row = parseRow(line);
+    const row = parseRowForColumns(line, headers.length, false);
     if (!row) {
       if (hasUnescapedPipe(line.trim())) return null;
       break;
@@ -393,18 +392,33 @@ function isComparisonValue(value: string): boolean {
   return value === "✓" || value === "—";
 }
 
-function parseRow(line: string, keepMath = true): string[] | null {
+function parseRowForColumns(line: string, expectedColumns: number, allowPlainFallback: boolean): string[] | null {
+  const withCode = parseRow(line, true, true);
+  if (withCode && withCode.length === expectedColumns) return withCode;
+  const mathOnly = parseRow(line, true, false);
+  if (mathOnly && mathOnly.length === expectedColumns) return mathOnly;
+  if (allowPlainFallback) {
+    const plain = parseRow(line, false, false);
+    if (plain && plain.length === expectedColumns) return plain;
+    return withCode ?? mathOnly ?? plain;
+  }
+  return withCode ?? mathOnly;
+}
+
+function parseRow(line: string, keepMath = true, keepCode = true): string[] | null {
   let source = line.trim();
   if (!hasUnescapedPipe(source)) return null;
   if (source.startsWith("|")) source = source.slice(1);
   if (endsWithUnescapedPipe(source)) source = source.slice(0, -1);
 
-  const cells = splitTableRow(source, keepMath).map((cell) => mapTextOutsideMath(cell.trim(), unescapedCellText));
+  const cells = splitTableRow(source, keepMath, keepCode).map((cell) =>
+    mapTextOutsideMath(cell.trim(), unescapedCellText),
+  );
   return cells.length >= 2 ? cells : null;
 }
 
 function unescapedCellText(text: string): string {
-  return text.replace(/\\([\\|])/gu, "$1");
+  return text.replace(/((?:^|[^\\])(?:\\\\)*)\\\|/gu, "$1|");
 }
 
 function hasUnescapedPipe(value: string): boolean {
