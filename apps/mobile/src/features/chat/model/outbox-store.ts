@@ -6,6 +6,7 @@ import {
   type OutboxFile,
   type OutboxMessage,
   type OutboxTarget,
+  outboxAutoSendFresh,
   outboxRetrySafe,
   outboxTargetKey,
   type PersistedOutbox,
@@ -148,23 +149,27 @@ export class OutboxStore {
     }
     const now = this.now();
     const kept: OutboxMessage[] = [];
+    let stoppedStale = false;
     for (const message of restored) {
       if (message.state === "sent") {
         void storage.removeFiles(message.clientMessageId).catch(() => undefined);
         continue;
       }
-      kept.push(
-        message.state === "failed"
-          ? { ...message, returned: false }
-          : outboxRetrySafe(message, now)
-            ? { ...message, state: "waiting", returned: false }
-            : { ...message, state: "failed", returned: false, repeatSafe: false },
-      );
+      if (message.state === "failed") {
+        kept.push({ ...message, returned: false });
+      } else if (!outboxRetrySafe(message, now)) {
+        kept.push({ ...message, state: "failed", returned: false, repeatSafe: false });
+      } else if (!outboxAutoSendFresh(message, now)) {
+        stoppedStale = true;
+        kept.push({ ...message, state: "failed", returned: false, stopped: true });
+      } else {
+        kept.push({ ...message, state: "waiting", returned: false });
+      }
     }
     this.messages = [...kept, ...this.messages];
     this.loaded = true;
     this.publish();
-    if (this.dirty || kept.length !== restored.length) void this.persist();
+    if (this.dirty || stoppedStale || kept.length !== restored.length) void this.persist();
     this.pump();
   }
 
@@ -175,15 +180,24 @@ export class OutboxStore {
       if (reconnected.has(message.target.serverId)) this.clearNotSentRetry(message.clientMessageId);
     if (reconnected.size) {
       const now = this.now();
-      this.messages = this.messages.map((message) =>
-        message.state === "failed" &&
-        !message.returned &&
-        !message.stopped &&
-        reconnected.has(message.target.serverId) &&
-        outboxRetrySafe(message, now)
-          ? { ...message, state: "waiting", error: null }
-          : message,
-      );
+      let stoppedStale = false;
+      this.messages = this.messages.map((message) => {
+        if (!reconnected.has(message.target.serverId)) return message;
+        if (message.state === "waiting" && !outboxAutoSendFresh(message, now)) {
+          stoppedStale = true;
+          return { ...message, state: "failed", returned: false, stopped: true };
+        }
+        if (
+          message.state === "failed" &&
+          !message.returned &&
+          !message.stopped &&
+          outboxRetrySafe(message, now) &&
+          outboxAutoSendFresh(message, now)
+        )
+          return { ...message, state: "waiting", error: null };
+        return message;
+      });
+      if (stoppedStale) void this.persist();
     }
     this.publish();
     this.pump();

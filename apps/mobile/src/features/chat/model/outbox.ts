@@ -37,6 +37,8 @@ export interface OutboxMessage {
 
 const OUTBOX_RETRY_WINDOW_MS = 12 * 60 * 60 * 1000;
 
+const OUTBOX_AUTO_SEND_WINDOW_MS = 15 * 60 * 1000;
+
 const HOST_COPY_WAIT_MS = 60 * 1000;
 
 const OUTBOX_ROW_PREFIX = "outbox:";
@@ -87,6 +89,11 @@ export function outboxRetrySafe(message: OutboxMessage, now: number): boolean {
   if (message.firstAttemptAt === null) return true;
   if (!message.repeatSafe) return false;
   return message.target.kind === "channel" || now - Date.parse(message.firstAttemptAt) < OUTBOX_RETRY_WINDOW_MS;
+}
+
+export function outboxAutoSendFresh(message: Pick<OutboxMessage, "createdAt">, now: number): boolean {
+  const createdAt = Date.parse(message.createdAt);
+  return Number.isFinite(createdAt) && now - createdAt < OUTBOX_AUTO_SEND_WINDOW_MS;
 }
 
 export function outboxHostCopyWaitLeft(message: OutboxMessage, now: number): number | null {
