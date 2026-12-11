@@ -33,6 +33,8 @@ export const messages = {
   "sidebar.tabs.label": "Abas de chats",
   "sidebar.tabs.all": "Todos",
   "sidebar.tabs.edit": "Editar abas",
+  "sidebar.tabs.workingCount": { one: "{count} trabalhando", other: "{count} trabalhando" },
+  "sidebar.tabs.workingEmpty": "Nenhum bot trabalhando agora",
   "sidebar.order.title": "Ordenar conversas",
   "sidebar.order.manual": "Manual",
   "sidebar.order.recent": "Atividade recente",

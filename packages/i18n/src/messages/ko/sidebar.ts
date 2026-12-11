@@ -30,6 +30,8 @@ export const messages = {
   "sidebar.tabs.label": "채팅 탭",
   "sidebar.tabs.all": "전체",
   "sidebar.tabs.edit": "탭 편집",
+  "sidebar.tabs.workingCount": { other: "작업 중 {count}개" },
+  "sidebar.tabs.workingEmpty": "지금 작업 중인 봇이 없습니다",
   "sidebar.order.title": "채팅 정렬",
   "sidebar.order.manual": "수동",
   "sidebar.order.recent": "최근 활동",

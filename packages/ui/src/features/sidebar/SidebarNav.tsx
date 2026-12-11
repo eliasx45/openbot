@@ -10,6 +10,7 @@ import { SidebarSectionList } from "./SidebarSectionList";
 import { SidebarUnreadGroup, SidebarWaitingGroup } from "./SidebarWaitingGroup";
 import { SIDEBAR_NO_LIST_FILTER } from "./sidebar-list-filter";
 import { useSidebarScope } from "./sidebar-scope";
+import { sidebarListFiltersMatch } from "./sidebar-tabs";
 
 export function SidebarNav() {
   const {
@@ -19,6 +20,7 @@ export function SidebarNav() {
     orderedPeople,
     handleListDragLeave,
     layoutMutable,
+    listFilter,
     listFiltered,
     noteListScroll,
     pending,
@@ -41,6 +43,7 @@ export function SidebarNav() {
     waitingChats().length === 0 &&
     unreadChats().length === 0 &&
     filteredChats().length === 0;
+  const workingTabOnly = () => sidebarListFiltersMatch(listFilter(), { ...SIDEBAR_NO_LIST_FILTER, working: true });
   return (
     <nav
       ref={setAgentListElement}
@@ -56,10 +59,14 @@ export function SidebarNav() {
       <div ref={scrollFades.watch} class="agent-list-content">
         <Show when={listFiltered() && noChatShows() && (props.showPeople === false || shownPeople().length === 0)}>
           <div class="sidebar-filter-empty">
-            <p class="empty-search">{t("sidebar.filter.noMatch")}</p>
-            <Button variant="secondary" size="sm" onClick={() => setListFilter(SIDEBAR_NO_LIST_FILTER)}>
-              {t("sidebar.filter.clear")}
-            </Button>
+            <p class="empty-search">
+              {workingTabOnly() ? t("sidebar.tabs.workingEmpty") : t("sidebar.filter.noMatch")}
+            </p>
+            <Show when={!workingTabOnly()}>
+              <Button variant="secondary" size="sm" onClick={() => setListFilter(SIDEBAR_NO_LIST_FILTER)}>
+                {t("sidebar.filter.clear")}
+              </Button>
+            </Show>
           </div>
         </Show>
         <Show

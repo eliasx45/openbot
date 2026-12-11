@@ -40,6 +40,13 @@ export const messages = {
   "sidebar.tabs.label": "Karty czatów",
   "sidebar.tabs.all": "Wszystkie",
   "sidebar.tabs.edit": "Edytuj karty",
+  "sidebar.tabs.workingCount": {
+    one: "{count} pracuje",
+    few: "{count} pracują",
+    many: "{count} pracuje",
+    other: "{count} pracuje",
+  },
+  "sidebar.tabs.workingEmpty": "Żaden bot teraz nie pracuje",
   "sidebar.order.title": "Sortuj czaty",
   "sidebar.order.manual": "Ręcznie",
   "sidebar.order.recent": "Ostatnia aktywność",

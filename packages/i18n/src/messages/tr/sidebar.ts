@@ -33,6 +33,8 @@ export const messages = {
   "sidebar.tabs.label": "Sohbet sekmeleri",
   "sidebar.tabs.all": "Tümü",
   "sidebar.tabs.edit": "Sekmeleri düzenle",
+  "sidebar.tabs.workingCount": { one: "{count} çalışıyor", other: "{count} çalışıyor" },
+  "sidebar.tabs.workingEmpty": "Şu anda çalışan bot yok",
   "sidebar.order.title": "Sohbetleri sırala",
   "sidebar.order.manual": "Elle",
   "sidebar.order.recent": "Son etkinlik",

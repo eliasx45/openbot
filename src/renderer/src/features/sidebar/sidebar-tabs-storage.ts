@@ -1,16 +1,18 @@
+import { SIDEBAR_UNREAD_TAB_ID, SIDEBAR_WORKING_TAB_ID } from "@openbot/ui/features/sidebar/sidebar-tabs";
 import { z } from "zod";
 
 export type SidebarTabsByServer = Record<string, string[]>;
 
-const SIDEBAR_TABS_STORAGE_KEY = "openbot:sidebar-tabs:v1";
+const LEGACY_SIDEBAR_TABS_STORAGE_KEY = "openbot:sidebar-tabs:v1";
+const SIDEBAR_TABS_STORAGE_KEY = "openbot:sidebar-tabs:v2";
 
 type SidebarTabsStorage = Pick<Storage, "getItem" | "setItem">;
 
 const tabsSchema = z.record(z.string(), z.array(z.string().trim().min(1).nullable().catch(null)).catch([]));
 
-export function readSidebarTabs(storage: SidebarTabsStorage = window.localStorage): SidebarTabsByServer {
+function parseSidebarTabs(raw: string | null): SidebarTabsByServer {
   try {
-    const parsed = tabsSchema.safeParse(JSON.parse(storage.getItem(SIDEBAR_TABS_STORAGE_KEY) ?? "{}"));
+    const parsed = tabsSchema.safeParse(JSON.parse(raw ?? "{}"));
     if (!parsed.success) return {};
     return Object.fromEntries(
       Object.entries(parsed.data).flatMap(([serverId, values]) =>
@@ -20,6 +22,25 @@ export function readSidebarTabs(storage: SidebarTabsStorage = window.localStorag
   } catch {
     return {};
   }
+}
+
+function addWorkingTab(tabIds: readonly string[]): string[] {
+  if (tabIds.includes(SIDEBAR_WORKING_TAB_ID)) return [...tabIds];
+  const unreadIndex = tabIds.indexOf(SIDEBAR_UNREAD_TAB_ID);
+  if (unreadIndex < 0) return [SIDEBAR_WORKING_TAB_ID, ...tabIds];
+  return [...tabIds.slice(0, unreadIndex + 1), SIDEBAR_WORKING_TAB_ID, ...tabIds.slice(unreadIndex + 1)];
+}
+
+export function readSidebarTabs(storage: SidebarTabsStorage = window.localStorage): SidebarTabsByServer {
+  const current = storage.getItem(SIDEBAR_TABS_STORAGE_KEY);
+  if (current !== null) return parseSidebarTabs(current);
+  const legacy = storage.getItem(LEGACY_SIDEBAR_TABS_STORAGE_KEY);
+  if (legacy === null) return {};
+  const migrated = Object.fromEntries(
+    Object.entries(parseSidebarTabs(legacy)).map(([serverId, tabIds]) => [serverId, addWorkingTab(tabIds)]),
+  );
+  writeSidebarTabs(migrated, storage);
+  return migrated;
 }
 
 export function writeSidebarTabs(

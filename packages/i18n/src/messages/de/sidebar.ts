@@ -30,6 +30,8 @@ export const messages = {
   "sidebar.tabs.label": "Chat-Tabs",
   "sidebar.tabs.all": "Alle",
   "sidebar.tabs.edit": "Tabs bearbeiten",
+  "sidebar.tabs.workingCount": { one: "{count} arbeitet", other: "{count} arbeiten" },
+  "sidebar.tabs.workingEmpty": "Derzeit arbeiten keine Bots",
   "sidebar.order.title": "Chats sortieren",
   "sidebar.order.manual": "Manuell",
   "sidebar.order.recent": "Letzte Aktivität",

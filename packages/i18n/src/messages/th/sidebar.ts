@@ -30,6 +30,8 @@ export const messages = {
   "sidebar.tabs.label": "แท็บแชท",
   "sidebar.tabs.all": "ทั้งหมด",
   "sidebar.tabs.edit": "แก้ไขแท็บ",
+  "sidebar.tabs.workingCount": { other: "กำลังทำงาน {count}" },
+  "sidebar.tabs.workingEmpty": "ไม่มีบอทที่กำลังทำงานอยู่ในตอนนี้",
   "sidebar.order.title": "เรียงแชท",
   "sidebar.order.manual": "กำหนดเอง",
   "sidebar.order.recent": "กิจกรรมล่าสุด",

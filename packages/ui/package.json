@@ -483,6 +483,7 @@
     "./features/sidebar/sidebar-row-motion": "./src/features/sidebar/sidebar-row-motion.ts",
     "./features/sidebar/sidebar-filtering": "./src/features/sidebar/sidebar-filtering.ts",
     "./features/sidebar/sidebar-pins": "./src/features/sidebar/sidebar-pins.ts",
+    "./features/sidebar/sidebar-tabs": "./src/features/sidebar/sidebar-tabs.ts",
     "./features/sidebar/sidebar-scope": "./src/features/sidebar/sidebar-scope.ts",
     "./features/sidebar/sidebar-types": "./src/features/sidebar/sidebar-types.ts",
     "./features/sidebar/stores/announcement-store": "./src/features/sidebar/stores/announcement-store.ts",

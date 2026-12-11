@@ -33,6 +33,8 @@ export const messages = {
   "sidebar.tabs.label": "Onglets de discussion",
   "sidebar.tabs.all": "Tous",
   "sidebar.tabs.edit": "Modifier les onglets",
+  "sidebar.tabs.workingCount": { one: "{count} au travail", other: "{count} au travail" },
+  "sidebar.tabs.workingEmpty": "Aucun bot au travail pour le moment",
   "sidebar.order.title": "Trier les discussions",
   "sidebar.order.manual": "Manuel",
   "sidebar.order.recent": "Activité récente",

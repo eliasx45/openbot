@@ -1,10 +1,16 @@
-import { Badge, DropdownMenu, Folder, Inbox, SlidersHorizontal, SlidingTabs } from "@openbot/ui";
+import { Badge, DropdownMenu, Folder, Inbox, LoaderCircle, SlidersHorizontal, SlidingTabs } from "@openbot/ui";
 import { createEffect, createSignal, For, type ParentProps, Show } from "solid-js";
 import { useText } from "../../text";
 import { MenuMark } from "./SidebarFilterMenu";
 import { SIDEBAR_NO_LIST_FILTER, sidebarFolderTreeIds } from "./sidebar-list-filter";
 import { useSidebarScope } from "./sidebar-scope";
-import { SIDEBAR_ALL_TAB_ID, SIDEBAR_UNREAD_TAB_ID, type SidebarTab, sidebarFolderTabId } from "./sidebar-tabs";
+import {
+  SIDEBAR_ALL_TAB_ID,
+  SIDEBAR_UNREAD_TAB_ID,
+  SIDEBAR_WORKING_TAB_ID,
+  type SidebarTab,
+  sidebarFolderTabId,
+} from "./sidebar-tabs";
 
 const TAB_SCROLL_MARGIN = 16;
 
@@ -50,6 +56,15 @@ function SidebarEditTabsMenu() {
             <Inbox class="agent-context-icon size-4" aria-hidden="true" />
             <span>{t("sidebar.filter.unread")}</span>
           </DropdownMenu.CheckboxItem>
+          <DropdownMenu.CheckboxItem
+            checked={chosen(SIDEBAR_WORKING_TAB_ID)}
+            closeOnSelect={false}
+            onChange={() => sidebarTabs.toggleTab(SIDEBAR_WORKING_TAB_ID)}
+          >
+            <MenuMark on={chosen(SIDEBAR_WORKING_TAB_ID)} />
+            <LoaderCircle class="agent-context-icon size-4" aria-hidden="true" />
+            <span>{t("sidebar.filter.working")}</span>
+          </DropdownMenu.CheckboxItem>
           <Show when={filterFolders().length > 0}>
             <DropdownMenu.Separator />
             <For each={filterFolders()}>
@@ -78,20 +93,25 @@ function SidebarEditTabsMenu() {
 function SidebarTabTrigger(props: { tab: SidebarTab }) {
   const { sidebarTabs, props: sidebar } = useSidebarScope();
   const { t } = useText();
-  const unread = () => sidebarTabs.tabUnreadCount(props.tab);
+  const count = () => sidebarTabs.tabCount(props.tab);
   const name = () => {
     if (props.tab.id === SIDEBAR_ALL_TAB_ID) return t("sidebar.tabs.all");
     if (props.tab.id === SIDEBAR_UNREAD_TAB_ID) return t("sidebar.filter.unread");
+    if (props.tab.id === SIDEBAR_WORKING_TAB_ID) return t("sidebar.filter.working");
     return props.tab.folder?.name ?? t("sidebar.section.unassigned");
   };
+  const countLabel = () =>
+    props.tab.id === SIDEBAR_WORKING_TAB_ID
+      ? t("sidebar.tabs.workingCount", { count: count() })
+      : t("sidebar.folder.unread", { count: count() });
   return (
     <SlidingTabs.Trigger value={props.tab.id} class="sidebar-tab" tabindex={sidebar.compact ? -1 : undefined}>
       <span class="sidebar-tab-name">{name()}</span>
-      <Show when={unread() > 0}>
+      <Show when={count() > 0}>
         <Badge variant="secondary" class="sidebar-tab-count" aria-hidden="true">
-          {unread()}
+          {count()}
         </Badge>
-        <span class="sr-only">{t("sidebar.folder.unread", { count: unread() })}</span>
+        <span class="sr-only">{countLabel()}</span>
       </Show>
     </SlidingTabs.Trigger>
   );

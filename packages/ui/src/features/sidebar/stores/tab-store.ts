@@ -3,6 +3,7 @@ import { SIDEBAR_NO_LIST_FILTER, type SidebarFolderNode, type SidebarListFilter 
 import {
   SIDEBAR_ALL_TAB_ID,
   SIDEBAR_DEFAULT_TAB_IDS,
+  SIDEBAR_WORKING_TAB_ID,
   type SidebarTab,
   sidebarListFilterPartsBeyond,
   sidebarListFiltersMatch,
@@ -52,15 +53,20 @@ export function createSidebarTabStore(deps: {
   const listFilterPartsBeyondTab = () =>
     sidebarListFilterPartsBeyond(deps.listFilter(), activeTab()?.filter ?? SIDEBAR_NO_LIST_FILTER);
 
-  const tabUnreadCount = (tab: SidebarTab) =>
-    tab.id === SIDEBAR_ALL_TAB_ID ? 0 : deps.listFilterCount({ ...tab.filter, unread: true, working: false });
+  const tabCount = (tab: SidebarTab) => {
+    if (tab.id === SIDEBAR_ALL_TAB_ID) return 0;
+    if (tab.id === SIDEBAR_WORKING_TAB_ID) {
+      return deps.listFilterCount({ ...tab.filter, unread: false, working: true });
+    }
+    return deps.listFilterCount({ ...tab.filter, unread: true, working: false });
+  };
 
   return {
     activeTab,
     chosenTabIds,
     listFilterPartsBeyondTab,
     selectTab,
-    tabUnreadCount,
+    tabCount,
     tabs,
     tabsSupported,
     toggleTab,

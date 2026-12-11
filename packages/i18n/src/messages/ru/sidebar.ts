@@ -40,6 +40,13 @@ export const messages = {
   "sidebar.tabs.label": "Вкладки чатов",
   "sidebar.tabs.all": "Все",
   "sidebar.tabs.edit": "Изменить вкладки",
+  "sidebar.tabs.workingCount": {
+    one: "{count} работает",
+    few: "{count} работают",
+    many: "{count} работают",
+    other: "{count} работают",
+  },
+  "sidebar.tabs.workingEmpty": "Сейчас ни один бот не работает",
   "sidebar.order.title": "Сортировка чатов",
   "sidebar.order.manual": "Вручную",
   "sidebar.order.recent": "Недавняя активность",

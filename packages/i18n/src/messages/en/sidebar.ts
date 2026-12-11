@@ -29,6 +29,8 @@ export const messages = defineMessages("sidebar", {
   "sidebar.tabs.label": "Chat tabs",
   "sidebar.tabs.all": "All",
   "sidebar.tabs.edit": "Edit tabs",
+  "sidebar.tabs.workingCount": { one: "{count} working", other: "{count} working" },
+  "sidebar.tabs.workingEmpty": "No bots working right now",
   "sidebar.order.title": "Sort chats",
   "sidebar.order.manual": "Manual",
   "sidebar.order.recent": "Recent activity",

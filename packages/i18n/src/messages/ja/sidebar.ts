@@ -30,6 +30,8 @@ export const messages = {
   "sidebar.tabs.label": "チャットのタブ",
   "sidebar.tabs.all": "すべて",
   "sidebar.tabs.edit": "タブを編集",
+  "sidebar.tabs.workingCount": { other: "作業中 {count} 件" },
+  "sidebar.tabs.workingEmpty": "現在作業中のボットはいません",
   "sidebar.order.title": "チャットの並べ替え",
   "sidebar.order.manual": "手動",
   "sidebar.order.recent": "最近のアクティビティ",

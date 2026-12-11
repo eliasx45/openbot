@@ -7,7 +7,8 @@ import {
 
 export const SIDEBAR_ALL_TAB_ID = "all";
 export const SIDEBAR_UNREAD_TAB_ID = "unread";
-export const SIDEBAR_DEFAULT_TAB_IDS: readonly string[] = [SIDEBAR_UNREAD_TAB_ID];
+export const SIDEBAR_WORKING_TAB_ID = "working";
+export const SIDEBAR_DEFAULT_TAB_IDS: readonly string[] = [SIDEBAR_UNREAD_TAB_ID, SIDEBAR_WORKING_TAB_ID];
 
 const FOLDER_TAB_PREFIX = "folder:";
 
@@ -26,6 +27,9 @@ export function sidebarTabsFor(chosenIds: readonly string[], folders: readonly S
   const tabs: SidebarTab[] = [{ id: SIDEBAR_ALL_TAB_ID, folder: null, filter: SIDEBAR_NO_LIST_FILTER }];
   if (chosen.has(SIDEBAR_UNREAD_TAB_ID)) {
     tabs.push({ id: SIDEBAR_UNREAD_TAB_ID, folder: null, filter: { ...SIDEBAR_NO_LIST_FILTER, unread: true } });
+  }
+  if (chosen.has(SIDEBAR_WORKING_TAB_ID)) {
+    tabs.push({ id: SIDEBAR_WORKING_TAB_ID, folder: null, filter: { ...SIDEBAR_NO_LIST_FILTER, working: true } });
   }
   for (const folder of folders) {
     const id = sidebarFolderTabId(folder.id);

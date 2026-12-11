@@ -88,6 +88,7 @@ export function SidebarSectionHeader(headerProps: { sectionId: string; name: str
     startRenameSection,
     startSectionDragging,
     stopSidebarDragging,
+    toggleSection,
     visibleSectionIds,
     layoutDraggable,
   } = useSidebarScope();
@@ -101,12 +102,19 @@ export function SidebarSectionHeader(headerProps: { sectionId: string; name: str
   const sibling = () => sectionSiblingIndex(headerProps.sectionId);
   const depth = () => headerProps.depth ?? 0;
   const parentId = () => sectionParent(headerProps.sectionId);
-  /** The parent folder shows no header while a filter shows it only for the folders in it. */
-  const parentHeadless = () => {
-    const parent = parentId();
-    return parent !== null && listFiltered() && (filteredChatsBySection().get(parent)?.length ?? 0) === 0;
+  /** Ancestor folders that show no header while a filter shows them only for the folders in them. */
+  const parentName = () => {
+    if (!custom() || !listFiltered()) return undefined;
+    const names: string[] = [];
+    let current = parentId();
+    while (current !== null) {
+      if ((filteredChatsBySection().get(current)?.length ?? 0) > 0) break;
+      const ancestor = customSectionById().get(current);
+      if (ancestor?.name) names.unshift(ancestor.name);
+      current = sectionParent(current);
+    }
+    return names.length > 0 ? names.join(" / ") : undefined;
   };
-  const parentName = () => (parentHeadless() ? customSectionById().get(parentId() ?? "")?.name : undefined);
   const unread = () => (collapsed() ? sectionUnreadCount(headerProps.sectionId) : 0);
   const hidden = createMemo(() => (collapsed() ? sectionChatCount(headerProps.sectionId) : 0));
   const empty = () =>
@@ -121,7 +129,7 @@ export function SidebarSectionHeader(headerProps: { sectionId: string; name: str
         sectionCanNest(headerProps.sectionId, sectionId),
     );
   const createInside = () => {
-    if (collapsed()) props.onToggleSection(headerProps.sectionId);
+    if (props.collapsedSectionIds.includes(headerProps.sectionId)) props.onToggleSection(headerProps.sectionId);
     startCreateSection(undefined, headerProps.sectionId);
   };
   return (
@@ -143,7 +151,7 @@ export function SidebarSectionHeader(headerProps: { sectionId: string; name: str
             data-cuelume-close={collapsed() ? undefined : ""}
             data-cuelume-emphasis="subtle"
             onClick={(event: MouseEvent) => {
-              if (!sidebarClickIsSuppressed(event)) props.onToggleSection(headerProps.sectionId);
+              if (!sidebarClickIsSuppressed(event)) toggleSection(headerProps.sectionId);
             }}
             onDragStart={(event: DragEvent & { currentTarget: HTMLElement }) =>
               startSectionDragging(event, headerProps.sectionId)

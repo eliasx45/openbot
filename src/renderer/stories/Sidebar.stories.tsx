@@ -772,6 +772,58 @@ export const FolderTabs: Story = {
   decorators: [(Story) => <div style={{ width: "280px", height: "100vh" }}>{Story()}</div>],
 };
 
+/**
+ * Fork #200: Working filter tab next to All and Unread with pinned working bot, nested folders,
+ * auto-expanded collapsed folders, and hidden empty folders.
+ */
+export const WorkingTab: Story = {
+  args: {
+    agents: folderAgents,
+    layout: folderLayout,
+    pinnedItems: [
+      { kind: "agent", id: "chief" },
+      { kind: "agent", id: "research" },
+    ],
+    foldersSupported: true,
+    collapsedSectionIds: [folderIds.clients, folderIds.acme, folderIds.internal],
+    agentStates: {
+      chief: { kind: "working" },
+      research: { kind: "unread", count: 3 },
+      sales: { kind: "routine", phase: "running", count: 1 },
+      "stress-agent-2": { kind: "working" },
+      "stress-agent-5": { kind: "working" },
+      "stress-agent-6": { kind: "unread", count: 2 },
+      "stress-agent-7": { kind: "working" },
+    },
+    agentMoods: {
+      chief: "working",
+      research: "waiting",
+      sales: "working",
+      "stress-agent-2": "working",
+      "stress-agent-5": "working",
+      "stress-agent-7": "working",
+    },
+  },
+  decorators: [(Story) => <div style={{ width: "280px", height: "100vh" }}>{Story()}</div>],
+};
+
+export const WorkingTabEmpty: Story = {
+  args: {
+    agents: folderAgents,
+    layout: folderLayout,
+    pinnedItems: [{ kind: "agent", id: "research" }],
+    foldersSupported: true,
+    agentStates: {
+      research: { kind: "unread", count: 3 },
+      "stress-agent-6": { kind: "unread", count: 2 },
+    },
+    agentMoods: {
+      research: "waiting",
+    },
+  },
+  decorators: [(Story) => <div style={{ width: "280px", height: "100vh" }}>{Story()}</div>],
+};
+
 export const DragStress: Story = {
   args: { agents: stressAgents, layout: stressLayout, pinnedItems: pinnedSix },
   decorators: [(Story) => <div style={{ width: "280px", height: "100vh" }}>{Story()}</div>],

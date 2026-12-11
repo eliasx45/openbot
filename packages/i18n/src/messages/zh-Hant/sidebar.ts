@@ -31,6 +31,8 @@ export const messages = {
   "sidebar.tabs.label": "聊天分頁",
   "sidebar.tabs.all": "全部",
   "sidebar.tabs.edit": "編輯分頁",
+  "sidebar.tabs.workingCount": { one: "{count} 個工作中", other: "{count} 個工作中" },
+  "sidebar.tabs.workingEmpty": "目前沒有工作中的助手",
   "sidebar.order.title": "排序聊天",
   "sidebar.order.manual": "手動",
   "sidebar.order.recent": "最近活動",

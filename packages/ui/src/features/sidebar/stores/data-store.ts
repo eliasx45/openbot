@@ -54,7 +54,8 @@ export function createSidebarDataStore(deps: {
   const personById = createMemo(() => new Map(props.people.map((member) => [member.id, member])));
   const channels = () => props.channels ?? [];
   const channelById = createMemo(() => new Map(channels().map((channel) => [channel.id, channel])));
-  const [chosenListFilter, setListFilter] = createSignal<SidebarListFilter>(SIDEBAR_NO_LIST_FILTER);
+  const [chosenListFilter, setChosenListFilter] = createSignal<SidebarListFilter>(SIDEBAR_NO_LIST_FILTER);
+  const [workingCollapsedIds, setWorkingCollapsedIds] = createSignal<ReadonlySet<string>>(new Set());
   const listFilter = createMemo((): SidebarListFilter => {
     const filter = chosenListFilter();
     if (filter.folders.length === 0) return filter;
@@ -64,6 +65,13 @@ export function createSidebarDataStore(deps: {
     return folders.length === filter.folders.length ? filter : { ...filter, folders };
   });
   const listFiltered = createMemo(() => sidebarListFilterIsSet(listFilter()));
+  const workingOnly = createMemo(() => listFilter().working && !listFilter().unread);
+  function setListFilter(next: SidebarListFilter): void {
+    const wasWorkingOnly = workingOnly();
+    const nextWorkingOnly = next.working && !next.unread;
+    if (wasWorkingOnly !== nextWorkingOnly) setWorkingCollapsedIds(new Set<string>());
+    setChosenListFilter(next);
+  }
   let pinnedItemCache = new Map<string, { source: PinnedItemSource; item: ResolvedPinnedItem }>();
   const resolvedPinnedItems = createMemo<ResolvedPinnedItem[]>(() => {
     const items: ResolvedPinnedItem[] = [];
@@ -162,7 +170,7 @@ export function createSidebarDataStore(deps: {
       .filter(
         (chat) =>
           sidebarChatMatchesFilter(chat, filter) ||
-          (chat.id === active && previous.has(chat.id) && deps.pointerInList()),
+          (filter.unread && chat.id === active && previous.has(chat.id) && deps.pointerInList()),
       )
       .map((chat) => chat.id)
       .sort()
@@ -441,7 +449,19 @@ export function createSidebarDataStore(deps: {
   }
 
   function sectionIsCollapsed(sectionId: string): boolean {
-    return collapsedSectionIds().has(sectionId);
+    return workingOnly() ? workingCollapsedIds().has(sectionId) : collapsedSectionIds().has(sectionId);
+  }
+
+  function toggleSection(sectionId: string): void {
+    if (!workingOnly()) {
+      props.onToggleSection(sectionId);
+      return;
+    }
+    setWorkingCollapsedIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(sectionId)) next.add(sectionId);
+      return next;
+    });
   }
 
   function sectionPosition(sectionId: string): number {
@@ -561,6 +581,7 @@ export function createSidebarDataStore(deps: {
     sectionUnreadCount,
     setListFilter,
     shownPeople,
+    toggleSection,
     unreadChats,
     visiblePinnedKeys,
     userHiddenAgentList,
