@@ -7,7 +7,7 @@ import {
   inlineChatMath,
 } from "@openbot/contracts/chat-math";
 import { maskEmphasisInMath, tokenizeTableWithMath } from "@openbot/contracts/chat-table-math";
-import { chatTagReferences } from "@openbot/contracts/chat-tag-references";
+import { chatTagReferenceAt } from "@openbot/contracts/chat-tag-references";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { Marked, type Token, Tokenizer, type TokensList } from "marked";
 import markedCjkFriendly from "marked-cjk-friendly";
@@ -58,44 +58,29 @@ const markdown = new Marked({
       },
     },
     {
-      name: "agentMention",
+      name: "chatTag",
       level: "inline",
       start: (source) => source.indexOf("@["),
       tokenizer(source) {
-        const reference = chatTagReferences(source)[0];
-        if (reference?.start === 0 && reference.kind === "agent")
-          return { type: "agentMention", raw: source.slice(0, reference.end) };
-      },
-    },
-    {
-      name: "attachmentTag",
-      level: "inline",
-      start: (source) => source.indexOf("@["),
-      tokenizer(source) {
-        const reference = attachmentReferenceAt(source);
-        if (reference) return { type: "text", raw: reference.marker, text: reference.name };
-      },
-    },
-    {
-      name: "chatQuote",
-      level: "inline",
-      start: (source) => source.indexOf("@["),
-      tokenizer(source) {
-        const reference = chatTagReferences(source)[0];
-        if (reference?.start === 0 && reference.kind === "quote")
-          return { type: "text", raw: source.slice(0, reference.end), text: `“${reference.name}”` };
-        if (reference?.start === 0 && (reference.kind === "thread" || reference.kind === "section"))
-          return { type: "text", raw: source.slice(0, reference.end), text: reference.name };
-      },
-    },
-    {
-      name: "skillReference",
-      level: "inline",
-      start: (source) => source.indexOf("@["),
-      tokenizer(source) {
-        const reference = chatTagReferences(source)[0];
-        if (reference?.start === 0 && (reference.kind === "skill" || reference.kind === "mcp"))
-          return { type: "skillMention", raw: source.slice(0, reference.end) };
+        const file = attachmentReferenceAt(source);
+        if (file) return { type: "text", raw: file.marker, text: file.name };
+        const reference = chatTagReferenceAt(source);
+        if (!reference) return;
+        const raw = source.slice(0, reference.end);
+        switch (reference.kind) {
+          case "agent":
+            return { type: "agentMention", raw };
+          case "skill":
+          case "mcp":
+            return { type: "skillMention", raw };
+          case "tab":
+            return { type: "tabMention", raw };
+          case "quote":
+            return { type: "text", raw, text: `“${reference.name}”` };
+          case "thread":
+          case "section":
+            return { type: "text", raw, text: reference.name };
+        }
       },
     },
     {
@@ -116,16 +101,6 @@ const markdown = new Marked({
         };
       },
     },
-    {
-      name: "tabReference",
-      level: "inline",
-      start: (source) => source.indexOf("@["),
-      tokenizer(source) {
-        const reference = chatTagReferences(source)[0];
-        if (reference?.start === 0 && reference.kind === "tab")
-          return { type: "tabMention", raw: source.slice(0, reference.end) };
-      },
-    },
   ],
 });
 
@@ -135,6 +110,12 @@ function parseChatMarkdown(body: string): TokensList {
 
 export function parseChatMarkdownDocument(body: string): TokensList {
   return parseChatMarkdown(body);
+}
+
+export function parseChatMarkdownFragment(body: string, links: TokensList["links"]): TokensList {
+  const lexer = new markdown.Lexer(markdown.defaults);
+  Object.assign(lexer.tokens.links, links);
+  return lexer.lex(body);
 }
 
 const MAX_STREAMING_BODIES = 8;
@@ -205,6 +186,12 @@ function continueParse(body: string, previous: { body: string; tokens: TokensLis
 
 const MAX_CACHED_BODIES = 600;
 const parsedBodies = new Map<string, ReturnType<typeof parseChatMarkdown>>();
+
+export function preloadChatMarkdown(body: string): boolean {
+  if (parsedBodies.has(body)) return false;
+  parseFinishedChatMarkdown(body);
+  return true;
+}
 
 export function parseFinishedChatMarkdown(body: string) {
   const cached = parsedBodies.get(body);

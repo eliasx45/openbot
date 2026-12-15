@@ -30,6 +30,7 @@ const EFFORT_LABELS: Partial<Record<string, AppTextKey>> = {
   xhigh: "provider.effort.xhigh",
   max: "provider.effort.max",
   ultra: "provider.effort.ultra",
+  persistent: "provider.effort.persistent",
 };
 
 export interface PickerModel {

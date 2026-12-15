@@ -8,6 +8,7 @@ import {
   authRetentionSelect,
   pruneExpiredAuthData,
 } from "../src/server/auth-data-retention";
+import { HOST_D1_TABLES } from "../src/server/host-d1-tables";
 import { REMOTE_AUTH_EVENT_DELIVERED, REMOTE_AUTH_EVENT_RETENTION_MS } from "../src/server/remote-control-plane";
 import { SESSION_CHANGES_RETENTION_MS } from "../src/server/session-cache";
 import { createWorkerHandler } from "../src/server/worker-handler";
@@ -17,6 +18,7 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const OUT = join(ROOT, ".openbot-build", "auth-retention-e2e");
 const MIGRATIONS = join(ROOT, "apps", "auth-api", "migrations");
 const NOW = Date.UTC(2026, 10, 28, 12, 35);
+const HOST_TABLES: ReadonlySet<string> = new Set(HOST_D1_TABLES.map((table) => table.name));
 const HOUR = 60 * 60_000;
 const ROWS_PER_TABLE = 240;
 const RUN_LIMIT = 10_000;
@@ -202,10 +204,15 @@ async function checkBoundedRuns() {
   database.exec("COMMIT");
   const d1 = sqliteD1(database);
   const statements: string[] = [];
+  const batches: string[][] = [];
   const counted = sqliteD1(database);
   counted.prepare = (query: string) => {
     statements.push(query);
     return d1.prepare(query);
+  };
+  counted.batch = (batch) => {
+    batches.push(statements.slice(-batch.length));
+    return d1.batch(batch);
   };
   const first: AuthRetentionResult = await Effect.runPromise(pruneExpiredAuthData(counted, NOW));
   const afterFirst = rowCount(database, "auth_session_changes");
@@ -218,11 +225,69 @@ async function checkBoundedRuns() {
       rowCount(database, "auth_session_changes") === 50,
     { first: first.sessionChanges, afterFirst, second: second.sessionChanges },
   );
+  const operations = authRetentionOperations(NOW);
+  const batched = new Set(batches.flat());
+  const single = statements.filter((query) => !batched.has(query));
+  const sessionOperations = operations.filter(
+    (operation) => operation.table === "auth_sessions" || operation.table === "watch_sessions",
+  );
   check(
-    "each delete statement names one table and a row limit, with no batch",
-    statements.length === authRetentionOperations(NOW).length &&
-      statements.every((query) => query.startsWith("DELETE FROM ") && query.endsWith("LIMIT ?)")),
-    { statements: statements.length },
+    "each delete statement names one table and a row limit, with no batch, and a host table delete returns its rows",
+    single.length === operations.length &&
+      single.every((query) => {
+        const table = /^DELETE FROM ([a-z_]+) /u.exec(query)?.[1] ?? "";
+        return query.endsWith(HOST_TABLES.has(table) ? "LIMIT ?) RETURNING 1" : "LIMIT ?)");
+      }) &&
+      single.some((query) => query.endsWith("RETURNING 1")),
+    { statements: single.length },
+  );
+  check(
+    "a session chunk deletes its token directory rows and its session rows in one batch, each with the row limit",
+    batches.length === sessionOperations.length &&
+      batches.every((batch) => {
+        const last = batch.at(-1) ?? "";
+        return (
+          /^DELETE FROM (auth_sessions|watch_sessions) /u.test(last) &&
+          last.endsWith("LIMIT ?) RETURNING user_id") &&
+          batch.slice(0, -1).every((query) => query.startsWith("DELETE FROM session_token_directory ")) &&
+          batch.every((query) => query.includes("LIMIT ?)"))
+        );
+      }),
+    { batches: batches.map((batch) => batch.length) },
+  );
+}
+
+async function checkTokenDirectoryRows() {
+  const database = await migratedDatabase();
+  const signIn = database.prepare(
+    "INSERT INTO auth_sessions(id, user_id, token_hash, expires_at, created_at, last_used_at) VALUES (?, 'user', ?, ?, 0, 0)",
+  );
+  const watch = database.prepare(
+    "INSERT INTO watch_sessions(watch_session_id, user_id, auth_session_hash, token_hash, public_key, created_at, expires_at, last_used_at) VALUES (?, 'user', ?, ?, 'B' || printf('%086d', 0), 0, ?, 0)",
+  );
+  const entry = database.prepare(
+    "INSERT INTO session_token_directory(token_hash, user_id, kind, session_id, created_at) VALUES (?, 'user', ?, ?, 0)",
+  );
+  signIn.run("expired", "expired-hash", NOW - HOUR);
+  signIn.run("live", "live-hash", NOW + HOUR);
+  watch.run("watch-of-expired", "expired-hash", "watch-expired-hash", NOW + HOUR);
+  watch.run("watch-of-live", "live-hash", "watch-live-hash", NOW + HOUR);
+  watch.run("watch-expired", "live-hash", "watch-own-expired-hash", NOW - HOUR);
+  entry.run("expired-hash", "auth", "expired");
+  entry.run("live-hash", "auth", "live");
+  entry.run("watch-expired-hash", "watch", "watch-of-expired");
+  entry.run("watch-live-hash", "watch", "watch-of-live");
+  entry.run("watch-own-expired-hash", "watch", "watch-expired");
+  entry.run("other-hash", "auth", "other");
+  await Effect.runPromise(pruneExpiredAuthData(sqliteD1(database), NOW));
+  const left = database
+    .prepare("SELECT token_hash FROM session_token_directory ORDER BY token_hash")
+    .all()
+    .map((row) => String(row.token_hash));
+  check(
+    "the retention deletes the token directory rows of each deleted sign-in and watch session, and of the watch sessions of a deleted sign-in, and keeps the others",
+    JSON.stringify(left) === JSON.stringify(["live-hash", "other-hash", "watch-live-hash"]),
+    { left },
   );
 }
 
@@ -311,6 +376,7 @@ async function checkRemoteSessionsEachTick() {
 await checkSameRowsAsReleasedRules();
 await checkIndexedPlans();
 await checkBoundedRuns();
+await checkTokenDirectoryRows();
 await checkHourlySchedule();
 await checkRemoteSessionsEachTick();
 

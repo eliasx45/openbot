@@ -21,6 +21,8 @@ import { unloadedHistory } from "@openbot/ui/features/conversation/ChatScrollRai
 import { sidebarAgentWaits } from "@openbot/ui/features/sidebar/sidebar-agent-states";
 import { useText } from "@openbot/ui/text";
 import { createMemo } from "solid-js";
+import { actionToast } from "../../action-toast";
+import { appPort } from "../../app-port";
 import { ProviderSignInDialogs } from "../../components/ProviderSignInDialogs";
 import { useNavigation } from "../../navigation";
 import { usePlatform } from "../../platform";
@@ -46,6 +48,9 @@ import { useChannels } from "../channels/channels-context";
 import { useConnectors } from "../connectors/connectors-context";
 import { useCustomAgents } from "../custom-agents/custom-agents-context";
 import { useCustomProviders } from "../custom-providers/custom-providers-context";
+import { serverHasDashboardPages } from "../dashboard/dashboard-access";
+import { requestDashboardPage } from "../dashboard/dashboard-pages-store";
+import { dashboardPort } from "../dashboard/dashboard-port";
 import { useRemoteDesktop } from "../remote-desktop/remote-desktop-context";
 import { useServerActions } from "../servers/server-actions";
 import {
@@ -186,6 +191,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     messagePins,
     loadOlderAgentMessages,
     loadLatestAgentMessages,
+    releaseOlderAgentMessages,
     readMissingSentMessages,
     searchAgentMessages,
     searchAgentThreadMessages,
@@ -208,6 +214,29 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     activeServer()?.kind === "remote" && (!serverScope.loaded() || !conversations[activeAgent()?.id ?? ""]?.loaded);
   const panelAgentStatus = () => (remoteLoading() ? { ...agentStatus(), phase: "starting" as const } : agentStatus());
   const usage = useUsage();
+  const dashboardPageOpener = () => {
+    const server = activeServer();
+    if (platform.landingPreview || !serverHasDashboardPages(server) || !server) return undefined;
+    const serverId = server.id;
+    return (pageId: string, trigger: HTMLElement | null) => {
+      if (platform.secondaryWindow) {
+        void dashboardPort()
+          .storage.getDashboardPage({ pageId }, serverId)
+          .then((page) => {
+            if (!page) {
+              actionToast.error(t("dashboard.error.pageDeleted"));
+              return;
+            }
+            requestDashboardPage(serverId, pageId);
+            return appPort().openDashboardWindow({ serverId });
+          })
+          .catch(() => actionToast.error(t("dashboard.error.load")));
+        return;
+      }
+      requestDashboardPage(serverId, pageId);
+      usage.openDashboard(serverId, trigger);
+    };
+  };
   const windowPage = useWindowPage();
   const mediaApproval = useDesktopMediaApproval();
   const auth = useAuth();
@@ -409,7 +438,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     return agentId ? deleteAgentMessage(agentId, messageId) : Promise.resolve();
   };
   const deleteMessageAction = () => (messageDeleteSupported() ? deleteActiveAgentMessage : undefined);
-  const messagePinsAction = () => (activeServerSupportsCapability(MESSAGE_PINS_CAPABILITY) ? messagePins : undefined);
+  const messagePinsAction = () => (activeServerSupportsCapability(MESSAGE_PINS_CAPABILITY) ? messagePins() : undefined);
   const searchThreadsAction = () =>
     activeServerSupportsCapability(THREAD_MESSAGE_SEARCH_CAPABILITY) ? searchActiveAgentThreads : undefined;
   function searchActiveAgentThreads(query: string) {
@@ -516,6 +545,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
           () => ({ platform: platform.appInfo()?.platform, chatWindow: platform.secondaryWindow }),
           openAppSettingRow,
         )}
+        onOpenDashboardPage={dashboardPageOpener()}
         onOpenMcpSignIn={(() => {
           const server = activeServer();
           if (!server || (server.kind === "remote" && !remoteMcpSignIn(server))) return undefined;
@@ -540,6 +570,8 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
           onOpenServer: selectServer,
         }}
         onOpenUsage={(trigger) => usage.openUsage(activeServer()?.id ?? "local", trigger, activeAgent()?.id)}
+        onOpenGoogleAppsSettings={() => openServerSettings(activeServer()?.id ?? "local", null, "google-apps")}
+        googleAppsUsageCalls={window.openbot.hostAdmin}
         agentStatus={panelAgentStatus()}
         agentsConnecting={agentListConnecting() || (remoteLoading() && activeServer()?.state === "online")}
         accountUsage={withHostAccountUsage(auth.accountUsage(), hostAccountLimits())}
@@ -617,6 +649,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         activityDetail={activeAgent() ? turnProgress()[activeAgent()?.id ?? ""]?.detail : undefined}
         activityRunning={activeAgent() ? turnProgress()[activeAgent()?.id ?? ""]?.running : undefined}
         activityKind={activeAgent() ? turnProgress()[activeAgent()?.id ?? ""]?.activity : undefined}
+        activityRetry={activeAgent() ? turnProgress()[activeAgent()?.id ?? ""]?.retry : undefined}
         backgroundWorkSince={(taskId) => {
           const agentId = activeAgent()?.id;
           return agentId ? backgroundWork()[backgroundWorkKey(agentId, taskId)] : undefined;
@@ -651,10 +684,12 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         }
         onDeleteMessage={deleteMessageAction()}
         canDeleteMessage={canDeleteAgentMessage}
+        retriesOnOtherModel={activeServer()?.kind !== "remote" || deletesAnyAgentMessage(activeAgent()?.id)}
         messagePins={messagePinsAction()}
         sendToChannel={sendToChannel()}
         onLoadOlder={() => void loadOlderAgentMessages()}
         onLoadLatest={() => (activeAgent() ? loadLatestAgentMessages(activeAgent()?.id ?? "") : Promise.resolve())}
+        onRestAtLatest={(stillAtLatest) => void releaseOlderAgentMessages(stillAtLatest)}
         onSentMessageMissing={readMissingSentMessages}
         onSearchMessages={(query) =>
           activeAgent()

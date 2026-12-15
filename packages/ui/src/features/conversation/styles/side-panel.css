@@ -429,8 +429,33 @@
   display: none;
 }
 
-.side-panel-maximized > :is(.conversation-header, .conversation-scroll, .composer-wrap) {
+.side-panel-maximized
+  > :is(
+    .conversation-header,
+    .conversation-scroll,
+    .composer-wrap,
+    .chat-search,
+    .unread-messages-banner,
+    .subagents-dock,
+    .channel-preview-notice,
+    p[role="alert"]
+  ) {
   visibility: hidden;
+}
+
+.conversation-panel.side-panel-narrow.browser-panel-active {
+  padding-inline-end: 0;
+}
+
+.side-panel-overlay > :is(.browser-panel, .settings-panel, .side-splits) {
+  box-shadow: var(--openbot-shadow-overlay);
+}
+
+.side-panel-scrim {
+  position: absolute;
+  z-index: 14;
+  inset: 0;
+  background: var(--openbot-dialog-overlay);
 }
 
 :is(.side-panel-launch, .side-panel-menu-item) svg {
@@ -805,8 +830,13 @@
   visibility: hidden;
 }
 
+.conversation-panel:has(> .side-panel-toggle-slot) > .chat-search {
+  top: calc(var(--left-header-height, 38px) + var(--openbot-space-1));
+}
+
 /* Upstream (PR 16017) keeps the side panel toggle in the top right corner, outside the sliding header. */
-.conversation-panel[data-side-toggle] > .side-panel-header {
+.conversation-panel[data-side-toggle] > .side-panel-header,
+.conversation-panel:has(> .side-panel-toggle-slot) > .side-panel-header {
   --side-panel-toggle-space: calc(
     var(--openbot-space-2) +
     var(--openbot-space-1) +

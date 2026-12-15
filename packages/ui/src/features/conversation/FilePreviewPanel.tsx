@@ -23,6 +23,8 @@ import {
   LabelTooltipTrigger,
   Moon,
   Popover,
+  Progress,
+  RadialProgress,
   SliderField,
   Sun,
   SunDim,
@@ -79,6 +81,13 @@ const PDF_FRAME_SETTLE_DELAY_MS = 600;
 
 type HeaderPopup = "pageColors" | "brightness";
 
+type FileToolbarAction = "open" | "download" | "reveal";
+type FileToolbarHandler = () => void | Promise<void>;
+export interface FileTransferProgress {
+  received: number;
+  total: number;
+}
+
 interface FilePreviewPanelProps {
   readWidth: () => number;
   onResizeEnd: (width: number) => void;
@@ -117,10 +126,11 @@ interface FilePreviewPanelProps {
   quoteShortcut?: QuoteShortcutModifier | undefined;
   macWindowControls?: boolean | undefined;
   remoteContent?: boolean | undefined;
-  onOpenExternally: () => void;
+  onOpenExternally: FileToolbarHandler;
   allowExternalOpen?: boolean;
-  onDownload?: () => void;
-  onReveal?: (() => void) | undefined;
+  onDownload?: FileToolbarHandler;
+  onReveal?: FileToolbarHandler | undefined;
+  transfer?: FileTransferProgress | undefined;
   onClose: () => void;
 }
 
@@ -138,6 +148,67 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   const [readingMode, setReadingMode] = createSignal<PdfReadingMode>(untrack(() => props.readReadingMode?.() ?? "off"));
   const [openPopup, setOpenPopup] = createSignal<HeaderPopup | null>(null);
   let savedBrightness = untrack(brightness);
+  const [busyActions, setBusyActions] = createSignal<ReadonlySet<FileToolbarAction>>(new Set());
+  let toolbarRun = 0;
+  const busy = (action: FileToolbarAction) => busyActions().has(action);
+  const transferPercent = () => {
+    const transfer = props.transfer;
+    if (!transfer || transfer.total <= 0) return undefined;
+    return Math.min(100, Math.floor((transfer.received / transfer.total) * 100));
+  };
+  const progress = (action: FileToolbarAction) => (busy(action) ? transferPercent() : undefined);
+  const [transferRate, setTransferRate] = createSignal<number | null>(null);
+  let transferStart: { at: number; received: number } | null = null;
+  createEffect(
+    (): FileTransferProgress | undefined => {
+      const transfer = busyActions().size === 0 ? undefined : props.transfer;
+      return transfer ? { received: transfer.received, total: transfer.total } : undefined;
+    },
+    (transfer) => {
+      const now = Date.now();
+      if (!transfer || !transferStart || transfer.received < transferStart.received) {
+        transferStart = transfer ? { at: now, received: transfer.received } : null;
+        setTransferRate(null);
+        return;
+      }
+      const seconds = (now - transferStart.at) / 1000;
+      const bytes = transfer.received - transferStart.received;
+      if (seconds >= MIN_RATE_SECONDS && bytes > 0) setTransferRate(bytes / seconds);
+    },
+  );
+  const transferTooltip = (action: FileToolbarAction) => {
+    const shown = createMemo(() => props.transfer !== undefined && progress(action) !== undefined);
+    return () =>
+      shown() ? (
+        <TransferTooltip
+          received={props.transfer?.received ?? 0}
+          total={props.transfer?.total ?? 0}
+          percent={progress(action) ?? 0}
+          rate={transferRate()}
+        />
+      ) : undefined;
+  };
+  const openTooltip = transferTooltip("open");
+  const downloadTooltip = transferTooltip("download");
+  const revealTooltip = transferTooltip("reveal");
+  const changeBusy = (action: FileToolbarAction, isBusy: boolean) =>
+    setBusyActions((current) => {
+      const next = new Set(current);
+      if (isBusy) next.add(action);
+      else next.delete(action);
+      return next;
+    });
+  const runToolbarAction = (action: FileToolbarAction, handler: FileToolbarHandler) => {
+    if (busy(action)) return;
+    const pending = handler();
+    if (!(pending instanceof Promise)) return;
+    const run = toolbarRun;
+    changeBusy(action, true);
+    const settle = () => {
+      if (run === toolbarRun) changeBusy(action, false);
+    };
+    void pending.then(settle, settle);
+  };
   let currentPreviewUrl: string | null = null;
   let revealFrame: number | undefined;
   const file = () => (props.directory ? null : props.preview);
@@ -209,6 +280,8 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   createEffect(shownFile, () => {
     setRawSource(false);
     showPopup(null);
+    toolbarRun += 1;
+    setBusyActions(new Set<FileToolbarAction>());
   });
   // Fork (docs/fork/FEATURES.md, "Side panel and shell motion"): another file tab fades in.
   let content: HTMLDivElement | undefined;
@@ -443,20 +516,38 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
           />
         </Show>
         <Show when={file() && props.allowExternalOpen !== false}>
-          <HeaderButton label={t("preview.panel.openExternally")} onClick={props.onOpenExternally}>
+          <HeaderButton
+            label={t("preview.panel.openExternally")}
+            busy={busy("open")}
+            progress={progress("open")}
+            tooltip={openTooltip()}
+            onClick={() => runToolbarAction("open", props.onOpenExternally)}
+          >
             <ExternalLink class="browser-toolbar-icon" />
           </HeaderButton>
         </Show>
         <Show when={file() && props.onDownload}>
           {(download) => (
-            <HeaderButton label={t("preview.panel.download")} onClick={() => download()()}>
+            <HeaderButton
+              label={t("preview.panel.download")}
+              busy={busy("download")}
+              progress={progress("download")}
+              tooltip={downloadTooltip()}
+              onClick={() => runToolbarAction("download", download())}
+            >
               <Download class="browser-toolbar-icon" />
             </HeaderButton>
           )}
         </Show>
         <Show when={file() && props.onReveal}>
           {(reveal) => (
-            <HeaderButton label={t("preview.panel.reveal")} onClick={() => reveal()()}>
+            <HeaderButton
+              label={t("preview.panel.reveal")}
+              busy={busy("reveal")}
+              progress={progress("reveal")}
+              tooltip={revealTooltip()}
+              onClick={() => runToolbarAction("reveal", reveal())}
+            >
               <FolderOpen class="browser-toolbar-icon" />
             </HeaderButton>
           )}
@@ -614,7 +705,12 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
             <strong>{tooLarge() ? t("preview.tooLarge.title") : t("preview.unsupported.title")}</strong>
             <Show when={props.allowExternalOpen !== false}>
               <span>{tooLarge() ? t("preview.tooLarge.description") : t("preview.unsupported.description")}</span>
-              <Button variant="outline" type="button" onClick={props.onOpenExternally}>
+              <Button
+                variant="outline"
+                type="button"
+                loading={busy("open")}
+                onClick={() => runToolbarAction("open", props.onOpenExternally)}
+              >
                 {t("preview.unsupported.openExternally")}
               </Button>
             </Show>
@@ -685,17 +781,67 @@ function PdfFrame(props: { source: PdfFrameSource; title: string; positions: Pdf
   return <div ref={host} class="file-preview-pdf-host" />;
 }
 
+const MIN_RATE_SECONDS = 0.5;
+const SECONDS_PER_MINUTE = 60;
+const MINUTES_PER_HOUR = 60;
+
+function timeLeftParts(seconds: number): { value: number; unit: "second" | "minute" | "hour" } {
+  if (seconds < SECONDS_PER_MINUTE) return { value: Math.max(1, Math.ceil(seconds)), unit: "second" };
+  const minutes = Math.ceil(seconds / SECONDS_PER_MINUTE);
+  if (minutes < MINUTES_PER_HOUR) return { value: minutes, unit: "minute" };
+  return { value: Math.ceil(minutes / MINUTES_PER_HOUR), unit: "hour" };
+}
+
+function TransferTooltip(props: { received: number; total: number; percent: number; rate: number | null }) {
+  const { t, format } = useText();
+  const speed = () => (props.rate === null ? undefined : format.fileSize(Math.round(props.rate)));
+  const timeLeft = () => {
+    const rate = props.rate;
+    const remaining = props.total - props.received;
+    if (rate === null || remaining <= 0) return undefined;
+    const { value, unit } = timeLeftParts(remaining / rate);
+    return format.number(value, { style: "unit", unit, unitDisplay: "short" });
+  };
+  return (
+    <div class="file-preview-transfer-card">
+      <div class="file-preview-transfer-head">
+        <span>{t("preview.panel.transfer.title")}</span>
+        <span class="file-preview-transfer-percent">{format.percent(props.percent / 100)}</span>
+      </div>
+      <Progress class="file-preview-transfer-bar" value={props.percent} aria-hidden="true" />
+      <div class="file-preview-transfer-details">
+        <span>
+          {t("attachment.downloadProgress", {
+            received: format.fileSizeAmount(props.received, props.total),
+            total: format.fileSize(props.total),
+          })}
+        </span>
+        <Show when={speed()}>{(size) => <span>{t("preview.panel.transfer.speed", { size: size() })}</span>}</Show>
+        <Show when={timeLeft()}>{(time) => <span>{t("preview.panel.transfer.timeLeft", { time: time() })}</span>}</Show>
+      </div>
+    </div>
+  );
+}
+
 function HeaderButton(props: {
   label: string;
   class?: string;
   pressed?: boolean;
+  busy?: boolean;
+  progress?: number | undefined;
+  tooltip?: JSX.Element | undefined;
   onClick: () => void;
   "data-cuelume-tap"?: string;
   children: JSX.Element;
 }) {
   const pressed = () => (props.pressed === undefined ? undefined : String(props.pressed));
+  const spinning = () => props.busy === true && props.progress === undefined;
+  const busy = () => (props.busy ? "true" : undefined);
   return (
-    <LabelTooltip content={props.label}>
+    <LabelTooltip
+      content={props.tooltip ?? props.label}
+      class={props.tooltip ? "file-preview-transfer-tooltip" : undefined}
+    >
       <LabelTooltipTrigger
         as={Button}
         variant="ghost"
@@ -703,10 +849,15 @@ function HeaderButton(props: {
         class={["browser-toolbar-button", props.class]}
         aria-label={props.label}
         aria-pressed={pressed()}
+        loading={spinning()}
+        aria-busy={busy()}
+        aria-disabled={busy()}
         data-cuelume-tap={props["data-cuelume-tap"]}
         onClick={() => props.onClick()}
       >
-        {props.children}
+        <Show when={props.progress !== undefined} fallback={<Show when={!props.busy}>{props.children}</Show>}>
+          <RadialProgress class="file-preview-transfer" value={props.progress ?? 0} aria-hidden="true" />
+        </Show>
       </LabelTooltipTrigger>
     </LabelTooltip>
   );

@@ -4,6 +4,7 @@ import { isOneOf } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect, Exit } from "effect";
 import { type AccountAnalytics, type CreditActionEvent, NO_ACCOUNT_ANALYTICS } from "./account-analytics";
+import { billingWalletChanged } from "./billing-copy-notice";
 import { BillingError, type BillingOperationError, billingCall } from "./billing-errors";
 import { ledgerTenthsSql } from "./credit-balance-snapshots";
 import { consumeGrantsSql, type WalletColumn, welcomeTenthsSql } from "./credit-grants";
@@ -83,6 +84,7 @@ export interface CreditSweepResult {
 
 export interface CreditSpendingOptions {
   database: D1Database;
+  hosts?: D1Database;
   billing: D1Database;
   now: () => number;
   analytics?: AccountAnalytics;
@@ -92,6 +94,7 @@ export type CreditMediaDetails = Pick<CreditActionEvent, "resolution" | "duratio
 
 interface TrackedHoldRow {
   account_id: string | null;
+  wallet_user_id: string | null;
   server_id: string | null;
   model_id: string;
   kind: string | null;
@@ -102,7 +105,7 @@ interface TrackedHoldRow {
 }
 
 const TRACKED_HOLD_SQL = `RETURNING server_id, model_id, credits_tenths, charged_tenths, outcome, failure_reason,
-  COALESCE(actor_user_id, user_id) AS account_id,
+  COALESCE(actor_user_id, user_id) AS account_id, user_id AS wallet_user_id,
   (SELECT kind FROM credit_media_models WHERE model_id = credit_holds.model_id) AS kind`;
 
 interface HoldRow {
@@ -159,26 +162,37 @@ function walletIds(wallet: CreditWallet): { userId: string | null; serverId: str
   return "userId" in wallet ? { userId: wallet.userId, serverId: null } : { userId: null, serverId: wallet.serverId };
 }
 
-interface SpenderParams {
-  user: string;
-  server: string;
-  actor: string;
-  via: string;
-}
+const USER_SPENDER_HOST_SQL = `SELECT CASE
+    WHEN ?4 IS NULL THEN ?3 IS NOT NULL AND ?3 = ?1
+    ELSE EXISTS (SELECT 1 FROM remote_hosts WHERE host_id = ?4 AND owner_user_id = ?1) AND (?3 IS NULL OR ?3 = ?1 OR EXISTS (
+      SELECT 1 FROM remote_memberships m WHERE m.host_id = ?4 AND m.user_id = ?3 AND m.status = 'active'
+    ))
+  END AS allowed`;
 
-const CHECK_SPENDER: SpenderParams = { user: "?1", server: "?2", actor: "?3", via: "?4" };
+const SERVER_SPENDER_HOST_SQL = `SELECT ?4 IS NULL AND EXISTS (SELECT 1 FROM remote_hosts WHERE host_id = ?2) AND (?3 IS NULL OR EXISTS (
+    SELECT 1 FROM remote_memberships m WHERE m.host_id = ?2 AND m.user_id = ?3 AND m.status = 'active'
+  )) AS allowed`;
 
-function spenderSql(wallet: CreditWallet, { user, server, actor, via }: SpenderParams): string {
-  if ("userId" in wallet)
-    return `EXISTS (SELECT 1 FROM users WHERE id = ${user}) AND CASE
-      WHEN ${via} IS NULL THEN ${actor} IS NOT NULL AND ${actor} = ${user}
-      ELSE EXISTS (SELECT 1 FROM remote_hosts WHERE host_id = ${via} AND owner_user_id = ${user}) AND (${actor} IS NULL OR ${actor} = ${user} OR EXISTS (
-        SELECT 1 FROM remote_memberships m WHERE m.host_id = ${via} AND m.user_id = ${actor} AND m.status = 'active'
-      ))
-    END`;
-  return `${via} IS NULL AND EXISTS (SELECT 1 FROM remote_hosts WHERE host_id = ${server}) AND (${actor} IS NULL OR EXISTS (
-    SELECT 1 FROM remote_memberships m WHERE m.host_id = ${server} AND m.user_id = ${actor} AND m.status = 'active'
-  ))`;
+const SPENDER_ACCOUNT_SQL = "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?) AS allowed";
+
+function spenderAllowed(
+  databases: { readonly database: D1Database; readonly hosts: D1Database },
+  wallet: CreditWallet,
+  actorUserId: string | null,
+  viaServerId: string | null,
+): Effect.Effect<boolean, BillingError | BillingOperationError> {
+  const ids = walletIds(wallet);
+  const allowed = (statement: D1PreparedStatement) =>
+    billingCall(() => statement.first<{ allowed: number }>()).pipe(Effect.map((row) => row?.allowed === 1));
+  const host = allowed(
+    databases.hosts
+      .prepare("userId" in wallet ? USER_SPENDER_HOST_SQL : SERVER_SPENDER_HOST_SQL)
+      .bind(ids.userId, ids.serverId, actorUserId, viaServerId),
+  );
+  if (!("userId" in wallet)) return host;
+  return Effect.all([allowed(databases.database.prepare(SPENDER_ACCOUNT_SQL).bind(wallet.userId)), host], {
+    concurrency: "unbounded",
+  }).pipe(Effect.map(([known, member]) => known && member));
 }
 
 function toHold(row: HoldRow): CreditHold {
@@ -248,12 +262,14 @@ function checkResult(check: CreditJobCheck): CreditJobResult | null {
 
 export class CreditSpending {
   readonly #database: D1Database;
+  readonly #hosts: D1Database;
   readonly #billing: D1Database;
   readonly #now: () => number;
   readonly #analytics: AccountAnalytics;
 
   constructor(options: CreditSpendingOptions) {
     this.#database = options.database;
+    this.#hosts = options.hosts ?? options.database;
     this.#billing = options.billing;
     this.#now = options.now;
     this.#analytics = options.analytics ?? NO_ACCOUNT_ANALYTICS;
@@ -265,7 +281,7 @@ export class CreditSpending {
     ];
     if (servers.length === 0 || this.#analytics === NO_ACCOUNT_ANALYTICS) return Effect.succeed(rows);
     return billingCall(() =>
-      this.#database
+      this.#hosts
         .prepare("SELECT host_id, owner_user_id FROM remote_hosts WHERE host_id IN (SELECT value FROM json_each(?1))")
         .bind(JSON.stringify(servers))
         .all<{ host_id: string; owner_user_id: string }>(),
@@ -283,6 +299,7 @@ export class CreditSpending {
   }
 
   #trackSettled(rows: readonly TrackedHoldRow[]): Effect.Effect<void> {
+    billingWalletChanged(...rows.map((row) => row.wallet_user_id));
     return this.#withAccounts(rows).pipe(
       Effect.flatMap((tracked) =>
         Effect.forEach(tracked, (row) => Effect.sync(() => this.#analytics.track(row.account_id, settledEvent(row))), {
@@ -301,11 +318,11 @@ export class CreditSpending {
     const now = this.#now();
     const welcome = `(?11 = 1 AND ${welcomeTenthsSql(column, "?10")} >= ?6)`;
     const viaServerId = "userId" in input.wallet ? (input.viaServerId ?? null) : null;
-    const allowed = yield* billingCall(() =>
-      this.#database
-        .prepare(`SELECT 1 AS allowed WHERE ${spenderSql(input.wallet, CHECK_SPENDER)}`)
-        .bind(ids.userId, ids.serverId, input.actorUserId, viaServerId)
-        .first<{ allowed: number }>(),
+    const allowed = yield* spenderAllowed(
+      { database: this.#database, hosts: this.#hosts },
+      input.wallet,
+      input.actorUserId,
+      viaServerId,
     );
     yield* billingCall(() =>
       this.#billing
@@ -339,6 +356,7 @@ export class CreditSpending {
     );
     const stored = yield* this.find(input.jobId);
     if (stored) {
+      billingWalletChanged(ids.userId);
       if (sameRequest(stored, input)) return stored;
       return yield* new BillingError(409, "credits_job_conflict", sourceText("error.billing.creditsJobConflict"));
     }
@@ -518,7 +536,7 @@ export class CreditSpending {
       const due = yield* billingCall(() =>
         this.#billing
           .prepare(
-            `SELECT job_id, provider_job_id, upstream, created_at, expires_at FROM credit_holds
+            `SELECT job_id, provider_job_id, upstream, created_at, expires_at FROM credit_holds INDEXED BY credit_holds_due
               WHERE status = 'held' AND provider_job_id IS NOT NULL AND (check_at <= ?1 OR expires_at <= ?1)
               ORDER BY MIN(check_at, expires_at) LIMIT ?2`,
           )

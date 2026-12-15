@@ -154,6 +154,8 @@ describe("fork: host account usage keeps accounts across failed and parallel rea
         serverId: () => "remote-1",
         accounts: async () => host,
         usage: () => new Promise<AccountUsage>((resolve) => answers.push(resolve)),
+        hostSignalsChanges: () => false,
+        connection: () => "online",
       });
       return dispose;
     });

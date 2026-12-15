@@ -8,6 +8,7 @@ import { agentAccessLockLabel } from "../agents/agent-access";
 import { SidebarAgentContextMenu } from "./SidebarAgentContextMenu";
 import { SidebarAgentIndicator, SidebarWaitChip, SidebarWaitTooltip } from "./SidebarAgentIndicator";
 import { SidebarAgentThreads } from "./SidebarAgentThreads";
+import { SidebarFolderPinMark } from "./SidebarFolderPinItem";
 import { SidebarNameTooltip } from "./SidebarNameTooltip";
 import { sidebarAgentStateLabel, sidebarMessageTime, sidebarUsageResetTime } from "./sidebar-filtering";
 import { SIDEBAR_SCROLLING_ATTRIBUTE, useSidebarScope } from "./sidebar-scope";
@@ -18,6 +19,7 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
     dragOffset,
     draggedChatId,
     endChatDragging,
+    chatIsFolderPinned,
     chatsDraggable,
     props,
     sidebarClickIsSuppressed,
@@ -31,6 +33,9 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
   const accessLabel = () => (lockLabel() ? `. ${lockLabel()}` : "");
   const inWindow = () => props.windowAgentIds?.has(rowProps.agent.id) ?? false;
   const windowLabel = () => (inWindow() ? `. ${t("sidebar.agentMenu.inWindow")}` : "");
+  const folderPin = () => ({ kind: "agent" as const, id: rowProps.agent.id });
+  const folderPinned = () => !rowProps.waiting && !rowProps.userHidden && chatIsFolderPinned(folderPin());
+  const folderPinLabel = () => (folderPinned() ? `. ${t("sidebar.pinnedInFolder")}` : "");
   const paused = () => rowProps.userHidden === true && props.userHiddenAgentsWork !== true;
   const hiddenByUser = () => userHiddenSince(rowProps.agent.id) !== undefined;
   const state = () => (paused() ? undefined : props.agentStates[rowProps.agent.id]);
@@ -51,7 +56,13 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
     const current = wait()?.detail;
     return current ? sourceText(current) : "";
   };
-  const detail = () => hiddenDetail() || waitDetail() || rowProps.agent.preview;
+  const threadsDetail = () => {
+    const current = state();
+    return current?.kind === "unread" && current.inThreads
+      ? sidebarAgentStateLabel(current, t, format, sourceText)
+      : "";
+  };
+  const detail = () => hiddenDetail() || waitDetail() || threadsDetail() || rowProps.agent.preview;
   const labelDetail = () => (wait()?.detail ? "" : `. ${hiddenLabel()}${detail()}`);
   const [menuOpen, setMenuOpen] = createSignal(false);
   const [rowElement, setRowElement] = createSignal<HTMLElement>();
@@ -97,7 +108,7 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
             "agent-row-file-drop-target": fileDrop.active(),
           },
         ]}
-        aria-label={`${rowProps.agent.name}${title() ? `, ${title()}` : ""}${accessLabel()}${windowLabel()}${labelDetail()}${stateLabel() ? `. ${stateLabel()}` : ""}`}
+        aria-label={`${rowProps.agent.name}${title() ? `, ${title()}` : ""}${accessLabel()}${windowLabel()}${folderPinLabel()}${labelDetail()}${stateLabel() ? `. ${stateLabel()}` : ""}`}
         title={props.compact ? undefined : routineLabel() || undefined}
         aria-pressed={props.activeAgentId === rowProps.agent.id ? "true" : "false"}
         data-cuelume-navigate=""
@@ -133,6 +144,9 @@ export function SidebarAgentRow(rowProps: { agent: AgentProfile; waiting?: boole
                   <span class="agent-row-access" title={t("sidebar.agentMenu.inWindow")}>
                     <AppWindow aria-hidden="true" />
                   </span>
+                </Show>
+                <Show when={!rowProps.waiting && !rowProps.userHidden}>
+                  <SidebarFolderPinMark item={folderPin()} />
                 </Show>
               </span>
               <Show when={title()}>

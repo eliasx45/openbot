@@ -1,10 +1,11 @@
 import type { CreditMediaModel } from "@openbot/contracts/credit-media";
-import { BookOpen, Bug, CircleQuestionMark, DropdownMenu, Gift, Megaphone, MotionTooltip } from "@openbot/ui";
+import { BookOpen, Bug, DropdownMenu, Gift, Megaphone, MotionTooltip } from "@openbot/ui";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { useText } from "../../text";
 import { CreditIcon } from "../credits/CreditIcon";
 import { CreditsExplainerDialog } from "../credits/CreditsExplainerDialog";
 import { DiscordMark } from "../settings/brand-marks";
+import { RailIcon } from "../window/RailIcon";
 import { useRailParked } from "../window/rail-overflow";
 
 export interface HelpMenuNews {
@@ -122,7 +123,7 @@ export function HelpMenu(props: HelpMenuProps) {
       >
         <MotionTooltip content={t("app.help.label")} suppressed={open()}>
           <DropdownMenu.Trigger class={props.triggerClass} aria-label={t("app.help.label")}>
-            <CircleQuestionMark aria-hidden="true" />
+            <RailIcon name="help" />
           </DropdownMenu.Trigger>
         </MotionTooltip>
         <DropdownMenu.Portal>

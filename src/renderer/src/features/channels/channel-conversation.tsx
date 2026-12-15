@@ -7,6 +7,7 @@ import {
   type CreditsHoldAction,
   channelBrowserAgent,
 } from "@openbot/contracts/ipc";
+import { channelLimitWaits } from "@openbot/team-client/channel-limit-waits";
 import type { AgentMessage } from "@openbot/ui/data";
 import { unloadedHistory } from "@openbot/ui/features/conversation/ChatScrollRail";
 import type { MediaApprovalControls } from "@openbot/ui/features/conversation/MediaApprovalCard";
@@ -66,6 +67,8 @@ export interface ChannelConversationEnvironment {
   pausedAgentIds: () => ReadonlySet<string>;
   feed?: { account: () => CentralAuthUser } | undefined;
   canEditSettings?: () => boolean;
+  usageLimits?: () => Readonly<Record<string, number | null>>;
+  usageLimitCardAgentId?: () => string | undefined;
 }
 
 export function createChannelConversation(env: ChannelConversationEnvironment) {
@@ -114,6 +117,14 @@ export function createChannelConversation(env: ChannelConversationEnvironment) {
   };
   createEffect(feedShown, (shown) => {
     if (!shown) setOpenRoot(null);
+  });
+  const limitWaits = createMemo(() => {
+    const current = page();
+    if (!current) return [];
+    const cardAgentId = env.usageLimitCardAgentId?.();
+    return channelLimitWaits(current, new Map(Object.entries(env.usageLimits?.() ?? {}))).filter(
+      (wait) => wait.agentId !== cardAgentId,
+    );
   });
 
   let rowsById = new Map<string, AgentMessage>();
@@ -365,9 +376,14 @@ export function createChannelConversation(env: ChannelConversationEnvironment) {
         onClose={props.onClose}
       />
     ),
-    AboveComposer: () => <ChannelAboveComposer channelId={channelId} />,
+    AboveComposer: () => <ChannelAboveComposer channelId={channelId} limitWaits={limitWaits} />,
     MessageStatus: (props) => (
-      <ChannelMessageWaits channelId={channelId} messageId={props.messageId} readOnly={readOnly} />
+      <ChannelMessageWaits
+        channelId={channelId}
+        messageId={props.messageId}
+        readOnly={readOnly}
+        limitWaits={limitWaits}
+      />
     ),
     EmptyState: () => <ChannelEmptyState channelId={channelId} />,
     feed: feedEnvironment

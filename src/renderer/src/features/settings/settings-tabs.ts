@@ -19,6 +19,7 @@ import {
   UserRound,
 } from "@openbot/ui";
 import { SHORTCUT_COMMANDS, SHORTCUT_TITLES } from "@openbot/ui/features/settings/keyboard-shortcuts";
+import { screenAskAvailable } from "../screen-ask/screen-ask-preference";
 
 export type SettingsTab =
   | "general"
@@ -45,10 +46,8 @@ type SettingsRow = {
   windows?: boolean;
 };
 
-export function settingsRowShown(
-  row: { macOS?: boolean; windows?: boolean },
-  platform: AppInfo["platform"] | undefined,
-): boolean {
+export function settingsRowShown(row: SettingsRow, platform: AppInfo["platform"] | undefined): boolean {
+  if (row.titleKey === SHORTCUT_TITLES.askScreen && !screenAskAvailable()) return false;
   if (row.windows !== undefined && row.windows !== (platform === "win32")) return false;
   return row.macOS === undefined || row.macOS === (platform === "darwin");
 }
@@ -103,6 +102,7 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
       { titleKey: "settings.codeFont.title", descriptionKey: "settings.codeFont.description" },
       { titleKey: "settings.backgroundBlur.title", descriptionKey: "settings.backgroundBlur.description" },
       { titleKey: "settings.movingFaces.title", descriptionKey: "settings.movingFaces.description" },
+      { titleKey: "settings.iconAnimations.title", descriptionKey: "settings.iconAnimations.description" },
       { titleKey: "settings.startupAnimation.title", descriptionKey: "settings.startupAnimation.description" },
     ],
   },
@@ -143,6 +143,7 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
         titleKey: "settings.voice.speech.codexLive.title",
         descriptionKey: "settings.voice.speech.codexLive.description",
       },
+      { titleKey: "settings.voice.geminiLive.title", descriptionKey: "settings.voice.geminiLive.description" },
     ],
   },
   {
@@ -150,7 +151,10 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
     titleKey: "settings.tab.keyboard.title",
     descriptionKey: "settings.tab.keyboard.description",
     icon: Keyboard,
-    rows: SHORTCUT_COMMANDS.map((command) => ({ titleKey: SHORTCUT_TITLES[command] })),
+    rows: [
+      { titleKey: SHORTCUT_TITLES.askScreen, descriptionKey: "agent.screenAsk.shortcut" },
+      ...SHORTCUT_COMMANDS.map((command) => ({ titleKey: SHORTCUT_TITLES[command] })),
+    ],
   },
   // Fork (docs/fork/FEATURES.md, "Planner calendar sync"): shown with Settings › General › Planner (preview).
   {

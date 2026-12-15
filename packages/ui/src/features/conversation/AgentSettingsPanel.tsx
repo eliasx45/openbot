@@ -55,6 +55,7 @@ import {
   IconButton,
   Input,
   Pencil,
+  Plus,
   Popover,
   RotateCcw,
   Select,
@@ -1122,14 +1123,7 @@ export default function AgentSettingsPanel(props: AgentSettingsPanelProps) {
                       onDrop={avatarDrop.onDrop}
                     >
                       <span class="avatar-image-upload-preview">
-                        <Show
-                          when={avatarUrl()}
-                          fallback={
-                            <svg aria-hidden="true" viewBox="0 0 24 24">
-                              <path d="M12 5v14M5 12h14" />
-                            </svg>
-                          }
-                        >
+                        <Show when={avatarUrl()} fallback={<Plus />}>
                           <AgentAvatar
                             seed={draft.avatar.seed}
                             hue={draft.avatar.hue}

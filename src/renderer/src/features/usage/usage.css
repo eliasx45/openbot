@@ -14,6 +14,7 @@
 .app-frame-page-open .app-frame-panes:not([data-under-page]) > * {
   content-visibility: hidden;
 }
+
 .window-page {
   z-index: 1;
   min-height: 0;

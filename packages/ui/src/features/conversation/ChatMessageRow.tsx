@@ -73,7 +73,7 @@ export interface ChatMessageRowProps {
   onOpenQuote?: ((messageId: string, text: string) => void) | undefined;
   /** Fork (docs/fork/FEATURES.md #128): quote a file of the message in the message box. */
   onQuote?: ((messageId: string, text: string) => void) | undefined;
-  onOpenTag?: ((kind: "tab" | "thread", id: string) => void) | undefined;
+  onOpenTag?: ((kind: "tab" | "thread" | "dashboard", id: string) => void) | undefined;
   onDownload?: ((attachment: AttachmentSummary) => void) | undefined;
   mediaSource?: AttachmentMediaSource | undefined;
   imageCopies?: ImageCopies | undefined;

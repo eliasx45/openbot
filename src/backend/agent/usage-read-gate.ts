@@ -44,6 +44,10 @@ export class UsageReadGate {
     return this.#failures > 0 && this.#networkFailure;
   }
 
+  get readAt(): number {
+    return this.#readAt;
+  }
+
   run<A, E, R>(options: {
     read: Effect.Effect<A, E, R>;
     kept: () => A;

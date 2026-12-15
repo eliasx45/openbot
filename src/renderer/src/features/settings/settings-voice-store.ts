@@ -4,6 +4,7 @@ import {
   ELEVENLABS_VOICE_MODEL_ID,
   type ElevenLabsSpeechVoice,
   isSpeechLanguage,
+  LOCAL_SERVER_ID,
   SPEECH_MODEL_ID,
   type SpeechKeyProvider,
   type SpeechModelId,
@@ -38,6 +39,7 @@ interface SettingsVoiceState {
   server: VoiceServerSettings | null;
   /** Fork: the Deepgram voice of voice notes, and the voice whose sample plays now. */
   voiceNotes: { settings: VoiceNoteSettings | null; playing: VoiceNoteVoice | null };
+  geminiLiveKey: boolean;
 }
 
 const EMPTY_STATUSES: SettingsVoiceState["statuses"] = {
@@ -74,11 +76,15 @@ export function createSettingsVoiceStore(active: () => boolean) {
     speech: { status: null, settings: null, listening: false },
     server: null,
     voiceNotes: { settings: null, playing: null },
+    geminiLiveKey: false,
   });
-  const setServer = (server: VoiceServerSettings | null) =>
+  let serverRevision = 0;
+  const setServer = (server: VoiceServerSettings | null) => {
+    serverRevision += 1;
     setState((draft) => {
       draft.server = server;
     });
+  };
   const setStatus = (status: VoiceModelStatus) =>
     setState((draft) => {
       draft.statuses[status.modelId] = status;
@@ -95,6 +101,8 @@ export function createSettingsVoiceStore(active: () => boolean) {
   createEffect(active, (isActive) => {
     if (!isActive) return;
     const voice = voicePort().voice;
+    const revision = serverRevision;
+    let closed = false;
     const stopModel = voice.onModelStatus(setStatus);
     const stopSpeechModel = voice.onSpeechModelStatus(setSpeechStatus);
     const stopServer = voice.onServerSettings(setServer);
@@ -104,26 +112,35 @@ export function createSettingsVoiceStore(active: () => boolean) {
       voice.getSpeechModelStatus(),
       voice.getSpeechSettings(),
       voice.getServer(),
+      voice.getGeminiLiveStatus(LOCAL_SERVER_ID),
     ])
-      .then(([statuses, settings, speechStatus, speechSettings, server]) => {
+      .then(([statuses, settings, speechStatus, speechSettings, server, gemini]) => {
+        if (closed) return;
         for (const status of statuses) setStatus(status);
         setState((draft) => {
           draft.settings = settings;
           draft.speech.status = speechStatus;
           draft.speech.settings = speechSettings;
-          draft.server = server;
+          if (revision === serverRevision) draft.server = server;
+          draft.geminiLiveKey = gemini.available;
         });
       })
-      .catch((error: unknown) => fail(error, "settings.voice.loadFailed"));
+      .catch((error: unknown) => {
+        if (!closed) fail(error, "settings.voice.loadFailed");
+      });
     void voice
       .getVoiceNotes()
-      .then((settings) =>
+      .then((settings) => {
+        if (closed) return;
         setState((draft) => {
           draft.voiceNotes.settings = settings;
-        }),
-      )
-      .catch((error: unknown) => fail(error, "settings.voice.loadFailed"));
+        });
+      })
+      .catch((error: unknown) => {
+        if (!closed) fail(error, "settings.voice.loadFailed");
+      });
     return () => {
+      closed = true;
       stopVoiceNoteSample();
       stopModel();
       stopSpeechModel();
@@ -275,7 +292,26 @@ export function createSettingsVoiceStore(active: () => boolean) {
   }
 
   function setCodexLive(codexLive: boolean): void {
-    void saveSpeech({ codexLive });
+    void saveSpeech(codexLive ? { codexLive, geminiLive: false } : { codexLive });
+  }
+
+  function setGeminiLive(geminiLive: boolean): void {
+    void saveSpeech(geminiLive ? { geminiLive, codexLive: false } : { geminiLive });
+  }
+
+  function setGeminiLiveKey(key: string | null): Promise<boolean> {
+    return voicePort()
+      .voice.setGeminiLiveKey({ key }, LOCAL_SERVER_ID)
+      .then((status) => {
+        setState((draft) => {
+          draft.geminiLiveKey = status.available;
+        });
+        return true;
+      })
+      .catch((error: unknown) => {
+        fail(error, key === null ? "settings.voice.apiKey.removeFailed" : "settings.voice.apiKey.saveFailed");
+        return false;
+      });
   }
 
   function setCodexLiveVoice(codexLiveVoice: CodexLiveVoice | null): void {
@@ -419,6 +455,7 @@ export function createSettingsVoiceStore(active: () => boolean) {
     remove,
     useModel,
     setLanguage: (language: VoiceLanguage) => save({ language }),
+    useModelForLanguage: (modelId: VoiceModelId, language: VoiceLanguage) => save({ modelId, language }),
     setPreferredLanguages: (preferredLanguages: WhisperLanguage[]) => save({ preferredLanguages }),
     downloadSpeech,
     cancelSpeech,
@@ -433,6 +470,9 @@ export function createSettingsVoiceStore(active: () => boolean) {
     setReadReplies,
     setCodexLive,
     setCodexLiveVoice,
+    setGeminiLive,
+    saveGeminiLiveKey: (key: string) => setGeminiLiveKey(key),
+    removeGeminiLiveKey: () => setGeminiLiveKey(null),
     setTurnPause,
     setSpeechVoice: (voice: SpeechVoice) =>
       void saveSpeech({ voice }).then((saved) =>

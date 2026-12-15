@@ -1,3 +1,4 @@
+import type { ConversationPage } from "@openbot/contracts/ipc";
 import type { AgentMessage } from "@openbot/ui/data";
 import { currentText } from "@openbot/ui/text";
 import { createStore } from "solid-js";
@@ -22,6 +23,8 @@ export interface PendingSend {
   unconfirmed: boolean;
   voiceRecordingDraftId: string | null;
   queued: boolean;
+  sentDuringWelcome: boolean;
+  late: boolean;
   starting: boolean;
 }
 
@@ -33,6 +36,18 @@ const START_GRACE_MS = 3000;
 
 export function pendingSendRetrySafe(send: PendingSend, now = Date.now()): boolean {
   return send.retrySafe && now - Date.parse(send.createdAt) < RETRY_WINDOW_MS;
+}
+
+export function absentSentMessageIds(
+  page: Pick<ConversationPage, "messages" | "pageInfo">,
+  messageIds: readonly string[],
+  sentSince: number,
+): string[] {
+  const oldest = page.messages[0];
+  const reachesSend = !page.pageInfo.hasOlder || (oldest !== undefined && Date.parse(oldest.createdAt) <= sentSince);
+  if (!reachesSend) return [];
+  const pageIds = new Set(page.messages.map((message) => message.id));
+  return messageIds.filter((messageId) => !pageIds.has(messageId));
 }
 
 export function pendingSendHoldsQueue(send: PendingSend): boolean {
@@ -101,13 +116,15 @@ export function createPendingSendStore() {
   function add(
     target: ConversationTarget,
     input: Pick<PendingSend, "draft" | "text" | "retrySafe"> &
-      Partial<Pick<PendingSend, "voiceRecordingDraftId" | "queued">>,
+      Partial<Pick<PendingSend, "voiceRecordingDraftId" | "queued" | "sentDuringWelcome">>,
     deliver: DeliverPendingSend,
   ): void {
     const key = composerDraftKey(target);
     const send: PendingSend = {
       voiceRecordingDraftId: null,
       queued: false,
+      sentDuringWelcome: false,
+      late: false,
       ...input,
       starting: false,
       unconfirmed: false,
@@ -168,11 +185,26 @@ export function createPendingSendStore() {
     return send;
   }
 
+  function unconfirmAbsent(target: ConversationTarget, absentIds: ReadonlySet<string>): void {
+    const key = composerDraftKey(target);
+    const absent = (queues.get(key) ?? []).filter(
+      (send) => send.state === "sent" && send.messageId !== null && absentIds.has(send.messageId),
+    );
+    if (absent.length === 0) return;
+    for (const send of absent) {
+      send.state = "failed";
+      send.retrySafe = false;
+      send.unconfirmed = true;
+      send.starting = false;
+    }
+    publish(key);
+  }
+
   function settle(target: ConversationTarget, drawnIds: ReadonlySet<string>): void {
     const key = composerDraftKey(target);
     const queue = queues.get(key) ?? [];
     const drawn = (send: PendingSend) =>
-      send.state === "sent" && send.messageId !== null && drawnIds.has(send.messageId);
+      (send.state === "sent" || send.unconfirmed) && send.messageId !== null && drawnIds.has(send.messageId);
     if (!queue.some(drawn)) return;
     queues.set(
       key,
@@ -217,6 +249,7 @@ export function createPendingSendStore() {
     retry,
     confirm,
     remove,
+    unconfirmAbsent,
     settle,
     settleReceived,
   };

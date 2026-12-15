@@ -8,9 +8,12 @@ import {
   type ChannelAccessLevel,
   type ChannelCommand,
   type ChannelMessage,
+  type ChannelPreview,
+  type ChannelSummary,
   type ChannelTask,
   type ChannelTaskWait,
   canAdministerServer,
+  type TeamRole,
   channelAccessRank,
   channelPageTasks,
   isReleasedRoutineSchedule,
@@ -23,6 +26,7 @@ import {
   CHANNEL_PICTURE_CAPABILITY,
   CHANNEL_PICTURE_ROUTES,
 } from "@openbot/contracts/team-protocol/channel-picture-v1";
+import { CHANNEL_TASK_STARTS_CAPABILITY } from "@openbot/contracts/team-protocol/channel-task-starts-v1";
 import { CHANNEL_ROUTES, channelRequest, isChannelSettingsRoute } from "@openbot/contracts/team-protocol/channels-v1";
 import {
   CHANNEL_PAGE_TASKS_CAPABILITY,
@@ -150,7 +154,7 @@ export async function routeChannels(
 }
 
 export function channelReadPage(
-  channels: Pick<ChannelService, "store" | "taskWaits">,
+  channels: Pick<ChannelService, "store" | "taskWaits" | "startingTaskIds">,
   channelId: string,
   beforeSequence: number | undefined,
   viewer: {
@@ -167,6 +171,7 @@ export function channelReadPage(
     viewer.seesChannel ?? ((id: string) => seesChannel(channels.store.get(id).members, channelHiddenAgentIds));
   const seenSubtasks = capabilities.has(CHANNEL_SEEN_SUBTASKS_CAPABILITY);
   const taskWaits = capabilities.has(CHANNEL_TASK_WAITS_CAPABILITY) && beforeSequence === undefined;
+  const taskStarts = capabilities.has(CHANNEL_TASK_STARTS_CAPABILITY) && beforeSequence === undefined;
   const settingLinks = capabilities.has(SETTING_LINK_MARKERS_CAPABILITY);
   const pageTasksOnly = capabilities.has(CHANNEL_PAGE_TASKS_CAPABILITY);
   const initialLimit =
@@ -184,11 +189,26 @@ export function channelReadPage(
         channels.taskWaits(channelId, newest.tasks),
         hiddenAgentIds,
         capabilities.has(CHANNEL_TASK_WAITS_V2_CAPABILITY),
+        taskStarts,
       )
     : [];
-  const withWaits = <Page extends { tasks: ChannelTask[] }>(value: Page): Page & { waits?: ChannelTaskWait[] } => {
+  const starting = taskStarts
+    ? channels
+        .startingTaskIds(channelId, newest.tasks)
+        .filter((taskId) =>
+          newest.tasks.some((task) => task.id === taskId && !hiddenAgentIds.has(task.ownerAgentId ?? "")),
+        )
+    : [];
+  const withWaits = <Page extends { tasks: ChannelTask[] }>(
+    value: Page,
+  ): Page & { waits?: ChannelTaskWait[]; startingTaskIds?: string[] } => {
     const kept = waits.filter((wait) => value.tasks.some((task) => task.id === wait.taskId));
-    return kept.length ? { ...value, waits: kept } : value;
+    const startingTaskIds = starting.filter((taskId) => value.tasks.some((task) => task.id === taskId));
+    return {
+      ...value,
+      ...(kept.length ? { waits: kept } : {}),
+      ...(startingTaskIds.length ? { startingTaskIds } : {}),
+    };
   };
   for (let limit = initialLimit; ; limit = Math.floor(limit / 2)) {
     const messages = newest.messages.slice(-limit);
@@ -239,6 +259,51 @@ export function visiblePeerChannels(
     .map(peerChannel);
 }
 
+export function visiblePeerChannelsByIds(
+  channels: Pick<ChannelService, "store">,
+  member: { id: string; role: TeamRole | null },
+  hiddenAgentIds: ReadonlySet<string>,
+  channelIds: readonly string[],
+  sees?: (channelId: string) => boolean,
+) {
+  const hidden = channelHiddenAgentIdsOf(member, hiddenAgentIds);
+  return visibleOf(channels.store, channels.store.summaries(member.id, channelIds, hidden), hidden, sees);
+}
+
+function channelHiddenAgentIdsOf(
+  member: { role: TeamRole | null },
+  hiddenAgentIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  return canAdministerServer(member.role) ? new Set() : hiddenAgentIds;
+}
+
+function visibleOf(
+  store: ChannelService["store"],
+  summaries: readonly ChannelSummary[],
+  channelHiddenAgentIds: ReadonlySet<string>,
+  sees?: (channelId: string) => boolean,
+) {
+  return summaries
+    .filter((channel) => (sees ? sees(channel.id) : seesChannel(channel.members, channelHiddenAgentIds)))
+    .map((channel) =>
+      peerChannel(
+        withVisiblePreview(channel, channelHiddenAgentIds, (channelId, agentIds) =>
+          store.latestPreviewWithoutAgents(channelId, agentIds),
+        ),
+      ),
+    );
+}
+
+export function withVisiblePreview(
+  summary: ChannelSummary,
+  hiddenAgentIds: ReadonlySet<string>,
+  latestPreview: (channelId: string, hiddenAgentIds: ReadonlySet<string>) => ChannelPreview | null,
+): ChannelSummary {
+  const author = summary.lastMessage?.author;
+  if (author?.kind !== "agent" || !hiddenAgentIds.has(author.id)) return summary;
+  return { ...summary, lastMessage: latestPreview(summary.id, hiddenAgentIds) };
+}
+
 export function seesChannel(members: readonly { agentId: string }[], hiddenAgentIds: ReadonlySet<string>): boolean {
   return members.length === 0 || members.some((item) => !hiddenAgentIds.has(item.agentId));
 }
@@ -248,10 +313,15 @@ function visibleWaits(
   waits: readonly ChannelTaskWait[],
   hiddenAgentIds: ReadonlySet<string>,
   blockers: boolean,
+  agentWorking: boolean,
 ): ChannelTaskWait[] {
   return waits.flatMap((wait): ChannelTaskWait[] => {
     if (hiddenAgentIds.has(wait.agentId)) return [];
-    if (wait.reason === "agent-busy") return seesChannel(wait.channelId) ? [wait] : [];
+    if (wait.reason === "agent-working") return agentWorking ? [wait] : [];
+    if (wait.reason === "agent-busy") {
+      if (seesChannel(wait.channelId)) return [wait];
+      return agentWorking ? [{ taskId: wait.taskId, agentId: wait.agentId, reason: "agent-working" }] : [];
+    }
     if (wait.reason === "channel-full") {
       const { workingAgentIds, ...rest } = wait;
       const working = workingAgentIds?.filter((id) => !hiddenAgentIds.has(id)) ?? [];

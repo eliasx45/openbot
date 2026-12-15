@@ -733,7 +733,7 @@ function CleanupModelMenu(props: { cleanup: EmailDictationCleanup }) {
         null,
     );
   return (
-    <DropdownMenu.Sub overlap gutter={4}>
+    <DropdownMenu.Sub gutter={4}>
       <DropdownMenu.SubTrigger>
         <span>{t("email.compose.cleanModel")}</span>
         <span class="ui-menu-trailing">{chosen()?.name ?? t("email.compose.cleanModelAuto")}</span>
@@ -935,7 +935,8 @@ function NewEmailForm(props: { view: EmailViewState; draft: EmailComposeDraft })
   const { t } = useText();
   const view = props.view;
   const saved = untrack(() => props.draft);
-  const account = () => view.accounts().find((entry) => entry.id === saved.accountId) ?? view.accounts()[0];
+  const account = () =>
+    view.accounts().find((entry) => entry.id === saved.accountId) ?? view.scopeAccount() ?? view.accounts()[0];
   const [from, setFrom] = createSignal(untrack(() => saved.from || (account()?.address ?? "")));
   const fileHost = () => (view.model.canUseFiles ? view.model : undefined);
   const slot = saved.draft ?? composeSlot();

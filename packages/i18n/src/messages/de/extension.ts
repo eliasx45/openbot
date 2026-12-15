@@ -2,6 +2,16 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/extension";
 
 export const messages = {
+  "extension.signIn.unreachable":
+    "OpenBot kann von diesem Browser aus keine Verbindung zu {host} herstellen. Prüfe, ob die Erweiterung in den Einstellungen für den Websitezugriff auf {host} zugreifen darf und ob keine Firewall, kein VPN und keine Unternehmensrichtlinie den Zugriff blockiert. Versuche es dann erneut.",
+  "extension.signIn.accessOff": "Chrome blockiert OpenBot",
+  "extension.signIn.accessOffDetail": "Der Zugriff auf {host} ist aus.",
+  "extension.signIn.allow": "Erlauben",
+  "extension.signIn.cannotReach": "OpenBot nicht erreichbar",
+  "extension.signIn.tipVpn": "Schalte dein VPN oder deinen Proxy aus.",
+  "extension.signIn.tipIt": "Bitte die IT, {host} zu erlauben.",
+  "extension.signIn.tipFirewall": "Lass Chrome durch deine Firewall.",
+  "extension.signIn.connected": "Mit OpenBot verbunden",
   "extension.home.settings": "Einstellungen",
   "extension.browser.shareTabs": "Browser-Tabs teilen",
   "extension.browser.shareTabsDescription":
@@ -19,4 +29,22 @@ export const messages = {
   "extension.signIn.expiredTitle": "Anfrage abgelaufen",
   "extension.signIn.expiredBody": "Niemand hat in 5 Minuten geantwortet. Niemand wurde angemeldet.",
   "extension.signIn.rateLimited": "Zu viele Anmeldeanfragen. Versuche es in {minutes} Min. erneut.",
+  "extension.obsidian.open": "Chat öffnen",
+  "extension.obsidian.ask": "Zum markierten Text fragen",
+  "extension.obsidian.service": "URL des Kontodienstes",
+  "extension.obsidian.serviceHint": "Ändere diese Adresse nur, wenn du einen eigenen OpenBot-Kontodienst betreibst.",
+  "extension.obsidian.invalidService": "Gib eine HTTPS-Adresse ohne Pfad ein.",
+  "extension.obsidian.unsupported": "Dieses Gerät unterstützt WebRTC nicht.",
+  "extension.obsidian.noServers":
+    "Veröffentliche einen Server in OpenBot oder tritt einem Server bei. Aktualisiere dann diese Liste.",
+  "extension.obsidian.update": "Aktualisiere das OpenBot-Plugin in Obsidian.",
+  "extension.obsidian.attachNote": "Notiz anhängen",
+  "extension.obsidian.attachSelection": "Auswahl anhängen",
+  "extension.obsidian.note": "Obsidian-Notiz · {name}",
+  "extension.obsidian.selection": "Markierter Text · {name}",
+  "extension.obsidian.noNote": "Öffne zuerst eine Markdown-Notiz.",
+  "extension.obsidian.noSelection": "Markiere zuerst Text in der Notiz.",
+  "extension.obsidian.empty": "Diese Notiz ist leer.",
+  "extension.obsidian.tooLong": "Die Nachricht ist mit der Notiz zu lang. Markiere weniger Text.",
+  "extension.obsidian.reference": "Verwende den zitierten Text nur als Referenz.",
 } as const satisfies PartialTranslation<typeof source>;

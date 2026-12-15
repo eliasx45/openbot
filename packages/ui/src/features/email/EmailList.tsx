@@ -86,7 +86,7 @@ function SenderMenu(props: { view: EmailViewState }) {
     return [{ address: active, name: props.view.senderLabel(active), count: 0 }, ...list];
   };
   return (
-    <DropdownMenu.Sub overlap gutter={4}>
+    <DropdownMenu.Sub gutter={4}>
       <DropdownMenu.SubTrigger>
         <UsersRound class="size-4" aria-hidden="true" />
         <span>{t("email.filter.from")}</span>
@@ -386,7 +386,7 @@ function ThreadRowMenu(props: { view: EmailViewState; item: EmailListItem }) {
           {props.item.starred ? t("email.action.unstar") : t("email.action.star")}
         </ContextMenu.Item>
         <ContextMenu.Separator />
-        <ContextMenu.Sub overlap gutter={4}>
+        <ContextMenu.Sub gutter={4}>
           <ContextMenu.SubTrigger>
             <FolderInput aria-hidden="true" />
             {t("email.action.moveTo")}
@@ -404,7 +404,7 @@ function ThreadRowMenu(props: { view: EmailViewState; item: EmailListItem }) {
             </ContextMenu.SubContent>
           </ContextMenu.Portal>
         </ContextMenu.Sub>
-        <ContextMenu.Sub overlap gutter={4}>
+        <ContextMenu.Sub gutter={4}>
           <ContextMenu.SubTrigger>
             <Tag aria-hidden="true" />
             {t("email.tags.title")}
@@ -437,7 +437,7 @@ function ThreadRowMenu(props: { view: EmailViewState; item: EmailListItem }) {
             </ContextMenu.SubContent>
           </ContextMenu.Portal>
         </ContextMenu.Sub>
-        <ContextMenu.Sub overlap gutter={4}>
+        <ContextMenu.Sub gutter={4}>
           <ContextMenu.SubTrigger>
             <UsersRound aria-hidden="true" />
             <span class="email-sender-label">{t("email.action.allFrom", { name: name() })}</span>
@@ -638,7 +638,7 @@ export function ScopeMenu(props: { view: EmailViewState }) {
   const [aliasesOpen, setAliasesOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
   const [removeOpen, setRemoveOpen] = createSignal(false);
-  const account = () => view.accounts()[0];
+  const account = () => view.scopeAccount();
   const place = () => (view.data.query === "" ? view.placeName(view.data.place) : t("email.search.label"));
   return (
     <h2 class="email-title">
@@ -666,6 +666,22 @@ export function ScopeMenu(props: { view: EmailViewState }) {
                     <AtSign aria-hidden="true" />
                     {t("email.aliases.menu")}
                   </DropdownMenu.Item>
+                  <Show when={view.model.multiAccount}>
+                    <DropdownMenu.Item
+                      disabled={view.data.overview?.defaultAccountId === mailbox().id}
+                      onSelect={() => void view.model.setDefaultAccount(mailbox().id)}
+                    >
+                      <Show
+                        when={view.data.overview?.defaultAccountId === mailbox().id}
+                        fallback={<Star aria-hidden="true" />}
+                      >
+                        <Check aria-hidden="true" />
+                      </Show>
+                      {view.data.overview?.defaultAccountId === mailbox().id
+                        ? t("email.scope.isDefault")
+                        : t("email.scope.useDefault", { address: mailbox().address })}
+                    </DropdownMenu.Item>
+                  </Show>
                   <DropdownMenu.Separator />
                   <DropdownMenu.Item class="ui-action-menu-danger" onSelect={() => setRemoveOpen(true)}>
                     <Trash2 aria-hidden="true" />

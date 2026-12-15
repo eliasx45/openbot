@@ -2,6 +2,16 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/extension";
 
 export const messages = {
+  "extension.signIn.unreachable":
+    "O OpenBot não consegue se conectar a {host} neste navegador. Verifique se a extensão pode acessar {host} nas configurações de Acesso ao site e se nenhum firewall, VPN ou política da empresa bloqueia o acesso. Depois tente de novo.",
+  "extension.signIn.accessOff": "O Chrome bloqueia o OpenBot",
+  "extension.signIn.accessOffDetail": "O acesso a {host} está desativado.",
+  "extension.signIn.allow": "Permitir",
+  "extension.signIn.cannotReach": "Não foi possível acessar o OpenBot",
+  "extension.signIn.tipVpn": "Desative sua VPN ou proxy.",
+  "extension.signIn.tipIt": "Peça à equipe de TI para permitir {host}.",
+  "extension.signIn.tipFirewall": "Libere o Chrome no seu firewall.",
+  "extension.signIn.connected": "Conectado ao OpenBot",
   "extension.home.settings": "Configurações",
   "extension.browser.shareTabs": "Compartilhar abas do navegador",
   "extension.browser.shareTabsDescription":
@@ -19,4 +29,22 @@ export const messages = {
   "extension.signIn.expiredTitle": "Pedido expirado",
   "extension.signIn.expiredBody": "Ninguém respondeu em 5 minutos. Ninguém entrou.",
   "extension.signIn.rateLimited": "Pedidos de entrada demais. Tente novamente em {minutes} min.",
+  "extension.obsidian.open": "Abrir conversa",
+  "extension.obsidian.ask": "Perguntar sobre o texto selecionado",
+  "extension.obsidian.service": "URL do serviço de contas",
+  "extension.obsidian.serviceHint":
+    "Altere este endereço apenas se você gerenciar seu próprio serviço de contas do OpenBot.",
+  "extension.obsidian.invalidService": "Insira um endereço HTTPS sem caminho.",
+  "extension.obsidian.unsupported": "Este dispositivo não é compatível com WebRTC.",
+  "extension.obsidian.noServers": "Publique um servidor no OpenBot ou entre em um. Depois, atualize esta lista.",
+  "extension.obsidian.update": "Atualize o plugin do OpenBot no Obsidian.",
+  "extension.obsidian.attachNote": "Anexar nota",
+  "extension.obsidian.attachSelection": "Anexar seleção",
+  "extension.obsidian.note": "Nota do Obsidian · {name}",
+  "extension.obsidian.selection": "Texto selecionado · {name}",
+  "extension.obsidian.noNote": "Primeiro, abra uma nota em Markdown.",
+  "extension.obsidian.noSelection": "Primeiro, selecione o texto na nota.",
+  "extension.obsidian.empty": "Esta nota está vazia.",
+  "extension.obsidian.tooLong": "A mensagem com a nota é muito longa. Selecione menos texto.",
+  "extension.obsidian.reference": "Use o texto citado apenas como referência.",
 } as const satisfies PartialTranslation<typeof source>;

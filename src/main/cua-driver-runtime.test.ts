@@ -23,6 +23,7 @@ async function runtimeWith(existingChromeProfile: () => boolean) {
   const runtime = new CuaDriverRuntime({
     executable: process.execPath,
     endpoint: { kind: "unix-socket", directory },
+    stateDirectory: directory,
     supported: true,
     hostBundleId: "test",
     platform: process.platform,

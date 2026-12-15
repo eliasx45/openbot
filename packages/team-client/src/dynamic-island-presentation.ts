@@ -69,6 +69,8 @@ export interface DynamicIslandPresentationInput {
   /** Fork (docs/fork/FEATURES.md #150): this computer's planner proposals and running drafts. */
   proposals?: readonly DynamicIslandProposalSource[];
   drafts?: readonly DynamicIslandDraftSource[];
+  quietAgentIds?: ReadonlySet<string>;
+  hiddenAgentIds?: ReadonlySet<string>;
 }
 
 export interface DynamicIslandAgentSource {
@@ -110,7 +112,7 @@ function islandCount(count: number): number {
 }
 
 export function countDynamicIslandAttention(input: DynamicIslandPresentationInput, text: DynamicIslandText): number {
-  const visibleAgents = input.agents.filter((agent) => agent.notifications);
+  const visibleAgents = shownAgents(input);
   return collectAttention(input, new Map(visibleAgents.map((agent) => [agent.id, agent])), text).length;
 }
 
@@ -118,7 +120,7 @@ export function createDynamicIslandPresentation(
   input: DynamicIslandPresentationInput,
   text: DynamicIslandText,
 ): DynamicIslandPresentation {
-  const visibleAgents = input.agents.filter((agent) => agent.notifications);
+  const visibleAgents = shownAgents(input);
   const agentsById = new Map(visibleAgents.map((agent) => [agent.id, agent]));
   const attentionItems = collectAttention(input, agentsById, text).sort(
     (left, right) => presentationPriority(left.mode) - presentationPriority(right.mode),
@@ -171,18 +173,23 @@ export function createDynamicIslandPresentation(
       ...(drafts.length > 0 ? { drafts: { running: islandCount(drafts.length) } } : {}),
     };
 
-  const message = latestUnreadMessage(input, visibleAgents);
+  const listedAgents = visibleAgents.filter((agent) => !input.hiddenAgentIds?.has(agent.id));
+  const message = latestUnreadMessage(input, listedAgents);
   if (message) {
     return {
       serverId: input.serverId,
       mode: "message",
       unreadCount: islandCount(
-        visibleAgents.reduce((total, agent) => total + Math.max(0, input.unreadReplies[agent.id] ?? 0), 0),
+        listedAgents.reduce((total, agent) => total + Math.max(0, input.unreadReplies[agent.id] ?? 0), 0),
       ),
       message,
     };
   }
   return { serverId: input.serverId, mode: "idle" };
+}
+
+function shownAgents(input: DynamicIslandPresentationInput): DynamicIslandAgentSource[] {
+  return input.agents.filter((agent) => agent.notifications && !input.quietAgentIds?.has(agent.id));
 }
 
 function latestUnreadMessage(input: DynamicIslandPresentationInput, agents: readonly DynamicIslandAgentSource[]) {
@@ -211,7 +218,12 @@ function isAgentWorking(agentId: string, input: DynamicIslandPresentationInput):
 }
 
 function currentTask(agentId: string, queues: Record<string, QueueSnapshot>, text: DynamicIslandText): string {
-  return truncate(runningDelivery(queues[agentId])?.text.trim() || text.taskWorking, 240);
+  const task = runningDelivery(queues[agentId])?.text.trim() ?? "";
+  return truncate(task && !startsWithQuote(task) ? task : text.taskWorking, 240);
+}
+
+function startsWithQuote(task: string): boolean {
+  return task.startsWith("> ");
 }
 
 function runningDelivery(snapshot: QueueSnapshot | undefined) {

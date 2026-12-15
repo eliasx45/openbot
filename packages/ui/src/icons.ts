@@ -1,241 +1,342 @@
-export { default as AlarmClock } from "lucide-solid/icons/alarm-clock";
-export { default as AppWindow } from "lucide-solid/icons/app-window";
-export { default as Archive } from "lucide-solid/icons/archive";
-export { default as ArchiveRestore } from "lucide-solid/icons/archive-arrow-up";
-export { default as ArrowBigUp } from "lucide-solid/icons/arrow-big-up";
-export { default as ArrowDown } from "lucide-solid/icons/arrow-down";
-export { default as ArrowDownWideNarrow } from "lucide-solid/icons/arrow-down-wide-narrow";
-export { default as ArrowLeft } from "lucide-solid/icons/arrow-left";
-export { default as ArrowLeftRight } from "lucide-solid/icons/arrow-left-right";
-export { default as ArrowRight } from "lucide-solid/icons/arrow-right";
-export { default as ArrowRightToLine } from "lucide-solid/icons/arrow-right-to-line";
-export { default as ArrowUp } from "lucide-solid/icons/arrow-up";
-export { default as ArrowUpRight } from "lucide-solid/icons/arrow-up-right";
-export { default as AtSign } from "lucide-solid/icons/at-sign";
-export { default as AudioLines } from "lucide-solid/icons/audio-lines";
-export { default as Ban } from "lucide-solid/icons/ban";
-export { default as Bell } from "lucide-solid/icons/bell";
-export { default as BellOff } from "lucide-solid/icons/bell-off";
-export { default as Blocks } from "lucide-solid/icons/blocks";
-export { default as BookMarked } from "lucide-solid/icons/book-bookmark";
-export { default as BookOpen } from "lucide-solid/icons/book-open";
-export { default as Bot } from "lucide-solid/icons/bot";
-export { default as Braces } from "lucide-solid/icons/braces";
-export { default as Brain } from "lucide-solid/icons/brain";
-export { default as BriefcaseBusiness } from "lucide-solid/icons/briefcase-business";
-export { default as BringToFront } from "lucide-solid/icons/bring-to-front";
-export { default as Bug } from "lucide-solid/icons/bug";
-export { default as Building } from "lucide-solid/icons/building";
-export { default as CalendarClock } from "lucide-solid/icons/calendar-clock";
-export { default as CalendarDays } from "lucide-solid/icons/calendar-days";
-export { default as Camera } from "lucide-solid/icons/camera";
-export { default as ChartArea } from "lucide-solid/icons/chart-area";
-export { default as ChartColumn } from "lucide-solid/icons/chart-column";
-export { default as ChartNoAxesColumnIncreasing } from "lucide-solid/icons/chart-no-axes-column-increasing";
-export { default as Check } from "lucide-solid/icons/check";
-export { default as CheckCheck } from "lucide-solid/icons/check-check";
-export { default as ChevronDown } from "lucide-solid/icons/chevron-down";
-export { default as ChevronLeft } from "lucide-solid/icons/chevron-left";
-export { default as ChevronRight } from "lucide-solid/icons/chevron-right";
-export { default as ChevronUp } from "lucide-solid/icons/chevron-up";
-export { default as ChevronsDownUp } from "lucide-solid/icons/chevrons-down-up";
-export { default as ChevronsUpDown } from "lucide-solid/icons/chevrons-up-down";
-export { default as Circle } from "lucide-solid/icons/circle";
-export { default as CircleArrowDown } from "lucide-solid/icons/circle-arrow-down";
-export { default as CircleCheck } from "lucide-solid/icons/circle-check";
-export { default as CircleDot } from "lucide-solid/icons/circle-dot";
-export { default as CircleAlert } from "lucide-solid/icons/circle-exclamation-point";
-export { default as CircleFadingArrowUp } from "lucide-solid/icons/circle-fading-arrow-up";
-export { default as CirclePause } from "lucide-solid/icons/circle-pause";
-export { default as CirclePlus } from "lucide-solid/icons/circle-plus";
-export { default as CircleQuestionMark } from "lucide-solid/icons/circle-question-mark";
-export { default as CircleX } from "lucide-solid/icons/circle-x";
-export { default as ClipboardPaste } from "lucide-solid/icons/clipboard-paste";
-export { default as Clock3 } from "lucide-solid/icons/clock-3";
-export { default as Cloud } from "lucide-solid/icons/cloud";
-export { default as Code } from "lucide-solid/icons/code";
-export { default as Command } from "lucide-solid/icons/command";
-export { default as Copy } from "lucide-solid/icons/copy";
-export { default as CopyPlus } from "lucide-solid/icons/copy-plus";
-export { default as CornerDownLeft } from "lucide-solid/icons/corner-down-left";
-export { default as Cpu } from "lucide-solid/icons/cpu";
-export { default as CreditCard } from "lucide-solid/icons/credit-card";
-export { default as Crown } from "lucide-solid/icons/crown";
-export { default as DecimalsArrowRight } from "lucide-solid/icons/decimals-arrow-right";
-export { default as Download } from "lucide-solid/icons/download";
-export { default as Globe2 } from "lucide-solid/icons/earth";
-export { default as Ellipsis } from "lucide-solid/icons/ellipsis";
-export { default as Eraser } from "lucide-solid/icons/eraser";
-export { default as ExternalLink } from "lucide-solid/icons/external-link";
-export { default as Eye } from "lucide-solid/icons/eye";
-export { default as EyeOff } from "lucide-solid/icons/eye-off";
-export { default as Smile } from "lucide-solid/icons/face-slightly-smiling";
-export { default as File } from "lucide-solid/icons/file";
-export { default as FileDiff } from "lucide-solid/icons/file-diff";
-export { default as FileInput } from "lucide-solid/icons/file-input";
-export { default as FilePen } from "lucide-solid/icons/file-pen";
-export { default as FileText } from "lucide-solid/icons/file-text";
-export { default as FileX } from "lucide-solid/icons/file-x";
-export { default as Film } from "lucide-solid/icons/film";
-export { default as Flame } from "lucide-solid/icons/flame";
-export { default as FlaskConical } from "lucide-solid/icons/flask-conical";
-export { default as Folder } from "lucide-solid/icons/folder";
-export { default as FolderInput } from "lucide-solid/icons/folder-input";
-export { default as FolderOpen } from "lucide-solid/icons/folder-open";
-export { default as FolderPlus } from "lucide-solid/icons/folder-plus";
-export { default as Filter } from "lucide-solid/icons/funnel";
-export { default as GalleryVerticalEnd } from "lucide-solid/icons/gallery-vertical-end";
-export { default as Gauge } from "lucide-solid/icons/gauge";
-export { default as Gift } from "lucide-solid/icons/gift";
-export { default as GitCommitHorizontal } from "lucide-solid/icons/git-commit-horizontal";
-export { default as GitMerge } from "lucide-solid/icons/git-merge";
-export { default as GitPullRequest } from "lucide-solid/icons/git-pull-request";
-export { default as Grid3x3 } from "lucide-solid/icons/grid-3x3";
-export { default as GripVertical } from "lucide-solid/icons/grip-vertical";
-export { default as Group } from "lucide-solid/icons/group";
-export { default as Hand } from "lucide-solid/icons/hand";
-export { default as HardDrive } from "lucide-solid/icons/hard-drive";
-export { default as Hash } from "lucide-solid/icons/hash";
-export { default as Heading1 } from "lucide-solid/icons/heading-1";
-export { default as Heart } from "lucide-solid/icons/heart";
-export { default as Highlighter } from "lucide-solid/icons/highlighter";
-export { default as Hourglass } from "lucide-solid/icons/hourglass";
-export { default as Image } from "lucide-solid/icons/image";
-export { default as Inbox } from "lucide-solid/icons/inbox";
-export { default as Info } from "lucide-solid/icons/info";
-export { default as KeyRound } from "lucide-solid/icons/key-round";
-export { default as KeySquare } from "lucide-solid/icons/key-square";
-export { default as Keyboard } from "lucide-solid/icons/keyboard";
-export { default as Layers } from "lucide-solid/icons/layers";
-export { default as LayoutDashboard } from "lucide-solid/icons/layout-dashboard";
-export { default as LayoutGrid } from "lucide-solid/icons/layout-grid";
-export { default as Bold } from "lucide-solid/icons/letter-b";
-export { default as LifeBuoy } from "lucide-solid/icons/life-buoy";
-export { default as Lightbulb } from "lucide-solid/icons/lightbulb";
-export { default as Link } from "lucide-solid/icons/link";
-export { default as Link2 } from "lucide-solid/icons/link-2";
-export { default as Link2Off } from "lucide-solid/icons/link-2-off";
-export { default as List } from "lucide-solid/icons/list";
-export { default as ListChecks } from "lucide-solid/icons/list-checks";
-export { default as ListOrdered } from "lucide-solid/icons/list-ordered";
-export { default as ListTodo } from "lucide-solid/icons/list-todo";
-export { default as LoaderCircle } from "lucide-solid/icons/loader-circle";
-export { default as Lock } from "lucide-solid/icons/lock";
-export { default as LockOpen } from "lucide-solid/icons/lock-open";
-export { default as LogIn } from "lucide-solid/icons/log-in";
-export { default as LogOut } from "lucide-solid/icons/log-out";
-export { default as Mail } from "lucide-solid/icons/mail";
-export { default as MapIcon } from "lucide-solid/icons/map";
-export { default as Maximize2 } from "lucide-solid/icons/maximize-2";
-export { default as Megaphone } from "lucide-solid/icons/megaphone";
-export { default as MemoryStick } from "lucide-solid/icons/memory-stick";
-export { default as MessageCircle } from "lucide-solid/icons/message-circle";
-export { default as MessageCirclePlus } from "lucide-solid/icons/message-circle-plus";
-export { default as MessageCircleQuestionMark } from "lucide-solid/icons/message-circle-question-mark";
-export { default as MessageSquare } from "lucide-solid/icons/message-square";
-export { default as MessageSquarePlus } from "lucide-solid/icons/message-square-plus";
-export { default as MessageSquareReply } from "lucide-solid/icons/message-square-reply";
-export { default as MessageSquareText } from "lucide-solid/icons/message-square-text";
-export { default as MessagesSquare } from "lucide-solid/icons/messages-square";
-export { default as Mic } from "lucide-solid/icons/mic";
-export { default as MicOff } from "lucide-solid/icons/mic-off";
-export { default as Minimize2 } from "lucide-solid/icons/minimize-2";
-export { default as Minus } from "lucide-solid/icons/minus";
-export { default as Monitor } from "lucide-solid/icons/monitor";
-export { default as MonitorSmartphone } from "lucide-solid/icons/monitor-smartphone";
-export { default as Moon } from "lucide-solid/icons/moon";
-export { default as MousePointer2 } from "lucide-solid/icons/mouse-pointer-2";
-export { default as MousePointerClick } from "lucide-solid/icons/mouse-pointer-click";
-export { default as Network } from "lucide-solid/icons/network";
-export { default as NotebookPen } from "lucide-solid/icons/notebook-pen";
-export { default as OctagonX } from "lucide-solid/icons/octagon-x";
-export { default as Option } from "lucide-solid/icons/option";
-export { default as Palette } from "lucide-solid/icons/palette";
-export { default as PanelLeft } from "lucide-solid/icons/panel-left";
-export { default as PanelRight } from "lucide-solid/icons/panel-right";
-export { default as PanelTop } from "lucide-solid/icons/panel-top";
-export { default as Paperclip } from "lucide-solid/icons/paperclip";
-export { default as Pause } from "lucide-solid/icons/pause";
-export { default as Pencil } from "lucide-solid/icons/pencil";
-export { default as PencilLine } from "lucide-solid/icons/pencil-line";
-export { default as PictureInPicture2 } from "lucide-solid/icons/picture-in-picture-2";
-export { default as Pin } from "lucide-solid/icons/pin";
-export { default as PinOff } from "lucide-solid/icons/pin-off";
-export { default as Play } from "lucide-solid/icons/play";
-export { default as Plug } from "lucide-solid/icons/plug";
-export { default as Plus } from "lucide-solid/icons/plus";
-export { default as Power } from "lucide-solid/icons/power";
-export { default as Puzzle } from "lucide-solid/icons/puzzle";
-export { default as Redo2 } from "lucide-solid/icons/redo-2";
-export { default as RefreshCw } from "lucide-solid/icons/refresh-cw";
-export { default as Repeat } from "lucide-solid/icons/repeat";
-export { default as Repeat2 } from "lucide-solid/icons/repeat-2";
-export { default as ReplyAll } from "lucide-solid/icons/reply-all";
-export { default as RotateCcw } from "lucide-solid/icons/rotate-ccw";
-export { default as History } from "lucide-solid/icons/rotate-ccw-clock";
-export { default as Rows2 } from "lucide-solid/icons/rows-2";
-export { default as Scan } from "lucide-solid/icons/scan";
-export { default as ScanLine } from "lucide-solid/icons/scan-line";
-export { default as Search } from "lucide-solid/icons/search";
-export { default as Send } from "lucide-solid/icons/send";
-export { default as SendToBack } from "lucide-solid/icons/send-to-back";
-export { default as Server } from "lucide-solid/icons/server";
-export { default as Settings } from "lucide-solid/icons/settings";
-export { default as Shapes } from "lucide-solid/icons/shapes";
-export { default as ShieldCheck } from "lucide-solid/icons/shield-check";
-export { default as Shuffle } from "lucide-solid/icons/shuffle";
-export { default as Sigma } from "lucide-solid/icons/sigma";
-export { default as Signature } from "lucide-solid/icons/signature";
-export { default as Slash } from "lucide-solid/icons/slash";
-export { default as SlidersHorizontal } from "lucide-solid/icons/sliders-horizontal";
-export { default as Smartphone } from "lucide-solid/icons/smartphone";
-export { default as Sparkles } from "lucide-solid/icons/sparkles";
-export { default as Split } from "lucide-solid/icons/split";
-export { default as Square } from "lucide-solid/icons/square";
-export { default as SquareArrowOutUpRight } from "lucide-solid/icons/square-arrow-up-right-exit";
-export { default as SquareSlash } from "lucide-solid/icons/square-slash";
-export { default as SquareTerminal } from "lucide-solid/icons/square-terminal";
-export { default as Star } from "lucide-solid/icons/star";
-export { default as StarOff } from "lucide-solid/icons/star-off";
-export { default as StickyNote } from "lucide-solid/icons/sticky-note";
-export { default as Store } from "lucide-solid/icons/store";
-export { default as Sun } from "lucide-solid/icons/sun";
-export { default as SunDim } from "lucide-solid/icons/sun-dim";
-export { default as TableIcon } from "lucide-solid/icons/table";
-export { default as Table2 } from "lucide-solid/icons/table-2";
-export { default as Tag } from "lucide-solid/icons/tag";
-export { default as TextAlignCenter } from "lucide-solid/icons/text-align-center";
-export { default as TextAlignEnd } from "lucide-solid/icons/text-align-end";
-export { default as TextAlignJustify } from "lucide-solid/icons/text-align-justify";
-export { default as TextAlignStart } from "lucide-solid/icons/text-align-start";
-export { default as LetterText } from "lucide-solid/icons/text-initial";
-export { default as TextQuote } from "lucide-solid/icons/text-quote";
-export { default as WrapText } from "lucide-solid/icons/text-wrap";
-export { default as Timer } from "lucide-solid/icons/timer";
-export { default as ToggleLeft } from "lucide-solid/icons/toggle-left";
-export { default as Trash2 } from "lucide-solid/icons/trash";
-export { default as TriangleAlert } from "lucide-solid/icons/triangle-exclamation-point";
-export { default as Trophy } from "lucide-solid/icons/trophy";
-export { default as Type } from "lucide-solid/icons/type";
-export { default as Undo2 } from "lucide-solid/icons/undo-2";
-export { default as Ungroup } from "lucide-solid/icons/ungroup";
-export { default as Upload } from "lucide-solid/icons/upload";
-export { default as UserCheck } from "lucide-solid/icons/user-check";
-export { default as UserPlus } from "lucide-solid/icons/user-plus";
-export { default as UserRound } from "lucide-solid/icons/user-round";
-export { default as UserRoundPen } from "lucide-solid/icons/user-round-pen";
-export { default as UserRoundPlus } from "lucide-solid/icons/user-round-plus";
-export { default as UsersRound } from "lucide-solid/icons/users-round";
-// Fork (docs/fork/FEATURES.md #192 "Video volume slider"): the low-volume speaker.
-export { default as Volume1 } from "lucide-solid/icons/volume-1";
-export { default as Volume2 } from "lucide-solid/icons/volume-2";
-export { default as VolumeX } from "lucide-solid/icons/volume-x";
-export { default as Wallet } from "lucide-solid/icons/wallet";
-export { default as Wallpaper } from "lucide-solid/icons/wallpaper";
-export { default as WandSparkles } from "lucide-solid/icons/wand-sparkles";
-export { default as Waypoints } from "lucide-solid/icons/waypoints";
-export { default as Webhook } from "lucide-solid/icons/webhook";
-export { default as WifiOff } from "lucide-solid/icons/wifi-off";
-export { default as Workflow } from "lucide-solid/icons/workflow";
-export { default as X } from "lucide-solid/icons/x";
-export { default as Zap } from "lucide-solid/icons/zap";
+import type { IconShape } from "@openbot/brand/icons";
+import { drawIcon, interfaceIcon } from "./interface-icon";
+
+export {
+  ArrowDown,
+  ArrowDownWideNarrow,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowRight,
+  ArrowRightToLine,
+  ArrowUp,
+  ArrowUpRight,
+  ArrowUpToLine,
+  Check,
+  CheckCheck,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsRight,
+  ChevronsUpDown,
+  ChevronUp,
+  Copy,
+  CopyPlus,
+  CornerDownLeft,
+  Download,
+  ExternalLink,
+  ExternalLink as SquareArrowOutUpRight,
+  Filter,
+  Hash,
+  Link2,
+  Link2 as Link,
+  LogIn,
+  LogOut,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Pause,
+  Pencil,
+  PencilLine,
+  Pin,
+  Play,
+  Plus,
+  Redo2,
+  RefreshCw,
+  Reload,
+  Reply,
+  RotateCcw,
+  Search,
+  Send,
+  SlidersHorizontal,
+  Trash2,
+  Undo2,
+  Upload,
+  X,
+} from "./action-icons";
+export {
+  Archive,
+  Ban,
+  BookOpen,
+  ChartArea,
+  ChartNoAxesColumnIncreasing,
+  ChartNoAxesColumnIncreasing as ChartColumn,
+  Circle,
+  CircleAlert,
+  CircleArrowDown,
+  CircleCheck,
+  CircleDot,
+  CirclePause,
+  CirclePlus,
+  CircleX,
+  Clock3,
+  Cloud,
+  Code,
+  File,
+  FileText,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  Globe2,
+  Heart,
+  Image,
+  Inbox,
+  Info,
+  Layers,
+  LayoutGrid,
+  List,
+  ListChecks,
+  ListChecks as ListTodo,
+  MessageCirclePlus,
+  MessageCirclePlus as MessageSquarePlus,
+  MessageSquare,
+  MessageSquareText,
+  MessagesSquare,
+  OctagonX,
+  Smile,
+  Square,
+  Star,
+  Tag,
+  TriangleAlert,
+  Zap,
+} from "./content-icons";
+export {
+  ArrowBigUp,
+  AtSign,
+  Bold,
+  Braces,
+  BringToFront,
+  ClipboardPaste,
+  DecimalsArrowRight,
+  Eraser,
+  GripVertical,
+  Group,
+  Hand,
+  Highlighter,
+  LetterText,
+  Link2Off,
+  MousePointer2,
+  MousePointerClick,
+  Palette,
+  Paperclip,
+  PinOff,
+  Pipette,
+  Scan,
+  ScanLine,
+  Scissors,
+  SendToBack,
+  Shapes,
+  Signature,
+  Table2,
+  Table2 as TableIcon,
+  TextAlignCenter,
+  TextAlignEnd,
+  TextAlignJustify,
+  TextAlignStart,
+  TextQuote,
+  Type,
+  Ungroup,
+  Wallpaper,
+  WandSparkles,
+  WrapText,
+} from "./editor-icons";
+export {
+  Activity,
+  Bot,
+  BriefcaseBusiness,
+  CalendarDays,
+  CircleQuestionMark,
+  Ellipsis,
+  Folders,
+  LayoutDashboard,
+  Mail,
+  MessageCircle,
+  Settings,
+  Sparkles,
+  Store,
+  Workflow,
+} from "./navigation-icons";
+export {
+  AlarmClock,
+  AppWindow,
+  AudioLines,
+  BatteryFull,
+  Bell,
+  BellOff,
+  Camera,
+  Command,
+  Cpu,
+  CreditCard,
+  Eye,
+  EyeOff,
+  HardDrive,
+  History,
+  Keyboard,
+  KeyRound,
+  KeySquare,
+  Laptop,
+  Lock,
+  LockOpen,
+  Mic,
+  MicOff,
+  Monitor,
+  MonitorSmartphone,
+  Moon,
+  Option,
+  PanelLeft,
+  PanelRight,
+  PanelTop,
+  PictureInPicture2,
+  Plug,
+  Power,
+  Rows2,
+  Rss,
+  Server,
+  ShieldCheck,
+  Smartphone,
+  SquareTerminal,
+  Sun,
+  UserCheck,
+  UserPlus,
+  UserPlus as UserRoundPlus,
+  UserRound,
+  UserRoundPen,
+  UsersRound,
+  Volume2,
+  VolumeX,
+  Wifi,
+  WifiOff,
+} from "./system-icons";
+export {
+  ArchiveRestore,
+  Blocks,
+  BookMarked,
+  Brain,
+  Bug,
+  Building,
+  CalendarClock,
+  CircleFadingArrowUp,
+  Crown,
+  FileDiff,
+  FileInput,
+  FilePen,
+  FilePen as NotebookPen,
+  Film,
+  Flame,
+  FlaskConical,
+  GalleryVerticalEnd,
+  Gauge,
+  Gift,
+  GitCommitHorizontal,
+  GitMerge,
+  GitPullRequest,
+  HeartPulse,
+  Hourglass,
+  LifeBuoy,
+  LoaderCircle,
+  MapIcon,
+  Megaphone,
+  MemoryStick,
+  MessageCircleQuestionMark,
+  MessageSquareReply,
+  Network,
+  Puzzle,
+  Repeat,
+  Repeat as Repeat2,
+  ReplyAll,
+  Share2,
+  Shuffle,
+  Split,
+  StarOff,
+  StickyNote,
+  ToggleLeft,
+  Waypoints,
+  Webhook,
+} from "./utility-icons";
+
+// Fork icons (20x20 OpenBot stroke icons, no lucide-solid dependency).
+const FORK_ICON_SHAPES = {
+  FileX: [
+    ["path", { d: "M12 2.5H5.5a1.5 1.5 0 0 0-1.5 1.5v12a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V6.5Z" }],
+    ["path", { d: "M12 2.5v4h4" }],
+    ["path", { d: "m8 10.5 4 4" }],
+    ["path", { d: "m12 10.5-4 4" }],
+  ],
+  Grid3x3: [
+    ["rect", { x: "3", y: "3", width: "14", height: "14", rx: "1.5" }],
+    ["path", { d: "M3 7.7h14" }],
+    ["path", { d: "M3 12.3h14" }],
+    ["path", { d: "M7.7 3v14" }],
+    ["path", { d: "M12.3 3v14" }],
+  ],
+  Heading1: [
+    ["path", { d: "M3.5 15V5" }],
+    ["path", { d: "M10 15V5" }],
+    ["path", { d: "M3.5 10H10" }],
+    ["path", { d: "M13.5 8.5 16 6.5V15" }],
+  ],
+  Lightbulb: [
+    ["path", { d: "M12.5 12c.2-.8.6-1.4 1.2-2.1a5 5 0 1 0-7.4 0c.6.7 1 1.3 1.2 2.1" }],
+    ["path", { d: "M7.5 15h5" }],
+    ["path", { d: "M8.5 17.5h3" }],
+  ],
+  ListOrdered: [
+    ["path", { d: "M8.5 5h8" }],
+    ["path", { d: "M8.5 10h8" }],
+    ["path", { d: "M8.5 15h8" }],
+    ["path", { d: "M3.5 5h1.5v3" }],
+    ["path", { d: "M3.5 10.5c0-.8.7-1.2 1.4-.9.7.3.6 1.3-.1 1.8L3.5 12.5h2" }],
+    ["path", { d: "M3.5 15h1.8c.4 0 .7.3.7.7s-.3.8-.7.8H4" }],
+  ],
+  Sigma: [["path", { d: "M15 4.5H5l5.5 5.5L5 15.5h10" }]],
+  Slash: [["path", { d: "M16 4 4 16" }]],
+  SquareSlash: [
+    ["rect", { x: "3", y: "3", width: "14", height: "14", rx: "2.5" }],
+    ["path", { d: "m12.5 6.5-5 7" }],
+  ],
+  SunDim: [
+    ["circle", { cx: "10", cy: "10", r: "3.25" }],
+    ["path", { d: "M10 3.5h.01" }],
+    ["path", { d: "M16.5 10h.01" }],
+    ["path", { d: "M10 16.5h.01" }],
+    ["path", { d: "M3.5 10h.01" }],
+    ["path", { d: "M14.6 5.4h.01" }],
+    ["path", { d: "M14.6 14.6h.01" }],
+    ["path", { d: "M5.4 14.6h.01" }],
+    ["path", { d: "M5.4 5.4h.01" }],
+  ],
+  Timer: [
+    ["path", { d: "M8 2.5h4" }],
+    ["path", { d: "M10 11.5 12.5 9" }],
+    ["circle", { cx: "10", cy: "11.5", r: "6" }],
+  ],
+  Trophy: [
+    ["path", { d: "M6 3.5h8v5a4 4 0 0 1-8 0Z" }],
+    ["path", { d: "M6 5.5H3.5v1.5a2.5 2.5 0 0 0 2.5 2.5" }],
+    ["path", { d: "M14 5.5h2.5v1.5a2.5 2.5 0 0 1-2.5 2.5" }],
+    ["path", { d: "M10 12.5v4" }],
+    ["path", { d: "M6.5 16.5h7" }],
+  ],
+  // Fork (docs/fork/FEATURES.md #192 "Video volume slider"): the low-volume speaker.
+  Volume1: [["path", { d: "M3.5 7h3l5-4v14l-5-4h-3ZM14.5 7a4.25 4.25 0 0 1 0 6" }]],
+  Wallet: [
+    ["path", { d: "M16.5 6.5V5a1.5 1.5 0 0 0-1.5-1.5H4.5A1.5 1.5 0 0 0 3 5v10a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 17 15v-2" }],
+    ["path", { d: "M3 5a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 1 17 8v1.5" }],
+    ["path", { d: "M17.5 9.5h-3a1.5 1.5 0 0 0 0 3h3Z" }],
+  ],
+} as const satisfies Record<string, readonly IconShape[]>;
+
+export const FileX = /*#__PURE__*/ interfaceIcon("file-x", () => drawIcon(FORK_ICON_SHAPES.FileX));
+export const Grid3x3 = /*#__PURE__*/ interfaceIcon("grid-3x3", () => drawIcon(FORK_ICON_SHAPES.Grid3x3));
+export const Heading1 = /*#__PURE__*/ interfaceIcon("heading-1", () => drawIcon(FORK_ICON_SHAPES.Heading1));
+export const Lightbulb = /*#__PURE__*/ interfaceIcon("lightbulb", () => drawIcon(FORK_ICON_SHAPES.Lightbulb));
+export const ListOrdered = /*#__PURE__*/ interfaceIcon("list-ordered", () => drawIcon(FORK_ICON_SHAPES.ListOrdered));
+export const Sigma = /*#__PURE__*/ interfaceIcon("sigma", () => drawIcon(FORK_ICON_SHAPES.Sigma));
+export const Slash = /*#__PURE__*/ interfaceIcon("slash", () => drawIcon(FORK_ICON_SHAPES.Slash));
+export const SquareSlash = /*#__PURE__*/ interfaceIcon("square-slash", () => drawIcon(FORK_ICON_SHAPES.SquareSlash));
+export const SunDim = /*#__PURE__*/ interfaceIcon("sun-dim", () => drawIcon(FORK_ICON_SHAPES.SunDim));
+export const Timer = /*#__PURE__*/ interfaceIcon("timer", () => drawIcon(FORK_ICON_SHAPES.Timer));
+export const Trophy = /*#__PURE__*/ interfaceIcon("trophy", () => drawIcon(FORK_ICON_SHAPES.Trophy));
+export const Volume1 = /*#__PURE__*/ interfaceIcon("volume-1", () => drawIcon(FORK_ICON_SHAPES.Volume1));
+export const Wallet = /*#__PURE__*/ interfaceIcon("wallet", () => drawIcon(FORK_ICON_SHAPES.Wallet));

@@ -336,6 +336,7 @@ describe("thinking row stability across turn finish and error (createScrollStore
           followLatest: () => undefined,
         },
         drawsAllRows: () => false,
+        keepsLoadedRows: () => false,
         opening: () => false,
       });
       return { store, dispose };

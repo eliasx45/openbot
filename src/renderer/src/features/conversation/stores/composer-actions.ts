@@ -1,5 +1,4 @@
 import { agentSteersTurns } from "@openbot/contracts/agent-providers";
-import { rasterImageMimeType } from "@openbot/contracts/attachment-files";
 import {
   attachmentReferenceIds,
   expandAttachmentReferences,
@@ -22,7 +21,10 @@ import {
   type ComposerPasteResult,
   type ComposerSelection,
   expandComposerMentions,
+  insertAtSelection,
+  insertPastedText,
 } from "@openbot/ui/features/conversation/ComposerEditor";
+import { composerFilePreview } from "@openbot/ui/features/conversation/composer-file-preview";
 import { currentText } from "@openbot/ui/text";
 import { playActionSound } from "../../../action-sounds";
 import { runningTurnTakesMessages } from "../../../queue-reconciliation";
@@ -34,8 +36,6 @@ import {
   copyComposerDraft,
   draftAfterEndedEdit,
   EMPTY_DRAFT,
-  insertAtSelection,
-  insertPastedText,
   QUEUE_EDIT_STORAGE_KEY,
   queueEditChanged,
   type StoredQueueEdit,
@@ -49,6 +49,8 @@ import { importVideoCommentFrames, isVideoCommentFrameAttachment } from "./video
 
 const { t, errorMessage } = currentText();
 
+export type ComposerContextHold = "uploading" | "upload-failed" | "voice" | "agent" | "key" | "sending" | "too-long";
+
 export interface VoiceSend {
   recordingDraftId: string | undefined;
   onFailed: () => void;
@@ -58,47 +60,25 @@ export interface PastePreview {
   id: string;
   draftKey: string;
   name: string;
-  url: string;
-}
-
-const PASTE_PREVIEW_DELAY_MS = 150;
-
-async function readPastePreviews(files: readonly File[], draftKey: string): Promise<PastePreview[]> {
-  const previews = await Promise.all(
-    files.map(async (file) => {
-      const type = rasterImageMimeType(file.name);
-      if (!type) return null;
-      const url = await new Promise<string | null>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
-        reader.onerror = () => resolve(null);
-        reader.readAsDataURL(new Blob([file], { type }));
-      });
-      return url ? { id: crypto.randomUUID(), draftKey, name: file.name, url } : null;
-    }),
-  );
-  return previews.filter((preview) => preview !== null);
+  preview: Promise<string | null>;
 }
 
 type SetPastePreviews = (update: (current: readonly PastePreview[]) => readonly PastePreview[]) => void;
 
 export function pastePreviewTracker(draftKey: string, setPastePreviews: SetPastePreviews) {
-  let importing = true;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const ids = new Set<string>();
   return {
     onAccepted(files: readonly File[]): void {
-      timer = setTimeout(() => {
-        void readPastePreviews(files, draftKey).then((ready) => {
-          if (!importing || ready.length === 0) return;
-          for (const preview of ready) ids.add(preview.id);
-          setPastePreviews((current) => [...current, ...ready]);
-        });
-      }, PASTE_PREVIEW_DELAY_MS);
+      const previews = files.flatMap((file) => {
+        const preview = composerFilePreview(file);
+        if (!preview) return [];
+        const id = crypto.randomUUID();
+        ids.add(id);
+        return [{ id, draftKey, name: file.name, preview }];
+      });
+      if (previews.length) setPastePreviews((current) => [...current, ...previews]);
     },
     stop(): void {
-      importing = false;
-      clearTimeout(timer);
       if (ids.size) setPastePreviews((current) => current.filter((preview) => !ids.has(preview.id)));
     },
   };
@@ -778,8 +758,13 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return answer;
   }
 
+  function composerAnswerStep(): { current: number; total: number } | undefined {
+    if (deps.currentEditingDeliveryId()) return undefined;
+    return promptAnswerFor(deps.currentDraft(), deps.currentTarget())?.step();
+  }
+
   function composerAnswersPrompt(): boolean {
-    return !deps.currentEditingDeliveryId() && Boolean(promptAnswerFor(deps.currentDraft(), deps.currentTarget()));
+    return composerAnswerStep() !== undefined;
   }
 
   async function submitMessage(
@@ -819,7 +804,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       if (claimDictatedSend(target)) forgetDictatedMessage(target);
       if (voice?.recordingDraftId)
         void conversationRuntime(deps.props)
-          .agent.discardDraftAttachment(voice.recordingDraftId, LOCAL_SERVER_ID)
+          .agent.discardDraftAttachment(voice.recordingDraftId, target.serverId)
           .catch(() => {});
       stopTeamTyping();
       deps.setComposerError(null, target);
@@ -827,7 +812,13 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       deps.clearSubmittedDraft(target, submittedSnapshot ?? draft);
       return true;
     }
-    if (!agentId || !target || deps.submitting() || (!text.trim() && draft.attachments.length === 0)) return false;
+    if (
+      !agentId ||
+      !target ||
+      deps.submitting() ||
+      (!text.trim() && draft.attachments.length === 0 && !voice?.recordingDraftId)
+    )
+      return false;
     // Fork (docs/fork/FEATURES.md #150): `/task …` makes a planner task here, with no message and no model call.
     const slashTarget = { agentId, serverId: target.serverId, agentTaskId: null };
     if (!deps.props.channel && draft.attachments.length === 0 && !voice && slashTaskApplies(text, slashTarget)) {
@@ -871,10 +862,21 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return activeTarget?.agentId === target.agentId && activeTarget.serverId === target.serverId;
   }
 
+  function welcomeRuns(target: ConversationTarget): boolean {
+    const queue = deps.props.queue;
+    return (
+      targetShown(target) &&
+      Boolean(deps.props.activeTurnId) &&
+      queue?.welcome === true &&
+      queue.agentId === target.agentId
+    );
+  }
+
   function sendWaits(target: ConversationTarget): boolean {
     return (
       targetShown(target) &&
       !deps.props.channel &&
+      !welcomeRuns(target) &&
       !hostSteers() &&
       (Boolean(deps.props.activeTurnId) ||
         deps.orderedQueuedDeliveries().length > 0 ||
@@ -892,6 +894,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
   ): void {
     const onScreen = () => targetShown(target);
     if (onScreen()) deps.followSentMessage();
+    const sentDuringWelcome = welcomeRuns(target);
     const agentSteersForTarget =
       (deps.props.agent?.id === target.agentId
         ? (deps.props.agent.busyMessageMode ?? deps.props.defaultBusyMessageMode)
@@ -907,6 +910,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     const queued =
       onScreen() &&
       !deps.props.channel &&
+      !sentDuringWelcome &&
       !steered &&
       (Boolean(deps.props.activeTurnId) ||
         deps.orderedQueuedDeliveries().length > 0 ||
@@ -921,7 +925,8 @@ export function createComposerActions(deps: ComposerActionsDeps) {
           Boolean(server.compatibility?.capabilities.includes(TEAM_MESSAGE_CLIENT_ID_CAPABILITY))));
     const voiceRecordingDraftId = voice?.recordingDraftId ?? null;
     const dictatedSent = claimDictatedSend(target);
-    deps.pendingSends.add(target, { draft, text, retrySafe, voiceRecordingDraftId, queued }, async (pending) => {
+    const input = { draft, text, retrySafe, voiceRecordingDraftId, queued, sentDuringWelcome };
+    deps.pendingSends.add(target, input, async (pending) => {
       rememberAttachmentKinds(pending.draft.attachments);
       const result = await send(
         pending.text,
@@ -955,7 +960,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     if (current.text.trim() || current.attachments.length > 0 || current.selectionNotes?.length) return;
     const removed = deps.pendingSends.remove(target, clientMessageId);
     if (!removed) return;
-    discardVoiceRecording(removed);
+    discardVoiceRecording(removed, target.serverId);
     // Fork (video-comments): the frames are made again at the next send, from the comments.
     const draft = {
       ...removed.draft,
@@ -971,13 +976,13 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     const removed = deps.pendingSends.remove(target, clientMessageId);
     for (const attachment of removed?.draft.attachments ?? [])
       void conversationRuntime(deps.props).agent.discardDraftAttachment(attachment.id, target.serverId);
-    if (removed) discardVoiceRecording(removed);
+    if (removed) discardVoiceRecording(removed, target.serverId);
   }
 
-  function discardVoiceRecording(send: PendingSend): void {
+  function discardVoiceRecording(send: PendingSend, serverId: string): void {
     if (send.voiceRecordingDraftId)
       void conversationRuntime(deps.props)
-        .agent.discardDraftAttachment(send.voiceRecordingDraftId, LOCAL_SERVER_ID)
+        .agent.discardDraftAttachment(send.voiceRecordingDraftId, serverId)
         .catch(() => {});
   }
 
@@ -1022,19 +1027,41 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     void submitMessage();
   }
 
-  function submitComposerWithContext(context: string, onSent: () => void, keyChoiceMade = false): boolean {
+  function contextSendHold() {
+    if (deps.attachmentBusy()) return "uploading";
+    if (deps.uploadFailed()) return "upload-failed";
+    if (deps.voicePhase() !== "idle") return "voice";
+    if (!deps.agentReady()) return "agent";
+    if (deps.submitting()) return "sending";
+    return undefined;
+  }
+
+  function submitComposerWithContext(
+    context: string,
+    onSent: () => void,
+    onHeld: (hold: ComposerContextHold) => void,
+    keyChoiceMade = false,
+  ): boolean {
     if (deps.currentEditingDeliveryId() || composerAnswersPrompt()) return false;
-    if (deps.attachmentBusy() || deps.uploadFailed() || deps.voicePhase() !== "idle" || !deps.agentReady()) return true;
-    if (!keyChoiceMade && deps.holdForUnsavedKey(() => void submitComposerWithContext(context, onSent, true)))
+    const hold = contextSendHold();
+    if (hold) {
+      onHeld(hold);
       return true;
+    }
+    if (!keyChoiceMade && deps.holdForUnsavedKey(() => void submitComposerWithContext(context, onSent, onHeld, true))) {
+      onHeld("key");
+      return true;
+    }
     const draft = copyComposerDraft(deps.currentDraft());
     const text = draft.text.trim() ? `${draft.text.trimEnd()}\n\n${context}` : context;
     if (expandComposerMentions(text).length > INPUT_LIMITS.messageText) {
       deps.setComposerError(t("error.agent.messageTooLong"), deps.currentTarget());
+      onHeld("too-long");
       return true;
     }
     void submitMessage({ ...draft, text }, undefined, draft, undefined, false, true).then((sent) => {
       if (sent) onSent();
+      else onHeld("sending");
     });
     return true;
   }
@@ -1148,6 +1175,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     steerComposer,
     queueComposer,
     composerAnswersPrompt,
+    composerAnswerStep,
     sendSelectionInstruction,
     queueSelectionNote,
     removeSelectionNote,

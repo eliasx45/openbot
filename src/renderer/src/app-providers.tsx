@@ -52,6 +52,7 @@ import { UpdatesProvider } from "./features/updates/updates-context";
 import { WhatsNewProvider } from "./features/updates/whats-new-context";
 import { UsageProvider } from "./features/usage/usage-context";
 import { WindowPageProvider } from "./features/window/window-page-context";
+import { WrappedProvider } from "./features/wrapped/wrapped-context";
 import { I18nProvider } from "./i18n-context";
 import { LauncherBridge } from "./launcher/launcher-bridge";
 import { LayoutProvider } from "./layout";
@@ -94,9 +95,9 @@ export function AppProviders(props: ParentProps<AppProps>): JSX.Element {
                 <LayoutProvider>
                   <UpdatesProvider>
                     <CustomProvidersProvider>
-                      <CustomAgentsProvider>
-                        <ProviderDetectionProvider>
-                          <ServersProvider>
+                      <ServersProvider>
+                        <CustomAgentsProvider>
+                          <ProviderDetectionProvider>
                             <DynamicIslandProvider>
                               <ServerSettingsProvider>
                                 <RemoteDesktopProvider>
@@ -125,9 +126,9 @@ export function AppProviders(props: ParentProps<AppProps>): JSX.Element {
                                 </RemoteDesktopProvider>
                               </ServerSettingsProvider>
                             </DynamicIslandProvider>
-                          </ServersProvider>
-                        </ProviderDetectionProvider>
-                      </CustomAgentsProvider>
+                          </ProviderDetectionProvider>
+                        </CustomAgentsProvider>
+                      </ServersProvider>
                     </CustomProvidersProvider>
                   </UpdatesProvider>
                 </LayoutProvider>
@@ -142,8 +143,9 @@ export function AppProviders(props: ParentProps<AppProps>): JSX.Element {
 
 function ServerScopeBoundary(props: ParentProps<ScopedConversationProps>): JSX.Element {
   const { activeServerId } = useServers();
+  const emptyWorkspace = Symbol();
   return (
-    <Show keyed when={activeServerId()}>
+    <Show keyed when={activeServerId() || emptyWorkspace}>
       <ScopedProviders stableConversation={props.stableConversation}>{props.children}</ScopedProviders>
     </Show>
   );
@@ -155,7 +157,7 @@ interface ScopedConversationProps {
 
 function ScopedProviders(props: ParentProps<ScopedConversationProps>): JSX.Element {
   const platform = usePlatform();
-  const { activeServerId } = useServers();
+  const { activeServerId, activeServer } = useServers();
   const keepSidePanelFiles = !platform.secondaryWindow && untrack(activeServerId) === LOCAL_SERVER_ID;
   if (!platform.secondaryWindow) closeBrowserWindowWithServerScope(props.stableConversation);
   const conversationController = {
@@ -179,7 +181,9 @@ function ScopedProviders(props: ParentProps<ScopedConversationProps>): JSX.Eleme
                               <ServerSelectionProvider>
                                 <AgentActionsProvider>
                                   <ServerScopeProvider>
-                                    <AgentEventBridge />
+                                    <Show when={activeServer()}>
+                                      <AgentEventBridge />
+                                    </Show>
                                     <Show when={!platform.secondaryWindow}>
                                       <DynamicIslandBridge />
                                       <ServerBrowserWindowBridge />
@@ -188,7 +192,7 @@ function ScopedProviders(props: ParentProps<ScopedConversationProps>): JSX.Eleme
                                       {/* Fork (docs/fork/FEATURES.md, "⌥Space launcher") */}
                                       <LauncherBridge />
                                     </Show>
-                                    {props.children}
+                                    <WrappedProvider>{props.children}</WrappedProvider>
                                   </ServerScopeProvider>
                                 </AgentActionsProvider>
                               </ServerSelectionProvider>

@@ -25,6 +25,7 @@ export function sideThreadItem(
   if (task.progress) item.progress = task.progress;
   if (task.error) item.error = task.error;
   if (unread !== undefined) item.unread = unread;
+  if (task.naming === true) item.naming = true;
   return item;
 }
 

@@ -100,7 +100,8 @@ function hostLanguage(modelId: LocalVoiceModelId, language: VoiceSettings["langu
   return used === AUTOMATIC_VOICE_LANGUAGE ? "" : used;
 }
 
-const HOST_IDLE_MS = 60_000;
+const RECOGNIZER_IDLE_MS = 300_000;
+const SPEECH_CHECK_IDLE_MS = 60_000;
 const HOST_THREADS = transcriptionHostThreads();
 const WAV_HEADER_BYTES = 44;
 const BYTES_PER_SECOND = 32_000;
@@ -209,7 +210,10 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
   }).bind(this);
 
   readonly prepareModel = Effect.fn("VoiceTranscription.prepareModel")(function* (this: VoiceTranscriptionService) {
-    return yield* this.downloadModel(this.#preferences.get().modelId);
+    const { modelId } = this.#preferences.get();
+    const status = yield* this.downloadModel(modelId);
+    if (status.phase === "ready" && isLocalVoiceModelId(modelId)) yield* this.#loadInAdvance(modelId);
+    return status;
   }).bind(this);
 
   readonly downloadModel = Effect.fn("VoiceTranscription.downloadModel")(function* (
@@ -285,10 +289,14 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
                   return { text };
                 }).pipe(
                   Effect.mapError((error) => {
-                    logger.error(
-                      `Voice transcription of ${audioSeconds}s failed after ${Date.now() - startedAt}ms.`,
-                      errorCategory(error.cause),
-                    );
+                    const category = errorCategory(error.cause);
+                    if (category === "not-understood")
+                      logger.info(`Voice transcription of ${audioSeconds}s gave only a repeat loop.`);
+                    else
+                      logger.error(
+                        `Voice transcription of ${audioSeconds}s failed after ${Date.now() - startedAt}ms.`,
+                        category,
+                      );
                     return new VoiceOperationError({ cause: userFacingError(error.cause) });
                   }),
                 );
@@ -447,6 +455,43 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     );
   }
 
+  #loadInAdvance(modelId: LocalVoiceModelId): Effect.Effect<void> {
+    if (this.#isLoaded(modelId)) return Effect.void;
+    const startedAt = Date.now();
+    return this.#queue
+      .withPermit(
+        Effect.acquireUseRelease(
+          Effect.sync(() => {
+            this.#busy = true;
+          }),
+          () =>
+            Effect.suspend(() => {
+              const { modelId: selected, language } = this.#preferences.get();
+              if (selected !== modelId || this.#isLoaded(modelId)) return Effect.void;
+              return this.#request(new Uint8Array(0), modelId, language).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => logger.info(`Dictation model loaded in advance in ${Date.now() - startedAt}ms.`)),
+                ),
+                Effect.catch((error) =>
+                  Effect.sync(() =>
+                    logger.warn("Could not load the dictation model in advance.", errorCategory(error.cause)),
+                  ),
+                ),
+              );
+            }),
+          () =>
+            Effect.sync(() => {
+              this.#busy = false;
+            }),
+        ),
+      )
+      .pipe(Effect.forkIn(this.#scope, { startImmediately: true }), Effect.asVoid);
+  }
+
+  #isLoaded(modelId: LocalVoiceModelId): boolean {
+    return this.#host !== null && this.#hostModelId === modelId;
+  }
+
   #activeStream(streamId: string): Effect.Effect<ActiveStream, VoiceOperationError> {
     const stream = this.#stream;
     if (stream?.id === streamId) return Effect.succeed(stream);
@@ -460,8 +505,12 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     stream.session.cancel();
   }
 
+  hasLocalRuntime(): boolean {
+    return existsSync(this.#addonPath);
+  }
+
   #runtimeMissing(modelId: LocalVoiceModelId): VoiceModelStatus | null {
-    if (existsSync(this.#addonPath)) return null;
+    if (this.hasLocalRuntime()) return null;
     const status: VoiceModelStatus = { modelId, phase: "error", progress: null, message: RUNTIME_UNAVAILABLE_MESSAGE };
     this.emit("modelStatus", status);
     return status;
@@ -579,7 +628,10 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
   #scheduleIdleStop(): void {
     this.#cancelIdleStop();
     if (!this.#host) return;
-    this.#idleTimer = setTimeout(() => this.#stopHost(), HOST_IDLE_MS);
+    this.#idleTimer = setTimeout(
+      () => this.#stopHost(),
+      this.#hostModelId === null ? SPEECH_CHECK_IDLE_MS : RECOGNIZER_IDLE_MS,
+    );
     this.#idleTimer.unref();
   }
 
@@ -631,9 +683,7 @@ function streamError(cause: unknown): VoiceOperationError {
   });
 }
 
-function errorCategory(
-  error: unknown,
-): "unknown" | "timeout" | "runtime-unavailable" | "model-load-failed" | "inference-failed" | "host-exited" {
+function errorCategory(error: unknown): "unknown" | "timeout" | VoiceTranscriptionFailure | "host-exited" {
   if (error instanceof HostFailure) return error.category;
   if (!(error instanceof Error)) return "unknown";
   if (error.message === sourceText("error.voice.transcriptionTimedOut")) return "timeout";
@@ -645,5 +695,7 @@ function userFacingError(error: unknown): Error {
   if (error instanceof HostFailure && error.category === "runtime-unavailable") {
     return new Error(sourceText("error.voice.prepareRequired"));
   }
+  if (error instanceof HostFailure && error.category === "not-understood")
+    return new Error(sourceText("error.voice.notUnderstood"));
   return new Error(sourceText("error.voice.transcriptionFailed"));
 }

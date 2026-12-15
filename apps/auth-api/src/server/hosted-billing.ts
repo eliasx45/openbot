@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { createAccountAnalytics } from "./account-analytics";
 import { withAccountLiveCredits } from "./account-live";
+import { billingWalletCopy } from "./billing-copy";
 import { billingD1, billingD1Reads } from "./billing-d1";
 import { BillingOss } from "./billing-oss";
 import { creditPurchaseAlertText, purchaseAlertText } from "./billing-purchase";
@@ -14,6 +15,7 @@ import {
   type EmailDeliveryError,
 } from "./email-delivery";
 import type { LicenseEmailInput } from "./email-templates";
+import { hostD1Rows, hostD1WriteTruth } from "./host-d1";
 import { createHostedPoolAlert } from "./hosted-pool-alert";
 import {
   type HostedServerBindings,
@@ -22,6 +24,7 @@ import {
 } from "./hosted-server-service";
 import { parseLicenseTrialEnd } from "./license-service";
 import type { RemoteFailure } from "./remote-control-plane";
+import { serverWalletCache } from "./server-wallet-cache";
 import { sessionTruth } from "./session-truth";
 import type { SmtpFailure } from "./smtp-email-delivery";
 import type { WorkerBindings } from "./types";
@@ -40,10 +43,17 @@ export type HostedBillingBindings = HostedServerBindings &
       | "OPENPANEL_CLIENT_ID"
       | "OPENPANEL_CLIENT_SECRET"
       | "ACCOUNT_LIVE"
-      | "ACCOUNT_LIVE_MODE"
+      | "BILLING_OBJECT_MODE"
+      | "BILLING_OBJECT_COMPARE_SAMPLE"
+      | "TRUTH_COUNTERS"
+      | "TRUTH_COUNTER_SINK"
       | "SESSION_TRUTH_MODE"
+      | "SESSION_TRUTH_SOURCE"
       | "SESSION_TRUTH_COMPARE_SAMPLE"
       | "SESSION_TRUTH_SWEEP_USERS"
+      | "SERVER_WALLET_CACHE"
+      | "HOST_DB"
+      | "HOST_D1_MODE"
     >
   >;
 
@@ -70,6 +80,7 @@ export function createHostedBilling(
     bindings,
     options.schedule,
   );
+  const hostTruth = hostD1WriteTruth(bindings);
   const secretKey = bindings.STRIPE_SECRET_KEY?.trim();
   const sales =
     bindings.OPENPANEL_CLIENT_ID?.trim() && bindings.OPENPANEL_CLIENT_SECRET?.trim()
@@ -83,8 +94,12 @@ export function createHostedBilling(
   const billing = secretKey
     ? new BillingService({
         database: bindings.DB,
+        hosts: hostD1Rows(bindings),
+        hostTruth,
         billing: billingD1(bindings),
         billingReads: billingD1Reads(bindings),
+        walletCopy: billingWalletCopy(bindings, options.schedule),
+        serverWallets: serverWalletCache(bindings),
         secretKey,
         webhookSecret: bindings.STRIPE_WEBHOOK_SECRET?.trim() || null,
         licenseTrialEnd: parseLicenseTrialEnd(bindings.LICENSE_TRIAL_END),
@@ -130,6 +145,7 @@ export function createHostedBilling(
   const hosting = new HostedServerService(bindings, {
     removeHost: options.removeHost,
     developerKey: options.developerKey ?? null,
+    hostTruth,
     billing,
     analytics,
     schedule: options.schedule,

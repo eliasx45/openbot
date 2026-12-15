@@ -1,5 +1,6 @@
 import type { AgentProviderId, AgentProviderRef } from "@openbot/contracts/agent-providers";
 import type { TeamReportStatus } from "@openbot/contracts/fork-team-board";
+import type { GoogleApp, GoogleAppsStop } from "@openbot/contracts/google-apps-usage";
 import type {
   AgentAccess,
   AgentExchangeSummary,
@@ -21,6 +22,7 @@ import type {
   ConversationReaction,
   ConversationSubagent,
   ConversationTurnTrace,
+  DashboardPageEventAction,
   HostedSiteConversationEvent,
   ImageGenerationInfo,
   InstalledSkill,
@@ -48,6 +50,42 @@ export type MessageKind =
   | "memory-changes"
   | "near-payment"
   | "error";
+
+export type AgentStep =
+  | { id: string; kind: "thinking"; text: string }
+  | { id: string; kind: "progress"; text: string; error?: string | undefined }
+  | { id: string; kind: "memory"; change: ConversationMemoryChange }
+  | { id: string; kind: "memory-summary"; text: string };
+
+export interface AgentStepsFacts {
+  durationMs: number;
+  failed: number;
+}
+
+export type TraceSpanKind = "model" | "tool" | "waiting" | "handoff";
+
+export type TraceSpanIcon = "agent" | "thinking" | "text" | "search" | "read" | "edit" | "command" | "web" | "tool";
+
+export interface TraceSpan {
+  id: string;
+  parentId: string | null;
+  name: string;
+  detail?: string;
+  kind: TraceSpanKind;
+  icon?: TraceSpanIcon;
+  failed?: boolean;
+  error?: string | undefined;
+  start: number;
+  end: number | null;
+  tokens?: number;
+  cachedInput?: number;
+  costUsd?: number;
+  /**
+   * The model requests that the provider reported for this span's own work. When set, the total
+   * uses it in place of a count of the span's model children, which are segments, not requests.
+   */
+  modelCalls?: number;
+}
 
 export interface AgentMessagePlan extends ConversationPlan {
   stopped: boolean;
@@ -159,6 +197,8 @@ export type ChatActionMarkerModel =
     }
   | { kind: "marketplace-suggestion"; appId: string; timestamp: string }
   | { kind: "setting-link"; settingId: SettingLinkId; timestamp: string }
+  | { kind: "google-apps-stop"; stop: GoogleAppsStop; app: GoogleApp; timestamp: string }
+  | { kind: "dashboard-page"; action: DashboardPageEventAction; pageId: string; title: string; timestamp: string }
   | (SkillSuggestionEvent & { kind: "skill-suggestion"; timestamp: string })
   | { kind: "mcp-sign-in"; mcpServerId: string; timestamp: string }
   | { kind: "server-install"; name: string | null; expiresAt: number; timestamp: string }

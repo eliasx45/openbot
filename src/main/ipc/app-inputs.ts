@@ -25,6 +25,7 @@ import type {
   DynamicIslandAction,
   DynamicIslandPreference,
   DynamicIslandPresentation,
+  DynamicIslandPublishWake,
   EmailWindowTarget,
   ExternalDestination,
   ExternalLinkPreference,
@@ -92,6 +93,7 @@ import {
   isDynamicIslandInteractive,
   isDynamicIslandPreference,
   isDynamicIslandPresentation,
+  isDynamicIslandPublishWake,
   isMemoryReviewInterval,
   isRemoteNetworkRoute,
   isSkillCategory,
@@ -347,6 +349,11 @@ export function parseDynamicIslandInteractive(input: unknown): SetDynamicIslandI
 export function parseDynamicIslandPresentation(input: unknown): DynamicIslandPresentation {
   if (!isDynamicIslandPresentation(input)) throw new Error("Dynamic Island presentation is invalid.");
   return input;
+}
+
+export function parseDynamicIslandPublishWake(input: unknown): DynamicIslandPublishWake {
+  if (isDynamicIslandPublishWake(input)) return input;
+  throw new Error("Dynamic Island publish wake is invalid.");
 }
 
 export function parseDynamicIslandAction(input: unknown): DynamicIslandAction {

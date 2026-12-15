@@ -1,7 +1,14 @@
+import { FEEDBACK_CHECK_CAPABILITY } from "@openbot/contracts/feedback";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import type { AgentTask, AgentTasksSnapshot, TeamMemberSummary } from "@openbot/contracts/ipc";
+import {
+  type AgentTask,
+  type AgentTasksSnapshot,
+  canAdministerServer,
+  type TeamMemberSummary,
+} from "@openbot/contracts/ipc";
 import { type DynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { AGENT_TASKS_CAPABILITY, AGENT_TASKS_ROUTES } from "@openbot/contracts/team-protocol/agent-tasks-v1";
+import { AGENT_THREAD_NAMING_CAPABILITY } from "@openbot/contracts/team-protocol/agent-thread-naming-v1";
 import { QUEUE_HOLD_SIGN_IN_CAPABILITY } from "@openbot/contracts/team-protocol/queue-hold-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { runCauseEffect } from "../../backend/effect-boundary";
@@ -19,9 +26,10 @@ import {
 } from "./request-helpers";
 
 export function agentTaskWire(task: AgentTask, capabilities: ReadonlySet<string>): AgentTask {
-  return task.hold === "sign-in" && !capabilities.has(QUEUE_HOLD_SIGN_IN_CAPABILITY)
-    ? { ...task, hold: "agent-busy" }
-    : task;
+  const { naming, ...rest } = task;
+  const held = task.hold === "sign-in" && !capabilities.has(QUEUE_HOLD_SIGN_IN_CAPABILITY);
+  const named = naming === true && capabilities.has(AGENT_THREAD_NAMING_CAPABILITY);
+  return { ...rest, ...(held ? { hold: "agent-busy" } : {}), ...(named ? { naming } : {}) };
 }
 
 const AGENT_TASKS_V1_LIMIT_MAX = 4;
@@ -65,7 +73,11 @@ export async function routeAgentTasks(
   switch (url.pathname) {
     case AGENT_TASKS_ROUTES.read: {
       // Fork ("Videos play on the phone"): large videos as their phone copies.
-      const task = tasks.readTask(agentId, taskId);
+      const task = tasks.readTask(
+        agentId,
+        taskId,
+        capabilities.has(FEEDBACK_CHECK_CAPABILITY) && url.searchParams.get("chat") === "1" ? "chat" : "background",
+      );
       const swapped = { ...task, messages: await phoneVideoMessages(task.messages) };
       return json(200, conversationSnapshotForCapabilities(swapped, capabilities));
     }
@@ -86,6 +98,7 @@ export async function routeAgentTasks(
               memberSender(member),
               undefined,
               context.fromChrome,
+              canAdministerServer(member.role),
             ),
           ),
         ),

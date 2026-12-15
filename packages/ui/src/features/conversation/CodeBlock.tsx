@@ -226,9 +226,6 @@ export function CodeBlock(props: {
           <For each={shownLines()}>
             {(line, lineIndex) => (
               <span class="message-code-line">
-                <span class="message-code-line-number" aria-hidden="true">
-                  {lineIndex() + 1}
-                </span>
                 <span class="message-code-line-source">
                   <For each={line}>{(token) => <span data-code-token={token.type}>{token.text}</span>}</For>
                   <Show when={lineIndex() === caretLine()}>

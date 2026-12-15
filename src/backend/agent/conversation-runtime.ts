@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { sortConversationMessages } from "@openbot/contracts/conversation-order";
 import {
   type AgentEvent,
@@ -17,7 +16,7 @@ import { withTransaction } from "../database/sqlite-transaction";
 import { MAILBOX_CONVERSATION_MESSAGE_LIMIT } from "../mailbox-store";
 import type { OpenBotDatabase } from "../openbot-database";
 import { perfCount, perfTimed } from "../perf-probe-hooks";
-import { conversationContentSignature } from "./delivery-content";
+import { conversationContentSignature, conversationMessageHash } from "./delivery-content";
 
 /** Chats whose last sent copy the runtime keeps, so the next event copies only what changed. */
 const PUBLISHED_COPIES_LIMIT = 128;
@@ -93,7 +92,7 @@ const CONVERSATION_SNAPSHOT_IDLE_MS = 10 * 60_000;
 
 interface EvictedSnapshot {
   threadId: string;
-  snapshot: WeakRef<ConversationSnapshot>;
+  snapshot: WeakRef<ConversationSnapshot> | undefined;
 }
 
 interface PublishedMessage {
@@ -110,7 +109,11 @@ interface CachedSnapshot {
   activeTurnId: string | null;
   messageSignatures: Map<string, string>;
   omittedMessageIds: Set<string>;
+  outsideWindowMessageIds: Set<string>;
+  windowedFrom: WeakRef<ConversationSnapshot> | undefined;
 }
+
+const NO_MESSAGE_IDS: ReadonlySet<string> = new Set();
 
 export interface ConversationTransaction {
   threadId: string;
@@ -152,6 +155,7 @@ export class ConversationRuntime {
   readonly #taskThreads = new Set<string>();
   readonly #channelThreads = new Map<string, string>();
   readonly #routineSessions = new Map<string, string>();
+  readonly #beforePublishListeners = new Set<(snapshot: ConversationSnapshot) => void>();
 
   constructor(store: AgentStore, emit: (event: AgentEvent) => void, listAgents: () => AgentSummary[]) {
     this.#store = store;
@@ -170,10 +174,8 @@ export class ConversationRuntime {
     }
     const evicted = this.#evictedSnapshots.get(agentId);
     if (!evicted) return undefined;
-    const retained = evicted.snapshot.deref();
-    const snapshot =
-      retained ??
-      pageSnapshot(this.#store.database.readConversationPage(agentId, evicted.threadId, { type: "latest" }, 100));
+    const retained = evicted.snapshot?.deref();
+    const snapshot = retained ?? this.#store.database.readLatestConversation(agentId, evicted.threadId);
     if (retained) this.#restoreEvictedSnapshot(agentId, snapshot);
     else this.#keepSnapshot(agentId, snapshot);
     return this.#snapshots.get(agentId) ?? snapshot;
@@ -195,9 +197,15 @@ export class ConversationRuntime {
     if (snapshot.threadId && this.#forgottenExecutionThreads.has(snapshot.threadId)) return;
     const current = this.#snapshots.get(agentId);
     if (current?.activeTurnId && current.activeTurnId === snapshot.activeTurnId) {
-      const bounded = boundedConversationSnapshot(snapshot, digests).snapshot;
+      const source = this.#windowSource(snapshot);
+      const bounded = boundedConversationSnapshot(
+        snapshot,
+        digests,
+        undefined,
+        source?.outsideWindowMessageIds,
+      ).snapshot;
       copySnapshotContents(current, bounded);
-      this.#keepSnapshot(agentId, current, digests);
+      this.#keepSnapshot(agentId, current, digests, undefined, { snapshot, source });
       this.#rememberRead(agentId);
       return;
     }
@@ -209,10 +217,20 @@ export class ConversationRuntime {
     }
   }
 
-  #keepSnapshot(agentId: string, snapshot: ConversationSnapshot, digests = messageDigests(), signature?: string): void {
+  #keepSnapshot(
+    agentId: string,
+    snapshot: ConversationSnapshot,
+    digests = messageDigests(),
+    signature?: string,
+    windowed: { snapshot: ConversationSnapshot; source: CachedSnapshot | undefined } = {
+      snapshot,
+      source: this.#windowSource(snapshot),
+    },
+  ): void {
     this.#evictedSnapshots.delete(agentId);
     this.#dropCachedSnapshot(agentId);
-    const cached = boundedConversationSnapshot(snapshot, digests, signature);
+    const cached = boundedConversationSnapshot(snapshot, digests, signature, windowed.source?.outsideWindowMessageIds);
+    if (windowed.source) cached.windowedFrom = new WeakRef(windowed.snapshot);
     const current = this.#snapshots.get(agentId);
     const retained = current === snapshot ? copySnapshotContents(snapshot, cached.snapshot) : cached.snapshot;
     this.#snapshots.set(agentId, retained);
@@ -309,10 +327,7 @@ export class ConversationRuntime {
         else if (cached?.snapshot.messages.some(hasActiveDelivery)) untrimmable.add(cached);
         else {
           if (cached?.snapshot.threadId) {
-            this.#evictedSnapshots.set(oldest.id, {
-              threadId: cached.snapshot.threadId,
-              snapshot: new WeakRef(cached.snapshot),
-            });
+            this.#evictedSnapshots.set(oldest.id, evictedSnapshot(cached.snapshot.threadId, cached.snapshot, cached));
           }
           this.#dropCachedSnapshot(oldest.id);
           this.#snapshots.delete(oldest.id);
@@ -382,10 +397,7 @@ export class ConversationRuntime {
       this.#snapshots.delete(agentId);
       this.#snapshotUsedAt.delete(agentId);
       this.#publishedMessages.delete(snapshot.threadId);
-      this.#evictedSnapshots.set(agentId, {
-        threadId: snapshot.threadId,
-        snapshot: new WeakRef(snapshot),
-      });
+      this.#evictedSnapshots.set(agentId, evictedSnapshot(snapshot.threadId, snapshot, cached));
     }
     if (this.#snapshots.size === 0) this.dispose();
   }
@@ -472,14 +484,7 @@ export class ConversationRuntime {
     if (this.#forgottenExecutionThreads.has(threadId)) return;
     if (this.#store.ownsThread(threadId)) return;
     if (!this.#executionSnapshots.has(threadId)) {
-      const page = this.#store.database.readConversationPage(agentId, threadId, { type: "latest" }, 100);
-      this.#setExecutionSnapshot(threadId, {
-        agentId,
-        threadId: page.threadId,
-        activeTurnId: page.activeTurnId,
-        revision: page.revision,
-        messages: page.messages,
-      });
+      this.#setExecutionSnapshot(threadId, this.#store.database.readLatestConversation(agentId, threadId));
     }
   }
 
@@ -490,14 +495,7 @@ export class ConversationRuntime {
   executionSnapshot(threadId: string): ConversationSnapshot | undefined {
     const execution = this.#executionSnapshots.get(threadId);
     if (!execution || this.#cachedExecutionSnapshots.has(threadId)) return execution;
-    const page = this.#store.database.readConversationPage(execution.agentId, threadId, { type: "latest" }, 100);
-    const reloaded: ConversationSnapshot = {
-      agentId: execution.agentId,
-      threadId: page.threadId,
-      activeTurnId: page.activeTurnId,
-      revision: page.revision,
-      messages: page.messages,
-    };
+    const reloaded = this.#store.database.readLatestConversation(execution.agentId, threadId);
     this.#setExecutionSnapshot(threadId, reloaded);
     return this.loadedExecutionSnapshot(threadId) ?? reloaded;
   }
@@ -517,14 +515,7 @@ export class ConversationRuntime {
     if (cached && (!publicId || cached.threadId === publicId)) return cached;
     const agent = this.#store.get(agentId);
     const publicThreadId = agent?.threadId ?? threadId;
-    const page = this.#store.database.readConversationPage(agentId, publicThreadId, { type: "latest" }, 100);
-    const snapshot: ConversationSnapshot = {
-      agentId,
-      threadId: page.threadId ?? publicThreadId,
-      activeTurnId: page.activeTurnId,
-      revision: page.revision,
-      messages: page.messages,
-    };
+    const snapshot = this.#store.database.readLatestConversation(agentId, publicThreadId);
     if (publicId && this.#executionSnapshots.has(publicId)) {
       this.#setExecutionSnapshot(publicId, snapshot);
       return this.#executionSnapshots.get(publicId) ?? snapshot;
@@ -689,9 +680,34 @@ export class ConversationRuntime {
     const key = snapshot.threadId ?? snapshot.agentId;
     this.#conversationSignatures.set(key, signature);
     this.#publishes += 1;
-    const copy = perfTimed("conversation.copy", () => this.#publishedCopy(key, snapshot, digests));
+    for (const listener of this.#beforePublishListeners) listener(snapshot);
+    const windowed = this.publishedWindow(snapshot);
+    const copy = perfTimed("conversation.copy", () => this.#publishedCopy(key, windowed, digests));
     this.#emit({ type: "conversation", snapshot: copy });
     return signature;
+  }
+
+  onBeforePublish(listener: (snapshot: ConversationSnapshot) => void): void {
+    this.#beforePublishListeners.add(listener);
+  }
+
+  #windowSource(snapshot: ConversationSnapshot): CachedSnapshot | undefined {
+    const cached = this.#cachedSnapshots.get(snapshot.agentId);
+    if (!cached || cached.snapshot.threadId !== snapshot.threadId) return undefined;
+    return snapshot.messages.some((message) => cached.omittedMessageIds.has(message.id)) ? undefined : cached;
+  }
+
+  publishedWindow(snapshot: ConversationSnapshot): ConversationSnapshot {
+    const cached = this.#cachedSnapshots.get(snapshot.agentId);
+    const outsideWindow =
+      cached?.windowedFrom?.deref() === snapshot
+        ? cached.outsideWindowMessageIds
+        : (this.#windowSource(snapshot)?.outsideWindowMessageIds ?? NO_MESSAGE_IDS);
+    if (outsideWindow.size === 0) return snapshot;
+    const messages = snapshot.messages.filter(
+      (message) => !outsideWindow.has(message.id) || isActiveMessage(message, snapshot.activeTurnId),
+    );
+    return messages.length === snapshot.messages.length ? snapshot : { ...snapshot, messages };
   }
 
   #publishedCopy(key: string, snapshot: ConversationSnapshot, digests: MessageDigests): ConversationSnapshot {
@@ -875,7 +891,7 @@ export class ConversationRuntime {
       return this.loadedExecutionSnapshot(threadId) ?? execution;
     }
     const evicted = this.#evictedSnapshots.get(agentId);
-    const retained = evicted?.threadId === threadId ? evicted.snapshot.deref() : undefined;
+    const retained = evicted?.threadId === threadId ? evicted.snapshot?.deref() : undefined;
     if (retained) remove(retained);
     const live = this.#snapshots.get(agentId);
     if (live?.threadId !== threadId) return undefined;
@@ -999,19 +1015,38 @@ export class ConversationRuntime {
   }
 }
 
+function evictedSnapshot(
+  threadId: string,
+  snapshot: ConversationSnapshot,
+  cached: CachedSnapshot | undefined,
+): EvictedSnapshot {
+  return { threadId, snapshot: cached?.outsideWindowMessageIds.size ? undefined : new WeakRef(snapshot) };
+}
+
 function boundedConversationSnapshot(
   snapshot: ConversationSnapshot,
   digests = messageDigests(),
   signature?: string,
+  outsideWindow: ReadonlySet<string> = NO_MESSAGE_IDS,
 ): CachedSnapshot {
   const activeMessages = snapshot.activeTurnId
     ? snapshot.messages.filter((message) => isActiveMessage(message, snapshot.activeTurnId))
     : [];
   const active = new Set(activeMessages);
   const allCompletedMessages = snapshot.messages.filter((message) => !active.has(message));
+  const insideWindow =
+    outsideWindow.size === 0
+      ? allCompletedMessages
+      : allCompletedMessages.filter((message) => !outsideWindow.has(message.id));
+  const windowCandidates =
+    insideWindow.length >= CONVERSATION_SNAPSHOT_MESSAGE_LIMIT ? insideWindow : allCompletedMessages;
+  const recentMessages = windowCandidates.slice(-CONVERSATION_SNAPSHOT_MESSAGE_LIMIT);
+  const recent = new Set(recentMessages);
   let completedMessages = withMailboxMessages(
-    allCompletedMessages,
-    allCompletedMessages.slice(-CONVERSATION_SNAPSHOT_MESSAGE_LIMIT),
+    windowCandidates === allCompletedMessages
+      ? allCompletedMessages
+      : [...allCompletedMessages.filter((message) => !recent.has(message)), ...recentMessages],
+    recentMessages,
     activeMessages,
   );
   let completedBytes = digests.snapshotBytes(snapshot, completedMessages);
@@ -1049,6 +1084,8 @@ function boundedConversationSnapshot(
     omittedMessageIds: new Set(
       snapshot.messages.flatMap((message) => (retainedIds.has(message.id) ? [] : [message.id])),
     ),
+    outsideWindowMessageIds: new Set(completedMessages.flatMap((message) => (recent.has(message) ? [] : [message.id]))),
+    windowedFrom: undefined,
   };
 }
 
@@ -1109,22 +1146,6 @@ function textSize(snapshot: ConversationSnapshot): number {
   let size = snapshot.messages.length;
   for (const message of snapshot.messages) size += message.text.length;
   return size;
-}
-
-function pageSnapshot(page: {
-  agentId: string;
-  threadId: string | null;
-  activeTurnId: string | null;
-  revision: number;
-  messages: ConversationMessage[];
-}): ConversationSnapshot {
-  return {
-    agentId: page.agentId,
-    threadId: page.threadId,
-    activeTurnId: page.activeTurnId,
-    revision: page.revision,
-    messages: page.messages,
-  };
 }
 
 function copySnapshotContents(target: ConversationSnapshot, source: ConversationSnapshot): ConversationSnapshot {
@@ -1189,6 +1210,14 @@ function messageDigests(): MessageDigests {
     }
     return text;
   };
+  const hash = (message: ConversationMessage): string => {
+    let digest = hashes.get(message);
+    if (digest === undefined) {
+      digest = conversationMessageHash(json(message));
+      hashes.set(message, digest);
+    }
+    return digest;
+  };
   const bytes = (message: ConversationMessage): number => {
     let size = sizes.get(message);
     if (size === undefined) {
@@ -1196,14 +1225,6 @@ function messageDigests(): MessageDigests {
       sizes.set(message, size);
     }
     return size;
-  };
-  const hash = (message: ConversationMessage): string => {
-    let value = hashes.get(message);
-    if (value === undefined) {
-      value = createHash("sha256").update(json(message)).digest("base64");
-      hashes.set(message, value);
-    }
-    return value;
   };
   return {
     json,
@@ -1214,8 +1235,7 @@ function messageDigests(): MessageDigests {
         // Fork (perf F5): a message without queue positions stores as it is, so its stored form has
         // the same hash as the message, which this pass already made.
         const stored = withoutQueuePositions(message);
-        signature =
-          stored === message ? hash(message) : createHash("sha256").update(JSON.stringify(stored)).digest("base64");
+        signature = stored === message ? hash(message) : conversationMessageHash(JSON.stringify(stored));
         signatures.set(message, signature);
       }
       return signature;

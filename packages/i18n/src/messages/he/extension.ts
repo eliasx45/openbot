@@ -2,6 +2,16 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/extension";
 
 export const messages = {
+  "extension.signIn.unreachable":
+    "OpenBot לא יכול להתחבר אל {host} מהדפדפן הזה. ודא שלתוסף יש גישה אל {host} בהגדרות הגישה לאתרים, ושאין חומת אש, VPN או מדיניות ארגונית שחוסמים אותו. אחר כך נסה שוב.",
+  "extension.signIn.accessOff": "Chrome חוסם את OpenBot",
+  "extension.signIn.accessOffDetail": "הגישה אל {host} כבויה.",
+  "extension.signIn.allow": "אפשר",
+  "extension.signIn.cannotReach": "אין חיבור ל-OpenBot",
+  "extension.signIn.tipVpn": "כבה את ה-VPN או את ה-proxy.",
+  "extension.signIn.tipIt": "בקש מצוות ה-IT לאשר את {host}.",
+  "extension.signIn.tipFirewall": "אפשר ל-Chrome לעבור דרך חומת האש.",
+  "extension.signIn.connected": "מחובר ל-OpenBot",
   "extension.home.settings": "הגדרות",
   "extension.browser.shareTabs": "שיתוף לשוניות דפדפן",
   "extension.browser.shareTabsDescription":
@@ -19,4 +29,21 @@ export const messages = {
   "extension.signIn.expiredTitle": "תוקף הבקשה פג",
   "extension.signIn.expiredBody": "אף אחד לא השיב תוך 5 דקות. אף אחד לא התחבר.",
   "extension.signIn.rateLimited": "יותר מדי בקשות התחברות. יש לנסות שוב בעוד {minutes} דק׳.",
+  "extension.obsidian.open": "פתיחת צ׳אט",
+  "extension.obsidian.ask": "שאלה על הטקסט שנבחר",
+  "extension.obsidian.service": "כתובת URL של שירות החשבונות",
+  "extension.obsidian.serviceHint": "יש לשנות את הכתובת רק אם שירות החשבונות של OpenBot נמצא בניהולך.",
+  "extension.obsidian.invalidService": "יש להזין כתובת HTTPS ללא נתיב.",
+  "extension.obsidian.unsupported": "המכשיר הזה לא תומך ב־WebRTC.",
+  "extension.obsidian.noServers": "יש לפרסם שרת ב־OpenBot או להצטרף לשרת. לאחר מכן יש לרענן את הרשימה.",
+  "extension.obsidian.update": "יש לעדכן את התוסף OpenBot ב־Obsidian.",
+  "extension.obsidian.attachNote": "צירוף הפתק",
+  "extension.obsidian.attachSelection": "צירוף הבחירה",
+  "extension.obsidian.note": "פתק מ־Obsidian · {name}",
+  "extension.obsidian.selection": "הטקסט שנבחר · {name}",
+  "extension.obsidian.noNote": "קודם יש לפתוח פתק Markdown.",
+  "extension.obsidian.noSelection": "קודם יש לבחור טקסט בפתק.",
+  "extension.obsidian.empty": "הפתק הזה ריק.",
+  "extension.obsidian.tooLong": "ההודעה עם הפתק ארוכה מדי. יש לבחור פחות טקסט.",
+  "extension.obsidian.reference": "יש להשתמש בטקסט המצוטט כחומר עזר בלבד.",
 } as const satisfies PartialTranslation<typeof source>;

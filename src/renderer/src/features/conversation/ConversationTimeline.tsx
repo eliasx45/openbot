@@ -103,6 +103,8 @@ import { conversationPort } from "./conversation-port";
 import { isIncomingAgentMessage } from "./conversation-read-state";
 import { conversationRuntime } from "./conversation-runtime";
 import { useConversationViewScope } from "./conversation-scope";
+import { ConversationDashboardPageCard, dashboardPageMarker } from "./DashboardPageChatCard";
+import { GoogleAppsStopChatCard } from "./GoogleAppsStopChatCard";
 import { MarketplaceSuggestionChatCard, marketplaceSuggestionKnown } from "./MarketplaceSuggestionChatCard";
 import { McpSignInChatCard } from "./McpSignInChatCard";
 import { useMessageBackdropAction, watchAgentBackdrops } from "./message-backdrop";
@@ -232,6 +234,7 @@ export function ConversationTimeline() {
     withPendingReaction,
     renderedAgentActivity,
     activeStepActivity,
+    thinkingAfterStep,
     activeTurnOutputShown,
     providerOffline,
     providerSilentMinutes,
@@ -698,6 +701,7 @@ export function ConversationTimeline() {
     },
   );
   const webhookRoutines = createChatWebhookRoutines(webhookRoutineSource);
+  const threadTitle = (taskId: string) => props.threads?.tasks.find((task) => task.id === taskId)?.title;
   const openRoutineThread = (routineId: string) => {
     const routine =
       props.routines?.find((candidate) => candidate.id === routineId) ??
@@ -774,6 +778,17 @@ export function ConversationTimeline() {
   const openPlannerRun = (draft: TaskDraft) => {
     if (draft.agentTaskId) props.threads?.side.onToSide(draft.agentTaskId);
   };
+  const latestGoogleAppsStopId = createMemo(() => {
+    const messages = timelineMessages();
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (!message || message.author === "you") return undefined;
+      if (message.actionMarker?.kind === "google-apps-stop") return message.id;
+    }
+    return undefined;
+  });
+  const googleAppsStopMarker = (marker: ChatActionMarkerModel) =>
+    !channel && marker.kind === "google-apps-stop" ? marker : undefined;
   const signInAction = (message: AgentMessage | undefined) => {
     const signIn = props.onSignInProvider;
     const marker = message?.actionMarker;
@@ -800,7 +815,11 @@ export function ConversationTimeline() {
     const watch = props.serverInstall;
     return marker.kind === "server-install" && watch ? { marker, watch } : undefined;
   };
-  const virtualMessageRows = createMemo(() => messageVirtualizer.getVirtualItems());
+  const virtualMessageRows = createMemo(() => {
+    const rows = messageVirtualizer.getVirtualItems();
+    const shown = timelineIndexById();
+    return rows.every((row) => shown.has(row.key)) ? rows : rows.filter((row) => shown.has(row.key));
+  });
   let timelineScrollElement: HTMLDivElement | undefined;
   // Fork (perf F3): one frame for the scroll handler's layout reads, however many scroll events came. (The
   // scroll-to-latest button below is a Presence: it fades and rises in, and plays its exit.)
@@ -858,6 +877,7 @@ export function ConversationTimeline() {
     messages: () => props.messages,
     lines: () => props.turnStepLines,
     activeTurnId: () => props.activeTurnId,
+    answerShown: (messageId) => timelineIndexById().has(messageId),
   });
   const showAgentSteps = useShowAgentSteps();
   const compactActions = useCompactMessageActions();
@@ -891,7 +911,7 @@ export function ConversationTimeline() {
       return undefined;
     if (!rowContinuesRun(next, current, rowDayMarker(next, current) !== null)) return undefined;
     const agentEntry = next.author !== "you";
-    const stepsInRow = agentEntry && (Boolean(channel) || !showAgentSteps());
+    const stepsInRow = agentEntry && Boolean(channel);
     if (!stepsInRow && turnSteps.stepsAbove(next.id)) return undefined;
     return agentEntry ? "agent" : "user";
   };
@@ -1106,18 +1126,19 @@ export function ConversationTimeline() {
                 // Fork (docs/fork/FEATURES.md #144): rows drawn while the chat opens are there, they do not arrive.
                 // Fork (vanishing-text): not a row that arrived out of view and is drawn later (the reader scrolled
                 // to it): it would start at opacity 0 and build its blocks from an empty spacer while scrolling.
-                const arrives = untrack(
-                  () =>
+                const { arrives, initialActionMarker, animateEntrance } = untrack(() => {
+                  const arrives =
                     initialMessage.animate === true &&
                     markMessageSeen(initialMessage.id) &&
                     !chatOpening() &&
-                    arrivalClock.isFresh(initialMessage.id),
-                );
-                const initialActionMarker = untrack(() => initialMessage.actionMarker);
-                const animateEntrance =
-                  initialActionMarker?.kind === "routine-run"
-                    ? untrack(() => markMessageSeen(`routine-run:${initialActionMarker.runId}`)) && arrives
-                    : arrives;
+                    arrivalClock.isFresh(initialMessage.id);
+                  const marker = initialMessage.actionMarker;
+                  const animateEntrance =
+                    marker?.kind === "routine-run"
+                      ? markMessageSeen(`routine-run:${marker.runId}`) && arrives
+                      : arrives;
+                  return { arrives, initialActionMarker: marker, animateEntrance };
+                });
                 const dayMarker = createMemo(() => {
                   const current = message();
                   return current ? rowDayMarker(current, previousMessage()) : null;
@@ -1299,62 +1320,94 @@ export function ConversationTimeline() {
                                                     when={serverInstallCard(marker())}
                                                     fallback={
                                                       <Show
-                                                        when={settingLinkMarker(marker())}
+                                                        when={googleAppsStopMarker(marker())}
                                                         fallback={
                                                           <Show
-                                                            when={plannerTaskMarker(marker())}
+                                                            when={settingLinkMarker(marker())}
                                                             fallback={
-                                                              <ChatActionMarker
-                                                                onOpenSkill={changeMarkerActions.onOpenSkill}
-                                                                marker={marker()}
-                                                                agents={props.agents}
-                                                                announce={arrives}
-                                                                routineAvailable={routineMarkerAvailable(
-                                                                  marker(),
-                                                                  availableRoutineIds(),
+                                                              <Show
+                                                                when={dashboardPageMarker(marker())}
+                                                                fallback={
+                                                                  <Show
+                                                                    when={plannerTaskMarker(marker())}
+                                                                    fallback={
+                                                                      <ChatActionMarker
+                                                                        onOpenSkill={changeMarkerActions.onOpenSkill}
+                                                                        marker={marker()}
+                                                                        agents={props.agents}
+                                                                        announce={arrives}
+                                                                        routineAvailable={routineMarkerAvailable(
+                                                                          marker(),
+                                                                          availableRoutineIds(),
+                                                                        )}
+                                                                        onSelectAgent={props.onSelectAgent}
+                                                                        threadTitle={threadTitle}
+                                                                        onOpenRoutine={openRoutineSettings}
+                                                                        openRoutineThread={openRoutineThread}
+                                                                        routineRunFailure={routineRunFailure}
+                                                                        onOpenHostedSite={(url) =>
+                                                                          void openExternalMessageUrl(url)
+                                                                        }
+                                                                        onOpenLink={(url) =>
+                                                                          void openExternalMessageUrl(url)
+                                                                        }
+                                                                        onWithdrawFeedback={withdrawFeedback()}
+                                                                        onRequestFeedbackChange={requestFeedbackChange()}
+                                                                        onToggleRoutineRun={toggleRoutineRun}
+                                                                        onToggleAgentMessage={toggleAgentMessage}
+                                                                        agentMessageText={agentMessageText}
+                                                                        instructions={changeMarkerActions.instructions}
+                                                                        onOpenInstructions={
+                                                                          changeMarkerActions.onOpenInstructions
+                                                                        }
+                                                                        onSignInProvider={signInAction(message())}
+                                                                        onKeepWorking={keepWorkingAction(message())}
+                                                                      />
+                                                                    }
+                                                                  >
+                                                                    {(card) => (
+                                                                      <TaskChatCard
+                                                                        taskId={card().taskId}
+                                                                        agents={props.agents}
+                                                                        onOpenRun={openPlannerRun}
+                                                                      />
+                                                                    )}
+                                                                  </Show>
+                                                                }
+                                                              >
+                                                                {(page) => (
+                                                                  <ConversationDashboardPageCard
+                                                                    marker={page()}
+                                                                    onOpenDashboardPage={props.onOpenDashboardPage}
+                                                                  />
                                                                 )}
-                                                                onSelectAgent={props.onSelectAgent}
-                                                                onOpenRoutine={openRoutineSettings}
-                                                                openRoutineThread={openRoutineThread}
-                                                                routineRunFailure={routineRunFailure}
-                                                                onOpenHostedSite={(url) =>
-                                                                  void openExternalMessageUrl(url)
-                                                                }
-                                                                onOpenLink={(url) => void openExternalMessageUrl(url)}
-                                                                onWithdrawFeedback={withdrawFeedback()}
-                                                                onRequestFeedbackChange={requestFeedbackChange()}
-                                                                onToggleRoutineRun={toggleRoutineRun}
-                                                                onToggleAgentMessage={toggleAgentMessage}
-                                                                agentMessageText={agentMessageText}
-                                                                instructions={changeMarkerActions.instructions}
-                                                                onOpenInstructions={
-                                                                  changeMarkerActions.onOpenInstructions
-                                                                }
-                                                                onSignInProvider={signInAction(message())}
-                                                                onKeepWorking={keepWorkingAction(message())}
-                                                              />
+                                                              </Show>
                                                             }
                                                           >
-                                                            {(card) => (
-                                                              <TaskChatCard
-                                                                taskId={card().taskId}
-                                                                agents={props.agents}
-                                                                onOpenRun={openPlannerRun}
+                                                            {(link) => (
+                                                              <SettingLinkChatCard
+                                                                settingId={link().settingId}
+                                                                agent={
+                                                                  channel || !props.agent
+                                                                    ? null
+                                                                    : { id: props.agent.id, name: props.agent.name }
+                                                                }
+                                                                onOpenAgentSetting={openAgentSettingRow}
+                                                                appSettingOpener={props.appSettingOpener}
                                                               />
                                                             )}
                                                           </Show>
                                                         }
                                                       >
-                                                        {(link) => (
-                                                          <SettingLinkChatCard
-                                                            settingId={link().settingId}
-                                                            agent={
-                                                              channel || !props.agent
-                                                                ? null
-                                                                : { id: props.agent.id, name: props.agent.name }
+                                                        {(stop) => (
+                                                          <GoogleAppsStopChatCard
+                                                            messageId={message()?.id ?? initialMessage.id}
+                                                            marker={stop()}
+                                                            latest={
+                                                              latestGoogleAppsStopId() ===
+                                                              (message()?.id ?? initialMessage.id)
                                                             }
-                                                            onOpenAgentSetting={openAgentSettingRow}
-                                                            appSettingOpener={props.appSettingOpener}
+                                                            onTryAgain={sendCardMessage}
                                                           />
                                                         )}
                                                       </Show>
@@ -1736,9 +1789,10 @@ export function ConversationTimeline() {
                     if (currentMessage) void copyMessage(currentMessage);
                   },
                 };
-                const stepsInRow = () =>
-                  author().kind === "agent" && !message()?.questionPrompt && (Boolean(channel) || !showAgentSteps());
-                const actionsBeside = () => stepsInRow() || author().kind === "you";
+                const stepsInRow = () => author().kind === "agent" && !message()?.questionPrompt && Boolean(channel);
+                const actionsBeside = () =>
+                  author().kind === "you" ||
+                  (author().kind === "agent" && !message()?.questionPrompt && (Boolean(channel) || !showAgentSteps()));
                 const stepsDisclosure = () => (
                   <Show when={turnSteps.stepsAbove(message()?.id)}>
                     {(steps) => (
@@ -2174,6 +2228,9 @@ export function ConversationTimeline() {
                       plain={plainActivity()}
                       outputShown={activeTurnOutputShown()}
                       activity={activeStepActivity()}
+                      thinkingAfterStep={thinkingAfterStep()}
+                      retry={props.activityRetry}
+                      providerName={agentProviderName()}
                     />
                   )}
                 </Show>

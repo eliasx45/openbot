@@ -4,33 +4,19 @@ import { PLANNER_PAGES, type PlannerPage } from "@openbot/contracts/planner";
 import { usageTone } from "@openbot/team-client/plan-limits";
 import {
   AppWindow,
-  Bot,
-  BriefcaseBusiness,
   Button,
-  CalendarClock,
-  ChartArea,
-  CircleQuestionMark,
   ContextMenu,
   DropdownMenu,
-  Ellipsis,
   Eye,
   EyeOff,
-  GalleryVerticalEnd,
   Gauge,
-  LayoutDashboard,
-  ListChecks,
-  Mail,
   MotionTooltip,
   Pin,
   PinOff,
   Plug,
   RotateCcw,
   Server,
-  Settings,
-  Sparkles,
-  Store,
   toast,
-  Waypoints,
 } from "@openbot/ui";
 import { AccountUsageDetails, AccountUsageWindowList } from "@openbot/ui/features/account/AccountUsageDetails";
 import type { AccountUsagePaceChoice, AccountUsageProviderRow } from "@openbot/ui/features/account/account-usage-view";
@@ -41,6 +27,8 @@ import { CreditIcon } from "../credits/CreditIcon";
 import { CreditsRailChip } from "../credits/CreditsRailChip";
 import { createRailDrag } from "./createRailDrag";
 import { PLANNER_RAIL_PAGES } from "./planner-rail-pages";
+import { RailIcon } from "./RailIcon";
+import { RailServerResources, type RailServerResourcesData } from "./RailServerResources";
 import {
   EMPTY_RAIL_LAYOUT,
   moveRailItem,
@@ -61,7 +49,7 @@ import {
 
 interface RailMenuItem {
   label: string;
-  icon: typeof Bot;
+  icon: typeof AppWindow;
   open: (button: HTMLElement) => void;
   /** Fork: a line above the item. */
   separated?: boolean | undefined;
@@ -433,8 +421,9 @@ export const PAGE_RAIL_PINNABLE_PAGES = [
 ] as const satisfies readonly PageRailPage[];
 export type PageRailPinnablePage = (typeof PAGE_RAIL_PINNABLE_PAGES)[number];
 
-export const PAGE_RAIL_HIDEABLE_ITEMS = ["credits", "marketplace", "help"] as const;
+export const PAGE_RAIL_HIDEABLE_ITEMS = ["credits", "marketplace", "help", "serverResources"] as const;
 export type PageRailHideableItem = (typeof PAGE_RAIL_HIDEABLE_ITEMS)[number];
+export const PAGE_RAIL_HIDDEN_BY_DEFAULT: ReadonlySet<PageRailHideableItem> = new Set(["serverResources"]);
 
 function isPinnablePage(id: string): id is PageRailPinnablePage {
   return PAGE_RAIL_PINNABLE_PAGES.some((page) => page === id);
@@ -446,6 +435,7 @@ export interface PageRailProps {
   pinned: readonly PageRailPinnablePage[];
   onPinChange: (page: PageRailPinnablePage, pinned: boolean) => void;
   usageRows: readonly AccountUsageProviderRow[];
+  onRefreshUsage?: (() => Promise<void>) | undefined;
   usagePace?: AccountUsagePaceChoice | undefined;
   customAgentUsage?: readonly CustomAgentUsageRailRow[] | undefined;
   mediaCredits?: readonly MediaCreditsRailRow[] | undefined;
@@ -486,6 +476,7 @@ export interface PageRailProps {
   settingsNotice?: string | undefined;
   help: JSX.Element;
   server?: JSX.Element;
+  serverResources?: RailServerResourcesData | null | undefined;
   logo?: { variant: AppLogoVariant; href?: string | undefined } | undefined;
   /**
    * Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): where each button shows.
@@ -500,10 +491,20 @@ export interface PageRailProps {
 interface RailPage {
   id: PageRailPinnablePage;
   label: string;
-  icon: typeof Bot;
+  icon?: typeof AppWindow | undefined;
   open: (button: HTMLElement) => void;
   preload?: (() => void) | undefined;
   menu?: readonly RailMenuItem[] | undefined;
+}
+
+type StandardRailIconName = Parameters<typeof RailIcon>[0]["name"];
+
+function renderRailPageIcon(page: Pick<RailPage, "id" | "icon">, className?: string): JSX.Element {
+  return page.icon ? (
+    <Dynamic component={page.icon} class={className} aria-hidden="true" />
+  ) : (
+    <RailIcon name={page.id as StandardRailIconName} class={className} />
+  );
 }
 
 function RailMoreMenu(props: {
@@ -538,7 +539,7 @@ function RailMoreMenu(props: {
           aria-label={t("app.rail.more")}
           aria-current={currentInMenu() ? "page" : undefined}
         >
-          <Ellipsis aria-hidden="true" />
+          <RailIcon name="more" />
         </DropdownMenu.Trigger>
       </MotionTooltip>
       <DropdownMenu.Portal>
@@ -551,7 +552,7 @@ function RailMoreMenu(props: {
                   onFocus={() => page().preload?.()}
                   onSelectAfterClose={() => trigger && page().open(trigger)}
                 >
-                  <Dynamic component={page().icon} class="agent-context-icon size-4" aria-hidden="true" />
+                  {renderRailPageIcon(page(), "agent-context-icon size-4")}
                   <span>{page().label}</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.CheckboxItem
@@ -576,6 +577,7 @@ function RailItemsMenu(props: {
   items: readonly { id: PageRailHideableItem; label: string }[];
   hidden: (item: PageRailHideableItem) => boolean;
   onHiddenChange: (item: PageRailHideableItem, hidden: boolean) => void;
+  serverResources: boolean;
 }) {
   const { t } = useText();
   const hide = (item: { id: PageRailHideableItem; label: string }) => {
@@ -606,6 +608,22 @@ function RailItemsMenu(props: {
             </Show>
           )}
         </For>
+        <Show when={props.serverResources}>
+          <Show
+            when={props.hidden("serverResources")}
+            fallback={
+              <ContextMenu.Item onSelectAfterClose={() => props.onHiddenChange("serverResources", true)}>
+                <EyeOff class="agent-context-icon size-4" aria-hidden="true" />
+                <span>{t("app.rail.serverResourcesWhenHigh")}</span>
+              </ContextMenu.Item>
+            }
+          >
+            <ContextMenu.Item onSelectAfterClose={() => props.onHiddenChange("serverResources", false)}>
+              <Eye class="agent-context-icon size-4" aria-hidden="true" />
+              <span>{t("app.rail.serverResourcesAlways")}</span>
+            </ContextMenu.Item>
+          </Show>
+        </Show>
       </ContextMenu.Content>
     </ContextMenu.Portal>
   );
@@ -699,7 +717,6 @@ export function PageRail(props: PageRailProps) {
       list.push({
         id: "dashboard",
         label: t("app.rail.dashboard"),
-        icon: LayoutDashboard,
         open: onDashboard,
         menu: onDashboardWindow && [
           { label: t("dashboard.page.openWindow"), icon: AppWindow, open: () => onDashboardWindow() },
@@ -710,30 +727,28 @@ export function PageRail(props: PageRailProps) {
       list.push({
         id: "workflows",
         label: t("app.rail.workflows"),
-        icon: Waypoints,
         open: () => onWorkflows(),
         preload: props.onPreloadWorkflows,
       });
     }
     if (onTasks) {
-      list.push({ id: "tasks", label: t("app.rail.tasks"), icon: ListChecks, open: onTasks });
+      list.push({ id: "tasks", label: t("app.rail.tasks"), open: onTasks });
     }
     if (onSchedule) {
       list.push({
         id: "schedule",
         label: t("app.rail.schedule"),
-        icon: CalendarClock,
         open: onSchedule,
       });
     }
-    list.push({ id: "usage", label: t("app.rail.usage"), icon: ChartArea, open: props.onUsage });
+    list.push({ id: "usage", label: t("app.rail.usage"), open: props.onUsage });
     const onLibrary = props.onLibrary;
     if (onLibrary) {
-      list.push({ id: "library", label: t("app.rail.library"), icon: GalleryVerticalEnd, open: onLibrary });
+      list.push({ id: "library", label: t("app.rail.library"), open: onLibrary });
     }
     const onProviders = props.onProviders;
     if (onProviders) {
-      list.push({ id: "providers", label: t("app.rail.providers"), icon: Sparkles, open: onProviders });
+      list.push({ id: "providers", label: t("app.rail.providers"), open: onProviders });
     }
     const onCrm = props.onCrm;
     if (onCrm) {
@@ -741,7 +756,6 @@ export function PageRail(props: PageRailProps) {
       list.push({
         id: "crm",
         label: t("app.rail.crm"),
-        icon: BriefcaseBusiness,
         open: onCrm,
         menu: onConnectors && [{ label: t("crm.connectors.title"), icon: Plug, open: onConnectors }],
       });
@@ -763,7 +777,6 @@ export function PageRail(props: PageRailProps) {
       list.push({
         id: "email",
         label: t("app.rail.email"),
-        icon: Mail,
         open: onEmail,
         menu: onEmailWindow && [{ label: t("email.page.openWindow"), icon: AppWindow, open: () => onEmailWindow() }],
       });
@@ -786,6 +799,10 @@ export function PageRail(props: PageRailProps) {
   // Upstream: Credits, Marketplace and Help can be hidden from the rail's right-click menu. A hidden one
   // shows neither on the rail nor in the server menu.
   const shown = (item: PageRailHideableItem) => !props.hiddenItems?.includes(item);
+  const serverResourcesAlwaysChange = () => {
+    const onHiddenChange = props.onHiddenChange;
+    return onHiddenChange ? (always: boolean) => onHiddenChange("serverResources", !always) : undefined;
+  };
   const hideableItems = () => [
     ...(props.onCredits ? [{ id: "credits" as const, label: t("app.rail.credits") }] : []),
     ...(props.onMarketplace ? [{ id: "marketplace" as const, label: t("app.rail.marketplace") }] : []),
@@ -821,7 +838,7 @@ export function PageRail(props: PageRailProps) {
       byId.set(page.id, {
         id: page.id,
         label: page.label,
-        icon: (className) => <Dynamic component={page.icon} class={className} aria-hidden="true" />,
+        icon: (className) => renderRailPageIcon(page, className),
         badge: false,
         open: page.open,
       });
@@ -862,7 +879,7 @@ export function PageRail(props: PageRailProps) {
       byId.set(MARKETPLACE_ID, {
         id: MARKETPLACE_ID,
         label: t("app.rail.marketplace"),
-        icon: (className) => <Store class={className} aria-hidden="true" />,
+        icon: (className) => <RailIcon name="marketplace" class={className} />,
         badge: false,
         open: () => onMarketplace(),
       });
@@ -870,14 +887,14 @@ export function PageRail(props: PageRailProps) {
     byId.set(HELP_ID, {
       id: HELP_ID,
       label: t("app.help.label"),
-      icon: (className) => <CircleQuestionMark class={className} aria-hidden="true" />,
+      icon: (className) => <RailIcon name="help" class={className} />,
       badge: false,
       submenu: helpSubmenu() ?? undefined,
     });
     byId.set(SETTINGS_ID, {
       id: SETTINGS_ID,
       label: t("app.rail.settings"),
-      icon: (className) => <Settings class={className} aria-hidden="true" />,
+      icon: (className) => <RailIcon name="settings" class={className} />,
       badge: Boolean(props.settingsNotice),
       notice: props.settingsNotice ? t("app.rail.settingsNotice", { notice: props.settingsNotice }) : undefined,
       open: props.onSettings,
@@ -1010,7 +1027,7 @@ export function PageRail(props: PageRailProps) {
                   onClick={(button) => shown().open(button)}
                   onPreload={shown().preload}
                 >
-                  <Dynamic component={shown().icon} aria-hidden="true" />
+                  {renderRailPageIcon(shown())}
                 </RailButton>
               ),
               shown().menu,
@@ -1067,7 +1084,7 @@ export function PageRail(props: PageRailProps) {
           current={props.current === "marketplace"}
           onClick={() => props.onMarketplace?.()}
         >
-          <Store aria-hidden="true" />
+          <RailIcon name="marketplace" />
         </RailButton>
       ));
     }
@@ -1084,7 +1101,7 @@ export function PageRail(props: PageRailProps) {
           notice={Boolean(props.settingsNotice)}
           onClick={props.onSettings}
         >
-          <Settings aria-hidden="true" />
+          <RailIcon name="settings" />
         </RailButton>
       ));
     }
@@ -1117,7 +1134,7 @@ export function PageRail(props: PageRailProps) {
               onPointerDown={() => undefined}
             >
               <RailButton label={t("app.rail.agents")} current={props.current === "agents"} onClick={props.onAgents}>
-                <Bot aria-hidden="true" />
+                <RailIcon name="agents" />
               </RailButton>
             </RailItemFrame>
             <For each={resolved().top}>{(id) => railItem(id)}</For>
@@ -1127,6 +1144,15 @@ export function PageRail(props: PageRailProps) {
           </div>
           <div class="window-rail-end">
             <div class="window-rail-group" data-motion-group="">
+              <Show when={props.serverResources}>
+                {(resources) => (
+                  <RailServerResources
+                    resources={resources()}
+                    always={shown("serverResources")}
+                    onAlwaysChange={serverResourcesAlwaysChange()}
+                  />
+                )}
+              </Show>
               <For each={resolved().bottom}>{(id) => railItem(id)}</For>
             </div>
             <div class="window-rail-server-slot">{props.server}</div>
@@ -1146,6 +1172,7 @@ export function PageRail(props: PageRailProps) {
               items={hideableItems()}
               hidden={(item) => !shown(item)}
               onHiddenChange={(item, hidden) => onHiddenChange()(item, hidden)}
+              serverResources={props.serverResources != null}
             />
           )}
         </Show>

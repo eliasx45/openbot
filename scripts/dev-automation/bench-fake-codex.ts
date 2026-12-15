@@ -3,12 +3,14 @@ import { join } from "node:path";
 
 export type FakeCodexCorpus = "words" | "markdown";
 
+const DEFAULT_COMMAND_COUNT = 5;
+
 export interface FakeCodexOptions {
   deltaMs: number;
   deltas: number;
   corpus?: FakeCodexCorpus;
   reasoning?: boolean;
-  commands?: boolean;
+  commands?: boolean | number;
   prompts?: boolean;
   textFile?: string;
   commandBytes?: number;
@@ -104,14 +106,14 @@ const DELTA_MS = Number(process.env.OPENBOT_BENCH_CODEX_DELTA_MS || "50");
 const DELTAS = Number(process.env.OPENBOT_BENCH_CODEX_DELTAS || "400");
 const MARKDOWN = process.env.OPENBOT_BENCH_CODEX_CORPUS === "markdown";
 const REASONING = process.env.OPENBOT_BENCH_CODEX_REASONING === "1";
-const COMMANDS = process.env.OPENBOT_BENCH_CODEX_COMMANDS === "1";
+const COMMAND_COUNT = Number(process.env.OPENBOT_BENCH_CODEX_COMMANDS || "0");
+const COMMANDS = COMMAND_COUNT > 0;
 const PROMPTS = process.env.OPENBOT_BENCH_CODEX_PROMPTS === "1";
 const TEXT = process.env.OPENBOT_BENCH_CODEX_TEXT_FILE ? fs.readFileSync(process.env.OPENBOT_BENCH_CODEX_TEXT_FILE, "utf8") : null;
 const TEXT_PIECE = TEXT === null ? 0 : Math.max(1, Math.ceil(TEXT.length / DELTAS));
 const COMMAND_BYTES = Number(process.env.OPENBOT_BENCH_CODEX_COMMAND_BYTES || "0");
 const BIG_COMMAND_PARTS = 100;
 const REASONING_DELTAS = 40;
-const COMMAND_COUNT = 5;
 const COMMAND_OUTPUT_DELTAS = 4;
 const MARKDOWN_PIECES = ${JSON.stringify(MARKDOWN_PIECES)};
 const log = (entry) => fs.appendFileSync(LOG, JSON.stringify(entry) + "\\n");
@@ -312,7 +314,7 @@ export async function writeFakeCodex(directory: string, options: FakeCodexOption
       OPENBOT_BENCH_CODEX_DELTAS: String(options.deltas),
       OPENBOT_BENCH_CODEX_CORPUS: options.corpus ?? "words",
       OPENBOT_BENCH_CODEX_REASONING: options.reasoning ? "1" : "0",
-      OPENBOT_BENCH_CODEX_COMMANDS: options.commands ? "1" : "0",
+      OPENBOT_BENCH_CODEX_COMMANDS: String(options.commands === true ? DEFAULT_COMMAND_COUNT : options.commands || 0),
       OPENBOT_BENCH_CODEX_PROMPTS: options.prompts ? "1" : "0",
       ...(options.textFile ? { OPENBOT_BENCH_CODEX_TEXT_FILE: options.textFile } : {}),
       ...(options.commandBytes ? { OPENBOT_BENCH_CODEX_COMMAND_BYTES: String(options.commandBytes) } : {}),

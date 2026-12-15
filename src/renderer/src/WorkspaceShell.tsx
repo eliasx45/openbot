@@ -30,6 +30,10 @@ import { serverHasStorage } from "./features/files/storage-usage";
 import { WorkspaceServerOnboarding } from "./features/onboarding/WorkspaceServerOnboarding";
 import { useRemoteDesktop } from "./features/remote-desktop/remote-desktop-context";
 import { createRoutineTimezonePrompt, desktopRoutineZoneTargets } from "./features/schedule/routine-timezone-prompt";
+import { ScreenAskHost } from "./features/screen-ask/ScreenAskHost";
+import { createScreenShortcutTakenToast } from "./features/screen-ask/screen-shortcut-taken-toast";
+import { DefaultServerRecovery } from "./features/servers/DefaultServerRecovery";
+import { EmptyWorkspace } from "./features/servers/EmptyWorkspace";
 import { createHostedUpsellOffline } from "./features/servers/hosted-server-upsell-controller";
 import { useRemoteChatContent } from "./features/servers/remote-chat-content";
 import { createRemoteSyncMarks } from "./features/servers/remote-sync-marks";
@@ -37,7 +41,7 @@ import { renewServerPlan } from "./features/servers/server-actions";
 import { serverCanAdminister, serverRoleCanAdminister } from "./features/servers/server-capabilities";
 import { createServerConnectionToast } from "./features/servers/server-connection-toast";
 import { useServerScope } from "./features/servers/server-scope";
-import { followsServerUpdate, ServerUpdateDialogHost } from "./features/servers/server-update-flow";
+import { followsServerUpdate, ServerUpdateDialogHost, serverUpdateBadge } from "./features/servers/server-update-flow";
 import { useServers } from "./features/servers/servers-context";
 import { serversPort } from "./features/servers/servers-port";
 import { WorkspaceServerRail } from "./features/servers/WorkspaceServerRail";
@@ -230,6 +234,15 @@ export function WorkspaceShell(props: {
     errorMessage: (error) => errorMessage(error, t("server.paywall.checkoutFailed")),
   });
   const fullScreenServer = () => planScreenShown() || paywall.server() !== null;
+  const sidebarShown = () => !secondaryWindow && !fullScreenServer();
+  const topRowControls = () => {
+    const server = activeServer();
+    return {
+      history: sidebarShown(),
+      toggle: sidebarShown(),
+      update: sidebarShown() && server !== undefined && serverUpdateBadge(server.id) !== null,
+    };
+  };
   const blockedRemoteServer = createMemo(() => {
     const paywallServer = paywall.server();
     if (paywallServer) return paywallServer;
@@ -313,7 +326,14 @@ export function WorkspaceShell(props: {
     });
   const savedWorkspaceShown = () =>
     remote() && !scope.connection.synced && scope.connection.hasContent && connectionPhase() === "loading";
+  const noServers = () => serversLoaded() && !serversLoadFailed() && servers().length === 0;
+  const emptyWorkspace = () =>
+    noServers() &&
+    windowPage.page() !== "pricing" &&
+    windowPage.page() !== "settings" &&
+    windowPage.page() !== "credits";
   const connectionShown = () =>
+    !noServers() &&
     (!serversLoaded() || !scope.connection.synced || (remote() && !scope.loaded())) &&
     !blockedRemoteServer() &&
     !savedWorkspaceShown();
@@ -430,6 +450,7 @@ export function WorkspaceShell(props: {
         return true;
       },
     });
+    createScreenShortcutTakenToast({ openSettings: () => settings.openAppSettings(undefined, "keyboard") });
     createHostRestartToasts(() => remoteHosts().filter((host) => !followsServerUpdate(host.id)));
     // Fork (perf-pages): the pages' code loads while idle, so a first open shows the page at once.
     if (!platform.landingPreview) preloadPagesWhenIdle();
@@ -447,9 +468,10 @@ export function WorkspaceShell(props: {
     <ConnectorsProvider>
       <WindowBackdrop remoteContent={servers().every((server) => remoteChatContent.enabled(server.id))} />
       <div class="app-window">
-        <WorkspacePageRail hidden={secondaryWindow || remoteDesktopWorkspaceVisible()} />
+        <WorkspacePageRail hidden={secondaryWindow || remoteDesktopWorkspaceVisible() || noServers()} />
         <WorkspaceFrame
           class={frameClass()}
+          empty={emptyWorkspace() ? <WorkspaceServerChoices /> : undefined}
           compact={layout.leftPanelCompact()}
           initialLoading={!serversLoaded() || (!scope.connection.synced && !savedWorkspaceShown())}
           connection={
@@ -481,10 +503,11 @@ export function WorkspaceShell(props: {
           planDeletesAt={planDeletesAt}
           onRenewPlan={renewServerPlan}
           windowPage={windowPage.page()}
+          topRowControls={topRowControls()}
           left={
             <Show when={!secondaryWindow}>
               <WorkspaceServerRail />
-              <Show when={!fullScreenServer()}>
+              <Show when={!fullScreenServer() && !noServers()}>
                 <WorkspaceSidebar peopleEnabled={activePeopleEnabled()} />
               </Show>
             </Show>
@@ -496,6 +519,7 @@ export function WorkspaceShell(props: {
               <Show when={!secondaryWindow}>
                 <ServerUpdateDialogHost hosts={remoteHosts()} />
                 <AgentDockHost />
+                <ScreenAskHost />
               </Show>
             </>
           }
@@ -531,5 +555,20 @@ export function WorkspaceShell(props: {
         </Show>
       </div>
     </ConnectorsProvider>
+  );
+}
+
+function WorkspaceServerChoices() {
+  const { setCreateLocalServerOpen, setJoinServerOpen, hostedServersAvailable, setAddServerOpen } = useServers();
+  const { openAppSettings } = useSettings();
+  return (
+    <EmptyWorkspace
+      onCreate={() => setCreateLocalServerOpen(true)}
+      onJoin={() => setJoinServerOpen(true)}
+      hostedAvailable={hostedServersAvailable()}
+      onHosted={() => setAddServerOpen(true, "server_rail")}
+      onSettings={() => openAppSettings(null)}
+      recovery={<DefaultServerRecovery compact />}
+    />
   );
 }

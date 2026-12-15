@@ -3,7 +3,7 @@ import { Button, Check, Copy } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, onCleanup } from "solid-js";
 import { ScrollEdges } from "../../components/ScrollEdges";
-import { firstTextDirection } from "../../content-direction";
+import { firstTextDirection, plainTextDirectionOverride } from "../../content-direction";
 import { useText } from "../../text";
 import { rangeTextWithFormulas } from "./math-plain-text";
 
@@ -100,7 +100,7 @@ export function DataTable(props: {
             <tr>
               <For each={props.table.headers} keyed={false}>
                 {(header, index) => (
-                  <th scope="col" data-align={props.table.alignments[index]}>
+                  <th scope="col" data-align={props.table.alignments[index]} dir={plainTextDirectionOverride(header())}>
                     {props.renderCell?.(header()) ?? header()}
                   </th>
                 )}
@@ -113,7 +113,9 @@ export function DataTable(props: {
                 <tr>
                   <For each={row()} keyed={false}>
                     {(cell, index) => (
-                      <td data-align={props.table.alignments[index]}>{props.renderCell?.(cell()) ?? cell()}</td>
+                      <td data-align={props.table.alignments[index]} dir={plainTextDirectionOverride(cell())}>
+                        {props.renderCell?.(cell()) ?? cell()}
+                      </td>
                     )}
                   </For>
                 </tr>
@@ -191,6 +193,11 @@ export function messageContentBlocks(body: string, streaming = false): MessageCo
     if (!table) {
       textLines.push(lines[index] ?? "");
       index += 1;
+      continue;
+    }
+    if (isListItemContent(lines[index] ?? "", textLines)) {
+      textLines.push(...lines.slice(index, table.nextIndex));
+      index = table.nextIndex;
       continue;
     }
 
@@ -386,6 +393,32 @@ function parseTableAt(
     },
     nextIndex,
   };
+}
+
+const LIST_ITEM_LINE = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+)\S/u;
+const THEMATIC_BREAK_LINE = /^\s*([-*_])(?:\s*\1){2,}\s*$/u;
+const INDENTED_CODE_DEPTH = 4;
+
+function leadingSpaces(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+function listItemContentOffset(line: string): number | undefined {
+  if (THEMATIC_BREAK_LINE.test(line)) return undefined;
+  return LIST_ITEM_LINE.exec(line)?.[1]?.length;
+}
+
+function isListItemContent(line: string, textBefore: readonly string[]): boolean {
+  const indent = leadingSpaces(line);
+  if (indent === 0) return false;
+  for (let index = textBefore.length - 1; index >= 0; index -= 1) {
+    const previous = textBefore[index] ?? "";
+    if (previous.trim() === "") continue;
+    const offset = listItemContentOffset(previous);
+    if (offset !== undefined) return indent >= offset && indent < offset + INDENTED_CODE_DEPTH;
+    if (leadingSpaces(previous) === 0) return false;
+  }
+  return false;
 }
 
 function isComparisonValue(value: string): boolean {

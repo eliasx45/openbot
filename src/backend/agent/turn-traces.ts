@@ -1,3 +1,4 @@
+import type { AgentProviderId } from "@openbot/contracts/agent-providers";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   CONVERSATION_MEMORY_CHANGES_ITEM_TYPE,
@@ -19,6 +20,7 @@ export interface ToolOutcome {
 }
 
 interface RunningTrace {
+  provider: AgentProviderId;
   startedAt: string;
   steps: ConversationTraceStep[];
   open: Map<string, ConversationTraceStep>;
@@ -27,13 +29,49 @@ interface RunningTrace {
   segments: Map<string, number>;
   modelCalls: number | null;
   outcomes: Map<string, ToolOutcome>;
+  commands: Set<string>;
+  startedTools: Set<string>;
+  limited: boolean;
+  modelRequests: number | null;
+}
+
+function measuredSteps(trace: RunningTrace, end: string) {
+  const start = Date.parse(trace.startedAt);
+  const finish = Date.parse(end);
+  let commandMs = 0;
+  let toolMs = 0;
+  let lastToolEnd = start;
+  let lastCommandEnd = start;
+  let timedCommands = 0;
+  for (const step of trace.steps.values()) {
+    if (!trace.startedTools.has(step.id) || !step.endedAt) continue;
+    const from = Date.parse(step.startedAt);
+    const to = Math.min(finish, Date.parse(step.endedAt));
+    toolMs += Math.max(0, to - Math.max(from, lastToolEnd));
+    lastToolEnd = Math.max(lastToolEnd, to);
+    if (!trace.commands.has(step.id)) continue;
+    timedCommands += 1;
+    commandMs += Math.max(0, to - Math.max(from, lastCommandEnd));
+    lastCommandEnd = Math.max(lastCommandEnd, to);
+  }
+  return {
+    provider: trace.provider,
+    turnMs: Math.max(0, finish - start),
+    toolMs,
+    commands: trace.commands.size,
+    timedCommands,
+    commandMs,
+    modelRequests: trace.modelRequests,
+    stepsLimited: trace.limited,
+  };
 }
 
 export class TurnTraces {
   readonly #turns = new Map<string, RunningTrace>();
 
-  begin(turnId: string, startedAt: string): void {
+  begin(turnId: string, startedAt: string, provider: AgentProviderId = "codex"): void {
     this.#turns.set(turnId, {
+      provider,
       startedAt,
       steps: [],
       open: new Map(),
@@ -42,12 +80,22 @@ export class TurnTraces {
       segments: new Map(),
       modelCalls: null,
       outcomes: new Map(),
+      commands: new Set(),
+      startedTools: new Set(),
+      limited: false,
+      modelRequests: null,
     });
   }
 
   countModelCall(turnId: string): void {
     const trace = this.#turns.get(turnId);
     if (trace) trace.modelCalls = (trace.modelCalls ?? 0) + 1;
+  }
+
+  observeModelRequests(turnId: string, count: unknown): void {
+    const trace = this.#turns.get(turnId);
+    if (trace && typeof count === "number" && Number.isSafeInteger(count) && count > 0)
+      trace.modelRequests = (trace.modelRequests ?? 0) + count;
   }
 
   observe(
@@ -59,6 +107,7 @@ export class TurnTraces {
       failed?: boolean;
       text?: string | null;
       command?: string | null;
+      shell?: boolean;
       recipientAgentIds?: string[] | null;
       error?: string | null;
       tool?: string | null;
@@ -84,7 +133,10 @@ export class TurnTraces {
     if (!step && event.completed && trace.segments.has(itemId)) return;
     trace.lastItemId = itemId;
     if (!step) {
-      if (trace.steps.length >= CONVERSATION_TRACE_STEP_LIMIT) return;
+      if (trace.steps.length >= CONVERSATION_TRACE_STEP_LIMIT) {
+        trace.limited = true;
+        return;
+      }
       const segment = (trace.segments.get(itemId) ?? 0) + 1;
       const id = segment === 1 ? itemId : `${itemId}#${segment}`;
       if (id.length > INPUT_LIMITS.identifier) return;
@@ -97,6 +149,8 @@ export class TurnTraces {
       step.kind = kind;
       trace.lastEventAt.set(itemId, now);
     }
+    if (kind === "tool" && !event.completed) trace.startedTools.add(step.id);
+    if (event.shell) trace.commands.add(step.id);
     if (kind === "tool" && step.text === undefined && event.text)
       step.text = event.text.slice(0, CONVERSATION_TRACE_TEXT_LIMIT);
     const command = event.command?.trim();
@@ -122,19 +176,20 @@ export class TurnTraces {
     return this.#turns.get(turnId)?.outcomes ?? new Map();
   }
 
-  take(turnId: string, endedAt: string): ConversationTurnTrace | null {
+  take(turnId: string, endedAt: string) {
     const trace = this.#turns.get(turnId);
     this.#turns.delete(turnId);
     if (!trace) return null;
     // A thought that the turn's end completes ends at its own last event, not at the end of the turn.
     for (const [itemId, step] of trace.open)
       if (step.kind !== "tool" && step.endedAt === null) step.endedAt = trace.lastEventAt.get(itemId) ?? null;
-    return {
+    const result: ConversationTurnTrace = {
       startedAt: trace.startedAt,
       endedAt,
       steps: trace.steps,
       ...(trace.modelCalls === null ? {} : { modelCalls: trace.modelCalls }),
     };
+    return { trace: result, metrics: measuredSteps(trace, endedAt) };
   }
 
   drop(turnId: string): void {

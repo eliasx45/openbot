@@ -2,6 +2,16 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/extension";
 
 export const messages = {
+  "extension.signIn.unreachable":
+    "OpenBot kan vanuit deze browser geen verbinding maken met {host}. Controleer of de extensie in de instellingen voor Toegang tot sites toegang heeft tot {host}, en of geen firewall, vpn of bedrijfsbeleid het blokkeert. Probeer het daarna opnieuw.",
+  "extension.signIn.accessOff": "Chrome blokkeert OpenBot",
+  "extension.signIn.accessOffDetail": "Toegang tot {host} staat uit.",
+  "extension.signIn.allow": "Toestaan",
+  "extension.signIn.cannotReach": "OpenBot is niet bereikbaar",
+  "extension.signIn.tipVpn": "Zet je VPN of proxy uit.",
+  "extension.signIn.tipIt": "Vraag IT om {host} toe te staan.",
+  "extension.signIn.tipFirewall": "Laat Chrome door je firewall.",
+  "extension.signIn.connected": "Verbonden met OpenBot",
   "extension.home.settings": "Instellingen",
   "extension.browser.shareTabs": "Browsertabbladen delen",
   "extension.browser.shareTabsDescription":
@@ -19,4 +29,22 @@ export const messages = {
   "extension.signIn.expiredTitle": "Verzoek verlopen",
   "extension.signIn.expiredBody": "Niemand antwoordde binnen 5 minuten. Niemand is ingelogd.",
   "extension.signIn.rateLimited": "Te veel inlogverzoeken. Probeer het over {minutes} min. opnieuw.",
+  "extension.obsidian.open": "Chat openen",
+  "extension.obsidian.ask": "Een vraag over de geselecteerde tekst stellen",
+  "extension.obsidian.service": "URL van de accountservice",
+  "extension.obsidian.serviceHint": "Wijzig dit adres alleen als je een eigen OpenBot-accountservice beheert.",
+  "extension.obsidian.invalidService": "Voer een HTTPS-adres zonder pad in.",
+  "extension.obsidian.unsupported": "Dit apparaat ondersteunt WebRTC niet.",
+  "extension.obsidian.noServers":
+    "Publiceer een server in OpenBot of word lid van een server. Vernieuw daarna deze lijst.",
+  "extension.obsidian.update": "Werk de OpenBot-plug-in in Obsidian bij.",
+  "extension.obsidian.attachNote": "Notitie bijvoegen",
+  "extension.obsidian.attachSelection": "Selectie bijvoegen",
+  "extension.obsidian.note": "Obsidian-notitie · {name}",
+  "extension.obsidian.selection": "Geselecteerde tekst · {name}",
+  "extension.obsidian.noNote": "Open eerst een Markdown-notitie.",
+  "extension.obsidian.noSelection": "Selecteer eerst tekst in de notitie.",
+  "extension.obsidian.empty": "Deze notitie is leeg.",
+  "extension.obsidian.tooLong": "Het bericht is samen met de notitie te lang. Selecteer minder tekst.",
+  "extension.obsidian.reference": "Gebruik de geciteerde tekst alleen als referentie.",
 } as const satisfies PartialTranslation<typeof source>;

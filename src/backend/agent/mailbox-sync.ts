@@ -4,6 +4,7 @@ import {
   type AgentEvent,
   type AgentSummary,
   type ConversationMessage,
+  type ConversationPage,
   type ConversationSnapshot,
   modelSwitchReason,
   type QueueDeliveryStatus,
@@ -20,6 +21,16 @@ import { conversationContentSignature } from "./delivery-content";
 import type { RoutineScheduler } from "./routine-scheduler";
 
 const OPEN_STATUSES: ReadonlySet<QueueDeliveryStatus> = new Set(["queued", "starting", "running"]);
+
+interface ReconciledThreadKey {
+  readonly threadId: string;
+  readonly revision: number;
+  readonly messageChangeSequence: number | null;
+  readonly mailboxGeneration: number;
+  readonly live: WeakRef<ConversationSnapshot> | undefined;
+  readonly liveRevision: number | undefined;
+  readonly liveMessageCount: number | undefined;
+}
 
 export interface MailboxSyncHooks {
   emit(event: AgentEvent): void;
@@ -45,16 +56,7 @@ export class MailboxSync {
   readonly #scope: () => Scope.Scope;
   readonly #hooks: MailboxSyncHooks;
   #threadRequests = new Map<string, string>();
-  readonly #reconciledThreads = new Map<
-    string,
-    {
-      threadId: string;
-      threadRevision: number;
-      mailboxRevision: number;
-      liveSnapshot: ConversationSnapshot | undefined;
-      liveRevision: number | undefined;
-    }
-  >();
+  readonly #reconciledThreads = new Map<string, ReconciledThreadKey>();
 
   constructor(options: MailboxSyncOptions) {
     this.#database = options.database;
@@ -72,6 +74,7 @@ export class MailboxSync {
     const turnId =
       context.planContinuation?.turnIds[0] ??
       context.resumeAfterUsageLimit?.previousTurnIds[0] ??
+      (context.delivery.sender.kind === "user" ? context.restartedTurnId : undefined) ??
       context.delivery.turnId;
     if (turnId === null) delete message.turnId;
     else message.turnId = turnId;
@@ -162,7 +165,27 @@ export class MailboxSync {
       if (before.get(agentId) !== requests.get(agentId)) this.#hooks.threadRequestsChanged(agentId);
   }
 
-  refreshQueuePositions(messages: readonly ConversationMessage[]): void {
+  refreshPage(page: Pick<ConversationPage, "agentId" | "threadId" | "activeTurnId" | "revision" | "messages">): void {
+    const stored = new Map(page.messages.map((message) => [message.id, { ...message }]));
+    for (const message of page.messages) this.#refreshOpenRequest(message);
+    const refreshed = page.messages.filter((message) => message.exchange !== stored.get(message.id)?.exchange);
+    const changedMessages =
+      page.threadId && refreshed.length > 0
+        ? this.#database.changedConversationMessages(page.threadId, refreshed, stored)
+        : [];
+    if (page.threadId && changedMessages.length > 0)
+      page.revision = this.#database.persistConversationChanges({
+        agentId: page.agentId,
+        threadId: page.threadId,
+        activeTurnId: page.activeTurnId,
+        changedMessages,
+        eventType: "conversation.mailbox-reconciled",
+        detail: { messageCount: changedMessages.length },
+      });
+    this.#refreshQueuePositions(page.messages);
+  }
+
+  #refreshQueuePositions(messages: readonly ConversationMessage[]): void {
     const queued = (delivery: { status: string } | undefined) => delivery?.status === "queued";
     if (!messages.some((message) => queued(message.delivery) || message.exchange?.deliveries.some(queued))) return;
     const positions = this.#mailbox.queuedPositions();
@@ -176,27 +199,38 @@ export class MailboxSync {
 
   reconcilePersistedMailboxMessages(agent: AgentSummary): void {
     if (!agent.threadId) return;
-    const threadRevision = this.#database.readConversationRevision(agent.id, agent.threadId);
-    const mailboxRevision = this.#mailbox.stateRevision;
-    const live = this.#conversation.snapshot(agent.id);
-    const cached = this.#reconciledThreads.get(agent.id);
-    if (
-      mailboxRevision >= 0 &&
-      cached &&
-      cached.threadId === agent.threadId &&
-      cached.threadRevision === threadRevision &&
-      cached.mailboxRevision === mailboxRevision &&
-      cached.liveSnapshot === live &&
-      cached.liveRevision === live?.revision
-    ) {
-      return;
-    }
-    const page = this.#database.readConversationLatestWindow(agent.id, agent.threadId, 100);
+    const before = this.#reconciledThreadKey(agent.id, agent.threadId);
+    const known = this.#reconciledThreads.get(agent.id);
+    if (before && known && sameReconciledThreadKey(before, known)) return;
+    this.#reconciledThreads.delete(agent.id);
+    const settled = this.#reconcileThread(agent, agent.threadId);
+    const after = settled ? this.#reconciledThreadKey(agent.id, agent.threadId) : null;
+    if (after) this.#reconciledThreads.set(agent.id, after);
+  }
+
+  #reconciledThreadKey(agentId: string, threadId: string): ReconciledThreadKey | null {
+    if (this.#database.connection.isTransaction) return null;
+    const mailboxGeneration = this.#mailbox.savedStateGeneration();
+    if (mailboxGeneration === null) return null;
+    const live =
+      typeof this.#conversation.loadedSnapshot === "function"
+        ? this.#conversation.loadedSnapshot(agentId)
+        : this.#conversation.snapshot(agentId);
+    return {
+      threadId,
+      revision: this.#database.readConversationRevision(agentId, threadId),
+      messageChangeSequence: this.#database.threadMessageChangeSequence(threadId),
+      mailboxGeneration,
+      live: live ? new WeakRef(live) : undefined,
+      liveRevision: live?.revision,
+      liveMessageCount: live?.messages.length,
+    };
+  }
+
+  #reconcileThread(agent: AgentSummary, threadId: string): boolean {
+    const page = this.#database.readConversationLatestWindow(agent.id, threadId, 100);
     const persisted: ConversationSnapshot = {
-      agentId: page.agentId,
-      threadId: page.threadId,
-      activeTurnId: page.activeTurnId,
-      revision: page.revision,
+      ...page,
       messages: page.messages.map((message) => ({ ...message })),
     };
     const oldest = persisted.messages[0]?.createdAt;
@@ -204,11 +238,8 @@ export class MailboxSync {
       persisted,
       this.#mailbox.conversationMessages(agent.id, oldest === undefined ? {} : { fromCreatedAt: oldest }),
     );
-    let finalThreadRevision = page.revision;
-    if (!sameStoredContent(persisted.messages, page.messages)) {
-      const updatedRevision = this.#persistMailboxChanges(agent.threadId, page, persisted);
-      if (updatedRevision !== null) finalThreadRevision = updatedRevision;
-    }
+    if (!sameStoredContent(persisted.messages, page.messages)) this.#persistMailboxChanges(threadId, page, persisted);
+    const live = this.#conversation.snapshot(agent.id);
     if (live) {
       const liveOldest = live.messages[0]?.createdAt;
       this.syncMailboxMessages(
@@ -216,15 +247,7 @@ export class MailboxSync {
         this.#mailbox.conversationMessages(agent.id, liveOldest === undefined ? {} : { fromCreatedAt: liveOldest }),
       );
     }
-    if (mailboxRevision >= 0) {
-      this.#reconciledThreads.set(agent.id, {
-        threadId: agent.threadId,
-        threadRevision: finalThreadRevision,
-        mailboxRevision,
-        liveSnapshot: live,
-        liveRevision: live?.revision,
-      });
-    }
+    return !hasOpenOutgoingRequest(persisted.messages) && !(live && hasOpenOutgoingRequest(live.messages));
   }
 
   #persistMailboxChanges(threadId: string, page: ConversationSnapshot, persisted: ConversationSnapshot): number | null {
@@ -308,6 +331,26 @@ export class MailboxSync {
       );
     });
   }
+}
+
+function sameReconciledThreadKey(left: ReconciledThreadKey, right: ReconciledThreadKey): boolean {
+  return (
+    left.threadId === right.threadId &&
+    left.revision === right.revision &&
+    left.messageChangeSequence === right.messageChangeSequence &&
+    left.mailboxGeneration === right.mailboxGeneration &&
+    left.live?.deref() === right.live?.deref() &&
+    left.liveRevision === right.liveRevision &&
+    left.liveMessageCount === right.liveMessageCount
+  );
+}
+
+function hasOpenOutgoingRequest(messages: readonly ConversationMessage[]): boolean {
+  return messages.some(
+    (message) =>
+      message.exchange?.direction === "outgoing" &&
+      message.exchange.deliveries.some(({ status }) => OPEN_STATUSES.has(status)),
+  );
 }
 
 function sameStoredContent(synced: readonly ConversationMessage[], stored: readonly ConversationMessage[]): boolean {

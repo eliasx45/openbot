@@ -183,6 +183,7 @@ async function setup() {
       snapshots.delete(threadId);
     },
     publishConversation: () => {},
+    emitConversation: () => {},
   });
 
   const tasks = new AgentTasks({
@@ -195,6 +196,7 @@ async function setup() {
       defaultTaskLimit: () => 8,
       hold: (_agentId, taskId) => holdsByTask.get(taskId) ?? null,
       queued: () => {},
+      reportShown: () => Effect.void,
       turnActive: (_agentId, threadId) => Boolean(snapshots.get(threadId)?.activeTurnId),
       archived: () => Effect.void,
       turnAnswer: (_agentId, _threadId, turnId) => answersByTurn.get(turnId) ?? null,
@@ -651,8 +653,9 @@ describe("AgentTasks visibility, reading, and subagent-parity notifications", ()
       }),
     ).toBe(true);
     await ctx.drainForks();
-    const doneDelivery = requireValue(mainDeliveries().at(-1), "completion delivery");
-    expect(doneDelivery.delivery.text).toBe("All 20 packages audited; 0 vulnerabilities.");
+    const mainMessages = ctx.snapshots.get(MAIN_THREAD_ID)?.messages ?? [];
+    const doneMessage = requireValue(mainMessages.at(-1), "completion report shown in main chat");
+    expect(doneMessage.text).toBe("All 20 packages audited; 0 vulnerabilities.");
 
     ctx.tasks.markStopped(taskId, "side-turn-3", true);
     ctx.answersByTurn.set("side-turn-3", "Stopped halfway.");

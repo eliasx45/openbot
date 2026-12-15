@@ -46,6 +46,7 @@ import {
 } from "../backend/browser-shortcuts";
 import { allowPinchZoom } from "../backend/pinch-zoom";
 import type { HighlightDisplay } from "./computer-use-highlight-window";
+import type { PermissionGuide } from "./computer-use-permission-help-window";
 import { shouldShowDevelopmentWindow } from "./development-profile";
 import { dynamicIslandNotchSizeForDisplay } from "./dynamic-island-window";
 import { forwardChatScrollLog } from "./fork-chat-scroll-log";
@@ -55,7 +56,13 @@ import { withLocalHostSummary } from "./ipc/team-handlers";
 import { keepOverlayOnAllHyprlandWorkspaces } from "./linux-hyprland-overlay";
 import { desktopLayoutZoomFactor, onTilingLinuxDesktop, windowMinimumSize } from "./linux-tiling-desktop";
 import { usesX11Windows } from "./linux-wayland-output";
-import { hidePanelFromWindowSwitchers, keepPanelThroughAppHide, preventPanelActivation } from "./mac-panel-activation";
+import {
+  hidePanelFromWindowSwitchers,
+  keepPanelStationary,
+  keepPanelThroughAppHide,
+  preventPanelActivation,
+} from "./mac-panel-activation";
+import { frontSystemSettingsWindow, type SettingsWindow } from "./mac-system-settings-window";
 import {
   createMainWindowBoundsRecorder,
   presentMainWindow,
@@ -70,7 +77,7 @@ import { guardRenderer } from "./renderer-guard";
 import { sendToRenderer } from "./renderer-ipc";
 import { isTrustedRendererUrl } from "./trusted-renderer";
 import type { UpdateService } from "./update-service";
-import { followAppearance, followWindowGlass, glassWindowOptions, windowBackgroundColor } from "./window-appearance";
+import { followWindowGlass, glassWindowOptions } from "./window-appearance";
 import { followWindowButtonSide, WINDOW_BUTTON_INSET } from "./window-buttons";
 
 const MAIN_WINDOW_DARK_BACKGROUND = "#0b0d0e";
@@ -137,6 +144,7 @@ export interface MainWindowContext {
   developmentProfile: string | null;
   developmentRemoteRole: "host" | "client" | null;
   developmentTestClientEnabled: boolean;
+  server: boolean;
   stopsFirstRenderer: boolean;
   isQuitting: () => boolean;
   keepRunningInBackground: () => boolean;
@@ -181,6 +189,7 @@ export function createMainWindowController({
   developmentProfile,
   developmentRemoteRole,
   developmentTestClientEnabled,
+  server,
   stopsFirstRenderer,
   isQuitting,
   keepRunningInBackground,
@@ -282,7 +291,7 @@ export function createMainWindowController({
           rememberMainWindowBounds(window.getNormalBounds());
           getServices()?.browser.releaseUserControlHeldBy({ kind: "local" });
           onHiddenWhileWorking(true);
-          window.hide();
+          hideAfterFullScreen(window);
         } else if (response === 1) {
           closeConfirmed = true;
           window.close();
@@ -292,6 +301,21 @@ export function createMainWindowController({
       .finally(() => {
         closeConfirmationOpen = false;
       });
+  }
+
+  function hideAfterFullScreen(window: BrowserWindow): void {
+    cancelFullScreenHide(window);
+    if (process.platform !== "darwin" || !window.isFullScreen()) {
+      window.hide();
+      return;
+    }
+    const hide = () => {
+      pendingFullScreenHides.delete(window);
+      if (!window.isDestroyed() && !window.isFullScreen()) window.hide();
+    };
+    pendingFullScreenHides.set(window, hide);
+    window.once("leave-full-screen", hide);
+    window.setFullScreen(false);
   }
 
   function applyMainWindowZoom(window: BrowserWindow): void {
@@ -339,13 +363,7 @@ export function createMainWindowController({
 
     window.once("ready-to-show", () => {
       performance.mark("openbot:window-ready");
-      if (
-        !windowsKeptHidden &&
-        shouldShowDevelopmentWindow({
-          remoteRole: developmentRemoteRole,
-          testClientEnabled: developmentTestClientEnabled,
-        })
-      ) {
+      if (startWindowsShow(developmentRemoteRole, developmentTestClientEnabled)) {
         if (backgroundWindows) window.showInactive();
         else window.show();
       }
@@ -366,7 +384,7 @@ export function createMainWindowController({
       getServices()?.browser.releaseUserControlHeldBy({ kind: "local" });
       if ((process.platform === "darwin" || keepRunningInBackground()) && !isQuitting()) {
         event.preventDefault();
-        window.hide();
+        hideAfterFullScreen(window);
       }
     });
     window.on("show", () => onHiddenWhileWorking(false));
@@ -703,6 +721,7 @@ export function createMainWindowController({
   }
 
   async function loadRenderer(window: BrowserWindow, options: { restarted?: boolean } = {}): Promise<void> {
+    if (server) return;
     if (options.restarted) return loadRendererOnce(window, options);
     firstLoadPending = true;
     firstLoadRendererExits = [];
@@ -878,6 +897,11 @@ function attachAppInput(
     Menu.buildFromTemplate(
       items.map((item) => {
         if (item.kind === "separator") return { type: "separator" } as const;
+        if (item.kind === "copy-email")
+          return {
+            label: t("menu.copyEmailAddress"),
+            click: () => clipboard.writeText(item.address),
+          };
         if (item.kind === "copy-link")
           return {
             label: t("menu.copyLink"),
@@ -955,7 +979,7 @@ export function createDynamicIslandWindow(bounds: Rectangle, _display: Display):
   return window;
 }
 
-export function createAgentDockWindow(bounds: Rectangle): BrowserWindow {
+function createAgentPanel(bounds: Rectangle, selection: boolean): BrowserWindow {
   const x11 = process.platform === "linux";
   const window = new BrowserWindow({
     ...bounds,
@@ -963,7 +987,8 @@ export function createAgentDockWindow(bounds: Rectangle): BrowserWindow {
     transparent: true,
     frame: false,
     alwaysOnTop: true,
-    focusable: x11,
+    focusable: selection || x11,
+    enableLargerThanScreen: selection,
     hiddenInMissionControl: true,
     resizable: false,
     movable: false,
@@ -990,7 +1015,7 @@ export function createAgentDockWindow(bounds: Rectangle): BrowserWindow {
   window.webContents.setZoomMode("isolated");
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, targetUrl) => {
-    if (!isTrustedRendererUrl(targetUrl)) event.preventDefault();
+    if (selection || !isTrustedRendererUrl(targetUrl)) event.preventDefault();
   });
   return window;
 }
@@ -1051,6 +1076,19 @@ export function loadLauncherRenderer(window: BrowserWindow): Promise<void> {
   return window.loadURL(url.toString());
 }
 
+export function createAgentDockWindow(bounds: Rectangle): BrowserWindow {
+  return createAgentPanel(bounds, false);
+}
+
+export function createScreenAskWindow(bounds: Rectangle): BrowserWindow {
+  const window = createAgentPanel(bounds, true);
+  window.setAlwaysOnTop(true, process.platform === "darwin" ? "screen-saver" : "normal");
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  keepPanelStationary(window);
+  window.setBounds(bounds, false);
+  window.webContents.setZoomFactor(1);
+  return window;
+}
 export function createComputerUseHighlightWindow(bounds: Rectangle): BrowserWindow {
   const window = new BrowserWindow({
     ...bounds,
@@ -1090,30 +1128,122 @@ export function createComputerUseHighlightWindow(bounds: Rectangle): BrowserWind
   return window;
 }
 
-export function createComputerUsePermissionHelpWindow(
-  translate: AppTranslate,
-  getLayoutDirection: () => LayoutDirection,
-): BrowserWindow {
-  const workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  const width = 340;
-  const height = 322;
+const HELP_WIDTH = 356;
+const HELP_HEIGHT = 164;
+const SETTINGS_LIST_LEFT = 243;
+const SETTINGS_LIST_RIGHT = 20;
+const SETTINGS_LIST_TOP = { "screen-recording": 112, accessibility: 88 };
+
+function permissionPanelBounds(settings: Rectangle | null): Rectangle {
+  const work = settings
+    ? screen.getDisplayMatching(settings).workArea
+    : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const right = work.x + work.width - HELP_WIDTH - 12;
+  const bottom = work.y + work.height - HELP_HEIGHT - 12;
+  if (!settings) return { x: right, y: bottom, width: HELP_WIDTH, height: HELP_HEIGHT };
+  const center = settings.x + (settings.width + SETTINGS_LIST_LEFT - SETTINGS_LIST_RIGHT) / 2;
+  return {
+    x: Math.max(work.x, Math.min(right, Math.round(center - HELP_WIDTH / 2))),
+    y: Math.min(bottom, Math.round(settings.y + settings.height - 44)),
+    width: HELP_WIDTH,
+    height: HELP_HEIGHT,
+  };
+}
+
+export function startPermissionGuide(panel: BrowserWindow, permission: MacPermissionId): PermissionGuide {
+  let overlay: BrowserWindow | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const startupDeadline = Date.now() + 2500;
+  let loaded = false;
+  let pane: SettingsWindow | undefined;
+  let last: Rectangle | undefined;
+  function close() {
+    clearTimeout(timer);
+    if (overlay && !overlay.isDestroyed()) overlay.destroy();
+    overlay = undefined;
+  }
+  function update(settings: SettingsWindow) {
+    const position = permissionPanelBounds(settings);
+    const top = Math.round(settings.y + SETTINGS_LIST_TOP[permission]);
+    const bounds = {
+      x: Math.round(settings.x + SETTINGS_LIST_LEFT),
+      y: top,
+      width: Math.round(settings.width - SETTINGS_LIST_LEFT - SETTINGS_LIST_RIGHT),
+      height: position.y - top + 32,
+    };
+    if (
+      last &&
+      last.x === bounds.x &&
+      last.y === bounds.y &&
+      last.height === bounds.height &&
+      last.width === bounds.width
+    )
+      return true;
+    panel.setBounds(position, false);
+    const listCenter = bounds.x + bounds.width / 2;
+    const panelCenter = position.x + HELP_WIDTH / 2;
+    if (bounds.height < 210 || Math.abs(listCenter - panelCenter) > 1) {
+      last = undefined;
+      return false;
+    }
+    last = bounds;
+    if (overlay) {
+      overlay.setBounds(bounds, false);
+      return true;
+    }
+    const guide = createComputerUseHighlightWindow(bounds);
+    overlay = guide;
+    guide.setVisibleOnAllWorkspaces(false);
+    const url = helperRendererUrl(process.env.ELECTRON_RENDERER_URL);
+    url.searchParams.set("surface", "computer-use-permission-guide");
+    void guide
+      .loadURL(url.toString())
+      .then(() => {
+        if (guide.isDestroyed()) return;
+        loaded = true;
+      })
+      .catch(close);
+    return true;
+  }
+  function refresh() {
+    try {
+      if (panel.isDestroyed()) return close();
+      const settings = frontSystemSettingsWindow();
+      if (!settings && !overlay && Date.now() > startupDeadline) return close();
+      timer = setTimeout(refresh, loaded && !settings ? 750 : 180);
+      timer.unref();
+      if (settings && pane && settings.windowId !== pane.windowId) return close();
+      if (settings && loaded) pane ??= settings;
+      if (!settings || (pane?.titleHash != null && settings.titleHash !== pane.titleHash) || !update(settings)) {
+        if (overlay?.isVisible()) overlay.hide();
+        return;
+      }
+      if (loaded && overlay && !overlay.isVisible()) overlay.showInactive();
+    } catch (error) {
+      close();
+      logger.warn("Could not place the permission guide.", { error: toLogValue(error) });
+    }
+  }
+  refresh();
+  return { close };
+}
+
+export function createComputerUsePermissionHelpWindow(translate: AppTranslate): BrowserWindow {
   const window = new BrowserWindow({
-    width,
-    height,
-    x: workArea.x + workArea.width - width - 16,
-    y: workArea.y + 52,
+    ...permissionPanelBounds(frontSystemSettingsWindow()),
     show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    acceptFirstMouse: true,
     resizable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    backgroundColor: windowBackgroundColor(MAIN_WINDOW_DARK_BACKGROUND),
+    backgroundColor: "#00000000",
     title: translate("window.computerUsePermissionTitle"),
-    ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: WINDOW_BUTTON_INSET }
-      : {}),
     webPreferences: {
       preload: join(__dirname, "../preload/index.cjs"),
       contextIsolation: true,
@@ -1124,8 +1254,6 @@ export function createComputerUsePermissionHelpWindow(
     },
   });
   window.setAlwaysOnTop(true, "floating");
-  followAppearance(window, MAIN_WINDOW_DARK_BACKGROUND);
-  followWindowButtonSide(window, getLayoutDirection);
   window.webContents.setZoomMode("isolated");
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, targetUrl) => {
@@ -1190,17 +1318,19 @@ function helperRendererUrl(developmentUrl: string | undefined): URL {
   return developmentUrl ? new URL("helper.html", `${developmentUrl}/`) : new URL("openbot-app://app/helper.html");
 }
 
-export function loadComputerUsePermissionHelpRenderer(
+export async function loadComputerUsePermissionHelpRenderer(
   window: BrowserWindow,
   permission: MacPermissionId,
-  sunshine = false,
+  application?: "sunshine" | "screen-ask",
 ): Promise<void> {
   const developmentUrl = process.env.ELECTRON_RENDERER_URL;
   const url = helperRendererUrl(developmentUrl);
   url.searchParams.set("surface", "computer-use-permission-help");
   url.searchParams.set("permission", permission);
-  if (sunshine) url.searchParams.set("application", "sunshine");
-  return window.loadURL(url.toString());
+  if (application) url.searchParams.set("application", application);
+  await window.loadURL(url.toString());
+  const settings = frontSystemSettingsWindow();
+  if (settings && !window.isDestroyed()) window.setBounds(permissionPanelBounds(settings), false);
 }
 
 export function loadBrowserDockRenderer(contents: WebContents): Promise<void> {
@@ -1234,19 +1364,27 @@ export function computerUseCoveringWindowIds(): Set<number> {
   return ids;
 }
 
-export function computerUseDesktopPoint(point: Point): Point {
-  return process.platform === "win32" ? screen.screenToDipPoint(point) : point;
+export function computerUseDesktopPoint<P extends Point>(point: P): P {
+  return process.platform === "win32" ? { ...point, ...screen.screenToDipPoint(point) } : point;
 }
 
 export function sendComputerUseHighlightPlacement(
   window: BrowserWindow,
-  placement: ComputerUseHighlightPlacement,
+  placements: readonly ComputerUseHighlightPlacement[],
 ): void {
-  sendToRenderer(window, IPC_ENDPOINTS.computerUse.highlightPlacement, placement);
+  sendToRenderer(window, IPC_ENDPOINTS.computerUse.highlightPlacement, placements);
 }
 
 let windowsKeptHidden = false;
 let backgroundWindows = false;
+const pendingFullScreenHides = new WeakMap<BrowserWindow, () => void>();
+
+function cancelFullScreenHide(window: BrowserWindow): void {
+  const hide = pendingFullScreenHides.get(window);
+  if (!hide) return;
+  pendingFullScreenHides.delete(window);
+  window.off("leave-full-screen", hide);
+}
 
 export function openWindowsInBackground(): void {
   backgroundWindows = true;
@@ -1254,6 +1392,13 @@ export function openWindowsInBackground(): void {
 
 export function windowsOpenInBackground(): boolean {
   return backgroundWindows;
+}
+
+export function startWindowsShow(
+  remoteRole: Parameters<typeof shouldShowDevelopmentWindow>[0]["remoteRole"],
+  testClientEnabled: boolean,
+): boolean {
+  return !windowsKeptHidden && shouldShowDevelopmentWindow({ remoteRole, testClientEnabled });
 }
 
 export function keepWindowsHidden(): void {
@@ -1266,8 +1411,15 @@ export function hideWindowsForQuit(): void {
 }
 
 export function showMainWindow(window: BrowserWindow): void {
+  cancelFullScreenHide(window);
   if (windowsKeptHidden) return;
   presentMainWindow(window, process.platform, () => app.show(), process.platform === "linux" && !usesX11Windows());
+}
+
+export function loadScreenAskRenderer(window: BrowserWindow): Promise<void> {
+  const url = helperRendererUrl(process.env.ELECTRON_RENDERER_URL);
+  url.searchParams.set("surface", "screen-ask");
+  return window.loadURL(url.toString());
 }
 
 export function loadAgentDockRenderer(window: BrowserWindow): Promise<void> {
@@ -1385,6 +1537,7 @@ export function configureApplicationMenu(
   workingAgents: () => AgentSummary[],
   quitGuard: () => QuitGuard,
   quit: (source: MenuQuitSource) => void,
+  askScreen: (() => void) | null,
 ): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -1467,6 +1620,9 @@ export function configureApplicationMenu(
       {
         role: "viewMenu",
         submenu: [
+          ...(askScreen
+            ? [{ label: translate("agent.screenAsk.title"), click: askScreen }, { type: "separator" as const }]
+            : []),
           { role: "reload" },
           { role: "forceReload" },
           { role: "toggleDevTools" },

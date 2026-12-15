@@ -326,7 +326,7 @@ describe("side-thread composer routing", () => {
     });
 
     try {
-      threadComposer.claimImport("req-1", SERVER_ID);
+      threadComposer.claimImport("req-1", SERVER_ID, []);
       const sendPromise = threadComposer.send({ onSend: onSendA }, "message for A", keyA);
 
       // User switches away while import is still pending

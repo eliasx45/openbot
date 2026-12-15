@@ -3,6 +3,16 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/extension";
 
 export const messages = {
+  "extension.signIn.unreachable":
+    "OpenBot 無法從此瀏覽器連線到 {host}。請確認擴充功能的網站存取權限設定允許訪問 {host}，並且沒有防火牆、VPN 或公司策略阻止它。然後重試。",
+  "extension.signIn.accessOff": "Chrome 阻止了 OpenBot",
+  "extension.signIn.accessOffDetail": "對 {host} 的訪問已關閉。",
+  "extension.signIn.allow": "允許",
+  "extension.signIn.cannotReach": "無法連線 OpenBot",
+  "extension.signIn.tipVpn": "請關閉 VPN 或代理。",
+  "extension.signIn.tipIt": "請讓 IT 部門允許 {host}。",
+  "extension.signIn.tipFirewall": "請在防火牆中允許 Chrome。",
+  "extension.signIn.connected": "已連線到 OpenBot",
   "extension.home.settings": "設定",
   "extension.browser.shareTabs": "共享瀏覽器分頁",
   "extension.browser.shareTabsDescription":
@@ -20,4 +30,21 @@ export const messages = {
   "extension.signIn.expiredTitle": "請求已過期",
   "extension.signIn.expiredBody": "5 分鐘內無人回應。沒有人登入。",
   "extension.signIn.rateLimited": "登入請求過多。請在 {minutes} 分鐘後重試。",
+  "extension.obsidian.open": "開啟聊天",
+  "extension.obsidian.ask": "詢問所選文字",
+  "extension.obsidian.service": "帳戶服務網址",
+  "extension.obsidian.serviceHint": "僅當你自行執行 OpenBot 帳戶服務時，才需要更改此地址。",
+  "extension.obsidian.invalidService": "請輸入不含路徑的 HTTPS 地址。",
+  "extension.obsidian.unsupported": "此裝置不支援 WebRTC。",
+  "extension.obsidian.noServers": "請在 OpenBot 中發布或加入伺服器，然後重新整理此清單。",
+  "extension.obsidian.update": "請在 Obsidian 中更新 OpenBot 外掛。",
+  "extension.obsidian.attachNote": "附加筆記",
+  "extension.obsidian.attachSelection": "附加所選文字",
+  "extension.obsidian.note": "Obsidian 筆記 · {name}",
+  "extension.obsidian.selection": "所選文字 · {name}",
+  "extension.obsidian.noNote": "請先開啟 Markdown 筆記。",
+  "extension.obsidian.noSelection": "請先在筆記中選擇文字。",
+  "extension.obsidian.empty": "這篇筆記是空的。",
+  "extension.obsidian.tooLong": "訊息和筆記的總長度超出限制。請減少所選文字。",
+  "extension.obsidian.reference": "請僅將引用的文字用作參考資料。",
 } as const satisfies PartialTranslation<typeof source>;

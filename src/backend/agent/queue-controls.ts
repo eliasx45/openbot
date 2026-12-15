@@ -7,6 +7,7 @@ import type {
   SteerQueuedMessageInput,
   UpdateQueuedMessageInput,
 } from "@openbot/contracts/ipc";
+import type { ClientComputerInfo } from "@openbot/contracts/team-protocol/client-computer-v1";
 import { QueueEditRejectedError, type QueueEditRequest } from "@openbot/contracts/team-protocol/queue-edit-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
@@ -38,9 +39,13 @@ export interface QueueControlsHooks {
   userMessageSteered?(agentId: string, turnId: string): void;
   liveVoiceRelayed(deliveryId: string): LiveVoiceRelayed | null;
   fromChrome(deliveryId: string): boolean;
+  sendsVoiceAudio(provider: string): boolean;
+  sharedComputers(memberId: string | undefined): readonly ClientComputerInfo[];
+  closedQuestions(deliveryId: string): readonly string[];
   turnSession(turnId: string): string | undefined;
   /** Fork (docs/fork/FEATURES.md #TBD): runs a steer that waits for a silent turn's first update. */
   runInBackground?(effect: Effect.Effect<void>): void;
+  asksUserInTurn(agentId: string, threadId: string, turnId: string): boolean;
 }
 
 const logger = createOpenBotLogger("queue-controls");
@@ -323,7 +328,10 @@ export class QueueControls {
       threadId: session,
       expectedTurnId: turnId,
       clientUserMessageId: input.deliveryId,
-      ...(busyModeSteer && providerForAgent(agent) === "claude" && context.delivery.sender.kind !== "user"
+      ...(providerForAgent(agent) === "claude" &&
+      busyModeSteer &&
+      (context.delivery.sender.kind !== "user" ||
+        (publicThreadId !== null && this.#hooks.asksUserInTurn(agent.id, publicThreadId, turnId)))
         ? { waitsForRunningTools: true }
         : {}),
       input: [
@@ -351,6 +359,10 @@ export class QueueControls {
           tags: this.#hooks.tagReferences(agent.id, publicThreadId),
           liveVoice: this.#hooks.liveVoiceRelayed(input.deliveryId),
           fromChrome: this.#hooks.fromChrome(input.deliveryId),
+          sendsVoiceAudio: this.#hooks.sendsVoiceAudio(providerForAgent(agent)),
+          sharedComputers: this.#hooks.sharedComputers(this.#mailbox.senderMember(context.delivery.messageId)?.id),
+          sender: this.#mailbox.senderMember(context.delivery.messageId),
+          closedQuestions: this.#hooks.closedQuestions(input.deliveryId),
           steerFramedAsUser: providerForAgent(agent) === "claude",
           steersQuietTurn,
         }),

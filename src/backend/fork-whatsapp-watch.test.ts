@@ -25,6 +25,7 @@ function rules(overrides: Partial<WhatsAppSenderRules> = {}): WhatsAppSenderRule
     groups: new Set(["120363000000000001@g.us"]),
     watched: new Map([[ICHIRO, "Ichiro"]]),
     readOnly: new Set(),
+    everyMessage: new Set(),
     ...overrides,
   };
 }

@@ -1,6 +1,7 @@
 import { agentProviderDescriptor, isKnownAgentProvider } from "@openbot/contracts/agent-providers";
 import { DEFAULT_AGENT_ACCESS } from "@openbot/contracts/ipc";
 import { ConfirmDialog } from "@openbot/ui";
+import { sidePanelCoversChat } from "@openbot/ui/components/SettingsPanel";
 import { AgentFolderDropOverlay, createAgentFolders } from "@openbot/ui/features/conversation/AgentFolders";
 import { MessageSelectionActions } from "@openbot/ui/features/conversation/SelectionActions";
 import { SideThreadsStrip } from "@openbot/ui/features/conversation/threads/SideThreadsStrip";
@@ -8,7 +9,7 @@ import { CoveredVoiceRecording } from "@openbot/ui/features/conversation/VoiceRe
 import { VideoReviewContext } from "@openbot/ui/features/conversation/video-review/video-review-context";
 import { useText } from "@openbot/ui/text";
 import { Portal } from "@solidjs/web";
-import { createEffect, createMemo, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { deviceQuoteShortcut } from "../../send-shortcut-preference";
 import { agentFolderCalls } from "./agent-folders-port";
 import { ConversationComposer } from "./ConversationComposer";
@@ -33,7 +34,7 @@ export function ConversationView(props: ConversationProps) {
     dropActive,
     filePreviewOpen,
     activeRightPanel,
-    sidePanel,
+    sidePanelMaximized: scopeSidePanelMaximized,
     sidePanelOpen,
     sideDock,
     sideSplits,
@@ -41,9 +42,12 @@ export function ConversationView(props: ConversationProps) {
     sendMessageSelection,
     queueSelectionNote,
     quoteSelection,
+    conversationPanelElement,
     setConversationPanelElement,
     setDropActive,
     sidePanelWidth,
+    toggleSidePanel,
+    focusComposer,
     submitting,
     sideThreadOpen,
     fastModeConfirmationOpen,
@@ -79,8 +83,22 @@ export function ConversationView(props: ConversationProps) {
   const sidePanelMaximized = createMemo<boolean>((previous) => {
     const state = sideDock.state();
     if (state === "closing") return previous ?? false;
-    return state !== "closed" && sidePanelOpen() && sidePanel().maximized;
+    return state !== "closed" && scopeSidePanelMaximized();
   });
+  const [conversationWidth, setConversationWidth] = createSignal(0);
+  onSettled(() => {
+    const element = conversationPanelElement();
+    if (!element) return;
+    const observer = new ResizeObserver(() => setConversationWidth(element.clientWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  });
+  const narrowSidePanel = () => sidePanelDocked() && sidePanelCoversChat(conversationWidth());
+  const sidePanelOverlays = () => narrowSidePanel() && !sidePanelMaximized();
+  const closeOverlaidSidePanel = () => {
+    toggleSidePanel();
+    focusComposer();
+  };
   const sideSplitsShown = () => sidePanelDocked() && sideSplits().length > 0;
   const sideSplitStyle = () => {
     const count = sideSplits().length;
@@ -122,6 +140,8 @@ export function ConversationView(props: ConversationProps) {
             "browser-panel-active": sidePanelUsesBrowserWidth(),
             "side-panel-docked": sidePanelDocked(),
             "side-panel-maximized": sidePanelMaximized(),
+            "side-panel-narrow": narrowSidePanel(),
+            "side-panel-overlay": sidePanelOverlays(),
             "side-panel-split": sideSplitsShown(),
           },
         ]}
@@ -197,6 +217,9 @@ export function ConversationView(props: ConversationProps) {
           <ConversationThread />
         </Show>
 
+        <Show when={sidePanelOverlays()}>
+          <div class="side-panel-scrim" aria-hidden="true" onClick={closeOverlaidSidePanel} />
+        </Show>
         <ConversationPanels onOpenUsage={props.onOpenUsage} />
         <Show when={props.workspaceCovered && voicePhase() === "recording"}>
           <Portal>

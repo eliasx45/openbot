@@ -7,6 +7,7 @@ import {
   agentProviderName,
   DEFAULT_PROVIDER_ACCOUNT_ID,
   isAgentProvider,
+  type ProviderAccountPool,
   type ProviderAccountStatus,
 } from "@openbot/contracts/ipc";
 import {
@@ -37,6 +38,8 @@ export interface AccountUsageProviderRow {
   provider: AgentProviderId;
   accountId: string | null;
   name: string;
+  accountName?: string | undefined;
+  pool?: "active" | "member" | "excluded" | undefined;
   remainingPercent: number | null;
   tone: AccountUsageTone;
   windows: AccountUsageWindowRow[];
@@ -44,26 +47,28 @@ export interface AccountUsageProviderRow {
   reportsUsage: boolean;
   sharedQuotaWith: AgentProviderId | null;
   readFailed: boolean;
+  verifyAccount: boolean;
   /** Fork: the last read failed (offline, timed out); `windows` are the last known ones, if any. */
   stale: boolean;
   /** Fork: when the shown reading was taken, in ms since 1970. */
   readAt: number | null;
 }
 
-type UsageProviderStatus = {
+interface UsageProvider {
   id: string;
   state: string;
   off?: boolean | undefined;
   apiKeyInUse?: boolean | undefined;
   accounts?: readonly ProviderAccountStatus[] | undefined;
-};
+  accountPool?: ProviderAccountPool | undefined;
+}
 
 /**
  * Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): a stale limit (its read failed) stays listed
  * until its account is really gone: removed, signed out, or its provider turned off or signed out. A network
  * error, timeout or offline state never removes it.
  */
-function accountGone(limit: AccountUsageLimit, providers: readonly UsageProviderStatus[] | undefined): boolean {
+function accountGone(limit: AccountUsageLimit, providers: readonly UsageProvider[] | undefined): boolean {
   const provider = providers?.find((candidate) => candidate.id === limit.id);
   if (!provider) return false;
   if (provider.off || provider.state === "sign-in-required" || provider.state === "not-installed") return true;
@@ -77,38 +82,38 @@ function accountGone(limit: AccountUsageLimit, providers: readonly UsageProvider
 
 export function accountUsageProviderRows(
   usage: AccountUsage | null,
-  providers?: readonly UsageProviderStatus[],
+  providers?: readonly UsageProvider[],
   text: UsageText = currentText(),
 ): AccountUsageProviderRow[] {
-  const accountsOf = (provider: AgentProviderId) => {
-    const accounts = providers?.find((candidate) => candidate.id === provider)?.accounts ?? [];
-    return accounts.length > 1 ? accounts : [];
-  };
+  const providerInfo = (provider: AgentProviderId) => providers?.find((candidate) => candidate.id === provider);
   const rows = new Map<string, AccountUsageProviderRow>();
   for (const limit of usage?.limits ?? []) {
     if (!isAgentProvider(limit.id) || (limit.stale === true && accountGone(limit, providers))) continue;
     const accountId = limit.accountId ?? null;
-    rows.set(usageRowKey(limit.id, accountId), usageRow(limit.id, accountId, accountsOf(limit.id), limit, text));
+    rows.set(usageRowKey(limit.id, accountId), usageRow(limit.id, accountId, providerInfo(limit.id), limit, text));
   }
   for (const provider of providers ?? []) {
     if (!isAgentProvider(provider.id) || provider.state !== "available" || provider.id === "opencode") continue;
-    const accounts = accountsOf(provider.id);
-    const ids = accounts.length
-      ? accounts.flatMap((account) =>
-          account.id === DEFAULT_PROVIDER_ACCOUNT_ID
-            ? [null]
-            : account.state === "connected" && !isApiKeyAccount(account.id, provider.id)
-              ? [account.id]
-              : [],
-        )
-      : [null];
+    const accounts = provider.accounts ?? [];
+    const ids =
+      accounts.length > 1
+        ? accounts.flatMap((account) =>
+            account.id === DEFAULT_PROVIDER_ACCOUNT_ID
+              ? [null]
+              : account.state === "connected" && !isApiKeyAccount(account.id, provider.id)
+                ? [account.id]
+                : [],
+          )
+        : [null];
     for (const accountId of ids) {
       if (!rows.has(usageRowKey(provider.id, accountId)))
-        rows.set(usageRowKey(provider.id, accountId), usageRow(provider.id, accountId, accounts, null, text));
+        rows.set(usageRowKey(provider.id, accountId), usageRow(provider.id, accountId, provider, null, text));
     }
   }
   const accountOrder = (row: AccountUsageProviderRow) =>
-    accountsOf(row.provider).findIndex((account) => account.id === (row.accountId ?? DEFAULT_PROVIDER_ACCOUNT_ID));
+    providerInfo(row.provider)?.accounts?.findIndex(
+      (account) => account.id === (row.accountId ?? DEFAULT_PROVIDER_ACCOUNT_ID),
+    ) ?? -1;
   return [...rows.values()].sort(
     (left, right) =>
       agentProviderDescriptor(left.provider).pickerOrder - agentProviderDescriptor(right.provider).pickerOrder ||
@@ -132,7 +137,7 @@ export interface AccountUsagePaceChoice {
 function usageRow(
   provider: AgentProviderId,
   accountId: string | null,
-  accounts: readonly ProviderAccountStatus[],
+  info: UsageProvider | undefined,
   limit: AccountUsageLimit | null,
   text: UsageText,
 ): AccountUsageProviderRow {
@@ -191,12 +196,21 @@ function usageRow(
     null,
   );
   const remainingPercent = binding?.remainingPercent ?? null;
+  const id = accountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
+  const accounts = info?.accounts ?? [];
+  const account = accounts.find((item) => item.id === id);
+  const accountName = account ? providerAccountName(text.t, accounts, id) : undefined;
+  const pool = info?.accountPool;
+  const excluded = pool && (pool.leftOut.includes(id) || account?.usesApiKey || isApiKeyAccount(id, provider));
   return {
     provider,
     accountId,
-    name: accounts.length
-      ? `${agentProviderName(provider)} · ${providerAccountName(text.t, accounts, accountId ?? DEFAULT_PROVIDER_ACCOUNT_ID)}`
-      : agentProviderName(provider),
+    accountName,
+    pool: !pool ? undefined : excluded ? "excluded" : pool.inUse === id ? "active" : "member",
+    name:
+      accounts.length > 1 && accountName
+        ? `${agentProviderName(provider)} · ${accountName}`
+        : agentProviderName(provider),
     remainingPercent,
     tone: usageTone(remainingPercent),
     windows,
@@ -204,6 +218,7 @@ function usageRow(
     reportsUsage: agentProviderDescriptor(provider).reportsUsage,
     sharedQuotaWith: limit?.sharedQuotaWith ?? null,
     readFailed: limit?.readFailed === true && windows.length === 0,
+    verifyAccount: limit?.readFailedReason === "accountVerification" && windows.length === 0,
     stale: limit?.stale === true,
     readAt: limit?.readAt ?? null,
   };
@@ -267,7 +282,7 @@ export function accountUsageRowLabel(
   const { t } = text;
   if (!row.reportsUsage) return t("account.usage.row.notReported", { name: row.name });
   if (row.stale && row.windows.length === 0) return t("account.usage.row.offline", { name: row.name });
-  if (row.remainingPercent === null)
+  if (row.remainingPercent === null && row.windows.length === 0)
     return t(loading ? "account.usage.row.loading" : "account.usage.row.unavailable", { name: row.name });
   const parts = [row.name];
   for (const window of row.windows) {

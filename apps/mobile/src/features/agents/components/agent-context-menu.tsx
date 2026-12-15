@@ -1,8 +1,10 @@
 import { agentNotificationLevelMap } from "@openbot/contracts/ipc";
+import type { MobileTranslate } from "@openbot/i18n/mobile";
 import { type Href, Link, router } from "expo-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { useUniwind } from "uniwind";
+import { useChatFolderPin } from "@/features/agents/components/use-chat-folder-pin";
 import { useChatPinToggle } from "@/features/agents/components/use-chat-pin-toggle";
 import { useChatSectionMenu } from "@/features/agents/components/use-chat-section-menu";
 import { showFailureAlert } from "@/features/analytics/failure-reports";
@@ -21,9 +23,12 @@ import { canToggleChatPin } from "@/features/workspace/model/agent-pins";
 import { type MenuAction, type MenuComponentRef, MenuView } from "@/shared/components/menu-view";
 import { copyWithHaptic } from "@/shared/lib/clipboard";
 import { haptics } from "@/shared/lib/haptics";
+import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
 
-function useAgentMenuActions(agent: MobileAgent, sectionMenuMounted = true) {
+type AgentMenuTarget = Pick<MobileAgent, "id" | "serverId" | "name">;
+
+function useAgentMenuActions(agent: AgentMenuTarget, sectionMenuMounted = true) {
   const workspace = useMobileWorkspaceReader();
   const { toggleAgentPin } = useChatPinToggle();
   const sectionMenu = useChatSectionMenu(agent.serverId, agent.id, sectionMenuMounted);
@@ -31,6 +36,13 @@ function useAgentMenuActions(agent: MobileAgent, sectionMenuMounted = true) {
   const canPin = useMobileWorkspaceSelector(({ pinnedAgentIds, pinnedChannelIds }) =>
     canToggleChatPin(pinnedAgentIds, pinnedChannelIds, agent.id),
   );
+  const { folderPinShown, folderPinned, toggleFolderPin } = useChatFolderPin(
+    agent.serverId,
+    "agent",
+    agent.id,
+    isPinned,
+  );
+  const canPublish = useMobileWorkspaceSelector(({ canPublishAgent }) => canPublishAgent(agent.serverId));
   const isUnread = useAgentUnread(agent.id);
   const levels = useSyncedNotificationLevels((state) => state.servers[agent.serverId]);
   const canMute =
@@ -40,33 +52,36 @@ function useAgentMenuActions(agent: MobileAgent, sectionMenuMounted = true) {
   const actionPending = useRef(false);
   const { t } = useText();
 
-  async function runAgentAction(action: "delete" | "duplicate"): Promise<void> {
-    if (actionPending.current) return;
-    actionPending.current = true;
-    try {
-      if (action === "delete") await workspace().deleteAgent(agent.id, agent.serverId);
-      else await workspace().duplicateAgent(agent.id);
-      void haptics.notification();
-    } catch (error) {
-      void haptics.notification("error");
-      const text = currentText();
-      showFailureAlert(
-        error,
-        "agent",
-        text.t(action === "delete" ? "mobile.agent.menu.deleteFailed" : "mobile.agent.menu.duplicateFailed"),
-        text.errorMessage(error, text.t("mobile.agent.menu.actionFailed")),
-      );
-    } finally {
-      actionPending.current = false;
-    }
-  }
+  const { id: agentId, serverId, name } = agent;
+  const runAgentAction = useCallback(
+    async (action: "delete" | "duplicate") => {
+      if (actionPending.current) return;
+      actionPending.current = true;
+      try {
+        if (action === "delete") await workspace().deleteAgent(agentId, serverId);
+        else await workspace().duplicateAgent(agentId);
+        void haptics.notification();
+      } catch (error) {
+        const text = currentText();
+        showFailureAlert(
+          error,
+          "agent",
+          text.t(action === "delete" ? "mobile.agent.menu.deleteFailed" : "mobile.agent.menu.duplicateFailed"),
+          text.errorMessage(error, text.t("mobile.agent.menu.actionFailed")),
+        );
+      } finally {
+        actionPending.current = false;
+      }
+    },
+    [workspace, agentId, serverId],
+  );
 
-  const handlePin = () => toggleAgentPin(agent.id);
+  const handlePin = useCallback(() => toggleAgentPin(agentId), [toggleAgentPin, agentId]);
 
-  const handleCopyId = () => copyWithHaptic(agent.id);
+  const handleCopyId = useCallback(() => copyWithHaptic(agentId), [agentId]);
 
-  const handleDelete = () => {
-    Alert.alert(t("mobile.agent.menu.deleteTitle", { name: agent.name }), t("mobile.agent.menu.deleteBody"), [
+  const handleDelete = useCallback(() => {
+    showConfirmSheet(t("mobile.agent.menu.deleteTitle", { name }), t("mobile.agent.menu.deleteBody"), [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("common.delete"),
@@ -76,23 +91,22 @@ function useAgentMenuActions(agent: MobileAgent, sectionMenuMounted = true) {
         },
       },
     ]);
-  };
+  }, [t, name, runAgentAction]);
 
-  const handleRead = () => {
-    if (isUnread) workspace().markAgentRead(agent.id);
-    else workspace().markAgentUnread(agent.id);
+  const handleRead = useCallback(() => {
+    if (isUnread) workspace().markAgentRead(agentId);
+    else workspace().markAgentUnread(agentId);
     void haptics.selection();
-  };
-  const handleMute = () => {
+  }, [isUnread, workspace, agentId]);
+  const handleMute = useCallback(() => {
     void haptics.selection();
     const level = isMuted ? null : "nothing";
-    const undo = showAgentNotificationLevel(agent.serverId, agent.id, level);
+    const undo = showAgentNotificationLevel(serverId, agentId, level);
     workspace()
-      .setAgentNotificationLevel({ agentId: agent.id, level }, agent.serverId)
-      .then((snapshot) => setSyncedNotificationLevels(agent.serverId, snapshot))
+      .setAgentNotificationLevel({ agentId, level }, serverId)
+      .then((snapshot) => setSyncedNotificationLevels(serverId, snapshot))
       .catch((error: unknown) => {
         undo();
-        void haptics.notification("error");
         const text = currentText();
         showFailureAlert(
           error,
@@ -101,20 +115,29 @@ function useAgentMenuActions(agent: MobileAgent, sectionMenuMounted = true) {
           text.errorMessage(error, text.t("mobile.agent.notifications.failedBody")),
         );
       });
-  };
-  const handleHide = () => {
-    workspace().hideAgent(agent.id);
+  }, [isMuted, serverId, agentId, workspace]);
+  const handleHide = useCallback(() => {
+    workspace().hideAgent(agentId);
     void haptics.impact();
-  };
-  const handleInfo = () =>
-    router.push({ pathname: "/agent-info/[agentId]", params: { agentId: agent.id, serverId: agent.serverId } });
-  const handleDuplicate = () => {
+  }, [workspace, agentId]);
+  const handleInfo = useCallback(
+    () => router.push({ pathname: "/agent-info/[agentId]", params: { agentId, serverId } }),
+    [agentId, serverId],
+  );
+  const handlePublish = useCallback(
+    () => router.push({ pathname: "/agent-info/[agentId]/publish", params: { agentId, serverId } }),
+    [agentId, serverId],
+  );
+  const handleDuplicate = useCallback(() => {
     void runAgentAction("duplicate");
-  };
+  }, [runAgentAction]);
   return {
     isPinned,
     isUnread,
     canPin,
+    folderPinShown,
+    folderPinned,
+    toggleFolderPin,
     canMute,
     isMuted,
     sectionMenu,
@@ -124,6 +147,8 @@ function useAgentMenuActions(agent: MobileAgent, sectionMenuMounted = true) {
     handleHide,
     handleInfo,
     handleCopyId,
+    canPublish,
+    handlePublish,
     handleDuplicate,
     handleDelete,
   };
@@ -135,6 +160,9 @@ function useAgentContextMenu(agent: MobileAgent, dormant: boolean) {
     isPinned,
     isUnread,
     canPin,
+    folderPinShown,
+    folderPinned,
+    toggleFolderPin,
     canMute,
     isMuted,
     sectionMenu,
@@ -144,6 +172,8 @@ function useAgentContextMenu(agent: MobileAgent, dormant: boolean) {
     handleHide,
     handleInfo,
     handleCopyId,
+    canPublish,
+    handlePublish,
     handleDuplicate,
     handleDelete,
   } = useAgentMenuActions(agent, !dormant);
@@ -152,9 +182,20 @@ function useAgentContextMenu(agent: MobileAgent, dormant: boolean) {
       <Link.MenuAction icon={isUnread ? "envelope.open" : "envelope.badge"} onPress={handleRead}>
         {t(isUnread ? "mobile.agent.menu.markRead" : "mobile.agent.menu.markUnread")}
       </Link.MenuAction>
-      <Link.MenuAction icon={isPinned ? "pin.slash" : "pin"} isOn={isPinned} onPress={handlePin} disabled={!canPin}>
-        {t(isPinned ? "mobile.agent.pin.unpin" : "mobile.agent.pin.pin")}
-      </Link.MenuAction>
+      {folderPinShown ? (
+        <Link.Menu icon="pin" title={t("mobile.agent.pin.pin")}>
+          <Link.MenuAction icon="arrow.up.to.line" onPress={handlePin} disabled={!canPin}>
+            {t("mobile.agent.pin.pinToTop")}
+          </Link.MenuAction>
+          <Link.MenuAction icon={folderPinned ? "pin.slash" : "pin"} onPress={toggleFolderPin}>
+            {t(folderPinned ? "mobile.agent.pin.unpinFromFolder" : "mobile.agent.pin.pinInFolder")}
+          </Link.MenuAction>
+        </Link.Menu>
+      ) : (
+        <Link.MenuAction icon={isPinned ? "pin.slash" : "pin"} isOn={isPinned} onPress={handlePin} disabled={!canPin}>
+          {t(isPinned ? "mobile.agent.pin.unpin" : "mobile.agent.pin.pin")}
+        </Link.MenuAction>
+      )}
       {canMute ? (
         <Link.MenuAction icon={isMuted ? "bell" : "bell.slash"} onPress={handleMute}>
           {t(isMuted ? "mobile.agent.menu.unmute" : "mobile.agent.menu.mute")}
@@ -168,6 +209,11 @@ function useAgentContextMenu(agent: MobileAgent, dormant: boolean) {
         {t("mobile.agent.menu.info")}
       </Link.MenuAction>
       <Link.Menu icon="ellipsis" title={t("mobile.agent.menu.more")}>
+        {canPublish ? (
+          <Link.MenuAction icon="square.and.arrow.up" onPress={handlePublish}>
+            {t("mobile.agent.publish.title")}
+          </Link.MenuAction>
+        ) : null}
         <Link.MenuAction icon="doc.on.doc" onPress={handleCopyId}>
           {t("mobile.agent.menu.copyId")}
         </Link.MenuAction>
@@ -211,6 +257,14 @@ export function AgentContextMenuLink({
 
 export function AgentAndroidMenu({ agent, onClose }: { agent: MobileAgent; onClose: () => void }) {
   return <AndroidRowMenu>{(size) => <OpenAgentMenu agent={agent} size={size} onClose={onClose} />}</AndroidRowMenu>;
+}
+
+export function folderPinAction(folderPinned: boolean, t: MobileTranslate): MenuAction {
+  return {
+    id: "folder-pin",
+    title: t(folderPinned ? "mobile.agent.pin.unpinFromFolder" : "mobile.agent.pin.pinInFolder"),
+    image: folderPinned ? "pin.slash" : "pin",
+  };
 }
 
 export function AndroidRowMenu({ children }: { children: (size: { width: number; height: number }) => ReactNode }) {
@@ -270,6 +324,9 @@ function OpenAgentMenu({
     isPinned,
     isUnread,
     canPin,
+    folderPinShown,
+    folderPinned,
+    toggleFolderPin,
     canMute,
     isMuted,
     sectionMenu,
@@ -279,6 +336,8 @@ function OpenAgentMenu({
     handleHide,
     handleInfo,
     handleCopyId,
+    canPublish,
+    handlePublish,
     handleDuplicate,
     handleDelete,
   } = useAgentMenuActions(agent);
@@ -287,18 +346,38 @@ function OpenAgentMenu({
     title: t(isMuted ? "mobile.agent.menu.unmute" : "mobile.agent.menu.mute"),
     image: isMuted ? "bell" : "bell.slash",
   };
+  const publishAction: MenuAction = {
+    id: "publish",
+    title: t("mobile.agent.publish.title"),
+    image: "square.and.arrow.up",
+  };
   const actions: MenuAction[] = [
     {
       id: "read",
       title: t(isUnread ? "mobile.agent.menu.markRead" : "mobile.agent.menu.markUnread"),
       image: isUnread ? "envelope.open" : "envelope.badge",
     },
-    {
-      id: "pin",
-      title: t(isPinned ? "mobile.agent.pin.unpin" : "mobile.agent.pin.pin"),
-      image: isPinned ? "pin.slash" : "pin",
-      attributes: { disabled: !canPin },
-    },
+    folderPinShown
+      ? {
+          id: "pin-menu",
+          title: t("mobile.agent.pin.pin"),
+          image: "pin",
+          subactions: [
+            {
+              id: "pin",
+              title: t("mobile.agent.pin.pinToTop"),
+              image: "arrow.up.to.line",
+              attributes: { disabled: !canPin },
+            },
+            folderPinAction(folderPinned, t),
+          ],
+        }
+      : {
+          id: "pin",
+          title: t(isPinned ? "mobile.agent.pin.unpin" : "mobile.agent.pin.pin"),
+          image: isPinned ? "pin.slash" : "pin",
+          attributes: { disabled: !canPin },
+        },
     ...(canMute ? [muteAction] : []),
     { id: "hide", title: t("mobile.agent.menu.hide"), image: "eye.slash" },
     ...sectionMenu.androidActions,
@@ -308,6 +387,7 @@ function OpenAgentMenu({
       title: t("mobile.agent.menu.more"),
       image: "ellipsis",
       subactions: [
+        ...(canPublish ? [publishAction] : []),
         { id: "copy", title: t("mobile.agent.menu.copyId"), image: "doc.on.doc" },
         { id: "duplicate", title: t("mobile.agent.menu.duplicate"), image: "plus.square.on.square" },
         { id: "delete", title: t("common.delete"), image: "trash", attributes: { destructive: true } },
@@ -317,10 +397,12 @@ function OpenAgentMenu({
   const handlers: Record<string, () => void> = {
     read: handleRead,
     pin: handlePin,
+    "folder-pin": toggleFolderPin,
     mute: handleMute,
     hide: handleHide,
     info: handleInfo,
     copy: handleCopyId,
+    publish: handlePublish,
     duplicate: handleDuplicate,
     delete: handleDelete,
   };

@@ -1,4 +1,4 @@
-import type { OpenBotDesktopApi } from "@openbot/contracts/ipc";
+import type { AttachmentDownloadProgress, OpenBotDesktopApi } from "@openbot/contracts/ipc";
 import { onScopedAgentEvent } from "../../agent-event-hub";
 
 export interface FilesPort {
@@ -18,6 +18,7 @@ export interface FilesPort {
   hostAdmin?: Pick<OpenBotDesktopApi["hostAdmin"], "getMachineAlerts" | "setMachineAlerts">;
   backgroundProcesses?: Pick<OpenBotDesktopApi["backgroundProcesses"], "list" | "stop">;
   onLibraryFoldersChanged?: (serverId: string, listener: () => void) => () => void;
+  onFileTransfer?: (listener: (progress: AttachmentDownloadProgress) => void) => () => void;
 }
 
 export function filesPort(): FilesPort {
@@ -27,6 +28,7 @@ export function filesPort(): FilesPort {
     storage: api.storage,
     hostAdmin: api.hostAdmin,
     backgroundProcesses: api.backgroundProcesses,
+    onFileTransfer: api.agent.onAttachmentDownload,
     onLibraryFoldersChanged: (serverId, listener) =>
       onScopedAgentEvent(api.agent, (scoped) => {
         if (scoped.serverId === serverId && scoped.event.type === "library-folders-changed") listener();

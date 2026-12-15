@@ -17,6 +17,7 @@ export type SlidingTabsListProps = ComponentProps<typeof Tabs.List>;
 export type SlidingTabsTriggerProps = ComponentProps<typeof Tabs.Trigger>;
 export type SlidingTabsContentProps = ComponentProps<typeof Tabs.Content>;
 export type SlidingTabsContentSlotProps = JSX.HTMLAttributes<HTMLDivElement>;
+export type SlidingTabsPanelProps = JSX.HTMLAttributes<HTMLDivElement> & { value: string };
 
 interface TabResizeHandle {
   onResize: () => void;
@@ -214,8 +215,6 @@ function SlidingTabsContent(props: SlidingTabsContentProps) {
     />
   );
 }
-
-export type SlidingTabsPanelProps = JSX.HTMLAttributes<HTMLDivElement> & { value: string };
 
 /**
  * Fork (ux sweep): a tab panel for content that always holds a focusable element (the sidebar's agent list, a chat

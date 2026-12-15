@@ -30,10 +30,12 @@ import { summarizeHostedSiteMessages } from "../hosted-site-timeline";
 import { playLatestArrival } from "../latest-arrival";
 import {
   createNarrationRows,
+  type NarrationItemFilter,
   placeTurnRowsByTime,
   placeUpdatesAfterSteers,
+  progressOrVisualUpdate,
   questionContextRows,
-  turnAnswerTexts,
+  visualUpdate,
 } from "../narration-rows";
 import {
   expandRoutineRunGroups,
@@ -47,12 +49,13 @@ import {
 } from "../routine-run-timeline";
 import { groupSkillInstallMarkers } from "../skill-install-timeline";
 import { reuseRows, sameItems, sameMap, sameSet } from "../timeline-identity";
-import { isTurnAnswer } from "../turn-steps";
+import { isTurnAnswer, turnAnswers } from "../turn-steps";
 import { createTurnStreamHold, heldWhileWritten } from "../turn-stream-hold";
 import { conversationOwnerId } from "./composer-store";
 
 const PROMPT_SEND_HOLD_MS = 2000;
 const THINKING_ROW_SETTLE_MS = 350;
+const LATEST_REST_MS = 1500;
 const NO_ROWS: readonly AgentMessage[] = [];
 const chatRowSizeCache = createChatRowSizeCache();
 
@@ -98,6 +101,7 @@ export interface ScrollStoreDeps {
   drawsAllRows: () => boolean;
   /** The chat opens (a switch): its rows in view are drawn and measured in the switch's task. */
   opening: () => boolean;
+  keepsLoadedRows: () => boolean;
 }
 
 const ROW_ARRIVALS_SLACK = 200;
@@ -106,6 +110,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
   const scrollFades = createScrollFades();
   const [virtualScrollMargin, setVirtualScrollMargin] = createSignal(0);
   const [showScrollToLatest, setShowScrollToLatest] = createSignal(false);
+  const [latestScrollAt, setLatestScrollAt] = createSignal<number | null>(null);
   const [atHistoryBoundary, setAtHistoryBoundary] = createSignal(false);
   const [unreadDividerVisible, setUnreadDividerVisible] = createSignal(false);
   const [newMessageCount, setNewMessageCount] = createSignal(0);
@@ -204,8 +209,9 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     { equals: sameMap },
   );
   // Upstream (#21805): a progress note that repeats its turn's answer is not shown.
-  const answerTexts = createMemo(() => turnAnswerTexts(deps.props.messages), {
-    equals: (left, right) => sameMap(left, right, sameSet),
+  const answerTexts = createMemo(() => turnAnswers(deps.props.messages), {
+    equals: (left, right) =>
+      sameMap(left, right, (a, b) => a.at === b.at && sameSet(a.texts, b.texts)),
   });
   const turnProvider = (thinking: AgentMessage) =>
     deps.props.channel ? deps.props.channel.author(thinking).agent?.provider : deps.props.agent?.provider;
@@ -217,10 +223,11 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     (message): ThinkingPart | undefined => (message.kind === "thinking" ? thinkingPart(message) : undefined),
   );
   function thinkingPart(thinking: AgentMessage): ThinkingPart {
-    const narration = createNarrationRows(thinking, () => turnProvider(thinking), answerTexts);
+    const shownItem = (): NarrationItemFilter =>
+      deps.props.responseStyle === "natural" ? progressOrVisualUpdate : visualUpdate;
+    const narration = createNarrationRows(thinking, () => turnProvider(thinking), shownItem, answerTexts);
     const rows = createMemo(
       (): readonly AgentMessage[] => {
-        if (deps.props.responseStyle !== "natural") return NO_ROWS;
         if (!deps.props.channel) return narration();
         const answeredAt = thinking.turnId ? channelAnswerTimes().get(thinking.turnId) : undefined;
         return narration().filter((row) => !answeredAt || !row.createdAt || row.createdAt <= answeredAt);
@@ -254,7 +261,7 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     const listed = deps.props.messages.flatMap((message, index) => {
       if (message.kind === "thinking") {
         const part = parts[index];
-        const rows = progressUpdates && part ? part.rows() : NO_ROWS;
+        const rows = part ? part.rows() : NO_ROWS;
         const showsSteps = message.turnId && !thinkingRowHiddenTurns().has(message.turnId) && part?.hasSteps() === true;
         const turnRows = showsSteps ? [...rows, message] : [...rows];
         turnRowsList.push(turnRows);
@@ -613,8 +620,27 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     updateHistoryBoundary(element);
     const remaining = element.scrollHeight - element.scrollTop - element.clientHeight;
     setShowScrollToLatest(remaining > 80 && !deps.sticky.getStickToLatest());
+    setLatestScrollAt(remaining <= 80 && deps.sticky.getStickToLatest() ? performance.now() : null);
     if (remaining <= 80) clearNewMessages();
   }
+
+  createEffect(
+    () =>
+      deps.props.loaded &&
+      !deps.props.activeTurnId &&
+      !deps.props.loadingOlder &&
+      !deps.props.discontinuous &&
+      !deps.keepsLoadedRows()
+        ? latestScrollAt()
+        : null,
+    (scrolledAt) => {
+      if (scrolledAt === null) return;
+      const timer = setTimeout(() => {
+        if (deps.sticky.getStickToLatest()) deps.props.onRestAtLatest?.(deps.sticky.getStickToLatest);
+      }, LATEST_REST_MS);
+      return () => clearTimeout(timer);
+    },
+  );
 
   function updateVirtualScrollMargin(): void {
     setVirtualScrollMargin(calculateChatScrollMargin(deps.elements.scrollElement(), deps.elements.virtualRoot()));

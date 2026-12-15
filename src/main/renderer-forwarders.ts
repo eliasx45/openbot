@@ -11,6 +11,7 @@ import {
   type ConversationResyncInput,
   type ConversationSnapshot,
   decodeChannelSummaries,
+  type GeminiLiveEvent,
   type HiddenAgentsSnapshot,
   IPC_ENDPOINTS,
   LOCAL_SERVER_ID,
@@ -120,6 +121,17 @@ export interface RendererForwarderDependencies {
 }
 
 const ANSWER_LOOKUP_LIMIT = 20;
+const SELECTED_SERVER_EVENTS: ReadonlySet<AgentEvent["type"]> = new Set([
+  "conversation-page",
+  "conversation-invalidated",
+  "channels-changed",
+  "waits-changed",
+  "usage-changed",
+  "thread-turn-completed",
+  "sidebar-pins-changed",
+  "sidebar-layout-changed",
+  "hidden-agents-changed",
+]);
 const CHANNEL_READ_GAP_MS = 250;
 
 export function createRendererForwarders({
@@ -187,6 +199,19 @@ export function createRendererForwarders({
     }
   }
 
+  function windowServerId(window: BrowserWindow): string | null {
+    const chat = chatWindowTarget(window);
+    if (chat !== null) return chat.serverId;
+    if (window !== getMainWindow()) return null;
+    return getRemoteServerManager()?.activeServerId ?? LOCAL_SERVER_ID;
+  }
+
+  function windowShowsServerEvent(window: BrowserWindow, serverId: string, event: AgentEvent): boolean {
+    if (!SELECTED_SERVER_EVENTS.has(event.type)) return true;
+    const selected = windowServerId(window);
+    return selected === null || selected === serverId;
+  }
+
   function forwardAgentEvent(serverId: string, event: AgentEvent, bufferedLive = false): void {
     if (serverId === LOCAL_SERVER_ID) getHostAnalytics()?.handleAgentEvent(event);
     if (serverId === LOCAL_SERVER_ID && event.type === "planner-changed")
@@ -202,7 +227,8 @@ export function createRendererForwarders({
           ? conversationPatches.publish(serverId, event.snapshot, bufferedLive, { taskId: event.taskId })
           : null;
     for (const target of appWindows()) {
-      if (!windowShowsConversation(target, serverId, agentId)) continue;
+      if (!windowShowsConversation(target, serverId, agentId) || !windowShowsServerEvent(target, serverId, event))
+        continue;
       if (!stream) {
         sendToRenderer(target, IPC_ENDPOINTS.agent.scopedEvent, scoped);
         continue;
@@ -732,6 +758,11 @@ export function createRendererForwarders({
     for (const window of appWindows()) sendToRenderer(window, IPC_ENDPOINTS.voice.liveEvent, event);
   }
 
+  function forwardGeminiLiveEvent(event: GeminiLiveEvent, memberId: string | null = null): void {
+    if (memberId !== null) return;
+    for (const window of appWindows()) sendToRenderer(window, IPC_ENDPOINTS.voice.geminiLiveEvent, event);
+  }
+
   function forwardProviderRuntimeStatus(snapshot: import("@openbot/contracts/ipc").ProviderRuntimeSnapshot): void {
     for (const window of appWindows()) sendToRenderer(window, IPC_ENDPOINTS.providerRuntimes.event, snapshot);
   }
@@ -858,6 +889,7 @@ export function createRendererForwarders({
     forwardVoiceModelStatus,
     forwardVoiceStreamTranscript,
     forwardVoiceLiveEvent,
+    forwardGeminiLiveEvent,
     forwardSpeechModelStatus,
     forwardVoiceServerSettings,
     forwardProviderRuntimeStatus,

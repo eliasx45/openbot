@@ -4,6 +4,7 @@ import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import type { MockOpenBotOptions } from "../src/preview/mock-openbot";
 import {
   AGENT_ID,
+  NAMING_OPTIONS,
   TABS_KEY,
   THREAD_OPTIONS,
   THREAD_QUEUE_OPTIONS,
@@ -52,6 +53,10 @@ export const UnreadThreads: Story = {
   render: () => (
     <AgentThreadsApp open={["pricing", "competitors", "release", "links"]} active={null} options={UNREAD_OPTIONS} />
   ),
+};
+
+export const NamingThread: Story = {
+  render: () => <AgentThreadsApp open={["pricing", "naming"]} active="naming" options={NAMING_OPTIONS} />,
 };
 
 export const SideThread: Story = {

@@ -196,6 +196,7 @@ export interface CentralAuthUser {
 export interface CentralAuthIssue {
   code: string;
   message: string;
+  suggestion?: string;
   retryAfterSeconds?: number;
   reference?: string;
 }
@@ -379,6 +380,7 @@ export interface ComputerUsePermissionApp {
 }
 
 export interface ComputerUseHighlightPlacement {
+  id: string;
   x: number;
   y: number;
   width: number;
@@ -387,6 +389,12 @@ export interface ComputerUseHighlightPlacement {
   windowTitle: string;
   cursor: ComputerUseCursorPoint | null;
   covered: readonly ComputerUseCoveredArea[];
+  agent?: ComputerUseHighlightAgent;
+}
+
+export interface ComputerUseHighlightAgent {
+  name: string;
+  color: AvatarColor;
 }
 
 export interface ComputerUseCoveredArea {
@@ -399,6 +407,7 @@ export interface ComputerUseCoveredArea {
 export interface ComputerUseCursorPoint {
   x: number;
   y: number;
+  pressedAt?: number;
 }
 
 export interface ChatWindowTarget {

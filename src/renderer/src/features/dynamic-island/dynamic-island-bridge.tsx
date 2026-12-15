@@ -30,7 +30,7 @@ export function DynamicIslandBridge() {
   const { selectServer } = useServerSelection();
   const { loaded } = useServerScope();
   const { pendingIslandAction, setPendingIslandAction, setPendingThreadSelection } = useServerSwitch();
-  const { agentList, appendUiError } = useAgents();
+  const { agentList, userHiddenAgentIds, appendUiError } = useAgents();
   const {
     activeTurns,
     queues,
@@ -57,6 +57,7 @@ export function DynamicIslandBridge() {
       return {
         serverId: activeServerId(),
         agents: agentList(),
+        hiddenAgentIds: userHiddenAgentIds(),
         activeTurns: activeTurns(),
         queues: queues(),
         unreadReplies: unreadReplies(),

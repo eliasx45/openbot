@@ -24,6 +24,10 @@ import { usePlatform } from "./platform";
 import { prepareSidebarSlide, slideSidebar } from "./sidebar-slide";
 import { WorkspaceLeftPanelResizer } from "./WorkspaceLeftPanelResizer";
 
+type TopRowControls = { history: boolean; toggle: boolean; update: boolean };
+
+const flag = (shown: boolean) => (shown ? "" : undefined);
+
 type WorkspaceFrameProps = ParentProps<
   {
     compact: boolean;
@@ -35,9 +39,11 @@ type WorkspaceFrameProps = ParentProps<
     onRenewPlan?: ((serverId: string) => Promise<void>) | undefined;
     left: JSX.Element;
     windowPage: WindowPage;
+    topRowControls: TopRowControls;
     page?: JSX.Element;
     connection?: JSX.Element;
     initialLoading?: boolean;
+    empty?: JSX.Element;
     after?: JSX.Element;
   } & Omit<JSX.HTMLAttributes<HTMLDivElement>, "children">
 >;
@@ -77,11 +83,13 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
     "onRenewPlan",
     "left",
     "windowPage",
+    "topRowControls",
     "page",
     "after",
     "children",
     "connection",
     "initialLoading",
+    "empty",
     "class",
   );
 
@@ -161,6 +169,9 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
       data-window-page={shownPage()}
       data-window-page-kind={windowPageKind(shownPage())}
       data-window-page-motion={motion() ?? undefined}
+      data-top-row-history={flag(props.topRowControls.history)}
+      data-top-row-toggle={flag(props.topRowControls.toggle)}
+      data-top-row-update={flag(props.topRowControls.update)}
       class={[
         "app-frame",
         props.class,
@@ -176,27 +187,28 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
       aria-hidden={props.hidden ? "true" : undefined}
       style={`--left-panel-width: ${leftPanelWidth()}px`}
     >
-      {props.left}
-      <Show when={!fullScreen()}>
-        <WorkspaceLeftPanelResizer />
-      </Show>
-      <div
-        class="app-frame-panes server-connection-workspace"
-        data-under-page={motion() ?? undefined}
-        inert={pageOpen()}
-        aria-hidden={pageOpen() ? "true" : undefined}
-      >
-        {props.connection}
-        <div class="server-connection-content" hidden={props.initialLoading && !props.blockedServer}>
-          <Show when={paywallView()} fallback={blockedContent()}>
-            {(view) => <ServerPaywallScreen server={view().server} paywall={view().paywall} />}
-          </Show>
+      <Show when={!props.empty} fallback={props.empty}>
+        {props.left}
+        <Show when={!fullScreen()}>
+          <WorkspaceLeftPanelResizer />
+        </Show>
+        <div
+          class="app-frame-panes server-connection-workspace"
+          data-under-page={motion() ?? undefined}
+          aria-hidden={pageOpen() ? "true" : undefined}
+        >
+          {props.connection}
+          <div class="server-connection-content" hidden={props.initialLoading && !props.blockedServer}>
+            <Show when={paywallView()} fallback={blockedContent()}>
+              {(view) => <ServerPaywallScreen server={view().server} paywall={view().paywall} />}
+            </Show>
+          </div>
         </div>
-      </div>
-      <Show when={page.present()}>
-        <div class="conversation-panel window-page" ref={page.ref}>
-          {props.page}
-        </div>
+        <Show when={page.present()}>
+          <div class="conversation-panel window-page" ref={page.ref}>
+            {props.page}
+          </div>
+        </Show>
       </Show>
       {props.after}
     </div>

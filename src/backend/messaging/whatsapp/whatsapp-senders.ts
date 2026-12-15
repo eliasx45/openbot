@@ -14,6 +14,7 @@ export interface WhatsAppSenderRules {
    */
   watched?: ReadonlyMap<string, string>;
   readOnly: ReadonlySet<string>;
+  everyMessage: ReadonlySet<string>;
 }
 
 export type SenderDecision =
@@ -55,6 +56,10 @@ export function senderDecision(rules: WhatsAppSenderRules, facts: SenderFacts): 
   return { type: "pair" };
 }
 
+export function answersEveryMessage(rules: WhatsAppSenderRules, groupJid: string): boolean {
+  return rules.everyMessage.has(groupJid) && !rules.readOnly.has(groupJid);
+}
+
 export function isReadOnlyChat(rules: WhatsAppSenderRules, chatJid: string): boolean {
   const [user = "", domain] = chatJid.split("@");
   if (domain === "g.us") return rules.readOnly.has(chatJid);
@@ -75,6 +80,10 @@ export function whatsAppNumberForms(number: string): string[] {
   if (!mexico) return [number];
   const [, one, local] = mexico;
   return [number, one ? `52${local}` : `521${local}`];
+}
+
+export function lacksCountryCode(number: string): boolean {
+  return number.startsWith("0");
 }
 
 export function allowsContact(rules: WhatsAppSenderRules, number: string): boolean {

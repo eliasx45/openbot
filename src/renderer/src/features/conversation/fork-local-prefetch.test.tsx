@@ -434,14 +434,14 @@ describe("local conversation prefetch and revisit caching", () => {
     const { api } = mountConversation([makeAgent("a", "2026-11-30T09:00:00.000Z")], "a");
     await waitFor(() => expect(api.conversations.a?.loaded).toBe(true));
 
-    await api.messagePins.list("a");
-    await api.messagePins.list("a");
+    await api.messagePins().list("a");
+    await api.messagePins().list("a");
     expect(mocks.listPinnedMessages).toHaveBeenCalledTimes(1);
 
     for (const listener of mocks.scopedListeners) {
       listener({ serverId: LOCAL_SERVER_ID, event: { type: "message-pins-changed", agentId: "a" } });
     }
-    await api.messagePins.list("a");
+    await api.messagePins().list("a");
     expect(mocks.listPinnedMessages).toHaveBeenCalledTimes(2);
   });
 

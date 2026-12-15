@@ -1,4 +1,4 @@
-import { feedbackSentIssue } from "@openbot/contracts/feedback";
+import { feedbackRequest, feedbackSentIssue } from "@openbot/contracts/feedback";
 import { isOpenBotReportNote, parseReportStatus, type TeamReportStatus } from "@openbot/contracts/fork-team-board";
 import { serverInstallEvent } from "@openbot/contracts/hosted-servers";
 import type { ConversationMessage, ConversationSearchPage, QueueDeliveryStatus } from "@openbot/contracts/ipc";
@@ -9,6 +9,7 @@ import {
   CONVERSATION_MEMORY_CHANGES_ITEM_TYPE,
   CONVERSATION_PLAN_ITEM_TYPE,
   CONVERSATION_SUBAGENTS_ITEM_TYPE,
+  dashboardPageEvent,
   hostedSiteConversationEvent,
   isChannelChangeMarker,
   isContextResetMarker,
@@ -35,6 +36,7 @@ import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
 
 export { toAgentProfile } from "@openbot/ui/features/agents/agent-profile";
 
+import { googleAppsStopEvent } from "@openbot/contracts/google-apps-stop-events";
 import type {
   AgentDeliveryMarkerStatus,
   AgentMessage,
@@ -57,6 +59,7 @@ function feedbackSentTitle(text: string): string {
 }
 
 function conversationMessageBody(message: ConversationMessage): string {
+  if (feedbackRequest(message)) return currentText().sourceText(message.text);
   return message.author === "user" ? message.text : cleanAgentMessageText(message.text);
 }
 
@@ -541,6 +544,11 @@ function chatActionMarker(
   if (settingLink) return { kind: "setting-link", settingId: settingLink.settingId, timestamp: message.createdAt };
   const plannerCard = plannerTaskCardEvent(message); // Fork (docs/fork/FEATURES.md #150)
   if (plannerCard) return { kind: "planner-task", taskId: plannerCard.taskId, timestamp: message.createdAt };
+  const googleAppsStop = googleAppsStopEvent(message);
+  if (googleAppsStop) return { kind: "google-apps-stop", ...googleAppsStop, timestamp: message.createdAt };
+  const dashboardPage = dashboardPageEvent(message);
+  if (dashboardPage)
+    return { kind: "dashboard-page", ...dashboardPage, title: message.text, timestamp: message.createdAt };
   const skillSuggestion = skillSuggestionEvent(message);
   if (skillSuggestion) return { ...skillSuggestion, kind: "skill-suggestion", timestamp: message.createdAt };
   const signIn = mcpSignInEvent(message);

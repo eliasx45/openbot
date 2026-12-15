@@ -24,6 +24,7 @@ import { createEffect, createStore, onSettled, Show, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { onScopedAgentEvent } from "../../agent-event-hub";
 import { ServerAgentLimitSetting } from "./ServerAgentLimitSetting";
+import { ServerGeminiLiveKeySetting } from "./ServerGeminiLiveKeySetting";
 import { ServerMediaApprovalSetting } from "./ServerMediaApprovalSetting";
 import { ServerTimezoneSetting } from "./ServerTimezoneSetting";
 import { ServerTurnLimitsSetting } from "./ServerTurnLimitsSetting";
@@ -113,13 +114,18 @@ export function createServerAgentsSection(
     !local() && serverCanAdminister(props.server, "host-voice-model-v1") && actionsAvailable()
       ? props.hostVoiceModel
       : undefined;
+  const geminiLiveKey = () =>
+    !local() && serverCanAdminister(props.server, "gemini-live-voice-v1") && actionsAvailable()
+      ? props.geminiLiveKey
+      : undefined;
   const mediaApprovalCredits = () =>
     serverCanAdminister(props.server, "media-approval-credits-v1") && actionsAvailable()
       ? props.mediaApprovalCredits
       : undefined;
   const voicesAvailable = () => defaultsAvailable() && serverCanAdminister(props.server, "agent-voices-v1");
   const available = () =>
-    defaultsAvailable() || Boolean(timezone() || turnLimits() || voiceModel() || mediaApprovalCredits());
+    defaultsAvailable() ||
+    Boolean(timezone() || turnLimits() || voiceModel() || geminiLiveKey() || mediaApprovalCredits());
 
   function load(serverId: string): void {
     const options = props.agentDefaults;
@@ -331,6 +337,9 @@ export function createServerAgentsSection(
               run={run}
             />
           )}
+        </Show>
+        <Show when={!state.setting && geminiLiveKey()}>
+          {(options) => <ServerGeminiLiveKeySetting {...options()} serverId={props.server.id} run={run} />}
         </Show>
         <Show when={defaultsAvailable()}>
           <AgentDefaults />

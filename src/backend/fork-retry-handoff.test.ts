@@ -273,6 +273,10 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
     approvalPolicy: () => "never" as const,
     writeAreas: () => [],
     writeAreasParam: () => ({}),
+    failedTurnImages: () => [],
+    forgetFailedTurnImages: () => {},
+    takeSessionStart: () => null,
+    logRecovery: () => {},
     requestWithArchivedThreadRecovery: (_agent: unknown, _client: unknown, method: string) => {
       const outcome = outcomes.shift() ?? "ok";
       if (method !== "turn/start") return Effect.fail({ cause: new Error(`unexpected ${method}`) });
@@ -317,6 +321,7 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
       failed: () => {},
       notOffered: () => {},
       passesOver: () => false,
+      announceHeld: () => Effect.void,
     }),
     planContinuation: fake<DrainSchedulerOptions["planContinuation"]>({ claim: () => null, cancel: () => {} }),
     tasks: {
@@ -326,6 +331,9 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
       oneTurnAtATime: () => false,
       isRoutineThread: () => false,
       taskReport: () => null,
+      openThreads: () => [],
+      shownReports: () => [],
+      reportsNoted: () => {},
     },
     hooks: {
       emitError: () => {},
@@ -351,6 +359,14 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
       dropRequestedNewChat: () => {},
       signInWait: () => {},
       fromChrome: () => false,
+      sendsVoiceAudio: () => false,
+      sharedComputers: () => [],
+      closedQuestions: () => [],
+      turnRunning: () => false,
+      runsAgainAfterEmptyAnswer: () => false,
+      stoppedTurnBlocks: () => false,
+      waitsForStoppedTurn: () => false,
+      waitsForPersonInTurn: () => false,
       pendingRuntimeWaits: () => false,
       settleStaleTaskTurns: () => {},
     },

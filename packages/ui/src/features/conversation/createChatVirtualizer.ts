@@ -87,6 +87,7 @@ export interface ChatVirtualizer<TItemElement extends Element> {
    * them. False when the start is near (the browser scrolls there itself).
    */
   jumpToStart: () => boolean;
+  noteOpeningScrollWrite: () => void;
 }
 
 const INITIAL_VIEW_HEIGHT = 600;
@@ -173,6 +174,18 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
   let pendingLatestJump = false;
   /** Rows mounted now are measured now (a jump to the latest), as in an opening list. */
   let measuringNow = false;
+  let reportScrollOffset: ((offset: number, isScrolling: boolean) => void) | undefined;
+  let virtualizerWriteUnread = false;
+  const writeScroll = (
+    offset: number,
+    scroll: Parameters<typeof elementScroll>[1],
+    instance: Virtualizer<TScrollElement, TItemElement>,
+  ): void => {
+    const element = instance.scrollElement;
+    const scrollTopBefore = element?.scrollTop;
+    elementScroll(offset, scroll, instance);
+    if (element && element.scrollTop !== scrollTopBefore) virtualizerWriteUnread = true;
+  };
   const virtualizer: Virtualizer<TScrollElement, TItemElement> = new Virtualizer<TScrollElement, TItemElement>({
     count: 0,
     getScrollElement: options.getScrollElement,
@@ -190,7 +203,13 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
         if (rect.width > 1) lastMeasuredWidth = rect.width;
         cb(rect);
       }),
-    observeElementOffset,
+    observeElementOffset: (instance, report) => {
+      reportScrollOffset = report;
+      return observeElementOffset(instance, (offset, isScrolling) => {
+        virtualizerWriteUnread = false;
+        report(offset, isScrolling);
+      });
+    },
     measureElement: (element, entry, instance) => {
       syncScrollEndThreshold(instance);
       if (!entry) {
@@ -231,7 +250,7 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
         scheduleRefresh();
         return;
       }
-      elementScroll(offset, scroll, instance);
+      writeScroll(offset, scroll, instance);
     },
     overscan: OVERSCAN_ROWS,
     anchorTo: "end",
@@ -332,6 +351,9 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
       return;
     }
     if (Math.abs(element.scrollTop - target) > 1) element.scrollTop = target;
+  };
+  const reportLiveScrollOffset = (element: TScrollElement): void => {
+    if (!virtualizerWriteUnread) reportScrollOffset?.(element.scrollTop, virtualizer.isScrolling);
   };
   let refreshQueued = false;
   const unmeasuredRows = new Set<TItemElement>();
@@ -781,6 +803,10 @@ export function createChatVirtualizer<TScrollElement extends Element, TItemEleme
     redrawRows: () => {
       virtualizer.setOptions({ ...virtualizer.options, rangeExtractor: (range) => drawnIndexes(range) });
       scheduleRefresh();
+    },
+    noteOpeningScrollWrite: () => {
+      const element = options.getScrollElement();
+      if (element) reportLiveScrollOffset(element);
     },
   };
 }

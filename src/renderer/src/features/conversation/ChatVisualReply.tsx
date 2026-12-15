@@ -106,7 +106,7 @@ export function ChatVisualReply(props: {
       failed={pageUrl() === undefined && (!loadPage || page().failed === true)}
       title={props.message.body}
       height={visual().height}
-      onOpenLink={(url) => void openExternalMessageUrl(url)}
+      onOpenLink={(url) => void openExternalMessageUrl(url, { fromThread: props.threadId !== undefined })}
       onMessage={props.onMessage}
       onContext={props.onContext}
       onUse={props.onUse}
@@ -127,7 +127,7 @@ export function ChatVisualReply(props: {
 export function useThreadVisualReplyCard(
   draftKey: () => string | undefined,
   focusDraft?: () => void,
-  threadId?: string,
+  threadId?: () => string | undefined,
 ) {
   const { props: view, threadComposer } = useConversationViewScope();
   const setDraft = (next: (draft: string) => string | undefined) => {
@@ -154,7 +154,7 @@ export function useThreadVisualReplyCard(
             }}
             onContext={(text) => setDraft((draft) => draftWithPageContext(draft, message.id, text))}
             onQuote={quote}
-            threadId={threadId}
+            threadId={threadId?.()}
           />
         </article>
       </ChatRowBoundary>

@@ -27,7 +27,13 @@ import {
 import { EMPTY_DRAFT } from "../composer-draft";
 import type { ConversationRuntime } from "../conversation-runtime";
 import type { ComposerDraft, ConversationTarget } from "../conversation-types";
-import { voiceCaptureError, voiceTranscriptionError } from "../voice-status";
+import {
+  microphoneName,
+  notUnderstoodError,
+  silentMicrophoneText,
+  voiceCaptureError,
+  voiceTranscriptionError,
+} from "../voice-status";
 import type { VoiceSend } from "./composer-actions";
 
 const LEVEL_INTERVAL_MS = 80;
@@ -43,6 +49,7 @@ const RESTART_QUIET_MS = 600;
 const PUSH_TO_TALK_MIN_MS = 300;
 const RECORDING_SLICE_MS = 1_200;
 const DIGITAL_SILENCE_DB = -90;
+const SILENT_MICROPHONE_MS = 8_000;
 const NOISE_RISE_DB = 0.1;
 const NOISE_MARGIN_DB = 6;
 const PEAK_FALL_DB = 0.05;
@@ -73,6 +80,7 @@ interface VoiceConversationState {
   offline: boolean;
   heard: string;
   error: string | null;
+  settingsHelpError: string | null;
   levels: number[];
   downloadProgress: number | null;
 }
@@ -81,6 +89,8 @@ export interface VoiceConversationDeps {
   agentId: string;
   serverId: string;
   voice: ConversationRuntime["voice"];
+  agent: Pick<ConversationRuntime["agent"], "importAttachmentData" | "discardDraftAttachment">;
+  hearsAudio: () => boolean;
   submit: (
     draft: ComposerDraft,
     target: ConversationTarget,
@@ -118,6 +128,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
     offline: false,
     heard: "",
     error: null,
+    settingsHelpError: null,
     levels: quietLevels(),
     downloadProgress: null,
   });
@@ -139,6 +150,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
   let held = false;
   let heldAt: number | undefined;
   let heldReplyEnded = false;
+  let silentMicrophoneNotice: string | null = null;
   let followingReplies = 0;
   let sentHeard = "";
   let waitingSend = 0;
@@ -173,6 +185,25 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
     setState((draft) => {
       draft.muted = next;
     });
+  }
+
+  function showSilentMicrophone(current: Turn): void {
+    if (state.error !== null) return;
+    const notice = silentMicrophoneText(microphoneName(current.stream));
+    silentMicrophoneNotice = notice;
+    setState((draft) => {
+      draft.error = notice;
+    });
+  }
+
+  function clearSilentMicrophone(): void {
+    const notice = silentMicrophoneNotice;
+    if (notice === null) return;
+    silentMicrophoneNotice = null;
+    if (state.error === notice)
+      setState((draft) => {
+        draft.error = null;
+      });
   }
 
   function setTalking(next: boolean): void {
@@ -324,10 +355,13 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
         });
         if (status.phase !== "ready") throw new Error(status.message ?? currentText().t("conversation.voice.error"));
       }
+      if (own !== generation || disposed) return;
+      if (speechModel?.modelId === SPEECH_MODEL.id) void speech.warmSpeech().catch(() => undefined);
       const [settings, model] = await Promise.all([deps.voice.getSettings(), deps.voice.prepareModel()]);
       if (own !== generation || disposed) return;
       if (model.phase !== "ready")
         throw new Error(currentText().errorMessage(model.message, currentText().t("composer.voice.prepareFailed")));
+      if (!deps.inChannel) void speech.prepareAgent(deps.agentId, deps.serverId).catch(() => undefined);
       const selected = VOICE_MODELS.find((candidate) => candidate.id === settings.modelId);
       ownServer = server?.routes.dictation === true;
       cloud = !ownServer && selected?.kind === "cloud";
@@ -524,6 +558,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
     let loudFor = 0;
     let quietFor = 0;
     let silentFor = 0;
+    let digitalSilenceFor = 0;
     current.timers.push(
       setInterval(() => {
         analyser.getFloatTimeDomainData(samples);
@@ -538,7 +573,13 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
           }
           noiseDb = db < noiseDb ? db : Math.min(db, noiseDb + NOISE_RISE_DB);
           peakDb = Math.max(db, peakDb - PEAK_FALL_DB);
+          clearSilentMicrophone();
         }
+        digitalSilenceFor =
+          db > DIGITAL_SILENCE_DB || current.spoke || pushToTalk || step !== "listening"
+            ? 0
+            : digitalSilenceFor + LEVEL_INTERVAL_MS;
+        if (digitalSilenceFor >= SILENT_MICROPHONE_MS) showSilentMicrophone(current);
         const range = Math.max(MIN_RANGE_DB, peakDb - noiseDb - NOISE_MARGIN_DB);
         const loudness = Math.min(1, Math.max(0, (db - noiseDb - NOISE_MARGIN_DB) / range));
         const level = loudness * loudness;
@@ -630,11 +671,22 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
     const transcribingAt = performance.now();
     let text: string;
     let recording: Blob;
+    let heardId: string | undefined;
+    let transcriptionFailed = false;
     try {
       await current.heldCheck;
       if (current.chunks.length === 0) throw new Error(currentText().t("composer.voice.noSpeechRecorded"));
       recording = new Blob(current.chunks, { type: mimeType });
-      text = await transcribe(recording);
+      const heard = heardRecording(recording);
+      try {
+        text = await transcribe(recording);
+      } catch (error) {
+        heardId = await heard;
+        if (!heardId) throw error;
+        text = "";
+        transcriptionFailed = true;
+      }
+      heardId ??= await heard;
     } catch (error) {
       if (own !== generation || disposed) return;
       analytics.track("voice_turn", {
@@ -647,12 +699,17 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
       else resumeListening();
       setState((draft) => {
         draft.error = voiceTranscriptionError(error);
+        draft.settingsHelpError = notUnderstoodError(error) ? draft.error : null;
       });
       return;
     }
-    if (own !== generation || disposed) return;
+    if (own !== generation || disposed) {
+      discardRecording(heardId);
+      return;
+    }
     const transcribedMs = elapsedMs(transcribingAt);
-    if (!WORD.test(text)) {
+    if (!transcriptionFailed && !WORD.test(text)) {
+      discardRecording(heardId);
       analytics.track("voice_turn", {
         ...turnProperties,
         result: "failed",
@@ -681,10 +738,10 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
       });
     };
     sending += 1;
-    let recordingId: string | undefined;
+    let recordingId: string | undefined = heardId;
     let delivered: boolean;
     try {
-      recordingId = await keepRecording(recording);
+      recordingId ??= await keepRecording(recording);
       if (own !== generation || disposed) {
         discardRecording(recordingId);
         return;
@@ -717,6 +774,21 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
     notSent();
   }
 
+  async function heardRecording(recording: Blob): Promise<string | undefined> {
+    if (!deps.keepsRecording || !deps.hearsAudio()) return undefined;
+    try {
+      const audio = await recordingToWav(recording);
+      if (audio.byteLength > VOICE_AUDIO_LIMITS.maximumVoiceMessageWavBytes) return undefined;
+      const [draft] = await deps.agent.importAttachmentData(
+        [{ name: "voice.wav", mimeType: "audio/wav", bytes: audio }],
+        deps.serverId,
+      );
+      return draft?.id;
+    } catch {
+      return undefined;
+    }
+  }
+
   async function keepRecording(recording: Blob): Promise<string | undefined> {
     if (!deps.keepsRecording || deps.serverId !== LOCAL_SERVER_ID || !recording.type.startsWith("audio/webm"))
       return undefined;
@@ -729,10 +801,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
   }
 
   function discardRecording(id: string | undefined): void {
-    if (id)
-      void speechPort()
-        .agent.discardDraftAttachment(id, LOCAL_SERVER_ID)
-        .catch(() => {});
+    if (id) void deps.agent.discardDraftAttachment(id, deps.serverId).catch(() => {});
   }
 
   async function transcribe(recording: Blob): Promise<string> {
@@ -770,6 +839,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
     const current = turn;
     if (!current) return;
     turn = undefined;
+    clearSilentMicrophone();
     stopCapture(current);
     if (current.recorder.state !== "inactive") current.recorder.stop();
   }
@@ -926,6 +996,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
     muted: () => state.muted,
     talking: () => state.talking,
     error: () => state.error,
+    settingsHelp: () => state.error !== null && state.error === state.settingsHelpError,
     downloadProgress: () => state.downloadProgress,
     levels: () => (phase() === "speaking" ? (reading()?.levels ?? state.levels) : state.levels),
     toggleMute,

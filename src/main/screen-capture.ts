@@ -1,3 +1,4 @@
+import { SCREEN_ASK_MAX_BYTES } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect } from "effect";
@@ -13,6 +14,7 @@ import {
 const logger = createOpenBotLogger("screen-capture");
 
 const MAX_CAPTURE_PIXELS = 4_194_304;
+const MAX_SELECTION_PIXELS = 4096 * 2160;
 const MAX_LISTED_WINDOWS = 100;
 const WINDOW_THUMBNAIL_SIZE = { width: 1920, height: 1920 };
 
@@ -105,6 +107,15 @@ function bounded(image: CaptureImage): CaptureImage {
   });
 }
 
+const LOWER_32_BITS = 0xffffffffn;
+
+function matchesLower32BitDisplayId(displayId: number, sourceDisplayId: string): boolean {
+  if (!/^\d{1,10}$/.test(sourceDisplayId) || !Number.isInteger(displayId) || displayId < 0) return false;
+  const lowerBits = BigInt(sourceDisplayId);
+  if (lowerBits > LOWER_32_BITS) return false;
+  return Number((BigInt(displayId) & ~LOWER_32_BITS) | lowerBits) === displayId;
+}
+
 export class ScreenCapturer implements ScreenCaptureHost {
   readonly #options: ScreenCapturerOptions;
   #askedForPermission = false;
@@ -152,6 +163,7 @@ export class ScreenCapturer implements ScreenCaptureHost {
   readonly capture = Effect.fn("ScreenCapturer.capture")(function* (
     this: ScreenCapturer,
     request: ScreenCaptureRequest,
+    output: "attachment" | "selection" = "attachment",
   ): Effect.fn.Return<ScreenCaptureImage, ScreenCaptureFailed> {
     yield* this.#requirePermission(true);
     const displays = this.#options.displays();
@@ -178,13 +190,11 @@ export class ScreenCapturer implements ScreenCaptureHost {
       );
     }
     const sources = yield* this.#sources(["screen"], nativeSize(display));
-    const source =
-      sources.find(({ display_id }) => display_id === String(display.id)) ??
-      (displays.length === 1 && sources.length === 1 ? sources[0] : undefined);
+    const source = this.#screenSource(display, displays.length, sources);
     if (!source) return yield* this.#noScreenSource(display, sources);
     const image = yield* this.#nonEmpty(source.thumbnail);
     const name = display.label || source.name;
-    if (request.target !== "region") return yield* this.#encode(Effect.succeed(image), name);
+    if (request.target !== "region") return yield* this.#encode(Effect.succeed(image), name, output);
     const pixels = regionPixels(display, image.getSize(), request.region);
     return yield* this.#encode(
       Effect.try({
@@ -200,17 +210,18 @@ export class ScreenCapturer implements ScreenCaptureHost {
     ask: boolean,
   ) {
     if (this.#options.platform !== "darwin") return;
-    const status = yield* Effect.try({
+    const screenAccess = Effect.try({
       try: () => this.#options.screenAccess(),
       catch: () => failure(sourceText("error.agent.screenCapturePermissionMissing")),
     });
-    if (status === "granted") return;
+    if ((yield* screenAccess) === "granted") return;
     if (!ask && !this.#askedForPermission) {
       return yield* failure(sourceText("error.agent.screenCaptureListPermission"));
     }
     if (!this.#askedForPermission) {
       this.#askedForPermission = true;
       yield* this.#sources(["screen"], { width: 1, height: 1 }).pipe(Effect.ignore);
+      if ((yield* screenAccess) === "granted") return;
     }
     return yield* failure(sourceText("error.agent.screenCapturePermissionMissing"));
   });
@@ -220,6 +231,16 @@ export class ScreenCapturer implements ScreenCaptureHost {
       try: () => this.#options.getSources({ types, thumbnailSize }),
       catch: captureFailed("sources"),
     });
+  }
+
+  #screenSource(display: CaptureDisplay, displayCount: number, sources: CaptureSource[]) {
+    const exact = sources.find(({ display_id }) => display_id === String(display.id));
+    if (exact) return exact;
+    if (this.#options.platform === "linux") {
+      const truncated = sources.filter(({ display_id }) => matchesLower32BitDisplayId(display.id, display_id));
+      if (truncated.length === 1) return truncated[0];
+    }
+    return displayCount === 1 && sources.length === 1 ? sources[0] : undefined;
   }
 
   #noScreenSource(display: CaptureDisplay, sources: CaptureSource[]): Effect.Effect<never, ScreenCaptureFailed> {
@@ -253,11 +274,22 @@ export class ScreenCapturer implements ScreenCaptureHost {
     );
   }
 
-  #encode(image: Effect.Effect<CaptureImage, ScreenCaptureFailed>, sourceName: string) {
+  #encode(
+    image: Effect.Effect<CaptureImage, ScreenCaptureFailed>,
+    sourceName: string,
+    output: "attachment" | "selection" = "attachment",
+  ) {
     return image.pipe(
       Effect.flatMap((captured) =>
         Effect.try({
           try: (): ScreenCaptureImage => {
+            if (output === "selection") {
+              const { width, height } = captured.getSize();
+              if (width * height <= MAX_SELECTION_PIXELS) {
+                const png = captured.toPNG();
+                if (png.byteLength <= SCREEN_ASK_MAX_BYTES) return { png, width, height, sourceName };
+              }
+            }
             const result = bounded(captured);
             const size = result.getSize();
             return { png: result.toPNG(), width: size.width, height: size.height, sourceName };

@@ -5,23 +5,25 @@ import type { ComputerUsePermissionHelpWindowController } from "../computer-use-
 import type { CuaDriverRuntime } from "../cua-driver-runtime";
 import { MAC_PERMISSION_URLS } from "../mac-permission-urls";
 import { parseComputerUseChromeProfileChange, parseMacPermission } from "./app-inputs";
-import { eventHandler, handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
+import { authorizedHandler, eventHandler, handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 
 const logger = createOpenBotLogger("computer-use");
 
 export interface ComputerUseIpcDependencies {
   cuaDriver: Pick<CuaDriverRuntime, "state" | "running" | "existingChromeProfileGranted">;
   chromeProfile: ComputerUseChromeProfileStore;
+  hasScreenRecordingAccess: () => boolean;
   openExternal: (url: string) => Promise<void>;
   permissionHelp: Pick<
     ComputerUsePermissionHelpWindowController,
-    "show" | "close" | "permissionApp" | "startDrag" | "reveal"
+    "show" | "close" | "permissionApp" | "startDrag" | "reveal" | "rendererId" | "setGuideVisible"
   >;
 }
 
 export function computerUseIpcHandlers({
   cuaDriver,
   chromeProfile,
+  hasScreenRecordingAccess,
   openExternal,
   permissionHelp,
 }: ComputerUseIpcDependencies): Pick<IpcGroupHandlers, "computerUse"> {
@@ -36,6 +38,10 @@ export function computerUseIpcHandlers({
   return {
     computerUse: {
       getState: handler(state),
+      hasScreenRecordingAccess: handler(hasScreenRecordingAccess),
+      reopenPermissionPane: payloadHandler(parseMacPermission, (permission) =>
+        openExternal(MAC_PERMISSION_URLS[permission]),
+      ),
       openPermissionPane: payloadHandler(parseMacPermission, async (permission) => {
         await openExternal(MAC_PERMISSION_URLS[permission]);
         await runCauseEffect(permissionHelp.show(permission)).catch((cause) => {
@@ -43,6 +49,22 @@ export function computerUseIpcHandlers({
         });
         return state();
       }),
+      setPermissionGuideVisible: authorizedHandler(
+        (event) => {
+          if (
+            event.sender.id !== permissionHelp.rendererId ||
+            !event.senderFrame ||
+            event.senderFrame !== event.sender.mainFrame
+          ) {
+            throw new Error("Expected the permission help window.");
+          }
+        },
+        (value) => {
+          if (typeof value !== "boolean") throw new Error("Expected permission guide visibility.");
+          return value;
+        },
+        (_event, visible) => permissionHelp.setGuideVisible(visible),
+      ),
       closePermissionHelp: handler(async () => {
         permissionHelp.close();
       }),

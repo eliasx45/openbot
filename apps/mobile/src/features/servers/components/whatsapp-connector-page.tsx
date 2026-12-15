@@ -9,8 +9,6 @@ import {
 import type { UseQueryResult } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { Typography } from "heroui-native";
-import UserRound from "lucide-react-native/icons/user-round";
-import UsersRound from "lucide-react-native/icons/users-round";
 import { Fragment } from "react";
 import { Alert } from "react-native";
 import { useCSSVariable, useUniwind } from "uniwind";
@@ -32,7 +30,9 @@ import { SettingsContent, SettingsRow, SettingsSection } from "@/features/settin
 import { SettingsSwitch } from "@/features/settings/components/settings-controls";
 import { useMobileWorkspaceActions } from "@/features/workspace/context/mobile-workspace-context";
 import type { MobileAgent, MobileServer } from "@/features/workspace/model/workspace-types";
+import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { type MobileText, useText } from "@/shared/lib/text";
+import { UserRound, UsersRound } from "@/shared/ui/icons";
 
 const AVATAR_SIZE = 32;
 const ICON_SIZE = 20;
@@ -77,6 +77,7 @@ export function WhatsAppConnectorPage({
     setWhatsAppWorkingMessage,
     setWhatsAppStatusReactions,
     setWhatsAppSenderReadOnly,
+    setWhatsAppGroupEveryMessage,
     addWhatsAppOrchestrator,
     removeWhatsAppSender,
     answerWhatsAppRequest,
@@ -113,7 +114,7 @@ export function WhatsAppConnectorPage({
           : "mobile.server.connectors.whatsapp.removeEffectKept",
       ),
     ].join("\n\n");
-    Alert.alert(t("mobile.server.connectors.whatsapp.disconnectTitle", { number }), body, [
+    showConfirmSheet(t("mobile.server.connectors.whatsapp.disconnectTitle", { number }), body, [
       { text: t("mobile.server.connectors.whatsapp.keep"), style: "cancel" },
       {
         text: t("mobile.server.connectors.disconnect"),
@@ -123,8 +124,26 @@ export function WhatsAppConnectorPage({
     ]);
   };
   const senderOptions = (workspaceId: string, sender: WhatsAppSender, name: string) =>
-    Alert.alert(name, sender.readOnly ? t("mobile.server.connectors.whatsapp.readOnlyDetail") : undefined, [
+    Alert.alert(name, senderDetail(sender), [
       { text: t("common.cancel"), style: "cancel" as const },
+      ...(sender.kind !== "group" || sender.everyMessage === undefined || sender.readOnly
+        ? []
+        : [
+            {
+              text: t(
+                sender.everyMessage
+                  ? "mobile.server.connectors.whatsapp.answerMentionsOnly"
+                  : "mobile.server.connectors.whatsapp.answerEveryMessage",
+              ),
+              onPress: () =>
+                run(() =>
+                  setWhatsAppGroupEveryMessage(
+                    { workspaceId, groupId: sender.id, everyMessage: !sender.everyMessage },
+                    serverId,
+                  ),
+                ),
+            },
+          ]),
       ...(sender.readOnly === undefined
         ? []
         : [
@@ -146,6 +165,18 @@ export function WhatsAppConnectorPage({
         onPress: () => run(() => removeWhatsAppSender({ workspaceId, senderId: sender.id }, serverId)),
       },
     ]);
+  const senderDetail = (sender: WhatsAppSender) => {
+    if (sender.readOnly) return t("mobile.server.connectors.whatsapp.readOnlyDetail");
+    if (sender.kind === "group" && sender.everyMessage)
+      return t("mobile.server.connectors.whatsapp.everyMessageDetail");
+    return undefined;
+  };
+  const senderRowText = (sender: WhatsAppSender, kind: string) => {
+    if (sender.readOnly) return t("mobile.server.connectors.whatsapp.senderReadOnlyRow", { kind });
+    if (sender.kind === "group" && sender.everyMessage)
+      return t("mobile.server.connectors.whatsapp.senderEveryMessageRow", { kind });
+    return kind;
+  };
   const answerRequest = (workspaceId: string, request: WhatsAppPairingRequest) => {
     const answer = (approve: boolean) =>
       run(() => answerWhatsAppRequest({ workspaceId, code: request.code, approve }, serverId));
@@ -183,7 +214,7 @@ export function WhatsAppConnectorPage({
         attention={attention > 0}
         description={t("mobile.server.connectors.whatsapp.description")}
       />
-      <ConnectorError message={failure} />
+      <ConnectorError message={failure} cause={action.error ?? query.error} />
       {connections.map((connection, index) => {
         const kind = connectionKind(connection);
         const name = whatsappNumberName(connection);
@@ -385,9 +416,7 @@ export function WhatsAppConnectorPage({
                         : name
                     }
                     leading={<Icon size={ICON_SIZE} color={muted} />}
-                    supportingText={
-                      sender.readOnly ? t("mobile.server.connectors.whatsapp.senderReadOnlyRow", { kind }) : kind
-                    }
+                    supportingText={senderRowText(sender, kind)}
                     trailing={
                       sender.readOnly === undefined ? (
                         <Typography.Paragraph type="body-xs" className="text-danger-text">

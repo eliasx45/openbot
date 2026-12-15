@@ -9,7 +9,7 @@ import type {
 import {
   agentAutomationAllowed,
   agentComputerUseEnabled,
-  agentMemoryEnabled,
+  agentMemoryChoice,
   agentQuickAcknowledgementEnabled,
   decodeSaveAgentProfileResult,
   workspaceAccessEnforced,
@@ -171,7 +171,7 @@ export function standingProfileChanged(
     (previous.excludedFolders ?? []).join("\n") !== (agent.excludedFolders ?? []).join("\n") ||
     previous.workFolder !== agent.workFolder || // Fork: the work folder is the session's cwd.
     agentComputerUseEnabled(previous) !== agentComputerUseEnabled(agent) ||
-    agentMemoryEnabled(previous) !== agentMemoryEnabled(agent) ||
+    agentMemoryChoice(previous) !== agentMemoryChoice(agent) ||
     agentAutomationAllowed(previous, previousDefaults) !== agentAutomationAllowed(agent, defaults) ||
     agentQuickAcknowledgementEnabled(previous, previousDefaults) !==
       agentQuickAcknowledgementEnabled(agent, defaults) ||

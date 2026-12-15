@@ -52,6 +52,7 @@ import {
   inspectSkillMarkdown,
   isRuntimeCacheFile,
   isRuntimeCacheFolder,
+  isSkillSlugOfName,
   normalizedFiles,
   readSkillArchive,
 } from "./skill-package";
@@ -482,7 +483,7 @@ export class SkillMarketplaceService {
       if (sha256(bundle) !== detail.bundleSha256)
         return yield* new SkillMarketplaceFailure({ cause: new Error(sourceText("error.skill.bundleMismatch")) });
       const archive = yield* skillSync(() => inspectArchive(bundle));
-      if (archive.slug !== detail.slug)
+      if (!isSkillSlugOfName(detail.slug, archive.name))
         return yield* new SkillMarketplaceFailure({ cause: new Error(sourceText("error.skill.metadataMismatch")) });
       const { files, executable } = yield* skillSync(() => readSkillArchive(bundle));
       const children = packChildren(detail.slug, files);

@@ -1,6 +1,32 @@
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 
+export function observeContentHeight(element: HTMLElement, measure: (height: number) => void): () => void {
+  let frame = 0;
+  const schedule = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (element.isConnected) measure(element.getBoundingClientRect().height);
+    });
+  };
+  const sizes = new ResizeObserver(schedule);
+  const changes = new MutationObserver(schedule);
+  sizes.observe(element);
+  changes.observe(element, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+    attributeFilter: ["style", "data-selected"],
+  });
+  schedule();
+  return () => {
+    sizes.disconnect();
+    changes.disconnect();
+    cancelAnimationFrame(frame);
+  };
+}
+
 export interface SmoothHeightResizeOptions {
   container: () => HTMLElement | undefined;
   content: () => HTMLElement | undefined;

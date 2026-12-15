@@ -37,6 +37,7 @@ export interface AgentProviderStatus {
   otherCliVersion?: string;
   restartPending?: boolean;
   endpointsPending?: boolean;
+  endpointsWaitFor?: string[];
   apiKeyInUse?: boolean;
   lastError?: string | null;
   lastErrorAt?: number;
@@ -121,6 +122,7 @@ export function isProviderAccountId(value: unknown): value is string {
 }
 
 export const MAX_PROVIDER_ACCOUNTS = 100;
+export const MAX_ENDPOINT_WAIT_AGENTS = 20;
 
 export const PROVIDER_ACCOUNT_STATES = ["connected", "connecting", "checking", "signed-out", "error"] as const;
 export type ProviderAccountState = (typeof PROVIDER_ACCOUNT_STATES)[number];
@@ -172,6 +174,10 @@ function isAgentProviderStatus(value: unknown): value is AgentProviderStatus {
     (value.off === undefined || typeof value.off === "boolean") &&
     (value.restartPending === undefined || typeof value.restartPending === "boolean") &&
     (value.endpointsPending === undefined || typeof value.endpointsPending === "boolean") &&
+    (value.endpointsWaitFor === undefined ||
+      (Array.isArray(value.endpointsWaitFor) &&
+        value.endpointsWaitFor.length <= MAX_ENDPOINT_WAIT_AGENTS &&
+        value.endpointsWaitFor.every((agentId) => isBoundedString(agentId, INPUT_LIMITS.identifier)))) &&
     (value.apiKeyInUse === undefined || typeof value.apiKeyInUse === "boolean") &&
     (value.lastError === undefined || isNullableBoundedString(value.lastError, INPUT_LIMITS.messageText)) &&
     (value.lastErrorAt === undefined || isFiniteNumber(value.lastErrorAt)) &&
@@ -259,6 +265,13 @@ export interface AccountUsageLimit {
   readAt?: number;
   /** Fork: the last read failed (offline, timed out), so this is the last known reading, or none yet. */
   stale?: boolean;
+  readFailedReason?: AccountUsageReadFailedReason;
+}
+
+export type AccountUsageReadFailedReason = "accountVerification";
+
+export function isAccountUsageReadFailedReason(value: unknown): value is AccountUsageReadFailedReason {
+  return value === "accountVerification";
 }
 
 export interface AccountUsage {
@@ -285,7 +298,9 @@ export function isAccountUsage(value: unknown): value is AccountUsage {
         (limit.creditsAvailable === undefined || typeof limit.creditsAvailable === "boolean") &&
         (limit.readFailed === undefined || limit.readFailed === true) &&
         (limit.readAt === undefined || isFiniteNumber(limit.readAt)) &&
-        (limit.stale === undefined || typeof limit.stale === "boolean"),
+        (limit.stale === undefined || typeof limit.stale === "boolean") &&
+        (limit.readFailedReason === undefined ||
+          (limit.readFailed === true && isAccountUsageReadFailedReason(limit.readFailedReason))),
     )
   );
 }
@@ -314,7 +329,12 @@ export function usageLimitHasReading(limit: AccountUsageLimit): boolean {
 export function keepLastKnownUsage(previous: AccountUsage | null | undefined, next: AccountUsage): AccountUsage {
   const before = new Map((previous?.limits ?? []).map((limit) => [usageLimitKey(limit), limit]));
   const limits = next.limits.map((limit) => {
-    if ((limit.stale !== true && limit.readFailed !== true) || usageLimitHasReading(limit)) return limit;
+    if (
+      (limit.stale !== true && limit.readFailed !== true) ||
+      limit.readFailedReason === "accountVerification" ||
+      usageLimitHasReading(limit)
+    )
+      return limit;
     const known = before.get(usageLimitKey(limit));
     return known && usageLimitHasReading(known) ? { ...known, ...pickCredits(limit), stale: true } : limit;
   });

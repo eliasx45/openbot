@@ -107,6 +107,7 @@ function mountStore(messages: () => AgentMessage[], activeTurnId: () => string |
         followLatest: () => undefined,
       },
       drawsAllRows: () => false,
+      keepsLoadedRows: () => false,
       opening: () => false,
     });
     return { store, dispose };

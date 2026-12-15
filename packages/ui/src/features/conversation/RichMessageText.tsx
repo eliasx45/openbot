@@ -1,7 +1,8 @@
 import { type ChatTagKind, chatTagReferences } from "@openbot/contracts/chat-tag-references";
 import type { AttachmentSummary } from "@openbot/contracts/ipc";
+import { isMaskedLinkTarget } from "@openbot/contracts/masked-text";
 import type { AppTextKey } from "@openbot/i18n";
-import { AppWindow, Blocks, Button, Folder, Puzzle, Split, TextQuote } from "@openbot/ui";
+import { AppWindow, ArrowUp, Blocks, Button, Folder, Puzzle, Split, TextQuote } from "@openbot/ui";
 import { ReferenceChip } from "@openbot/ui/reference-chip";
 import { usesTouchLayout } from "@openbot/ui/utils";
 import type { JSX } from "@solidjs/web";
@@ -34,7 +35,7 @@ export interface RichMessageTextProps {
   onOpenSharedFile?: ((path: string, asWritten?: string) => void) | undefined;
   onOpenWorkspaceFile?: ((path: string, asWritten?: string) => void) | undefined;
   onOpenQuote?: ((messageId: string, text: string) => void) | undefined;
-  onOpenTag?: ((kind: "tab" | "thread", id: string) => void) | undefined;
+  onOpenTag?: ((kind: "tab" | "thread" | "dashboard", id: string) => void) | undefined;
   showCitationFooter?: boolean;
   streamingTailAfter?: number | undefined;
   linkFavicons?: boolean | undefined;
@@ -279,7 +280,7 @@ export function RichMessageText(props: RichMessageTextProps) {
                 </span>
                 <span class="message-citation-ref-host">{citation.host ?? citationHost(citation.url)}</span>
                 <span class="message-citation-arrow" aria-hidden="true">
-                  <CitationArrowIcon />
+                  <ArrowUp />
                 </span>
               </a>
             )}
@@ -584,6 +585,7 @@ export function linkTitle(text: string, url: string): string | undefined {
 }
 
 export function safeBrowserUrl(value: string): string | null {
+  if (isMaskedLinkTarget(value)) return null;
   try {
     const url = new URL(value);
     return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
@@ -602,14 +604,6 @@ function citationHost(value: string): string {
   } catch {
     return value;
   }
-}
-
-function CitationArrowIcon() {
-  return (
-    <svg class="ui-glyph-16" aria-hidden="true" viewBox="0 0 24 24">
-      <path d="M4.5 10.5 12 3m0 0 7.5 7.5M12 3v18" />
-    </svg>
-  );
 }
 
 interface AgentTagMatcher {

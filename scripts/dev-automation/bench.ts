@@ -220,6 +220,8 @@ interface RunOptions {
   solidCauses: boolean;
   mainProfile: boolean;
   traceAct: boolean;
+  cpuSlowdown: number;
+  softwareGpu: boolean;
 }
 
 async function startMainProfile(inspector: InspectorClient): Promise<() => Promise<unknown>> {
@@ -247,10 +249,27 @@ async function writeFailureScreenshot(page: Page, path: string): Promise<void> {
   logger.info(`sidebar rows: ${rows.join(", ")}`);
 }
 
+async function slowRendererCpu(page: Page, rate: number): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setCPUThrottlingRate", { rate });
+}
+
 async function runOnce(
   scenario: Scenario,
   index: number,
-  { label, authApiUrl, cpuProfile, frames, callCounts, probes, solidCauses, mainProfile, traceAct }: RunOptions,
+  {
+    label,
+    authApiUrl,
+    cpuProfile,
+    frames,
+    callCounts,
+    probes,
+    solidCauses,
+    mainProfile,
+    traceAct,
+    cpuSlowdown,
+    softwareGpu,
+  }: RunOptions,
 ): Promise<RunResult> {
   await prepareProfile(scenario.seed);
   const scenarioEnvironment = scenario.prepare
@@ -267,6 +286,7 @@ async function runOnce(
       OPENBOT_AUTH_API_URL: authApiUrl,
     },
     logPath: join(BENCH_ROOT, "logs", `${label}-${scenario.id}-${index + 1}.log`),
+    chromiumSwitches: softwareGpu ? ["--disable-gpu"] : [],
   });
   let browser: Browser | null = null;
   let page: Page | null = null;
@@ -294,6 +314,7 @@ async function runOnce(
       return null;
     });
     const appWindow = page;
+    if (cpuSlowdown > 1) await slowRendererCpu(appWindow, cpuSlowdown);
     const startup = await readStartupMarks(appWindow, inspector);
     const recorded: MetricValues = {};
     const probeRecording = probes ? await startProbes(inspector, connected.browser, logger, { solidCauses }) : null;
@@ -388,7 +409,7 @@ async function runOnce(
 const USAGE = [
   "Usage: bun run dev:bench --scenario=<id|prefix|all> [--runs=<n>] [--label=<name>] [--compare=<report.json>]",
   "                         [--cpu-profile] [--frames] [--call-counts] [--probes] [--solid-causes] [--main-profile]",
-  "                         [--trace-act]",
+  "                         [--trace-act] [--cpu-slowdown=<rate>] [--software-gpu]",
   "                         [--budget=<perf-budgets.json>]",
   "",
   "Scenarios:",
@@ -408,6 +429,8 @@ const OPTIONS = {
   "main-profile": { type: "boolean" },
   "trace-act": { type: "boolean" },
   budget: { type: "string" },
+  "cpu-slowdown": { type: "string" },
+  "software-gpu": { type: "boolean" },
 } as const;
 
 function selectScenarios(selector: string): Scenario[] {
@@ -441,6 +464,11 @@ async function main(): Promise<void> {
   const mainProfile = parsed.values["main-profile"] ?? false;
   const solidCauses = parsed.values["solid-causes"] ?? false;
   const traceAct = parsed.values["trace-act"] ?? false;
+  const cpuSlowdown = Number(parsed.values["cpu-slowdown"] ?? "1");
+  if (!Number.isFinite(cpuSlowdown) || cpuSlowdown < 1 || cpuSlowdown > 20) {
+    throw new Error("--cpu-slowdown must be a number from 1 to 20.");
+  }
+  const softwareGpu = parsed.values["software-gpu"] ?? false;
   if (solidCauses && !probes) throw new Error("--solid-causes needs --probes.");
   if (probes) assertBenchBuild(PROJECT_ROOT);
   const budgetPath = parsed.values.budget;
@@ -453,7 +481,7 @@ async function main(): Promise<void> {
   const report = (): BenchReport => ({
     label,
     createdAt: new Date().toISOString(),
-    build: probes ? "bench bundle (out/, probes on), unpackaged Electron" : "built bundle (out/), unpackaged Electron",
+    build: `${probes ? "bench bundle (out/, probes on)" : "built bundle (out/)"}, unpackaged Electron${cpuSlowdown > 1 ? `, renderer CPU ${cpuSlowdown}x slower` : ""}${softwareGpu ? ", GPU off" : ""}`,
     scenarios,
   });
   await mkdir(BENCH_ROOT, { recursive: true });
@@ -480,6 +508,8 @@ async function main(): Promise<void> {
               solidCauses,
               mainProfile,
               traceAct,
+              cpuSlowdown,
+              softwareGpu,
             }),
           );
         }

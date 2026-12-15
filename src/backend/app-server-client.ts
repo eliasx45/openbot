@@ -17,8 +17,9 @@ import {
   RequestTimeoutError,
 } from "./agent-client";
 import { cliSpawnTarget } from "./cli";
+import { encodedAfterProvider, listedModelValue } from "./encoded-model-id";
 import { JsonLineDecoder, LineTooLongError, type SkippedJsonLine } from "./jsonl";
-import type { SpawnTarget } from "./process-confinement";
+import { codexHomeDirectory, type SpawnTarget } from "./process-confinement";
 import { type ProcessLaunch, type StreamedProcess, stopUnspawned } from "./process-launch";
 import {
   type AppServerNotification,
@@ -74,6 +75,7 @@ const ABANDONED_PROCESS_BACKGROUND_HOLD_MS = 10 * 60_000;
 const CODEX_TURN_STALL_MS = 15 * 60_000;
 const CODEX_TOOL_STALL_MS = 60 * 60_000;
 const CODEX_RETRY_STALL_MS = 25 * 60_000;
+const CODEX_PERSISTENT_TURN_STALL_MS = 25 * 60 * 60_000;
 const CODEX_STALL_CHECK_MS = 60_000;
 const OUTPUT_ITEM_TYPES: ReadonlySet<unknown> = new Set(["agentMessage", "reasoning", "userMessage", "plan"]);
 
@@ -103,6 +105,7 @@ interface TurnClock {
   lastActivityAt: number;
   openItems: Set<string>;
   retrying: boolean;
+  persistent: boolean;
 }
 const THREAD_WORK_METHODS: ReadonlySet<string> = new Set([
   "thread/start",
@@ -168,10 +171,13 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   readonly #subagentParents = new Map<string, string>();
   readonly #stoppedParents = new Set<string>();
   readonly #turnClocks = new Map<string, TurnClock>();
+  readonly #persistentThreads = new Set<string>();
   readonly #hostRequests = new Map<string, { threadId: string; turnKey: string }>();
   // Fork (docs/fork/FEATURES.md #57): steers that wait for Codex to echo them, for `openbot/steer-read`.
   readonly #unreadSteers = new Map<string, string>();
   readonly #steers = new Map<string, SteerInFlight[]>();
+  readonly #hearingModels = new Set<string>();
+  readonly #turnModels = new Map<string, string>();
   readonly #userInputs = new Map<string, Set<string>>();
   readonly #threadClosings = new Map<string, Deferred.Deferred<void>>();
   #stallCheck: { timer: ReturnType<typeof setInterval>; at: number } | null = null;
@@ -211,6 +217,10 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
 
   get running(): boolean {
     return this.#process !== null && this.#process.exitCode === null;
+  }
+
+  homeDirectory(): string {
+    return codexHomeDirectory(codexEnvironment(this.#extraEnv));
   }
 
   start(): void {
@@ -348,6 +358,10 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     if (checks.some((background) => Result.isFailure(background) || background.success)) return false;
     return this.#holdsOnlyAbandonedTurns();
   });
+
+  blockedThreads(): ReadonlySet<string> {
+    return this.#abandonedThreads();
+  }
 
   #abandonedThreads(): ReadonlySet<string> {
     return new Set([...this.#abandonedTurns.values()].map(({ threadId }) => threadId));
@@ -509,6 +523,8 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     if ((method === "turn/start" || method === "turn/steer") && isRecord(params) && isString(params.threadId)) {
       if (this.#abandonedThreads().has(params.threadId))
         return yield* Effect.fail(new ProviderClientOperationError({ cause: new ProviderSessionBusyError("Codex") }));
+      if (method === "turn/start" && isString(params.effort))
+        this.#notePersistentEffort(params.threadId, params.effort);
     }
     const steerId = method === "turn/steer" ? this.#awaitSteerRead(params) : null;
     let counted = false;
@@ -525,7 +541,10 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
           if (steer) this.#acceptSteer(steer);
           resume(
             Effect.try({
-              try: () => decoder(value),
+              try: () =>
+                decoder(
+                  method === "model/list" && isRecord(value) ? withListedModelIds(value, this.#hearingModels) : value,
+                ),
               catch: (cause) => new ProviderClientOperationError({ cause }),
             }),
           );
@@ -533,7 +552,8 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
         reject: (cause) => resume(Effect.fail(new ProviderClientOperationError({ cause }))),
       });
       try {
-        this.#write({ method, id, params: this.#wireParams(method, params) });
+        const wireParams = this.#wireParams(method, params);
+        this.#write({ method, id, params: isRecord(wireParams) ? withProviderModel(wireParams) : wireParams });
         if (method === "turn/interrupt" && isRecord(params) && isString(params.threadId) && isString(params.turnId)) {
           this.#interruptedTurns.add(JSON.stringify([params.threadId, params.turnId]));
           this.#cancelToolRequests(params.threadId, params.turnId);
@@ -650,12 +670,23 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   #wireParams(method: string, params: unknown): unknown {
     if (method === "thread/start") return withoutTurnContextParams(params);
     if (method === "thread/resume") return { ...withoutTurnContextParams(params), excludeTurns: true };
-    if (method !== "turn/start" || !isRecord(params) || !isString(params.threadId) || !Array.isArray(params.input))
-      return params;
+    if (!isRecord(params) || !isString(params.threadId) || !Array.isArray(params.input)) return params;
+    if (method === "turn/steer")
+      return { ...params, input: this.#heardInput(this.#turnModels.get(params.threadId), params.input) };
+    if (method !== "turn/start") return params;
+    if (isString(params.model)) this.#turnModels.set(params.threadId, params.model);
     this.#turnContext.noteStop(params.threadId, params);
     const blocks = this.#turnContext.take(params.threadId);
-    if (blocks.length === 0) return params;
-    return { ...params, input: [...blocks.map((text) => ({ type: "text", text })), ...params.input] };
+    const input = this.#heardInput(isString(params.model) ? params.model : undefined, params.input);
+    return { ...params, input: [...blocks.map((text) => ({ type: "text", text })), ...input] };
+  }
+
+  #heardInput(model: string | undefined, input: readonly unknown[]): unknown[] {
+    const hears = model !== undefined && this.#hearingModels.has(model);
+    return input.map((item) => {
+      if (!isVoiceMention(item)) return item;
+      return hears ? { type: "localAudio", path: item.path } : { type: "mention", name: item.name, path: item.path };
+    });
   }
 
   #trackTurnContext(method: string, params: unknown, result: unknown): void {
@@ -682,8 +713,11 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
       )
         this.#checkLinuxSandbox(params.threadId, turn.id, params.cwd);
     } else if (method === "thread/resume") this.#turnContext.set(params.threadId, params, true);
-    else if (method === "thread/archive" || method === "thread/delete") this.#turnContext.forget(params.threadId);
-    else if (method === "thread/revert") this.#turnContext.resend(params.threadId);
+    else if (method === "thread/archive" || method === "thread/delete") {
+      this.#turnContext.forget(params.threadId);
+      this.#persistentThreads.delete(params.threadId);
+      this.#turnModels.delete(params.threadId);
+    } else if (method === "thread/revert") this.#turnContext.resend(params.threadId);
   }
 
   #observeTurnContext(method: string, params: unknown): void {
@@ -937,6 +971,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
         lastActivityAt: Date.now(),
         openItems: new Set(),
         retrying: false,
+        persistent: this.#persistentThreads.has(params.threadId),
       });
       this.#startStallCheck();
     }
@@ -948,6 +983,11 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     }
     if (isRecord(item) && item.type === "userMessage") return;
     this.#noteTurnActivity(params.threadId, method === "error" && params.willRetry === true);
+  }
+
+  #notePersistentEffort(threadId: string, effort: string): void {
+    if (effort === "persistent") this.#persistentThreads.add(threadId);
+    else this.#persistentThreads.delete(threadId);
   }
 
   #noteTurnActivity(threadId: string, retry = false): void {
@@ -984,8 +1024,13 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     for (const [key, clock] of this.#turnClocks) {
       if (asleep > CODEX_STALL_CHECK_MS) clock.lastActivityAt = Math.min(now, clock.lastActivityAt + asleep);
       const silentFor = now - clock.lastActivityAt;
-      const limit =
-        clock.openItems.size > 0 ? CODEX_TOOL_STALL_MS : clock.retrying ? CODEX_RETRY_STALL_MS : CODEX_TURN_STALL_MS;
+      const limit = clock.persistent
+        ? CODEX_PERSISTENT_TURN_STALL_MS
+        : clock.openItems.size > 0
+          ? CODEX_TOOL_STALL_MS
+          : clock.retrying
+            ? CODEX_RETRY_STALL_MS
+            : CODEX_TURN_STALL_MS;
       if (
         silentFor < limit ||
         this.#subagentParents.has(clock.threadId) ||
@@ -1084,6 +1129,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     this.#subagentParents.clear();
     this.#stoppedParents.clear();
     this.#turnClocks.clear();
+    this.#persistentThreads.clear();
     this.#hostRequests.clear();
     this.#steers.clear();
     this.#userInputs.clear();
@@ -1233,6 +1279,41 @@ function withoutTurnContextParams(params: unknown): DynamicRecord {
     ...rest
   } = params;
   return rest;
+}
+
+function withProviderModel(params: DynamicRecord): DynamicRecord {
+  return isString(params.model) ? { ...params, model: listedModelValue(params.model) } : params;
+}
+
+function withListedModelIds(response: DynamicRecord, hearingModels: Set<string>): DynamicRecord {
+  if (!Array.isArray(response.data)) return response;
+  return {
+    ...response,
+    data: response.data.map((item) => (isRecord(item) ? withListedModelId(item, hearingModels) : item)),
+  };
+}
+
+function hearsAudio(item: DynamicRecord): boolean {
+  return Array.isArray(item.inputModalities) && item.inputModalities.includes("audio");
+}
+
+function isVoiceMention(item: unknown): item is { type: "mention"; name: unknown; path: string } {
+  return isRecord(item) && item.type === "mention" && item.voice === true && isString(item.path);
+}
+
+function withListedModelId(item: DynamicRecord, hearingModels: Set<string>): DynamicRecord {
+  const model = isString(item.model) ? item.model.trim() : "";
+  const listed = model && encodedAfterProvider(model);
+  const named = isString(item.displayName) && item.displayName.trim() !== "";
+  const hearing = listed !== "" && hearsAudio(item);
+  if (hearing) hearingModels.add(listed);
+  else if (listed) hearingModels.delete(listed);
+  return {
+    ...item,
+    ...(hearing ? { hearsAudio: true } : {}),
+    ...(listed === model ? {} : { model: listed, ...(named ? {} : { displayName: model }) }),
+    ...(isString(item.upgrade) && item.upgrade ? { upgrade: encodedAfterProvider(item.upgrade) } : {}),
+  };
 }
 
 function decodeTurnHistoryPage(value: unknown): HistoryTurnPage {

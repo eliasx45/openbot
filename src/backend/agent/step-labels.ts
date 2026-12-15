@@ -33,6 +33,8 @@ export function stepLabel(item: ThreadItem): string | null {
     return sourceText("status.agent.textSearching", { query: quote(query) });
   const acp = acpInputLabel(item);
   if (acp) return acp;
+  const pattern = searchPattern(item);
+  if (pattern) return sourceText("status.agent.textSearching", { query: quote(pattern) });
   const command = shellCommand(item);
   return command ? commandLabel(command) : null;
 }
@@ -66,6 +68,11 @@ function acpInput(input: DynamicRecord | null, key: string): string | null {
   }
 }
 
+function searchPattern(item: ThreadItem): string | null {
+  if (getString(item, "toolKind") !== "search") return null;
+  return getString(getRecord(item, "arguments"), "pattern")?.trim() || null;
+}
+
 function webSearchQuery(item: ThreadItem): string | null {
   if (bridgedToolName(item) !== "openbot.web_search") return null;
   return getString(getRecord(getRecord(item, "arguments"), "arguments"), "query");
@@ -94,7 +101,7 @@ function codexActionLabel(item: ThreadItem): string | null {
   }
 }
 
-function shellCommand(item: ThreadItem): string | null {
+export function shellCommand(item: DynamicRecord): string | null {
   const command = getString(item, "command");
   if (command) return command;
   if (getString(item, "toolKind") !== "execute") return null;
@@ -111,6 +118,7 @@ function commandLabel(line: string): string | null {
     while (words.length > 0 && (PREFIX_WORDS.has(words[0] ?? "") || /^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[0] ?? "")))
       words.shift();
     const first = words[0] ?? "";
+    if (first.startsWith("@")) return sourceText("status.agent.commandRunningUnnamed");
     if (/^\$[\w:]+(?:=|$)/u.test(first) || first.startsWith("{") || first.startsWith("#")) continue;
     const program = basename(first.replace(/['"]/gu, ""));
     if (!program || SETUP_PROGRAMS.has(program.toLowerCase())) continue;

@@ -354,3 +354,15 @@ export const THREAD_SUBAGENT_OPTIONS: MockOpenBotOptions = {
     ]),
   },
 };
+
+const NAMING = thread(
+  "naming",
+  "ok so for the pricing page I need two headline options, keep them under eight words please",
+  "2026-08-19T10:09:00.000Z",
+  { state: "running", outcome: null, activeTurnId: "naming-turn", naming: true },
+);
+
+export const NAMING_OPTIONS: MockOpenBotOptions = {
+  ...THREAD_OPTIONS,
+  tasks: { [AGENT_ID]: [NAMING, ...THREADS] },
+};

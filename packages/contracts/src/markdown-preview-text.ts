@@ -2,7 +2,7 @@ import { Marked, type Token, Tokenizer, type Tokens } from "marked";
 import { attachmentReferenceAt } from "./attachment-references";
 import { blockChatMath, chatMathBlockStart, chatMathStart, inlineChatMath } from "./chat-math";
 import { maskEmphasisInMath, tokenizeTableWithMath } from "./chat-table-math";
-import { chatTagReferences, expandChatTagReferences } from "./chat-tag-references";
+import { chatTagReferenceAt, expandChatTagReferences } from "./chat-tag-references";
 import { chatTermFenceId } from "./chat-terms";
 import { texPreviewText } from "./tex-preview-text";
 
@@ -47,8 +47,8 @@ const markdown = new Marked({
       tokenizer(source) {
         const file = attachmentReferenceAt(source);
         if (file) return { type: "chatTag", raw: file.marker, text: file.name };
-        const reference = chatTagReferences(source)[0];
-        if (reference?.start !== 0) return undefined;
+        const reference = chatTagReferenceAt(source);
+        if (!reference) return undefined;
         const raw = source.slice(0, reference.end);
         const text = reference.kind === "quote" ? `“${reference.name}”` : expandChatTagReferences(raw);
         return { type: "chatTag", raw, text };
@@ -116,6 +116,8 @@ export function isWordStarEmphasis(token: Token, before: string, after: string):
   );
 }
 
+export const MARKDOWN_PREVIEW_SOURCE_LIMIT = 8_192;
+
 export function markdownPreviewText(body: string): string {
   return markdown
     .lexer(body)
@@ -144,8 +146,13 @@ export function textPrefix(text: string, limit: number): string {
   return text.slice(0, end);
 }
 
-export function markdownPreviewSource(body: string, limit: number): string {
+export function markdownPreviewSource(body: string, limit = MARKDOWN_PREVIEW_SOURCE_LIMIT): string {
   if (body.length <= limit) return body;
+  if (limit >= MARKDOWN_PREVIEW_SOURCE_LIMIT) {
+    const lastKept = body.charCodeAt(limit - 1);
+    const end = lastKept >= 0xd800 && lastKept <= 0xdbff ? limit - 1 : limit;
+    return `${body.slice(0, end).trimEnd()}${PREVIEW_ELLIPSIS}`;
+  }
   const room = limit - PREVIEW_ELLIPSIS.length;
   const whole = markdownPreviewText(body.slice(0, limit * PREVIEW_SOURCE_FACTOR));
   const fallback = textPrefix(whole, room).trimEnd();

@@ -32,7 +32,6 @@ export const messages = {
   "app.provider.restartFailed": "รีสตาร์ต {name} ไม่สำเร็จ",
   "app.provider.included": "{name} รวมอยู่ใน OpenBot แล้ว",
   "app.clipboard.copyFailed": "คัดลอกข้อความไม่สำเร็จ",
-  "app.voice.tooLong": "การบันทึกเสียงจำกัดไว้ที่ 10 นาที",
   "app.avatar.type": "เลือกรูปภาพ PNG, JPEG, GIF หรือ WebP",
   "app.avatar.size": "เลือกรูปภาพที่เล็กกว่า 10 MB",
   "app.avatar.processingUnavailable": "ไม่สามารถประมวลผลรูปภาพได้ในขณะนี้",
@@ -55,8 +54,12 @@ export const messages = {
   "app.rail.workflows": "เวิร์กโฟลว์",
   "app.rail.usage": "การใช้งาน",
   "app.rail.credits": "เครดิต",
-  "app.rail.creditsBalance": { other: "เครดิต: {amount} เครดิต" },
-  "app.rail.creditsBalanceAgentsOff": { other: "เครดิต: {amount} เครดิต เอเจนต์ใช้เครดิตไม่ได้" },
+  "app.rail.creditsBalance": {
+    "other": "เครดิต: {amount} เครดิต",
+  },
+  "app.rail.creditsBalanceAgentsOff": {
+    "other": "เครดิต: {amount} เครดิต เอเจนต์ใช้เครดิตไม่ได้",
+  },
   "app.rail.creditsBuy": "ซื้อ",
   "app.rail.creditsAgents": "เอเจนต์ใช้เครดิตได้",
   "app.rail.creditsAgentsSaveFailed": "เปลี่ยนการใช้เครดิตของเอเจนต์ไม่สำเร็จ",
@@ -73,6 +76,9 @@ export const messages = {
   "app.rail.showItem": "แสดง {name}",
   "app.rail.itemHidden": "ซ่อน {name} แล้ว",
   "app.rail.itemHiddenHint": "คลิกขวาที่แถบเพื่อแสดงอีกครั้ง",
+  "app.rail.serverResourcesAlways": "แสดงการใช้งานเซิร์ฟเวอร์เสมอ",
+  "app.rail.serverResourcesWhenHigh": "แสดงการใช้งานเซิร์ฟเวอร์เมื่อสูงเท่านั้น",
+  "app.rail.serverResourcesPin": "แสดงในแถบเสมอ",
   "app.rail.settingsNotice": "การตั้งค่า {notice}",
   "app.rail.more": "เพิ่มเติม",
   "app.rail.pinPage": "ปักหมุด {name} ไว้ที่แถบ",
@@ -105,11 +111,16 @@ export const messages = {
   "app.socialFollow.join": "เข้าร่วม {handle}",
   "app.socialFollow.followedTitle": "แล้วพบกันบน {name}!",
   "app.socialFollow.followedBody": "คุณจะได้รับข่าวสารของเราที่นั่นก่อนใคร",
-  "app.socialFollow.draftPost":
-    "ตอนนี้เอเจนต์ AI ของฉันทำงานบนคอมพิวเตอร์ของฉันเองด้วย OpenBot แชทและไฟล์ของฉันอยู่กับฉัน ลองใช้ดู: {site}",
+  "app.socialFollow.draftPost": "ตอนนี้เอเจนต์ AI ของฉันทำงานบนคอมพิวเตอร์ของฉันเองด้วย OpenBot แชทและไฟล์ของฉันอยู่กับฉัน ลองใช้ดู: {site}",
   "app.socialFollow.redditTitle": "ฉันใช้ OpenBot อย่างไร",
   "app.rail.usageRings": "การใช้งาน {name}: {windows} เปิดการใช้งาน",
+  "app.rail.usageUnavailable": "ไม่มีข้อมูลการใช้งาน {name} เปิดการใช้งาน",
+  "app.rail.usageVerifyAccount": "Google ต้องยืนยัน {name} เปิดการใช้งาน",
   "app.rail.customAgentUsage": "การใช้งาน {name} เปิดการใช้งาน",
+  "app.rail.moreUsage": {
+    "other": "อีก {count} บัญชี เปิดการใช้งาน",
+  },
+  "app.rail.moreUsageCount": "+{count}",
   "app.rail.mediaCredits": "{name}: เหลือ {credits} เครดิต เปิด {name}",
   "app.rail.mediaCreditsQuota": "{name}: เหลือ {credits} จาก {quota} เครดิตของทีม เปิด {name}",
   "app.rail.mediaCreditsMeta": "เครดิต",
@@ -121,9 +132,9 @@ export const messages = {
   "app.settingsPage.results": "ผลการค้นหาการตั้งค่า",
   "app.settingsPage.noResults": "ไม่พบการตั้งค่าที่ตรงกัน",
   "app.settingsPage.marketplaceApps": "ตัวเชื่อมต่อและเซิร์ฟเวอร์ MCP",
-  "app.settingsPage.resultCount": { other: "พบ {count} การตั้งค่าที่ตรงกัน" },
-  "app.standingApproval.description":
-    "{name} จะเปลี่ยนเป็นการเข้าถึงเต็มรูปแบบ เอเจนต์จะรันคำสั่งและเครื่องมือ เปลี่ยนแปลงไฟล์ เผยแพร่เว็บไซต์ และขยายการเข้าถึงระบบไฟล์และเครือข่ายของตัวเองบนคอมพิวเตอร์ที่รันอยู่ โดยไม่ถามอีก คุณเปลี่ยนได้ในการตั้งค่าสิทธิ์ของเอเจนต์",
-  "app.standingApproval.descriptionUnnamed":
-    "เอเจนต์นี้จะเปลี่ยนเป็นการเข้าถึงเต็มรูปแบบ เอเจนต์จะรันคำสั่งและเครื่องมือ เปลี่ยนแปลงไฟล์ เผยแพร่เว็บไซต์ และขยายการเข้าถึงระบบไฟล์และเครือข่ายของตัวเองบนคอมพิวเตอร์ที่รันอยู่ โดยไม่ถามอีก คุณเปลี่ยนได้ในการตั้งค่าสิทธิ์ของเอเจนต์",
+  "app.settingsPage.resultCount": {
+    "other": "พบ {count} การตั้งค่าที่ตรงกัน",
+  },
+  "app.standingApproval.description": "{name} จะเปลี่ยนเป็นการเข้าถึงเต็มรูปแบบ เอเจนต์จะรันคำสั่งและเครื่องมือ เปลี่ยนแปลงไฟล์ เผยแพร่เว็บไซต์ และขยายการเข้าถึงระบบไฟล์และเครือข่ายของตัวเองบนคอมพิวเตอร์ที่รันอยู่ โดยไม่ถามอีก คุณเปลี่ยนได้ในการตั้งค่าสิทธิ์ของเอเจนต์",
+  "app.standingApproval.descriptionUnnamed": "เอเจนต์นี้จะเปลี่ยนเป็นการเข้าถึงเต็มรูปแบบ เอเจนต์จะรันคำสั่งและเครื่องมือ เปลี่ยนแปลงไฟล์ เผยแพร่เว็บไซต์ และขยายการเข้าถึงระบบไฟล์และเครือข่ายของตัวเองบนคอมพิวเตอร์ที่รันอยู่ โดยไม่ถามอีก คุณเปลี่ยนได้ในการตั้งค่าสิทธิ์ของเอเจนต์",
 } as const satisfies PartialTranslation<typeof source>;

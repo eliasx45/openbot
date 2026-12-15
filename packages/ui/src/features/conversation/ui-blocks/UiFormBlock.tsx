@@ -1,5 +1,6 @@
 import {
   isSecretFormField,
+  UI_API_KEY_SCOPE_FIELD_ID,
   UI_BLOCK_LIMITS,
   UI_BLOCK_SUBMIT_ACTION_ID,
   type UiBlockValue,
@@ -10,10 +11,12 @@ import {
   uiFormClipNoteValue,
   uiFormFieldTakesOther,
 } from "@openbot/contracts/ui-blocks";
+import { sourceText } from "@openbot/i18n";
 import { Button, Field, Input, KeyRound, Lock, NativeSelect, Textarea } from "@openbot/ui";
-import { createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 import { useText } from "../../../text";
 import { cx } from "../../../utils";
+import { bindSecretFieldFocus } from "./secret-field-focus";
 import { UiBlockCard } from "./UiBlockCard";
 import { UiFormClip } from "./UiFormClip";
 import { UiMathText } from "./UiMathText";
@@ -26,8 +29,23 @@ function fieldLabel(field: UiFormField): string {
   return field.label ?? field.id;
 }
 
+const API_KEY_SCOPE_TEXTS: ReadonlySet<string> = new Set([
+  sourceText("status.agent.apiKeyScope.label"),
+  sourceText("status.agent.apiKeyScope.vault"),
+  sourceText("status.agent.apiKeyScope.agent"),
+]);
+
+function isApiKeyScopeField(spec: UiFormSpec, field: UiFormField): boolean {
+  return (
+    field.id === UI_API_KEY_SCOPE_FIELD_ID &&
+    (field.kind === "segmented" || field.kind === "select") &&
+    field.options.every((option) => API_KEY_SCOPE_TEXTS.has(option)) &&
+    spec.fields.some(isSecretFormField)
+  );
+}
+
 interface AnswerRow {
-  field: UiFormField;
+  label: string;
   value?: string;
 }
 
@@ -49,7 +67,7 @@ function FormAnswerRows(props: { rows: AnswerRow[] }) {
         {(row) => (
           <div class="ui-block-answer-row">
             <dt>
-              <UiMathText text={fieldLabel(row.field)} />
+              <UiMathText text={row.label} />
             </dt>
             <dd>
               <Show when={row.value} fallback={<HiddenValue />}>
@@ -78,7 +96,7 @@ function SecretFormIcon(props: { shown: boolean }) {
 }
 
 export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
-  const { t } = useText();
+  const { t, sourceText: localize } = useText();
   const formId = createUniqueId();
   const state = () => uiBlockState(props);
   const frozen = () => state().status !== "pending";
@@ -103,6 +121,18 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
       ),
     ),
   );
+  const [cardElement, setCardElement] = createSignal<HTMLElement>();
+  const asksSecret = () => props.spec.fields.some(isSecretFormField);
+
+  createEffect(
+    () => (asksSecret() && !frozen() && props.disabled !== true ? cardElement() : undefined),
+    (card) => {
+      if (!card) return;
+      return bindSecretFieldFocus(card, () =>
+        document.getElementById(formId)?.querySelector<HTMLInputElement>("input[type=password]"),
+      );
+    },
+  );
 
   const currentValue = (field: UiFormField): string => {
     const stored = frozen() ? state().response?.values?.[field.id] : undefined;
@@ -113,11 +143,16 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
     frozen() && state().status !== "answered"
       ? props.spec.fields.filter((field) => !isSecretFormField(field))
       : props.spec.fields;
+  const shownText = (field: UiFormField, text: string): string =>
+    API_KEY_SCOPE_TEXTS.has(text) && isApiKeyScopeField(props.spec, field) ? localize(text) : text;
+  const shownLabel = (field: UiFormField): string => shownText(field, fieldLabel(field));
   const answerRows = (): AnswerRow[] =>
     props.spec.fields.flatMap((field): AnswerRow[] => {
-      if (isSecretFormField(field)) return [{ field }];
+      if (isSecretFormField(field)) return [{ label: shownLabel(field) }];
       const value = state().response?.values?.[field.id];
-      return typeof value === "string" && value.trim() !== "" ? [{ field, value }] : [];
+      return typeof value === "string" && value.trim() !== ""
+        ? [{ label: shownLabel(field), value: shownText(field, value) }]
+        : [];
     });
   const outcome = () => (summarized() ? undefined : state().outcome);
   const fieldNotes = (field: UiFormField): readonly string[] => {
@@ -171,7 +206,7 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
     <UiBlockCard
       class={cx("ui-block-form", props.class)}
       title={props.spec.title}
-      icon={<SecretFormIcon shown={props.spec.fields.some(isSecretFormField)} />}
+      icon={<SecretFormIcon shown={asksSecret()} />}
       status={state().status}
       outcome={outcome()}
       busy={props.busy}
@@ -183,7 +218,10 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
           {props.spec.submit ?? t("uiBlock.form.submit")}
         </Button>
       }
-      elementRef={props.elementRef}
+      elementRef={(element) => {
+        setCardElement(element);
+        props.elementRef?.(element);
+      }}
       hints={props.spec.hints}
       media={props.spec.media}
       renderMarkdown={props.renderMarkdown}
@@ -235,7 +273,7 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
                     {(segmented) => (
                       <fieldset class="ui-block-field" data-invalid={errorOf(field) ? "" : undefined}>
                         <legend class="ui-block-field-label">
-                          <UiMathText text={fieldLabel(field)} />
+                          <UiMathText text={shownLabel(field)} />
                           <Show when={field.required}>
                             <span class="ui-block-required" aria-hidden="true">
                               *
@@ -261,7 +299,7 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
                                   )
                                 }
                               >
-                                <UiMathText text={option} />
+                                <UiMathText text={shownText(field, option)} />
                               </Button>
                             )}
                           </For>
@@ -284,7 +322,7 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
                             value={currentValue(field)}
                             maxlength={UI_BLOCK_LIMITS.fieldValue}
                             placeholder={t("uiBlock.form.otherPlaceholder")}
-                            aria-label={`${fieldLabel(field)}: ${t("uiBlock.form.other")}`}
+                            aria-label={`${shownLabel(field)}: ${t("uiBlock.form.other")}`}
                             disabled={locked()}
                             onValueChange={(value) => setValue(field, value)}
                           />
@@ -301,7 +339,7 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
                   </Match>
                   <Match when={true}>
                     <Field
-                      label={<UiMathText text={fieldLabel(field)} />}
+                      label={<UiMathText text={shownLabel(field)} />}
                       required={field.required === true}
                       error={errorOf(field)}
                     >
@@ -331,7 +369,7 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
                                   {field.required ? t("uiBlock.form.choose") : t("uiBlock.form.notSet")}
                                 </option>
                                 <For each={select().options}>
-                                  {(option) => <option value={option}>{option}</option>}
+                                  {(option) => <option value={option}>{shownText(field, option)}</option>}
                                 </For>
                                 <Show when={uiFormFieldTakesOther(select())}>
                                   <option value={OTHER_OPTION}>{t("uiBlock.form.other")}</option>
@@ -342,7 +380,7 @@ export function UiFormBlock(props: UiBlockProps<UiFormSpec>) {
                                   value={currentValue(field)}
                                   maxlength={UI_BLOCK_LIMITS.fieldValue}
                                   placeholder={t("uiBlock.form.otherPlaceholder")}
-                                  aria-label={`${fieldLabel(field)}: ${t("uiBlock.form.other")}`}
+                                  aria-label={`${shownLabel(field)}: ${t("uiBlock.form.other")}`}
                                   disabled={locked()}
                                   onValueChange={(value) => setValue(field, value)}
                                 />

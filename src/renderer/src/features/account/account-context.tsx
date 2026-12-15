@@ -25,6 +25,7 @@ function authFailureCode(value: string | undefined): string {
     case "email_delivery_failed":
     case "email_delivery_not_configured":
     case "email_delivery_rate_limited":
+    case "email_undeliverable":
     case "email_sign_in_failed":
     case "email_sign_in_start_failed":
     case "invalid_email":
@@ -314,6 +315,9 @@ const Auth = createSimpleContext({
       revokeMobileConnectedDevice,
       listAccountSessions: () => accountPort().auth.listAccountSessions(),
       revokeAccountSession: (sessionId: string) => accountPort().auth.revokeAccountSession(sessionId),
+      getAccountDeletion: () => accountPort().auth.getAccountDeletion(),
+      scheduleAccountDeletion: () => accountPort().auth.scheduleAccountDeletion(),
+      cancelAccountDeletion: () => accountPort().auth.cancelAccountDeletion(),
     };
   },
 });

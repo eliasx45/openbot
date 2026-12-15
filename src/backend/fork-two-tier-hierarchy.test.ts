@@ -143,6 +143,7 @@ async function createTaskHarness(provider: AgentProviderId) {
       defaultTaskLimit: () => 4,
       hold: () => null,
       queued: () => {},
+      reportShown: () => Effect.void,
       turnActive: () => false,
       archived: () => Effect.void,
       turnAnswer: () => null,
@@ -165,6 +166,7 @@ async function createTaskHarness(provider: AgentProviderId) {
     },
   });
 
+  let lastError: unknown;
   const router = new OpenBotToolRouter(
     fake<OpenBotToolRouterOptions>({
       store: {
@@ -175,7 +177,7 @@ async function createTaskHarness(provider: AgentProviderId) {
       mailbox,
       mailboxSync: {},
       conversation,
-      attention: { cancelRequest: () => {} },
+      attention: { cancelRequest: () => {}, takeOwnerCardHandOver: () => null },
       browser: {},
       browserUploads: {},
       attachments: {},
@@ -209,12 +211,16 @@ async function createTaskHarness(provider: AgentProviderId) {
       hooks: {
         listAgents: () => [agent],
         interrupt: () => Effect.succeed(false),
+        redactMcp: (text: string) => text,
         redactMcpForAgent: (text: string) => text,
         turnUnfinished: () => false,
         startedTask: () => {},
         requestNewChat: () => {},
         agentDefaults: () => DEFAULT_AGENT_DEFAULTS,
         emit: () => {},
+        emitError: (_code: string, error: unknown) => {
+          lastError = error;
+        },
         memberRequesterIds: () => [],
         deliveriesForTurn: () => [],
         schedule: () => {},
@@ -235,7 +241,7 @@ async function createTaskHarness(provider: AgentProviderId) {
     };
     await runCauseEffect(router.handle(client, request));
     const result = responses.get(id);
-    if (!result) throw new Error(`No response recorded for tool call ${params.tool}`);
+    if (!result) throw new Error(`No response recorded for tool call ${params.tool}: ${String(lastError)}`);
     return fake<OpenBotToolResponse>(result);
   };
 

@@ -100,6 +100,7 @@ export interface AgentTask {
   subagentsRunning?: boolean;
   /** Fork (docs/fork/FEATURES.md #150): this side thread works a draft (or analysis) of a planner task. */
   draftFor?: { taskId: string; draftId: string; kind: "analysis" | "draft" };
+  naming?: boolean;
 }
 
 export interface AgentTaskBranch {
@@ -246,7 +247,8 @@ export function isAgentTask(value: unknown): value is AgentTask {
       (isDynamicRecord(value.draftFor) &&
         isIdentifier(value.draftFor.taskId) &&
         isIdentifier(value.draftFor.draftId) &&
-        (value.draftFor.kind === "analysis" || value.draftFor.kind === "draft")))
+        (value.draftFor.kind === "analysis" || value.draftFor.kind === "draft"))) &&
+    (value.naming === undefined || typeof value.naming === "boolean")
   );
 }
 

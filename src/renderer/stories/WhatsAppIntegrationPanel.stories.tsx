@@ -61,7 +61,8 @@ const PERSONAL: WhatsAppAccount = {
   statusReactions: true,
   allowedSenders: [
     { id: "447700900456", kind: "contact", name: "Charles Babbage", readOnly: false },
-    { id: "120363000000000001@g.us", kind: "group", name: "Family", readOnly: true },
+    { id: "120363000000000001@g.us", kind: "group", name: "Family", readOnly: true, everyMessage: false },
+    { id: "120363000000000002@g.us", kind: "group", name: "Support", readOnly: false, everyMessage: true },
   ],
   watched: [{ id: "819012345678", kind: "watch", name: "Ichiro" }],
   watchPlacement: "main",
@@ -106,6 +107,7 @@ const args = (connections: MessagingConnection[], accounts: WhatsAppAccount[], l
   onAddSender: fn(),
   onRemoveSender: fn(),
   onSetSenderReadOnly: fn(),
+  onSetGroupEveryMessage: fn(),
   onAnswerRequest: fn(),
 });
 

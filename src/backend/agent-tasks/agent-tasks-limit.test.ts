@@ -86,6 +86,7 @@ async function createHarness(provider: AgentProviderId, taskLimit?: number) {
       defaultTaskLimit: () => AGENT_TASK_LIMIT_DEFAULT,
       hold: () => null,
       queued: () => {},
+      reportShown: () => Effect.void,
       turnActive: () => false,
       archived: () => Effect.void,
       turnAnswer: () => null,
