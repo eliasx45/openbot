@@ -23,9 +23,13 @@ export interface RailOverflowRow {
 }
 
 export interface RailSubmenu {
-  /** The submenu's items, made with `DropdownMenu` parts. */
+  /** The submenu's items, made with `DropdownMenu` parts or custom panel content. */
   items: () => JSX.Element;
   onOpen?: (() => void) | undefined;
+  /** Called on both open and close (e.g. to speed up live polling while open). */
+  onOpenChange?: ((open: boolean) => void) | undefined;
+  /** Optional class override for `DropdownMenu.SubContent`. */
+  contentClass?: string | undefined;
 }
 
 export interface RailOverflowHost {

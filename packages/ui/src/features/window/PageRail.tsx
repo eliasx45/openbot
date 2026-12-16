@@ -28,7 +28,14 @@ import { CreditsRailChip } from "../credits/CreditsRailChip";
 import { createRailDrag } from "./createRailDrag";
 import { PLANNER_RAIL_PAGES } from "./planner-rail-pages";
 import { RailIcon } from "./RailIcon";
-import { RailServerResources, type RailServerResourcesData } from "./RailServerResources";
+import {
+  RailServerResources,
+  type RailServerResourcesData,
+  RailServerResourcesDetails,
+  serverResourcesHigh,
+  serverResourcesKnown,
+  serverResourcesSummary,
+} from "./RailServerResources";
 import {
   EMPTY_RAIL_LAYOUT,
   moveRailItem,
@@ -47,12 +54,49 @@ import {
   type RailSubmenu,
 } from "./rail-overflow";
 
-interface RailMenuItem {
+export interface RailMenuItem {
   label: string;
   icon: typeof AppWindow;
   open: (button: HTMLElement) => void;
   /** Fork: a line above the item. */
   separated?: boolean | undefined;
+}
+
+/**
+ * Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): a single descriptor for any
+ * button in the bottom section of the page rail. Built-in footer buttons and any future buttons passed
+ * via `PageRailProps.footerItems` flow through this shape, so drag-and-drop, right-click "Move to server
+ * menu", server-menu rows, badges, submenus, and saved-layout persistence work automatically.
+ */
+export interface PageRailFooterItem {
+  /** Stable id saved in `RailLayout`. */
+  id: string;
+  /** Label shown in the server menu row and screen-reader announcements. */
+  label: string;
+  /** Icon shown when this button is listed in the server menu. */
+  icon: (className: string) => JSX.Element;
+  /** Renders the button on the rail. */
+  render: () => JSX.Element;
+  /** When true, omitted from the rail unless explicitly moved into the server menu. */
+  hidden?: boolean | undefined;
+  /** Carries a notice dot onto the row and onto the server button while moved there. */
+  badge?: boolean | undefined;
+  /** Spoken notice text for the server button's accessible label when `badge` is true. */
+  notice?: string | undefined;
+  /** Short trailing text shown on the right of the server menu row. */
+  trailing?: string | undefined;
+  /** Action when activated from the server menu (`anchor` is the server button). */
+  open?: ((anchor: HTMLElement) => void) | undefined;
+  /** Submenu shown in the server menu instead of a plain click row. */
+  submenu?: RailSubmenu | undefined;
+  /** Extra right-click menu items for this button (shown above "Move to server menu"). */
+  menu?: readonly RailMenuItem[] | undefined;
+  /** True if pointerdown immediately opens a menu (like DropdownMenu), so drag holds press. */
+  opensOnPress?: boolean | undefined;
+  /** Optional hidden mount while the item is parked in the server menu (e.g. HelpMenu). */
+  renderParked?: (() => JSX.Element) | undefined;
+  /** Called when the item is moved back onto the rail (e.g. to ensure it stays visible). */
+  onRestoreToRail?: (() => void) | undefined;
 }
 
 function RailContextMenu(props: {
@@ -486,24 +530,41 @@ export interface PageRailProps {
   onRailLayoutChange?: ((layout: RailLayout) => void) | undefined;
   /** "Reset rail": the default layout and pins. Without it, only the layout is reset. */
   onRailReset?: (() => void) | undefined;
+  /** Fork: additional bottom-rail buttons; each automatically supports moving to/from the server menu. */
+  footerItems?: readonly PageRailFooterItem[] | undefined;
 }
 
-interface RailPage {
-  id: PageRailPinnablePage;
+type StandardRailIconName = Parameters<typeof RailIcon>[0]["name"];
+
+interface StandardRailPage {
+  id: StandardRailIconName & PageRailPinnablePage;
   label: string;
-  icon?: typeof AppWindow | undefined;
+  icon?: undefined;
   open: (button: HTMLElement) => void;
   preload?: (() => void) | undefined;
   menu?: readonly RailMenuItem[] | undefined;
 }
 
-type StandardRailIconName = Parameters<typeof RailIcon>[0]["name"];
+interface CustomIconRailPage {
+  id: PageRailPinnablePage;
+  label: string;
+  icon: typeof AppWindow;
+  open: (button: HTMLElement) => void;
+  preload?: (() => void) | undefined;
+  menu?: readonly RailMenuItem[] | undefined;
+}
 
-function renderRailPageIcon(page: Pick<RailPage, "id" | "icon">, className?: string): JSX.Element {
+type RailPage = StandardRailPage | CustomIconRailPage;
+
+function renderRailPageIcon(
+  page: Pick<RailPage, "id" | "icon"> &
+    (Pick<StandardRailPage, "id" | "icon"> | Pick<CustomIconRailPage, "id" | "icon">),
+  className?: string,
+): JSX.Element {
   return page.icon ? (
     <Dynamic component={page.icon} class={className} aria-hidden="true" />
   ) : (
-    <RailIcon name={page.id as StandardRailIconName} class={className} />
+    <RailIcon name={page.id} class={className} />
   );
 }
 
@@ -653,6 +714,7 @@ function RailLogo(props: { variant: AppLogoVariant; href: string | undefined }) 
 }
 
 /** Fork (docs/fork/FEATURES.md, "Rail buttons move into the server menu"): the ids of the bottom buttons. */
+const SERVER_RESOURCES_ID = "server-resources";
 const USAGE_LIMITS_ID = "usage-limits";
 const MARKETPLACE_ID = "marketplace";
 const HELP_ID = "help";
@@ -818,16 +880,233 @@ export function PageRail(props: PageRailProps) {
       action: { label: t("menu.undo"), onClick: () => onHiddenChange(item, false) },
     });
   }
+  const [serverResourcesOpen, setServerResourcesOpen] = createSignal(false);
+  const serverResourcesWithOpen = () => {
+    const resources = props.serverResources;
+    if (!resources) return null;
+    return {
+      ...resources,
+      onOpenChange: (open: boolean) => {
+        setServerResourcesOpen(open);
+        resources.onOpenChange(open);
+      },
+    };
+  };
   const usageLow = () =>
     usageRows().some((row) => row.windows.some((window) => usageTone(window.remainingPercent) === "critical"));
+
+  // Stable render functions for built-in bottom items so reactive prop ticks (e.g. live CPU/RAM
+  // metrics or usage updates) update in place without remounting buttons or closing open popovers.
+  const renderServerResources = () => (
+    <Show when={serverResourcesWithOpen()}>
+      {(resources) => (
+        <RailServerResources
+          resources={resources()}
+          always={shown("serverResources")}
+          onAlwaysChange={serverResourcesAlwaysChange()}
+          forceShow
+        />
+      )}
+    </Show>
+  );
+  const renderUsageLimits = () => (
+    <UsageButton
+      rows={usageRows()}
+      customAgents={props.customAgentUsage ?? []}
+      notice={usageLow()}
+      pace={props.usagePace}
+      onOpen={props.onUsage}
+    />
+  );
+  const renderCredits = () => (
+    <CreditsRailButton
+      balance={props.creditBalance}
+      welcome={props.creditWelcome}
+      current={props.current === "credits"}
+      agents={props.creditAgents}
+      onAgentsChange={props.onCreditAgentsChange}
+      ask={props.creditAsk}
+      onAskChange={props.onCreditAskChange}
+      walletName={props.creditWalletName}
+      onMove={props.onCreditMove}
+      onOpenPrices={props.onCreditPrices}
+      creditModels={props.creditModels}
+      onOpen={() => props.onCredits?.()}
+    />
+  );
+  const renderMarketplace = () => (
+    <RailButton
+      label={t("app.rail.marketplace")}
+      current={props.current === "marketplace"}
+      onClick={() => props.onMarketplace?.()}
+    >
+      <RailIcon name="marketplace" />
+    </RailButton>
+  );
+  const renderHelp = () => props.help;
+  const renderHelpParked = () => (
+    <RailParkedProvider value={{ setSubmenu: setHelpSubmenu }}>{props.help}</RailParkedProvider>
+  );
+  const renderSettings = () => (
+    <RailButton
+      label={
+        props.settingsNotice ? t("app.rail.settingsNotice", { notice: props.settingsNotice }) : t("app.rail.settings")
+      }
+      current={props.current === "settings"}
+      notice={Boolean(props.settingsNotice)}
+      onClick={props.onSettings}
+    >
+      <RailIcon name="settings" />
+    </RailButton>
+  );
+  const mediaCreditRenderers = new Map<string, () => JSX.Element>();
+  const renderMediaCredit = (id: string) => {
+    let fn = mediaCreditRenderers.get(id);
+    if (!fn) {
+      fn = () => {
+        const row = () => (props.mediaCredits ?? []).find((candidate) => creditsId(candidate.key) === id);
+        return (
+          <Show when={row()}>
+            {(shownRow) => (
+              <MediaCreditsButton row={shownRow()} onOpen={() => props.onMediaCredits?.(shownRow().provider)} />
+            )}
+          </Show>
+        );
+      };
+      mediaCreditRenderers.set(id, fn);
+    }
+    return fn;
+  };
+
+  // Fork: single unified descriptor list for every bottom-rail button (built-in + `props.footerItems`).
+  // Any future bottom-rail button added here or via `props.footerItems` automatically gets drag/drop,
+  // right-click "Move to server menu", server-menu rows/badges/submenus, and saved-layout persistence.
+  const bottomItems = createMemo((): PageRailFooterItem[] => {
+    const list: PageRailFooterItem[] = [];
+    const resources = props.serverResources;
+    if (resources && serverResourcesKnown(resources.metrics)) {
+      const high = serverResourcesHigh(resources.metrics);
+      const always = shown("serverResources");
+      const alwaysChange = serverResourcesAlwaysChange();
+      list.push({
+        id: SERVER_RESOURCES_ID,
+        label: t("app.rail.serverResources"),
+        icon: (className) => <Gauge class={className} aria-hidden="true" />,
+        render: renderServerResources,
+        hidden: !(always || high || serverResourcesOpen()),
+        badge: high,
+        trailing: serverResourcesSummary(resources.metrics, (ratio) => format.percent(ratio)),
+        submenu: {
+          contentClass: "ui-popover-menu-surface context-meter-popover usage-machine-popover",
+          onOpenChange: (open) => resources.onOpenChange(open),
+          items: () => (
+            <Show when={props.serverResources}>
+              {(current) => (
+                <RailServerResourcesDetails
+                  resources={current()}
+                  always={shown("serverResources")}
+                  onAlwaysChange={serverResourcesAlwaysChange()}
+                  popoverTitle={false}
+                />
+              )}
+            </Show>
+          ),
+        },
+        menu: alwaysChange
+          ? [
+              {
+                label: always ? t("app.rail.serverResourcesWhenHigh") : t("app.rail.serverResourcesAlways"),
+                icon: always ? EyeOff : Eye,
+                open: () => alwaysChange(!always),
+              },
+            ]
+          : undefined,
+        onRestoreToRail: () => {
+          if (!shown("serverResources") && !serverResourcesHigh(resources.metrics)) {
+            props.onHiddenChange?.("serverResources", false);
+          }
+        },
+      });
+    }
+    if (usageShown()) {
+      list.push({
+        id: USAGE_LIMITS_ID,
+        label: t("app.rail.usageLimits"),
+        icon: (className) => <Gauge class={className} aria-hidden="true" />,
+        render: renderUsageLimits,
+        badge: usageLow(),
+        open: props.onUsage,
+      });
+    }
+    for (const row of props.mediaCredits ?? []) {
+      const id = creditsId(row.key);
+      list.push({
+        id,
+        label: row.name,
+        icon: (className) => <ProviderLogo provider={row.provider} class={`${className} window-rail-credits-logo`} />,
+        render: renderMediaCredit(id),
+        badge: mediaCreditsTone(row) === "critical",
+        trailing: format.compact(row.available),
+        open: () => props.onMediaCredits?.(row.provider),
+      });
+    }
+    const onCredits = props.onCredits;
+    if (onCredits && shown("credits")) {
+      const balance = props.creditBalance;
+      list.push({
+        id: CREDITS_ID,
+        label: t("app.rail.credits"),
+        icon: (className) => <CreditIcon class={className} />,
+        render: renderCredits,
+        badge: false,
+        trailing: balance === undefined ? undefined : format.compact(balance),
+        open: () => onCredits(),
+      });
+    }
+    const onMarketplace = props.onMarketplace;
+    if (onMarketplace && shown("marketplace")) {
+      list.push({
+        id: MARKETPLACE_ID,
+        label: t("app.rail.marketplace"),
+        icon: (className) => <RailIcon name="marketplace" class={className} />,
+        render: renderMarketplace,
+        badge: false,
+        open: () => onMarketplace(),
+      });
+    }
+    if (shown("help")) {
+      list.push({
+        id: HELP_ID,
+        label: t("app.help.label"),
+        icon: (className) => <RailIcon name="help" class={className} />,
+        render: renderHelp,
+        badge: false,
+        submenu: helpSubmenu() ?? undefined,
+        opensOnPress: true,
+        renderParked: renderHelpParked,
+      });
+    }
+    list.push({
+      id: SETTINGS_ID,
+      label: t("app.rail.settings"),
+      icon: (className) => <RailIcon name="settings" class={className} />,
+      render: renderSettings,
+      badge: Boolean(props.settingsNotice),
+      notice: props.settingsNotice ? t("app.rail.settingsNotice", { notice: props.settingsNotice }) : undefined,
+      open: props.onSettings,
+    });
+    for (const extra of props.footerItems ?? []) list.push(extra);
+    return list;
+  });
+  const bottomItemsById = createMemo(() => new Map(bottomItems().map((item) => [item.id, item])));
+
   const specs = createMemo((): RailItemSpec[] => [
     ...pages().map((page) => ({ id: page.id, zone: "top" as const, hidden: !props.pinned.includes(page.id) })),
-    ...(usageShown() ? [{ id: USAGE_LIMITS_ID, zone: "bottom" as const }] : []),
-    ...(props.mediaCredits ?? []).map((row) => ({ id: creditsId(row.key), zone: "bottom" as const })),
-    ...(props.onCredits && shown("credits") ? [{ id: CREDITS_ID, zone: "bottom" as const }] : []),
-    ...(props.onMarketplace && shown("marketplace") ? [{ id: MARKETPLACE_ID, zone: "bottom" as const }] : []),
-    ...(shown("help") ? [{ id: HELP_ID, zone: "bottom" as const }] : []),
-    { id: SETTINGS_ID, zone: "bottom" as const },
+    ...bottomItems().map((item) => ({
+      id: item.id,
+      zone: "bottom" as const,
+      ...(item.hidden ? { hidden: true } : {}),
+    })),
   ]);
   const resolved = createMemo(() => resolveRailLayout(layout(), specs(), { overflow: overflow() }));
   const onRail = (page: PageRailPinnablePage) => props.pinned.includes(page) && !resolved().server.includes(page);
@@ -843,62 +1122,18 @@ export function PageRail(props: PageRailProps) {
         open: page.open,
       });
     }
-    if (usageShown()) {
-      byId.set(USAGE_LIMITS_ID, {
-        id: USAGE_LIMITS_ID,
-        label: t("app.rail.usageLimits"),
-        icon: (className) => <Gauge class={className} aria-hidden="true" />,
-        badge: usageLow(),
-        open: props.onUsage,
+    for (const item of bottomItems()) {
+      byId.set(item.id, {
+        id: item.id,
+        label: item.label,
+        icon: item.icon,
+        badge: Boolean(item.badge),
+        notice: item.notice,
+        trailing: item.trailing,
+        open: item.open,
+        submenu: item.submenu,
       });
     }
-    for (const row of props.mediaCredits ?? []) {
-      byId.set(creditsId(row.key), {
-        id: creditsId(row.key),
-        label: row.name,
-        icon: (className) => <ProviderLogo provider={row.provider} class={`${className} window-rail-credits-logo`} />,
-        badge: mediaCreditsTone(row) === "critical",
-        trailing: format.compact(row.available),
-        open: () => props.onMediaCredits?.(row.provider),
-      });
-    }
-    const onCredits = props.onCredits;
-    if (onCredits) {
-      const balance = props.creditBalance;
-      byId.set(CREDITS_ID, {
-        id: CREDITS_ID,
-        label: t("app.rail.credits"),
-        icon: (className) => <CreditIcon class={className} />,
-        badge: false,
-        trailing: balance === undefined ? undefined : format.compact(balance),
-        open: () => onCredits(),
-      });
-    }
-    const onMarketplace = props.onMarketplace;
-    if (onMarketplace) {
-      byId.set(MARKETPLACE_ID, {
-        id: MARKETPLACE_ID,
-        label: t("app.rail.marketplace"),
-        icon: (className) => <RailIcon name="marketplace" class={className} />,
-        badge: false,
-        open: () => onMarketplace(),
-      });
-    }
-    byId.set(HELP_ID, {
-      id: HELP_ID,
-      label: t("app.help.label"),
-      icon: (className) => <RailIcon name="help" class={className} />,
-      badge: false,
-      submenu: helpSubmenu() ?? undefined,
-    });
-    byId.set(SETTINGS_ID, {
-      id: SETTINGS_ID,
-      label: t("app.rail.settings"),
-      icon: (className) => <RailIcon name="settings" class={className} />,
-      badge: Boolean(props.settingsNotice),
-      notice: props.settingsNotice ? t("app.rail.settingsNotice", { notice: props.settingsNotice }) : undefined,
-      open: props.onSettings,
-    });
     return byId;
   });
   const serverRows = createMemo(() =>
@@ -906,6 +1141,9 @@ export function PageRail(props: PageRailProps) {
       const row = rows().get(id);
       return row ? [row] : [];
     }),
+  );
+  const parkedBottomIds = createMemo(() =>
+    resolved().server.filter((id) => bottomItemsById().get(id)?.renderParked !== undefined),
   );
 
   const announce = (text: string) => {
@@ -916,7 +1154,10 @@ export function PageRail(props: PageRailProps) {
 
   function commit(id: string, place: RailPlace, index?: number): void {
     setLayout(moveRailItem(layout(), resolved(), id, { place, index }));
-    if (place !== "server" && isPinnablePage(id) && !props.pinned.includes(id)) props.onPinChange(id, true);
+    if (place !== "server") {
+      if (isPinnablePage(id) && !props.pinned.includes(id)) props.onPinChange(id, true);
+      bottomItemsById().get(id)?.onRestoreToRail?.();
+    }
     announce(t(place === "server" ? "app.rail.movedToServerMenu" : "app.rail.movedToRail", { name: labelOf(id) }));
   }
 
@@ -925,7 +1166,7 @@ export function PageRail(props: PageRailProps) {
     resolved,
     host,
     overflow,
-    opensOnPress: (id) => id === HELP_ID,
+    opensOnPress: (id) => bottomItemsById().get(id)?.opensOnPress === true,
     commit: (id, target) => commit(id, target.place, target.index),
   });
   onCleanup(() => drag.dispose());
@@ -939,6 +1180,7 @@ export function PageRail(props: PageRailProps) {
       () => {
         setLayout(restoreRailItem(layout(), id));
         if (isPinnablePage(id) && !props.pinned.includes(id)) props.onPinChange(id, true);
+        bottomItemsById().get(id)?.onRestoreToRail?.();
       },
       { entering: id },
     );
@@ -1016,96 +1258,44 @@ export function PageRail(props: PageRailProps) {
       const page = () => pages().find((candidate) => candidate.id === id);
       return (
         <Show when={page()}>
-          {(shown) =>
+          {(shownPage) =>
             frame(
               id,
-              shown().label,
+              shownPage().label,
               () => (
                 <RailButton
-                  label={shown().label}
+                  label={shownPage().label}
                   current={props.current === id}
-                  onClick={(button) => shown().open(button)}
-                  onPreload={shown().preload}
+                  onClick={(button) => shownPage().open(button)}
+                  onPreload={shownPage().preload}
                 >
-                  {renderRailPageIcon(shown())}
+                  {renderRailPageIcon(shownPage())}
                 </RailButton>
               ),
-              shown().menu,
+              shownPage().menu,
             )
           }
         </Show>
       );
     }
-    if (id === USAGE_LIMITS_ID) {
-      return frame(id, t("app.rail.usageLimits"), () => (
-        <UsageButton
-          rows={usageRows()}
-          customAgents={props.customAgentUsage ?? []}
-          notice={usageLow()}
-          pace={props.usagePace}
-          onOpen={props.onUsage}
-        />
-      ));
-    }
-    if (id.startsWith("credits:")) {
-      const row = () => (props.mediaCredits ?? []).find((candidate) => creditsId(candidate.key) === id);
-      return (
-        <Show when={row()}>
-          {(shown) =>
-            frame(id, shown().name, () => (
-              <MediaCreditsButton row={shown()} onOpen={() => props.onMediaCredits?.(shown().provider)} />
-            ))
-          }
-        </Show>
-      );
-    }
-    if (id === CREDITS_ID) {
-      return frame(id, t("app.rail.credits"), () => (
-        <CreditsRailButton
-          balance={props.creditBalance}
-          welcome={props.creditWelcome}
-          current={props.current === "credits"}
-          agents={props.creditAgents}
-          onAgentsChange={props.onCreditAgentsChange}
-          ask={props.creditAsk}
-          onAskChange={props.onCreditAskChange}
-          walletName={props.creditWalletName}
-          onMove={props.onCreditMove}
-          onOpenPrices={props.onCreditPrices}
-          creditModels={props.creditModels}
-          onOpen={() => props.onCredits?.()}
-        />
-      ));
-    }
-    if (id === MARKETPLACE_ID) {
-      return frame(id, t("app.rail.marketplace"), () => (
-        <RailButton
-          label={t("app.rail.marketplace")}
-          current={props.current === "marketplace"}
-          onClick={() => props.onMarketplace?.()}
-        >
-          <RailIcon name="marketplace" />
-        </RailButton>
-      ));
-    }
-    if (id === HELP_ID) return frame(id, t("app.help.label"), () => props.help);
-    if (id === SETTINGS_ID) {
-      return frame(id, t("app.rail.settings"), () => (
-        <RailButton
-          label={
-            props.settingsNotice
-              ? t("app.rail.settingsNotice", { notice: props.settingsNotice })
-              : t("app.rail.settings")
-          }
-          current={props.current === "settings"}
-          notice={Boolean(props.settingsNotice)}
-          onClick={props.onSettings}
-        >
-          <RailIcon name="settings" />
-        </RailButton>
-      ));
-    }
-    return null;
+    const item = () => bottomItemsById().get(id);
+    const renderer = createMemo(() => item()?.render);
+    return (
+      <Show when={renderer()}>
+        {(renderFn) => (
+          <RailItemFrame
+            id={id}
+            label={item()?.label ?? id}
+            menu={itemMenu(id, item()?.menu)}
+            offset={drag.offset(id)}
+            dragging={drag.draggingId() === id && drag.draggingKind() === "rail"}
+            onPointerDown={(event, element) => drag.pointerDown(event, id, "rail", element)}
+          >
+            {renderFn()()}
+          </RailItemFrame>
+        )}
+      </Show>
+    );
   };
 
   let nav: HTMLElement | undefined;
@@ -1144,24 +1334,16 @@ export function PageRail(props: PageRailProps) {
           </div>
           <div class="window-rail-end">
             <div class="window-rail-group" data-motion-group="">
-              <Show when={props.serverResources}>
-                {(resources) => (
-                  <RailServerResources
-                    resources={resources()}
-                    always={shown("serverResources")}
-                    onAlwaysChange={serverResourcesAlwaysChange()}
-                  />
-                )}
-              </Show>
               <For each={resolved().bottom}>{(id) => railItem(id)}</For>
             </div>
             <div class="window-rail-server-slot">{props.server}</div>
           </div>
-          <Show when={resolved().server.includes(HELP_ID)}>
-            <div hidden>
-              <RailParkedProvider value={{ setSubmenu: setHelpSubmenu }}>{props.help}</RailParkedProvider>
-            </div>
-          </Show>
+          <For each={parkedBottomIds()}>
+            {(id) => {
+              const renderParked = createMemo(() => bottomItemsById().get(id)?.renderParked);
+              return <Show when={renderParked()}>{(fn) => <div hidden>{fn()()}</div>}</Show>;
+            }}
+          </For>
           <div class="sr-only" aria-live="polite">
             {announcement()}
           </div>

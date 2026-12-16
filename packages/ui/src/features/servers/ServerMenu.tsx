@@ -170,21 +170,38 @@ function RailOverflowRows(props: {
               {(submenu) => {
                 // The submenu closes while any row is dragged, and stays closed under the drag.
                 const [subOpen, setSubOpen] = createSignal(false);
+                const notifyOpen = (next: boolean) => {
+                  const prev = subOpen();
+                  setSubOpen(next);
+                  if (prev !== next) {
+                    submenu().onOpenChange?.(next);
+                    if (next) submenu().onOpen?.();
+                  }
+                };
+                onCleanup(() => {
+                  if (subOpen()) submenu().onOpenChange?.(false);
+                });
                 return (
                   <DropdownMenu.Sub
+                    gutter={36}
                     open={subOpen() && props.overflow.draggingRow() === null}
-                    onOpenChange={(open: boolean) => {
-                      setSubOpen(open && props.overflow.draggingRow() === null);
-                      if (open) submenu().onOpen?.();
-                    }}
+                    onOpenChange={(open: boolean) => notifyOpen(open && props.overflow.draggingRow() === null)}
                   >
                     <DropdownMenu.SubTrigger>
                       {row().icon("agent-context-icon size-4")}
                       <span>{row().label}</span>
+                      <Show when={row().trailing}>
+                        {(trailing) => <span class="ui-menu-trailing">{trailing()}</span>}
+                      </Show>
+                      <Show when={row().badge}>
+                        <span class="server-menu-rail-badge" aria-hidden="true" />
+                      </Show>
                       <ChevronRight class="agent-context-submenu-chevron size-4" aria-hidden="true" />
                     </DropdownMenu.SubTrigger>
                     <DropdownMenu.Portal>
-                      <DropdownMenu.SubContent class="ui-action-menu agent-context-menu help-menu">
+                      <DropdownMenu.SubContent
+                        class={submenu().contentClass ?? "ui-action-menu agent-context-menu help-menu"}
+                      >
                         {submenu().items()}
                       </DropdownMenu.SubContent>
                     </DropdownMenu.Portal>

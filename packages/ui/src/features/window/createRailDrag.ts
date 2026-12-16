@@ -103,7 +103,10 @@ function createRailPreview() {
     if (!element) return;
     const left = Math.min(Math.max(clientX - box.offsetX, 0), Math.max(0, window.innerWidth - box.width));
     const top = Math.min(Math.max(clientY - box.offsetY, 0), Math.max(0, window.innerHeight - box.height));
-    element.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    // Use CSS `translate` (applied outside `scale`), not `transform`: `@keyframes window-rail-drag-lift`
+    // animates `scale: 1.08`, which per CSS Transforms Level 2 would otherwise multiply `transform`'s
+    // translation by 1.08 and shift bottom-rail previews ~55–65px below the pointer.
+    element.style.translate = `${left}px ${top}px`;
   }
 
   function start(next: HTMLElement, size: typeof box): void {
@@ -118,7 +121,7 @@ function createRailPreview() {
     next.style.width = `${size.width}px`;
     next.style.height = `${size.height}px`;
     next.style.contain = "layout paint style";
-    next.style.willChange = "transform";
+    next.style.willChange = "translate, scale";
     dragLayer().append(next);
   }
 
@@ -497,14 +500,15 @@ export function createRailDrag(deps: RailDragDeps) {
     const to = server.getBoundingClientRect();
     const dx = to.left + to.width / 2 - (from.left + from.width / 2);
     const dy = to.top + to.height / 2 - (from.top + from.height / 2);
-    const start = getComputedStyle(element).transform;
+    const [rawX, rawY] = element.style.translate ? element.style.translate.split(" ").map(Number.parseFloat) : [];
+    const startX = rawX !== undefined && Number.isFinite(rawX) ? rawX : from.left;
+    const startY = rawY !== undefined && Number.isFinite(rawY) ? rawY : from.top;
+    const computedScale = getComputedStyle(element).scale;
+    const startScale = computedScale && computedScale !== "none" ? computedScale : "1";
     const animation = element.animate(
       [
-        { transform: start === "none" ? "none" : start, opacity: 1 },
-        {
-          transform: `${start === "none" ? "" : start} translate3d(${dx}px, ${dy}px, 0) scale(0.4)`,
-          opacity: 0,
-        },
+        { translate: `${startX}px ${startY}px`, scale: startScale, opacity: 1 },
+        { translate: `${startX + dx}px ${startY + dy}px`, scale: "0.4", opacity: 0 },
       ],
       { duration: INTO_SERVER_MS, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" },
     );
@@ -569,7 +573,7 @@ export function createRailDrag(deps: RailDragDeps) {
     clone.style.top = "0px";
     clone.style.width = `${rect.width}px`;
     clone.style.height = `${rect.height}px`;
-    clone.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
+    clone.style.translate = `${rect.left}px ${rect.top}px`;
     dragLayer().append(clone);
     return clone;
   }

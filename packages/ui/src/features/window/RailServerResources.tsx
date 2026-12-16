@@ -27,15 +27,75 @@ function resourceTone(percent: number | null): ResourceTone {
   return percent >= DANGER_PERCENT ? "danger" : "warning";
 }
 
+export function serverResourcesKnown(metrics: MachineMetrics): boolean {
+  return RAIL_METRICS.some((metric) => machineMetricPercent(metrics, metric) !== null);
+}
+
+export function serverResourcesHigh(metrics: MachineMetrics): boolean {
+  return RAIL_METRICS.some((metric) => resourceTone(machineMetricPercent(metrics, metric)) === "danger");
+}
+
+export function serverResourcesSummary(
+  metrics: MachineMetrics,
+  formatPercent: (ratio: number) => string,
+): string | undefined {
+  let highest: number | null = null;
+  for (const metric of RAIL_METRICS) {
+    const value = machineMetricPercent(metrics, metric);
+    if (value !== null && (highest === null || value > highest)) highest = value;
+  }
+  return highest === null ? undefined : formatPercent(highest / 100);
+}
+
+export function RailServerResourcesDetails(props: {
+  resources: RailServerResourcesData;
+  always: boolean;
+  onAlwaysChange: ((always: boolean) => void) | undefined;
+  popoverTitle?: boolean | undefined;
+}) {
+  const { t } = useText();
+  const percent = (metric: MachineMetric) => machineMetricPercent(props.resources.metrics, metric);
+  return (
+    <>
+      <header class="context-meter-header">
+        <Show
+          when={props.popoverTitle !== false}
+          fallback={<div class="context-meter-title">{props.resources.title}</div>}
+        >
+          <Popover.Title class="context-meter-title">{props.resources.title}</Popover.Title>
+        </Show>
+      </header>
+      <For each={RAIL_METRICS}>
+        {(metric) => (
+          <div class="usage-machine-detail" data-tone={resourceTone(percent(metric))}>
+            <MachineMetricDetail metrics={props.resources.metrics} metric={metric} />
+          </div>
+        )}
+      </For>
+      <Show when={props.onAlwaysChange}>
+        {(onAlwaysChange) => (
+          <SwitchField
+            class="rail-server-always"
+            size="sm"
+            checked={props.always}
+            onChange={(checked) => onAlwaysChange()(checked)}
+            label={t("app.rail.serverResourcesPin")}
+          />
+        )}
+      </Show>
+    </>
+  );
+}
+
 export function RailServerResources(props: {
   resources: RailServerResourcesData;
   always: boolean;
   onAlwaysChange: ((always: boolean) => void) | undefined;
+  forceShow?: boolean | undefined;
 }) {
   const [open, setOpen] = createSignal(false);
-  const percent = (metric: MachineMetric) => machineMetricPercent(props.resources.metrics, metric);
-  const known = () => RAIL_METRICS.some((metric) => percent(metric) !== null);
-  const high = () => RAIL_METRICS.some((metric) => resourceTone(percent(metric)) === "danger");
+  const known = () => serverResourcesKnown(props.resources.metrics);
+  const high = () => serverResourcesHigh(props.resources.metrics);
   let openedWith: ((open: boolean) => void) | undefined;
   const changeOpen = (next: boolean) => {
     openedWith = props.resources.onOpenChange;
@@ -48,7 +108,7 @@ export function RailServerResources(props: {
     openedWith?.(false);
   };
   return (
-    <Show when={known() && (props.always || high() || open())}>
+    <Show when={known() && (props.forceShow || props.always || high() || open())}>
       <RailServerResourcesGauge
         resources={props.resources}
         always={props.always}
@@ -110,27 +170,11 @@ function RailServerResourcesGauge(props: {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content class="ui-popover-menu-surface context-meter-popover usage-machine-popover">
-          <header class="context-meter-header">
-            <Popover.Title class="context-meter-title">{props.resources.title}</Popover.Title>
-          </header>
-          <For each={RAIL_METRICS}>
-            {(metric) => (
-              <div class="usage-machine-detail" data-tone={resourceTone(percent(metric))}>
-                <MachineMetricDetail metrics={props.resources.metrics} metric={metric} />
-              </div>
-            )}
-          </For>
-          <Show when={props.onAlwaysChange}>
-            {(onAlwaysChange) => (
-              <SwitchField
-                class="rail-server-always"
-                size="sm"
-                checked={props.always}
-                onChange={(checked) => onAlwaysChange()(checked)}
-                label={t("app.rail.serverResourcesPin")}
-              />
-            )}
-          </Show>
+          <RailServerResourcesDetails
+            resources={props.resources}
+            always={props.always}
+            onAlwaysChange={props.onAlwaysChange}
+          />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
