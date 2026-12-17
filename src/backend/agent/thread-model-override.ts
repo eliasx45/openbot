@@ -8,7 +8,7 @@ export interface ThreadModelOverride {
   providerAccountId?: string;
 }
 
-export interface ResolvedTaskModelOverride {
+interface ResolvedTaskModelOverride {
   provider: AgentSummary["provider"];
   model: string;
   reasoningEffort: AgentReasoningEffort;

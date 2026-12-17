@@ -299,11 +299,7 @@ export function createModelToken(model: ComposerModel, t: AppTranslate): HTMLSpa
   return createModelTokenFromReference(model.displayLabel, model.id, t);
 }
 
-export function createModelTokenFromReference(
-  displayLabel: string,
-  encodedId: string,
-  t: AppTranslate,
-): HTMLSpanElement {
+function createModelTokenFromReference(displayLabel: string, encodedId: string, t: AppTranslate): HTMLSpanElement {
   const safeName = referenceName(displayLabel);
   const info = modelChipInfo(safeName, encodedId);
   const token = document.createElement("span");
