@@ -155,6 +155,7 @@ export interface DeliveryPromptSources {
   followsUpOwnAnswer?: boolean;
   repeatsHandledResult?: boolean;
   externalChat?: boolean;
+  taskId?: string | null;
   taskReport?: TaskReportState | null;
   taskReportWaiting?: readonly string[];
   openThreads?: readonly OpenThreadNote[];
@@ -799,8 +800,10 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
   if (delivery.sender.kind === "user" && sources.executionText === undefined) {
     const note = taggedAgentsNote(delivery.text, delivery.recipientAgentId, agentNames);
     if (note) text += `\n\n${note}`;
-    const modelsNote = taggedModelsNote(delivery.text);
-    if (modelsNote) text += `\n\n${modelsNote}`;
+    if (!sources.taskId) {
+      const modelsNote = taggedModelsNote(delivery.text);
+      if (modelsNote) text += `\n\n${modelsNote}`;
+    }
   }
   if (
     delivery.sender.kind === "user" &&

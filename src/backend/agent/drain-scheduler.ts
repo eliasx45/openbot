@@ -886,7 +886,9 @@ export class DrainScheduler {
           return;
         }
       }
-      this.#usageLimits.tryStarted(agentId);
+      const ownTaskId = laneTaskId(lane);
+      const override = ownTaskId !== null ? (this.#tasks.threadOverride?.(ownTaskId) ?? null) : null;
+      if (!override) this.#usageLimits.tryStarted(agentId);
       yield* this.startDelivery(context, planNote ?? undefined);
     }).pipe(
       Effect.ensuring(
@@ -968,6 +970,7 @@ export class DrainScheduler {
     let providerStartFailed = false;
     let requestedModel: string | null = null;
     let requestedRun: RunAccount | undefined;
+    const threadOverride = taskId !== null ? (this.#tasks.threadOverride?.(taskId) ?? null) : null;
     const pickedAt = Date.now();
     const attempt: StartAttempt = { startedAt: pickedAt };
     yield* Effect.gen({ self: this }, function* () {
@@ -994,7 +997,6 @@ export class DrainScheduler {
         this.#mailboxSync.emitQueue(delivery.recipientAgentId);
       }
       const baseAgent = yield* this.#store.getOrCreate(delivery.recipientAgentId).pipe(toDeliveryStartFailed);
-      const threadOverride = taskId !== null ? (this.#tasks.threadOverride?.(taskId) ?? null) : null;
       const agent = effectiveAgentForThread(baseAgent, threadOverride);
       yield* checkAgentFolders(agent);
       requestedModel = agent.model;
@@ -1161,6 +1163,7 @@ export class DrainScheduler {
               sender: this.#mailbox.senderMember(item.delivery.messageId),
               closedQuestions: this.#hooks.closedQuestions(item.delivery.id),
               externalChat: this.#messaging?.ownsDelivery(item.delivery.id) === true,
+              taskId,
               ...(executionText === undefined ? {} : { executionText }),
             });
           }),
@@ -1578,7 +1581,7 @@ export class DrainScheduler {
               ? sourceText(stoppedKey, { provider: providerLabel(providerForAgent(recipient)) })
               : null;
           const reason = threadInUse ? sourceText("error.provider.codexThreadInUse") : (stoppedReason ?? detail);
-          if (!messagingDelivery && isPlanLimitDiagnostic(reason)) {
+          if (!messagingDelivery && !threadOverride && isPlanLimitDiagnostic(reason)) {
             if (!channelDelivery) {
               for (const item of batch)
                 yield* this.#mailbox.restoreQueued(item.delivery.id).pipe(toDeliveryStartFailed);

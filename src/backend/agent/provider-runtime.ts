@@ -357,6 +357,7 @@ interface OwnProcess {
 }
 
 interface ConfinedClient {
+  readonly agentId: string;
   readonly client: AgentClient;
   readonly key: string;
   readonly accountId: string | null;
@@ -659,18 +660,18 @@ export class ProviderRuntime implements ProviderPort {
               (confined) => confined.client.provider === provider && confined.accountId === accountId,
             )?.client ?? null,
           isAccountBusy: (provider, accountId) =>
-            [...this.#confined].some(
-              ([agentId, confined]) =>
+            [...this.#confined.values()].some(
+              (confined) =>
                 confined.client.provider === provider &&
                 confined.accountId === accountId &&
-                this.#hooks.isAgentBusy(agentId),
+                this.#hooks.isAgentBusy(confined.agentId),
             ),
           stopAgentClients: (provider, accountId) =>
             Effect.forEach(
               [...this.#confined].filter(
                 ([, confined]) => confined.client.provider === provider && confined.accountId === accountId,
               ),
-              ([agentId, confined]) => this.#stopConfined(agentId, confined).pipe(Effect.ignore),
+              ([slotKey, confined]) => this.#stopConfined(slotKey, confined).pipe(Effect.ignore),
               { concurrency: "unbounded", discard: true },
             ),
           readUsage: (client, model) =>
@@ -1018,16 +1019,19 @@ export class ProviderRuntime implements ProviderPort {
       logger.info("Stopped an idle provider CLI.", { provider });
       yield* this.#releaseClient(provider, client, true);
     }
-    for (const [agentId, confined] of this.#confined) {
+    for (const [slotKey, confined] of this.#confined) {
       if (confined.client.canReleaseProcess?.() === false) {
         confined.lastUsed = now;
         continue;
       }
-      if (this.#hooks.isAgentBusy(agentId)) confined.lastUsed = now;
+      if (this.#hooks.isAgentBusy(confined.agentId)) confined.lastUsed = now;
       if (now - confined.lastUsed < assignedProviderIdleReleaseMs(confined.client.provider, this.#idleRelease))
         continue;
-      logger.info("Stopped an idle Workspace only provider process.", { provider: confined.client.provider, agentId });
-      yield* this.#stopConfined(agentId, confined);
+      logger.info("Stopped an idle Workspace only provider process.", {
+        provider: confined.client.provider,
+        agentId: confined.agentId,
+      });
+      yield* this.#stopConfined(slotKey, confined);
     }
   }, Effect.uninterruptible);
 
@@ -2643,7 +2647,7 @@ export class ProviderRuntime implements ProviderPort {
     }
     yield* Effect.forEach(
       [...this.#confined].filter(([, confined]) => confined.client.provider === provider),
-      ([agentId, confined]) => this.#stopConfined(agentId, confined),
+      ([slotKey, confined]) => this.#stopConfined(slotKey, confined),
       { concurrency: "unbounded", discard: true },
     );
   }, Effect.uninterruptible);
@@ -2853,8 +2857,12 @@ export class ProviderRuntime implements ProviderPort {
     return this.status();
   }, Effect.uninterruptible);
 
+  #confinedSlotKey(agent: AgentSummary): string {
+    return `${agent.id}::${providerForAgent(agent)}::${agent.providerAccountId ?? ""}`;
+  }
+
   clientForAgent(agent: AgentSummary): AgentClient | null {
-    const confined = this.#confined.get(agent.id);
+    const confined = this.#confined.get(this.#confinedSlotKey(agent));
     if (confined) {
       confined.lastUsed = Date.now();
       return confined.client;
@@ -2870,28 +2878,43 @@ export class ProviderRuntime implements ProviderPort {
     const provider = providerForAgent(agent);
     const account = this.#providerAccounts?.account(provider, agent.providerAccountId);
     if (!account) return this.clientFor(provider);
-    const confined = this.#confined.get(agent.id);
+    const confined = this.#confined.get(this.#confinedSlotKey(agent));
     return confined?.accountId === account.id ? confined.client : null;
   }
 
   runsOnOwnProcess(agentId: string): boolean {
-    return this.#confined.has(agentId) || this.#confinedStarts.has(agentId);
+    const prefix = `${agentId}::`;
+    for (const confined of this.#confined.values()) {
+      if (confined.agentId === agentId) return true;
+    }
+    for (const slotKey of this.#confinedStarts.keys()) {
+      if (slotKey.startsWith(prefix)) return true;
+    }
+    return false;
   }
 
   readonly stopAgentProcess = Effect.fn("ProviderRuntime.stopAgentProcess")(function* (
     this: ProviderRuntime,
     agentId: string,
   ) {
-    yield* this.#awaitConfinedStart(agentId);
-    const confined = this.#confined.get(agentId);
-    if (confined) yield* this.#stopConfined(agentId, confined);
+    const prefix = `${agentId}::`;
+    for (;;) {
+      const pending = [...this.#confinedStarts.entries()].find(([slotKey]) => slotKey.startsWith(prefix))?.[1];
+      if (!pending) break;
+      yield* Deferred.await(pending).pipe(Effect.ignore);
+    }
+    const entries = [...this.#confined.entries()].filter(([, confined]) => confined.agentId === agentId);
+    yield* Effect.forEach(entries, ([slotKey, confined]) => this.#stopConfined(slotKey, confined), {
+      concurrency: "unbounded",
+      discard: true,
+    });
   }, Effect.uninterruptible).bind(this);
 
   readonly #awaitConfinedStart = Effect.fn("ProviderRuntime.awaitConfinedStart")(function* (
     this: ProviderRuntime,
-    agentId: string,
+    slotKey: string,
   ) {
-    for (let pending = this.#confinedStarts.get(agentId); pending; pending = this.#confinedStarts.get(agentId)) {
+    for (let pending = this.#confinedStarts.get(slotKey); pending; pending = this.#confinedStarts.get(slotKey)) {
       const currentStart = pending;
       yield* Deferred.await(currentStart).pipe(Effect.ignore);
     }
@@ -2901,14 +2924,15 @@ export class ProviderRuntime implements ProviderPort {
     const provider = providerForAgent(agent);
     if (provider === "acp" && this.#removingCustomRuntime)
       throw new Error(sourceText("error.provider.registryRemoveBusy"));
-    if (!this.#confined.has(agent.id) && !this.#ownProcessFor(agent)) return this.requireReadyClient(provider);
+    const slotKey = this.#confinedSlotKey(agent);
+    if (!this.#confined.has(slotKey) && !this.#ownProcessFor(agent)) return this.requireReadyClient(provider);
     const client = this.clientForAgent(agent);
     if (!client) throw new Error(sourceText("error.provider.noAgentProcess", { provider: providerLabel(provider) }));
     return client;
   }
 
   agentClientCurrent(agent: AgentSummary): boolean {
-    const current = this.#confined.get(agent.id);
+    const current = this.#confined.get(this.#confinedSlotKey(agent));
     if (!current) return true;
     const own = this.#ownProcessFor(agent);
     return own !== null && current.key === this.#confinedKey(providerForAgent(agent), own);
@@ -2918,14 +2942,14 @@ export class ProviderRuntime implements ProviderPort {
     const provider = providerForAgent(agent);
     if (!this.#clients.has(provider)) return false;
     const own = this.#ownProcessFor(agent);
-    return own === null || this.#confined.get(agent.id)?.key === this.#confinedKey(provider, own);
+    return own === null || this.#confined.get(this.#confinedSlotKey(agent))?.key === this.#confinedKey(provider, own);
   }
 
   runningAgentClient(agent: AgentSummary): AgentClient | null {
     if (!this.agentClientRunning(agent)) return null;
     const provider = providerForAgent(agent);
     return this.#ownProcessFor(agent)
-      ? (this.#confined.get(agent.id)?.client ?? null)
+      ? (this.#confined.get(this.#confinedSlotKey(agent))?.client ?? null)
       : (this.#clients.get(provider) ?? null);
   }
 
@@ -2950,31 +2974,32 @@ export class ProviderRuntime implements ProviderPort {
       yield* this.#releaseClient(provider, shared);
     }
     yield* this.ensureProvider(provider);
+    const slotKey = this.#confinedSlotKey(agent);
     for (;;) {
-      yield* this.#awaitConfinedStart(agent.id);
+      yield* this.#awaitConfinedStart(slotKey);
       if (provider === "acp" && this.#removingCustomRuntime)
         return yield* new ProviderOperationFailed({
           cause: new Error(sourceText("error.provider.registryRemoveBusy")),
         });
       yield* checkAgentFolders(agent);
       const own = this.#ownProcessFor(agent);
-      const current = this.#confined.get(agent.id);
+      const current = this.#confined.get(slotKey);
       const key = own ? this.#confinedKey(provider, own) : null;
       if (current && current.key === key && !(yield* this.#mustReplace(current.client))) {
         current.lastUsed = Date.now();
         return current.client;
       }
       if (current) {
-        yield* this.#stopConfined(agent.id, current);
+        yield* this.#stopConfined(slotKey, current);
         continue;
       }
       if (!own || !key) return yield* providerStep(() => this.requireReadyClient(provider));
-      if (this.#confinedStarts.has(agent.id)) continue;
+      if (this.#confinedStarts.has(slotKey)) continue;
       const completion = Deferred.makeUnsafe<AgentClient, ProviderOperationFailed>();
-      this.#confinedStarts.set(agent.id, completion);
-      const exit = yield* Effect.exit(this.#startConfined(agent.id, provider, own, key));
+      this.#confinedStarts.set(slotKey, completion);
+      const exit = yield* Effect.exit(this.#startConfined(slotKey, agent.id, provider, own, key));
       yield* Deferred.done(completion, exit);
-      if (this.#confinedStarts.get(agent.id) === completion) this.#confinedStarts.delete(agent.id);
+      if (this.#confinedStarts.get(slotKey) === completion) this.#confinedStarts.delete(slotKey);
       return yield* exit;
     }
   }, Effect.uninterruptible).bind(this);
@@ -3020,6 +3045,7 @@ export class ProviderRuntime implements ProviderPort {
 
   readonly #startConfined = Effect.fn("ProviderRuntime.startConfined")(function* (
     this: ProviderRuntime,
+    slotKey: string,
     agentId: string,
     provider: AgentProvider,
     own: OwnProcess,
@@ -3059,7 +3085,7 @@ export class ProviderRuntime implements ProviderPort {
         cause: new Error(sourceText("error.provider.stoppedBeforeAgentProcess", { provider: providerLabel(provider) })),
       });
     }
-    this.#confined.set(agentId, { client, key, accountId: own.account?.id ?? null, lastUsed: Date.now() });
+    this.#confined.set(slotKey, { agentId, client, key, accountId: own.account?.id ?? null, lastUsed: Date.now() });
     this.#compactionModes.set(provider, client.contextCompaction ?? "unsupported");
     logger.info("Started an agent's own provider process.", {
       provider,
@@ -3072,14 +3098,14 @@ export class ProviderRuntime implements ProviderPort {
 
   readonly #stopConfined = Effect.fn("ProviderRuntime.stopConfined")(function* (
     this: ProviderRuntime,
-    agentId: string,
+    slotKey: string,
     confined: ConfinedClient,
   ) {
     yield* providerStep(() => {
       // Fork #72: an account switch closed Adrian's backup-account process with two background
       // subagents in it (11 Nov 2026); nothing reported their end, so he showed as working all night.
       if (!this.#hooks.isStopping()) confined.client.endBackgroundWork?.();
-      if (this.#confined.get(agentId) === confined) this.#confined.delete(agentId);
+      if (this.#confined.get(slotKey) === confined) this.#confined.delete(slotKey);
       this.#conversation.unloadClientThreads(confined.client);
     });
     yield* confined.client.stop().pipe(Effect.catch(() => Effect.void));
@@ -3089,8 +3115,9 @@ export class ProviderRuntime implements ProviderPort {
   #handleConfinedExit(client: AgentClient, error: Error, lowMemoryStop: string | null): boolean {
     const entry = [...this.#confined].find(([, confined]) => confined.client === client);
     if (!entry) return false;
-    const [agentId] = entry;
-    this.#confined.delete(agentId);
+    const [slotKey, confined] = entry;
+    const { agentId } = confined;
+    this.#confined.delete(slotKey);
     if (this.#hooks.isStopping()) return true;
     Effect.runFork(client.stop().pipe(Effect.ignore, Effect.forkIn(this.#scope)));
     this.#conversation.unloadClientThreads(client);
@@ -3481,7 +3508,7 @@ export class ProviderRuntime implements ProviderPort {
         yield* this.#hooks.onClientStopped(client);
         yield* Effect.forEach(
           [...this.#confined].filter(([, confined]) => confined.client.provider === provider),
-          ([agentId, confined]) => this.#stopConfined(agentId, confined),
+          ([slotKey, confined]) => this.#stopConfined(slotKey, confined),
           { concurrency: "unbounded", discard: true },
         );
       }),

@@ -21,7 +21,7 @@ function makeSnapshot(): ConversationSnapshot {
   };
 }
 
-function makeUserDeliveryText(text: string): string {
+function makeUserDeliveryText(text: string, taskId?: string): string {
   const delivery: QueueDelivery = {
     id: "del-1",
     recipientAgentId: AGENT_ID,
@@ -45,6 +45,7 @@ function makeUserDeliveryText(text: string): string {
     agentNames: new Map([[AGENT_ID, "MainBot"]]),
     snapshot: makeSnapshot(),
     routineRun: null,
+    ...(taskId ? { taskId } : {}),
   });
   return items[0]?.type === "text" ? items[0].text : "";
 }
@@ -127,6 +128,19 @@ describe("tagged models delivery prompt", () => {
     expect(deliveredMalformed).toBe("Try @Broken please.");
     expect(deliveredMalformed).not.toContain("tagged these models");
     expect(deliveredMalformed).not.toContain("openbot.start_task");
+  });
+
+  it("omits taggedModelsNote when delivery.taskId is set (inside a side-thread)", () => {
+    const tag = serializeChatTagReference(
+      "model",
+      "Gemini 4 Neon",
+      encodeModelTagId({ provider: "antigravity", model: "gemini-4-neon" }),
+    );
+    const raw = `compare notes with ${tag}`;
+    const delivered = makeUserDeliveryText(raw, "task-side-1");
+    expect(delivered).toBe("compare notes with @Gemini 4 Neon");
+    expect(delivered).not.toContain("tagged these models");
+    expect(delivered).not.toContain("openbot.start_task");
   });
 
   it("documents cross-model start_task options in tool definition and tool guidance", () => {

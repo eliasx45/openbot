@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,7 +12,9 @@ import {
   serializeChatTagReference,
 } from "@openbot/contracts/chat-tag-references";
 import {
+  AGENT_PROVIDERS,
   type AgentModelOption,
+  type AgentProviderId,
   type AgentSummary,
   isAgentTask,
   type ProviderAccountStatus,
@@ -21,6 +24,8 @@ import { Effect, Scope } from "effect";
 import { ConversationRuntime } from "../agent/conversation-runtime";
 import { DrainScheduler, type DrainSchedulerOptions } from "../agent/drain-scheduler";
 import { MailboxSync } from "../agent/mailbox-sync";
+import type { ProviderAccountStore, StoredProviderAccount } from "../agent/provider-account-store";
+import { ProviderRuntime } from "../agent/provider-runtime";
 import { resolveTaskModelOverride } from "../agent/resolve-task-model";
 import type { OpenBotToolResponse } from "../agent/routine-tools";
 import { effectiveAgentForThread } from "../agent/thread-model-override";
@@ -30,6 +35,9 @@ import { AgentThreadStore, ensureAgentThreadModelColumns } from "../agent-thread
 import { runCauseEffect } from "../effect-boundary";
 import { MailboxStore } from "../mailbox-store";
 import { OpenBotDatabase } from "../openbot-database";
+import type { ResponseDecoder } from "../protocol";
+import { providerSync } from "../provider-client-effects";
+import type { ProviderClientContext } from "../provider-drivers";
 import { AgentTasks, START_TASK_TOOL } from "./agent-tasks";
 
 const tempRoots: string[] = [];
@@ -814,6 +822,435 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
       });
     } finally {
       scheduler.dispose();
+      db.close();
+    }
+  });
+
+  test("DrainScheduler fails overridden side-thread cleanly on plan-limit error without looping or touching parent usageLimits", async () => {
+    const root = makeRoot("openbot-at-model-limit-");
+    const db = new OpenBotDatabase(root);
+    await runCauseEffect(db.initialize());
+    const parent = makeAgent({
+      provider: "antigravity",
+      model: "gemini-3-pro",
+      reasoningEffort: "medium",
+      providerAccountId: ACCOUNT_AG,
+    });
+    db.replaceAgents("seed", [parent], "agents.imported");
+    const now = new Date().toISOString();
+    db.connection
+      .prepare("INSERT OR IGNORE INTO projection_threads VALUES (?, ?, ?, NULL, ?, ?, 0)")
+      .run(PARENT_THREAD_ID, parent.id, "Main", now, now);
+
+    const mailbox = new MailboxStore(root, join(root, "shared"), db);
+    await runCauseEffect(mailbox.initialize());
+    const store = fake<AgentStore>({
+      database: db,
+      sharedRoot: join(root, "shared"),
+      get: (id: string) => (id === parent.id ? parent : undefined),
+      getOrCreate: () => Effect.succeed(parent),
+      list: () => [parent],
+      ensureThreadId: () => Effect.succeed(PARENT_THREAD_ID),
+      ownsThread: (threadId: string) => threadId === PARENT_THREAD_ID,
+      saveConversation: () => ({ revision: 1 }),
+    });
+    const conversation = new ConversationRuntime(
+      store,
+      () => {},
+      () => [parent],
+    );
+    const threadStore = new AgentThreadStore(db);
+    const scope = Effect.runSync(Scope.make());
+    let resolveFailed: (() => void) | null = null;
+    const failedObserved = new Promise<void>((resolve) => {
+      resolveFailed = resolve;
+    });
+    let watchedDeliveryId: string | null = null;
+    const mailboxSync = new MailboxSync({
+      database: db,
+      mailbox,
+      conversation,
+      routines: fake<DrainSchedulerOptions["routines"]>({ reconcileDelivery: () => false, stateChanged: () => {} }),
+      scope: () => scope,
+      hooks: {
+        emit: () => {
+          if (watchedDeliveryId && mailbox.getDelivery(watchedDeliveryId)?.delivery.status === "failed") {
+            resolveFailed?.();
+          }
+        },
+        emitError: () => {},
+        queueHold: () => null,
+        threadRequestsChanged: () => {},
+      },
+    });
+
+    const codexTask = threadStore.create({
+      agentId: parent.id,
+      origin: "agent",
+      title: "Codex limited sub-task",
+      titleSource: "agent",
+      provider: "codex",
+      model: "gpt-5.3-codex",
+      reasoningEffort: "high",
+      providerAccountId: ACCOUNT_CODEX_WORK,
+    });
+    conversation.registerTaskThread(parent.id, codexTask.threadId);
+
+    const tasks = new AgentTasks({
+      store: threadStore,
+      mailbox,
+      conversation,
+      hooks: {
+        emit: () => {},
+        agent: (id) => (id === parent.id ? parent : undefined),
+        defaultTaskLimit: () => 4,
+        hold: () => null,
+        queued: () => {},
+        reportShown: () => Effect.void,
+        turnActive: () => false,
+        archived: () => Effect.void,
+        turnAnswer: () => null,
+        closeTask: () => Effect.void,
+        fork: () => {},
+      },
+    });
+
+    let tryStartedCalls = 0;
+    let reachedCalls = 0;
+    let turnStartAttempts = 0;
+
+    const providers = {
+      isReady: () => true,
+      isReplacingCli: () => false,
+      agentClientCurrent: () => true,
+      agentClientRunning: () => true,
+      signInRequiredForAgent: () => false,
+      signInRequired: () => false,
+      ensureAgentClient: (agent: AgentSummary) => Effect.succeed(fake<AgentClient>({ provider: agent.provider })),
+      status: () => ({ providers: [] }),
+      accountModels: () => [],
+      listModels: () => [],
+      refreshProvider: () => Effect.void,
+      reloadPending: () => false,
+      configRevision: () => 0,
+      runningAgentClient: () => null,
+    };
+
+    const threads = {
+      applyPendingRuntimeRefresh: () => Effect.void,
+      holdRuntimeRefresh: () => () => {},
+      ensureThread: (_agent: AgentSummary, _client: AgentClient, executionThreadId?: string) =>
+        Effect.succeed(executionThreadId ?? PARENT_THREAD_ID),
+      consumePendingHandoff: () => undefined,
+      deletePendingHandoff: () => Effect.void,
+      closeRoutineThread: () => Effect.void,
+      approvalPolicy: () => "never" as const,
+      writeAreas: () => [],
+      writeAreasParam: () => ({}),
+      failedTurnImages: () => [],
+      forgetFailedTurnImages: () => {},
+      takeSessionStart: () => null,
+      logRecovery: () => {},
+      requestWithArchivedThreadRecovery: () => {
+        turnStartAttempts += 1;
+        return Effect.fail({ cause: new Error("You've hit your usage limit. Try again later.") });
+      },
+    };
+
+    const scheduler = new DrainScheduler({
+      store,
+      mailbox,
+      mailboxSync,
+      conversation,
+      providers: fake<DrainSchedulerOptions["providers"]>(providers),
+      duplication: fake<DrainSchedulerOptions["duplication"]>({ mayDrain: () => true }),
+      profileSave: fake<DrainSchedulerOptions["profileSave"]>({ mayDrain: () => true }),
+      compaction: fake<DrainSchedulerOptions["compaction"]>({
+        heldThreads: () => [],
+        expectInput: () => {},
+        reserve: () => false,
+      }),
+      routines: fake<DrainSchedulerOptions["routines"]>({ mayDrain: () => true, linkedRunForDelivery: () => null }),
+      threads: fake<DrainSchedulerOptions["threads"]>(threads),
+      memory: fake<DrainSchedulerOptions["memory"]>({
+        turnLimit: () => 8,
+        mayDrain: () => true,
+        held: () => {},
+        reserveTurn: () => () => {},
+      }),
+      usageLimits: fake<DrainSchedulerOptions["usageLimits"]>({
+        mayDrain: () => true,
+        mayTry: () => true,
+        tryStarted: () => {
+          tryStartedCalls += 1;
+        },
+        reached: () => {
+          reachedCalls += 1;
+          return Effect.void;
+        },
+        failed: () => {},
+        notOffered: () => {},
+        passesOver: () => false,
+        announceHeld: () => Effect.void,
+      }),
+      planContinuation: fake<DrainSchedulerOptions["planContinuation"]>({ claim: () => null, cancel: () => {} }),
+      tasks,
+      hooks: {
+        emitError: () => {},
+        isStopping: () => false,
+        isDeleting: () => false,
+        servesModel: () => true,
+        redactMcp: (t) => t,
+        tagReferences: () => ({ tab: () => null, thread: () => null }),
+        liveVoiceRelayed: () => null,
+        fromChrome: () => false,
+        sendsVoiceAudio: () => false,
+        sharedComputers: () => [],
+        closedQuestions: () => [],
+        requeueChannelDelivery: () => Effect.succeed(false),
+        mayFailOver: () => false,
+        followUsageLimit: () => false,
+        followPendingRuntime: () => false,
+        pendingRuntimeWaits: () => false,
+        settleStaleTaskTurns: () => {},
+        turnEnded: () => false,
+        turnRunning: () => true,
+        staleTurnSettlement: () => null,
+        orphanedDeliveryRecovery: () => null,
+        turnRestarting: () => {},
+        stopNote: () => undefined,
+        runsAgainAfterEmptyAnswer: () => false,
+        clearStopNote: () => {},
+        deliveriesStarting: () => {},
+        startRequestedNewChat: () => Effect.void,
+        dropRequestedNewChat: () => {},
+        signInWait: () => {},
+        stoppedTurnBlocks: () => false,
+        waitsForStoppedTurn: () => false,
+        waitsForPersonInTurn: () => false,
+      },
+    });
+
+    try {
+      const taskEnqueued = await runCauseEffect(
+        mailbox.enqueue({
+          sender: { kind: "agent", agentId: parent.id },
+          taskId: codexTask.taskId,
+          recipientAgentIds: [parent.id],
+          text: "Run on limited Codex account",
+          replyToMessageId: null,
+        }),
+      );
+      const taskDeliveryId = taskEnqueued.deliveries[0]?.id;
+      if (!taskDeliveryId) throw new Error("Missing enqueued task delivery.");
+      watchedDeliveryId = taskDeliveryId;
+
+      scheduler.scheduleDrain(parent.id);
+      await failedObserved;
+
+      const finalDelivery = mailbox.getDelivery(taskDeliveryId)?.delivery;
+      expect(finalDelivery?.status).toBe("failed");
+      expect(finalDelivery?.error).toContain("usage limit");
+      expect(turnStartAttempts).toBe(1);
+      expect(tryStartedCalls).toBe(0);
+      expect(reachedCalls).toBe(0);
+    } finally {
+      scheduler.dispose();
+      db.close();
+    }
+  });
+});
+
+describe("ProviderRuntime confined multi-account and cross-provider isolation", () => {
+  test("keeps concurrent confined clients for the same agentId isolated by (provider, accountId) and stops all on agent cleanup", async () => {
+    const root = makeRoot("openbot-at-model-confined-");
+    const sharedRoot = join(root, "shared");
+    const codexBin = join(root, "fake-codex");
+    const claudeBin = join(root, "fake-claude");
+    writeFileSync(codexBin, '#!/bin/sh\necho "codex-cli 0.99.0"\n');
+    writeFileSync(claudeBin, '#!/bin/sh\necho "2.99.0 (Claude Code)"\n');
+    chmodSync(codexBin, 0o755);
+    chmodSync(claudeBin, 0o755);
+
+    const db = new OpenBotDatabase(root);
+    await runCauseEffect(db.initialize());
+    const parent = makeAgent({
+      id: "agent-multi",
+      provider: "codex",
+      model: "gpt-5.3-codex",
+      providerAccountId: ACCOUNT_CODEX_WORK,
+    });
+    const store = fake<AgentStore>({
+      database: db,
+      sharedRoot,
+      get: (id: string) => (id === parent.id ? parent : undefined),
+      list: () => [parent],
+      ownsThread: (threadId: string) => threadId === parent.threadId,
+      saveConversation: () => ({ revision: 1 }),
+    });
+    const conversation = new ConversationRuntime(
+      store,
+      () => {},
+      () => [parent],
+    );
+
+    const ACCOUNT_CODEX_ALT = "a2222222222222222";
+    const ACCOUNT_CLAUDE_WORK = "a3333333333333333";
+    const storedAccounts: StoredProviderAccount[] = [
+      { id: ACCOUNT_CODEX_WORK, provider: "codex", label: "Codex Work" },
+      { id: ACCOUNT_CODEX_ALT, provider: "codex", label: "Codex Alt" },
+      { id: ACCOUNT_CLAUDE_WORK, provider: "claude", label: "Claude Work" },
+    ];
+    const accountStore = fake<ProviderAccountStore>({
+      list: (provider?: AgentProviderId) =>
+        storedAccounts.filter((account) => !provider || account.provider === provider),
+      get: (provider: AgentProviderId, accountId: string) =>
+        storedAccounts.find((account) => account.provider === provider && account.id === accountId) ?? null,
+      home: (account: StoredProviderAccount) => join(root, "accounts", account.provider, account.id),
+      defaultLabel: () => null,
+      pool: () => null,
+      liveVoiceAccount: () => null,
+    });
+
+    class FakeConfinedClient extends EventEmitter {
+      readonly provider: "codex" | "claude";
+      readonly accountEnv: Readonly<Record<string, string>> | undefined;
+      running = false;
+      stopCount = 0;
+
+      constructor(provider: "codex" | "claude", accountEnv?: Readonly<Record<string, string>>) {
+        super();
+        this.provider = provider;
+        this.accountEnv = accountEnv;
+      }
+
+      start(): void {
+        this.running = true;
+      }
+
+      stop(): Effect.Effect<void> {
+        return Effect.sync(() => {
+          this.running = false;
+          this.stopCount += 1;
+        });
+      }
+
+      request<T>(method: string, _params: unknown, decoder: ResponseDecoder<T>) {
+        const provider = this.provider;
+        return providerSync(() => {
+          switch (method) {
+            case "initialize":
+              return decoder({});
+            case "account/read":
+              return decoder({
+                account:
+                  provider === "codex"
+                    ? { type: "chatgpt", email: "codex@example.com", planType: "pro" }
+                    : { type: "claude", email: "claude@example.com" },
+              });
+            case "account/rateLimits/read":
+              return decoder({ rateLimits: null, rateLimitsByLimitId: null });
+            case "model/list":
+              return decoder({
+                data: [
+                  provider === "codex"
+                    ? { model: "gpt-5.3-codex", displayName: "GPT-5.3 Codex" }
+                    : { model: "claude-opus-4-6", displayName: "Claude Opus 4.6" },
+                ],
+              });
+            default:
+              return decoder({});
+          }
+        });
+      }
+
+      notify(): void {}
+      respond(): void {}
+      respondError(): void {}
+    }
+
+    const createdClients: FakeConfinedClient[] = [];
+    const runtime = new ProviderRuntime({
+      offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex" && provider !== "claude"),
+      conversation,
+      hooks: {
+        bindClient: () => {},
+        onProvidersReady: () => Effect.void,
+        onProviderLost: () => {},
+        onClientStopped: () => Effect.void,
+        isStopping: () => false,
+        isProviderBusy: () => false,
+        isAgentBusy: () => false,
+        isProviderAssigned: () => true,
+        onAgentClientLost: () => Effect.void,
+        sharedRoot: () => sharedRoot,
+        onProviderResumed: () => {},
+        onProviderActivated: () => Effect.void,
+        captureConfigRevision: () => 0,
+      },
+      emit: () => {},
+      emitError: () => {},
+      requestTimeoutMs: 5_000,
+      preferredProvider: "codex",
+      clientFactory: (provider, _cli, _confinement, accountEnvironment) => {
+        if (provider !== "codex" && provider !== "claude") throw new Error(`Unexpected provider: ${provider}`);
+        const client = new FakeConfinedClient(provider, accountEnvironment);
+        createdClients.push(client);
+        return fake<AgentClient>(client);
+      },
+      bundledExecutables: { codex: codexBin, claude: claudeBin },
+      credentials: fake<ProviderClientContext>({
+        apiKey: () => null,
+        customProviders: { list: () => [] },
+        mcpServers: { list: () => [] },
+      }),
+      redactMcp: (text) => text,
+      accounts: accountStore,
+    });
+
+    try {
+      const codexWorkAgent = parent;
+      const codexAltAgent = effectiveAgentForThread(parent, {
+        provider: "codex",
+        model: "gpt-5.3-codex",
+        providerAccountId: ACCOUNT_CODEX_ALT,
+      });
+      const claudeWorkAgent = effectiveAgentForThread(parent, {
+        provider: "claude",
+        model: "claude-opus-4-6",
+        providerAccountId: ACCOUNT_CLAUDE_WORK,
+      });
+
+      const codexWorkClient = await runCauseEffect(runtime.ensureAgentClient(codexWorkAgent));
+      const claudeWorkClient = await runCauseEffect(runtime.ensureAgentClient(claudeWorkAgent));
+      const codexAltClient = await runCauseEffect(runtime.ensureAgentClient(codexAltAgent));
+
+      expect(codexWorkClient).not.toBe(claudeWorkClient);
+      expect(codexWorkClient).not.toBe(codexAltClient);
+      expect(claudeWorkClient).not.toBe(codexAltClient);
+
+      const workFake = fake<FakeConfinedClient>(codexWorkClient);
+      const claudeFake = fake<FakeConfinedClient>(claudeWorkClient);
+      const altFake = fake<FakeConfinedClient>(codexAltClient);
+      expect(workFake.stopCount).toBe(0);
+      expect(claudeFake.stopCount).toBe(0);
+      expect(altFake.stopCount).toBe(0);
+
+      expect(runtime.clientForAgent(codexWorkAgent)).toBe(codexWorkClient);
+      expect(runtime.clientForAgent(claudeWorkAgent)).toBe(claudeWorkClient);
+      expect(runtime.clientForAgent(codexAltAgent)).toBe(codexAltClient);
+      expect(runtime.agentClientRunning(codexWorkAgent)).toBe(true);
+      expect(runtime.agentClientRunning(claudeWorkAgent)).toBe(true);
+      expect(runtime.agentClientRunning(codexAltAgent)).toBe(true);
+      expect(runtime.runsOnOwnProcess(parent.id)).toBe(true);
+
+      await runCauseEffect(runtime.stopAgentProcess(parent.id));
+      expect(workFake.stopCount).toBe(1);
+      expect(claudeFake.stopCount).toBe(1);
+      expect(altFake.stopCount).toBe(1);
+      expect(runtime.runsOnOwnProcess(parent.id)).toBe(false);
+    } finally {
+      await runCauseEffect(runtime.dispose());
       db.close();
     }
   });

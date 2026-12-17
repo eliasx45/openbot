@@ -392,6 +392,7 @@ import {
   type ToolUsageSignal,
 } from "./agent/thread-items";
 import { type RuntimeRefreshTiming, ThreadLifecycle } from "./agent/thread-lifecycle";
+import { effectiveAgentForThread } from "./agent/thread-model-override";
 import { cleanThreadTitle, THREAD_TITLE_DEADLINE, ThreadTitleResult, threadTitlePrompt } from "./agent/thread-title";
 import { ToolOperationFailed, toToolOperationFailed } from "./agent/tool-operation";
 import { TurnContext } from "./agent/turn-context";
@@ -10146,7 +10147,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     mayStop?: () => boolean,
     dropsQueued = false,
   ) {
-    const agent = yield* this.#store
+    const baseAgent = yield* this.#store
       .existing(agentId)
       .pipe(
         Effect.mapError(
@@ -10191,15 +10192,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
     }
-    const client = yield* lifecycleStep("find interrupt provider", () =>
-      this.#providers.requireReadyClientForAgent(agent),
-    );
     const snapshot = [...this.#conversation.activeSnapshots()].find(
       ([id, snapshot]) => id === agentId && snapshot.activeTurnId === turnId,
     )?.[1];
     if (mayStop && (!snapshot || !mayStop())) return false;
     if (!executionThreadId && !snapshot) return false;
     const targetThreadId = executionThreadId ?? snapshot?.threadId;
+    const agent = effectiveAgentForThread(
+      baseAgent,
+      targetThreadId ? this.#tasks.threadOverrideForThread(targetThreadId) : null,
+    );
+    const client = yield* lifecycleStep("find interrupt provider", () =>
+      this.#providers.requireReadyClientForAgent(agent),
+    );
     const session = this.#runningSession(agent, targetThreadId);
     if (!session) return false;
     this.#images.interrupt(agentId, session, turnId);
@@ -10266,7 +10271,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ) {
     const dropped = [...this.#conversation.activeSnapshots()].flatMap(([agentId, snapshot]) => {
       const turnId = snapshot.activeTurnId;
-      const agent = this.#store.get(agentId);
+      const baseAgent = this.#store.get(agentId);
+      const agent = baseAgent
+        ? effectiveAgentForThread(
+            baseAgent,
+            snapshot.threadId ? this.#tasks.threadOverrideForThread(snapshot.threadId) : null,
+          )
+        : undefined;
       if (!turnId || !agent || providerForAgent(agent) !== provider) return [];
       if (!this.#turnRunsOnlyInSnapshot(agentId, turnId)) return [];
       const client = this.#providers.clientForAgent(agent);
@@ -10306,7 +10317,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     for (const [agentId, snapshot] of this.#conversation.activeSnapshots()) {
       const turnId = snapshot.activeTurnId;
       if (!snapshot.threadId || !turnId) continue;
-      const agent = this.#store.get(agentId);
+      const baseAgent = this.#store.get(agentId);
+      const agent = baseAgent
+        ? effectiveAgentForThread(baseAgent, this.#tasks.threadOverrideForThread(snapshot.threadId))
+        : undefined;
       const client = agent ? this.#providers.clientForAgent(agent) : null;
       const session = agent ? this.#runningSession(agent, snapshot.threadId) : undefined;
       if (!client || !session) continue;

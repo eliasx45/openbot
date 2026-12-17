@@ -29,7 +29,7 @@ export interface BuildComposerModelsInput {
 }
 
 export function buildComposerModelOptions(input: BuildComposerModelsInput): ComposerModel[] {
-  const { modelOptions, agentStatus, customProviders = [], runtimeStatuses, t } = input;
+  const { modelOptions = [], agentStatus, customProviders = [], runtimeStatuses, t } = input;
   const sharedByProvider = new Map<AgentProviderId, ClientAgentModelOption[]>();
   const providerOrder: AgentProviderId[] = [];
   const addProvider = (provider: AgentProviderId) => {

@@ -1928,7 +1928,6 @@ export class ThreadLifecycle {
     const wait = this.#backgroundWaits.get(agent.id);
     const waitedOut = wait?.until != null && Date.now() >= wait.until;
     const threadIds = this.#store.database.activeProviderSessionThreads(agent.id);
-    const reloadProvider = RUNTIME_RELOADED_ON_RESUME.has(agent.provider) ? agent.provider : null;
     // Fork (docs/fork/FEATURES.md #136): an MCP or tool-runtime refresh leaves a session that no client
     // has open alone. Its next start compares the session's tool manifest (`#hasCurrentSessionTools`) and
     // replaces it only when the tools changed. At boot no client has any session open, and an MCP change
@@ -1951,7 +1950,11 @@ export class ThreadLifecycle {
       if (background && !(waitedOut && background.limitMs !== null)) {
         deferred = true;
         held = addBackgroundHold(held, background);
-      } else yield* this.#refreshThreadRuntime(threadId, reloadProvider);
+      } else {
+        const effective = effectiveAgentForThread(agent, this.#threadOverride(threadId));
+        const reloadProvider = RUNTIME_RELOADED_ON_RESUME.has(effective.provider) ? effective.provider : null;
+        yield* this.#refreshThreadRuntime(threadId, reloadProvider);
+      }
     }
     if (held && !wait) {
       const now = Date.now();
