@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { type AgentProviderRef, isAgentProviderRef } from "@openbot/contracts/agent-providers";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   AGENT_TASK_OUTCOMES,
   AGENT_WELCOME_ITEM_TYPE,
+  type AgentReasoningEffort,
   type AgentTaskOutcome,
   type AttachmentSummary,
   CHANNEL_RESUME_ITEM_TYPE,
   type ConversationMessage,
+  isReasoningEffort,
 } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isOneOf, isString } from "@openbot/contracts/runtime-values";
 import { ORDER_KEY_DESC } from "../database/conversation-queries";
@@ -48,6 +52,10 @@ export interface AgentThreadRecord {
   branch: AgentThreadBranch | null;
   routineId: string | null;
   workflowId: string | null;
+  provider?: AgentProviderRef;
+  model?: string;
+  reasoningEffort?: AgentReasoningEffort;
+  providerAccountId?: string;
 }
 
 interface AgentThreadBranch {
@@ -73,6 +81,34 @@ export interface AgentThreadInput {
   titleSource: Exclude<AgentThreadTitleSource, "user">;
   routineId?: string;
   workflowId?: string;
+  provider?: AgentProviderRef;
+  model?: string;
+  reasoningEffort?: AgentReasoningEffort;
+  providerAccountId?: string;
+}
+
+const THREAD_MODEL_OVERRIDE_COLUMNS = [
+  { name: "provider", sql: "provider TEXT" },
+  { name: "model", sql: "model TEXT" },
+  { name: "reasoning_effort", sql: "reasoning_effort TEXT" },
+  { name: "provider_account_id", sql: "provider_account_id TEXT" },
+] as const;
+
+const migratedThreadModelConnections = new WeakSet<DatabaseSync>();
+
+export function ensureAgentThreadModelColumns(db: DatabaseSync): void {
+  if (migratedThreadModelConnections.has(db)) return;
+  const existing = new Set(
+    db
+      .prepare("PRAGMA table_info(projection_agent_threads)")
+      .all()
+      .flatMap((column) => (isDynamicRecord(column) && isString(column.name) ? [column.name] : [])),
+  );
+  if (existing.size === 0) return;
+  for (const column of THREAD_MODEL_OVERRIDE_COLUMNS) {
+    if (!existing.has(column.name)) db.exec(`ALTER TABLE projection_agent_threads ADD COLUMN ${column.sql}`);
+  }
+  migratedThreadModelConnections.add(db);
 }
 
 const SELECT_THREAD = "SELECT *, COALESCE(legacy_task_id, thread_id) AS task_id FROM projection_agent_threads";
@@ -84,10 +120,16 @@ export class AgentThreadStore {
     this.#database = database;
   }
 
+  get #db(): DatabaseSync {
+    const db = this.#database.connection;
+    ensureAgentThreadModelColumns(db);
+    return db;
+  }
+
   task(taskId: string): AgentThreadRecord | null {
     const row = databaseRow(
       cachedStatement(
-        this.#database.connection,
+        this.#db,
         `${SELECT_THREAD} WHERE legacy_task_id = ? OR (legacy_task_id IS NULL AND thread_id = ?)`,
       ).get(taskId, taskId),
     );
@@ -96,30 +138,26 @@ export class AgentThreadStore {
 
   threadForRoutine(agentId: string, routineId: string): AgentThreadRecord | null {
     const row = databaseRow(
-      this.#database.connection
-        .prepare(`${SELECT_THREAD} WHERE agent_id = ? AND routine_id = ?`)
-        .get(agentId, routineId),
+      this.#db.prepare(`${SELECT_THREAD} WHERE agent_id = ? AND routine_id = ?`).get(agentId, routineId),
     );
     return row ? decodeThread(row) : null;
   }
 
   threadForWorkflow(agentId: string, workflowId: string): AgentThreadRecord | null {
     const row = databaseRow(
-      this.#database.connection
-        .prepare(`${SELECT_THREAD} WHERE agent_id = ? AND workflow_id = ?`)
-        .get(agentId, workflowId),
+      this.#db.prepare(`${SELECT_THREAD} WHERE agent_id = ? AND workflow_id = ?`).get(agentId, workflowId),
     );
     return row ? decodeThread(row) : null;
   }
 
   taskForThread(threadId: string): AgentThreadRecord | null {
-    const row = databaseRow(this.#database.connection.prepare(`${SELECT_THREAD} WHERE thread_id = ?`).get(threadId));
+    const row = databaseRow(this.#db.prepare(`${SELECT_THREAD} WHERE thread_id = ?`).get(threadId));
     return row ? decodeThread(row) : null;
   }
 
   list(agentId: string): AgentThreadRecord[] {
     return databaseRows(
-      this.#database.connection
+      this.#db
         .prepare(
           `${SELECT_THREAD} WHERE agent_id = ?
            ORDER BY archived_at IS NOT NULL, updated_at DESC, thread_id LIMIT ?`,
@@ -131,7 +169,7 @@ export class AgentThreadStore {
   listAll(agentId: string, limit: number, includeArchived = true): AgentThreadRecord[] {
     const clause = includeArchived ? "" : " AND archived_at IS NULL";
     return databaseRows(
-      this.#database.connection
+      this.#db
         .prepare(
           `${SELECT_THREAD} WHERE agent_id = ?${clause}
            ORDER BY archived_at IS NOT NULL, updated_at DESC, thread_id LIMIT ?`,
@@ -155,7 +193,7 @@ export class AgentThreadStore {
   archivedPage(agentId: string, last: ThreadListPosition | null, limit: number): AgentThreadRecord[] {
     const lastUpdatedAt = last?.updatedAt ?? null;
     return databaseRows(
-      this.#database.connection
+      this.#db
         .prepare(
           `${SELECT_THREAD} WHERE agent_id = ? AND archived_at IS NOT NULL
            AND (? IS NULL OR updated_at < ? OR (updated_at = ? AND thread_id > ?))
@@ -173,7 +211,7 @@ export class AgentThreadStore {
   ): AgentThreadRecord[] {
     const lastUpdatedAt = last?.updatedAt ?? null;
     return databaseRows(
-      this.#database.connection
+      this.#db
         .prepare(
           `${SELECT_THREAD} WHERE agent_id = ? AND (? IS NULL OR updated_at >= ?)
            AND (? IS NULL OR updated_at < ? OR (updated_at = ? AND thread_id > ?))
@@ -402,6 +440,7 @@ export class AgentThreadStore {
 
   create(input: AgentThreadInput): AgentThreadRecord {
     const threadId = `openbot-thread-${randomUUID()}`;
+    ensureAgentThreadModelColumns(this.#database.connection);
     this.#database.dispatch(
       `agent-thread:${threadId}`,
       [
@@ -426,8 +465,9 @@ export class AgentThreadStore {
         db.prepare(
           `INSERT INTO projection_agent_threads
              (thread_id, agent_id, legacy_task_id, origin, title, title_source, outcome, error, created_at,
-              updated_at, archived_at, last_event_sequence, routine_id, workflow_id)
-           VALUES (?, ?, NULL, ?, ?, ?, NULL, NULL, ?, ?, NULL, ?, ?, ?)`,
+              updated_at, archived_at, last_event_sequence, routine_id, workflow_id,
+              provider, model, reasoning_effort, provider_account_id)
+           VALUES (?, ?, NULL, ?, ?, ?, NULL, NULL, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           threadId,
           input.agentId,
@@ -439,6 +479,10 @@ export class AgentThreadStore {
           sequence,
           input.routineId ?? null,
           input.workflowId ?? null,
+          input.provider ?? null,
+          input.model ?? null,
+          input.reasoningEffort ?? null,
+          input.providerAccountId ?? null,
         );
         return null;
       },
@@ -650,6 +694,10 @@ function decodeThread(row: DynamicRecord): AgentThreadRecord {
   if (!isOneOf(AGENT_THREAD_ORIGINS, origin)) throw new Error(`Unknown thread origin: ${origin}`);
   if (!isOneOf(AGENT_THREAD_TITLE_SOURCES, titleSource)) throw new Error(`Unknown title source: ${titleSource}`);
   if (outcome !== null && !isOneOf(AGENT_TASK_OUTCOMES, outcome)) throw new Error(`Unknown thread outcome: ${outcome}`);
+  const provider = optionalStringColumn(row, "provider");
+  const model = optionalStringColumn(row, "model");
+  const reasoningEffort = optionalStringColumn(row, "reasoning_effort");
+  const providerAccountId = optionalStringColumn(row, "provider_account_id");
   return {
     taskId: requiredStringColumn(row, "task_id"),
     agentId: requiredStringColumn(row, "agent_id"),
@@ -668,5 +716,9 @@ function decodeThread(row: DynamicRecord): AgentThreadRecord {
         : null,
     routineId: optionalStringColumn(row, "routine_id"),
     workflowId: optionalStringColumn(row, "workflow_id"),
+    ...(provider !== null && isAgentProviderRef(provider) ? { provider } : {}),
+    ...(model !== null ? { model } : {}),
+    ...(reasoningEffort !== null && isReasoningEffort(reasoningEffort) ? { reasoningEffort } : {}),
+    ...(providerAccountId !== null ? { providerAccountId } : {}),
   };
 }

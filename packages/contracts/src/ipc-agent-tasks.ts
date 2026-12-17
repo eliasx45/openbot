@@ -1,5 +1,12 @@
-import { type AgentProviderId, agentProviderDescriptor } from "./agent-providers";
+import {
+  type AgentProviderId,
+  type AgentProviderRef,
+  agentProviderDescriptor,
+  isAgentProviderRef,
+} from "./agent-providers";
 import { INPUT_LIMITS } from "./input-limits";
+import { type AgentReasoningEffort, isAgentModel, isReasoningEffort } from "./ipc-agent-identity";
+import { isProviderAccountId } from "./ipc-agent-status";
 import { integerInRange, isBoundedString, isIdentifier, isNullableBoundedString } from "./ipc-bounded-values";
 import {
   type ConversationReadState,
@@ -101,6 +108,10 @@ export interface AgentTask {
   /** Fork (docs/fork/FEATURES.md #150): this side thread works a draft (or analysis) of a planner task. */
   draftFor?: { taskId: string; draftId: string; kind: "analysis" | "draft" };
   naming?: boolean;
+  provider?: AgentProviderRef;
+  model?: string;
+  reasoningEffort?: AgentReasoningEffort;
+  providerAccountId?: string;
 }
 
 export interface AgentTaskBranch {
@@ -248,7 +259,11 @@ export function isAgentTask(value: unknown): value is AgentTask {
         isIdentifier(value.draftFor.taskId) &&
         isIdentifier(value.draftFor.draftId) &&
         (value.draftFor.kind === "analysis" || value.draftFor.kind === "draft"))) &&
-    (value.naming === undefined || typeof value.naming === "boolean")
+    (value.naming === undefined || typeof value.naming === "boolean") &&
+    (value.provider === undefined || isAgentProviderRef(value.provider)) &&
+    (value.model === undefined || isAgentModel(value.model)) &&
+    (value.reasoningEffort === undefined || isReasoningEffort(value.reasoningEffort)) &&
+    (value.providerAccountId === undefined || isProviderAccountId(value.providerAccountId))
   );
 }
 

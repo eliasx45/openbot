@@ -5,6 +5,7 @@ import { chatVisualReply } from "@openbot/contracts/chat-visual";
 import { sortConversationMessages } from "@openbot/contracts/conversation-order";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
+  AGENT_REASONING_EFFORTS,
   AGENT_TASK_QUEUED_PREVIEW,
   type AgentContextState,
   type AgentEvent,
@@ -44,6 +45,13 @@ import {
 } from "../agent/delivery-content";
 import type { TaskLanes } from "../agent/drain-scheduler";
 import { type OpenBotToolResponse, openBotToolFailure, openBotToolResult } from "../agent/routine-tools";
+import {
+  effectiveAgentForThread,
+  hasThreadModelOverride,
+  type TaskModelOverrideRequest,
+  type TaskModelResolutionResult,
+  type ThreadModelOverride,
+} from "../agent/thread-model-override";
 import {
   type AgentThreadOrigin,
   type AgentThreadRecord,
@@ -112,6 +120,31 @@ const OPEN_THREAD_STATE: Record<AgentTaskOutcome, OpenThreadNote["state"]> = {
 export const startTaskToolSchema = z.strictObject({
   title: z.string().trim().min(1).max(INPUT_LIMITS.agentTaskTitle),
   brief: z.string().trim().min(1).max(INPUT_LIMITS.messageText),
+  provider: z
+    .string()
+    .trim()
+    .min(1)
+    .max(INPUT_LIMITS.identifier)
+    .describe("Optional provider/harness id (e.g. codex, claude, antigravity, custom provider id). See list_models.")
+    .optional(),
+  model: z
+    .string()
+    .trim()
+    .min(1)
+    .max(INPUT_LIMITS.modelName)
+    .describe("Optional exact model id for the task. Omit with provider to use that provider's default model.")
+    .optional(),
+  reasoningEffort: z
+    .enum(AGENT_REASONING_EFFORTS)
+    .describe("Optional reasoning effort override for the task model.")
+    .optional(),
+  accountId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(INPUT_LIMITS.identifier)
+    .describe("Optional provider account id when a provider has multiple accounts. See list_models.")
+    .optional(),
 });
 
 const taskIdSchema = z.string().trim().min(1).max(INPUT_LIMITS.identifier);
@@ -161,6 +194,7 @@ export interface AgentTasksHooks {
   waitingFor?(agentId: string, threadId: string): readonly ThreadPersonWait[];
   contextState?(agentId: string, threadId: string): AgentContextState | null;
   redact?(text: string): string;
+  resolveTaskModel?(agentId: string, request: TaskModelOverrideRequest): TaskModelResolutionResult;
 }
 
 export interface AgentTaskCaller {
@@ -232,14 +266,28 @@ export class AgentTasks implements TaskLanes {
     return this.#store.openTaskIds(agentId);
   }
 
-  limit(agentId: string): number {
-    const agent = this.#hooks.agent(agentId);
-    return agent ? agentTaskLimit(agent, this.#hooks.defaultTaskLimit()) : 1;
+  threadOverride(taskId: string): ThreadModelOverride | null {
+    const task = this.#store.task(taskId);
+    return task ? extractThreadOverride(task) : null;
   }
 
-  oneTurnAtATime(agentId: string): boolean {
-    const agent = this.#hooks.agent(agentId);
-    return agent !== undefined && !agentProviderDescriptor(agent.provider).concurrentTurns;
+  threadOverrideForThread(threadId: string): ThreadModelOverride | null {
+    const task = this.#store.taskForThread(threadId);
+    return task ? extractThreadOverride(task) : null;
+  }
+
+  limit(agentId: string, taskId?: string | null): number {
+    const base = this.#hooks.agent(agentId);
+    if (!base) return 1;
+    const override = taskId ? this.threadOverride(taskId) : null;
+    return agentTaskLimit(effectiveAgentForThread(base, override), this.#hooks.defaultTaskLimit());
+  }
+
+  oneTurnAtATime(agentId: string, taskId?: string | null): boolean {
+    const base = this.#hooks.agent(agentId);
+    if (!base) return false;
+    const override = taskId ? this.threadOverride(taskId) : null;
+    return !agentProviderDescriptor(effectiveAgentForThread(base, override).provider).concurrentTurns;
   }
 
   failed(taskId: string, message: string): void {
@@ -298,11 +346,25 @@ export class AgentTasks implements TaskLanes {
     return task;
   }
 
-  create(agentId: string, text: string, origin: AgentThreadOrigin): AgentThreadRecord {
+  create(
+    agentId: string,
+    text: string,
+    origin: AgentThreadOrigin,
+    override?: ThreadModelOverride | null,
+  ): AgentThreadRecord {
     const title = taskTitle(text);
     if (!title) throw new Error(sourceText("error.backend.threadTitleRequired"));
     this.#requireRoom(agentId);
-    const task = this.#store.create({ agentId, origin, title, titleSource: origin === "agent" ? "agent" : "auto" });
+    const task = this.#store.create({
+      agentId,
+      origin,
+      title,
+      titleSource: origin === "agent" ? "agent" : "auto",
+      ...(override?.provider !== undefined ? { provider: override.provider } : {}),
+      ...(override?.model !== undefined ? { model: override.model } : {}),
+      ...(override?.reasoningEffort !== undefined ? { reasoningEffort: override.reasoningEffort } : {}),
+      ...(override?.providerAccountId !== undefined ? { providerAccountId: override.providerAccountId } : {}),
+    });
     this.#conversation.registerTaskThread(agentId, task.threadId);
     return task;
   }
@@ -1010,6 +1072,27 @@ export class AgentTasks implements TaskLanes {
     const startedTaskId = started ? this.#mailbox.taskIdForDelivery(started.delivery.id) : null;
     const startedTask = startedTaskId ? this.#store.task(startedTaskId) : null;
     if (startedTask) return this.#startedResult(startedTask);
+    const hasOverrideRequest =
+      input.provider !== undefined ||
+      input.model !== undefined ||
+      input.reasoningEffort !== undefined ||
+      input.accountId !== undefined;
+    let modelOverride: ThreadModelOverride | null = null;
+    if (hasOverrideRequest) {
+      if (!this.#hooks.resolveTaskModel) {
+        return openBotToolFailure(
+          "Model overrides are not available in this runtime. Check list_models for available providers and models.",
+        );
+      }
+      const resolved = this.#hooks.resolveTaskModel(caller.agentId, {
+        provider: input.provider,
+        model: input.model,
+        reasoningEffort: input.reasoningEffort,
+        accountId: input.accountId,
+      });
+      if (!resolved.ok) return openBotToolFailure(resolved.error);
+      modelOverride = resolved.override;
+    }
     const open = this.#store.openTaskIds(caller.agentId).flatMap((taskId) => this.#store.task(taskId) ?? []);
     if (this.#unfinishedTasks(caller.agentId) >= AGENT_STARTED_UNFINISHED_TASKS)
       return openBotToolFailure(
@@ -1019,7 +1102,7 @@ export class AgentTasks implements TaskLanes {
     if (open.length - archived.length >= INPUT_LIMITS.agentTasks)
       return openBotToolFailure(sourceText("error.backend.threadOpenLimitReached", { count: INPUT_LIMITS.agentTasks }));
     for (const task of archived) this.#closeQuietly(task);
-    const task = this.create(caller.agentId, input.title, "agent");
+    const task = this.create(caller.agentId, input.title, "agent", modelOverride);
     if (archived.length > 0) yield* this.#hooks.archived(caller.agentId, archived);
     const queued = yield* this.#mailbox
       .enqueue({
@@ -1642,6 +1725,10 @@ export class AgentTasks implements TaskLanes {
       ...(task.closedAt === null && subagentsRunning(snapshot?.messages) ? { subagentsRunning: true } : {}),
       ...draftFor(task.taskId),
       ...(this.#naming.has(task.taskId) && task.closedAt === null ? { naming: true } : {}),
+      ...(task.provider !== undefined ? { provider: task.provider } : {}),
+      ...(task.model !== undefined ? { model: task.model } : {}),
+      ...(task.reasoningEffort !== undefined ? { reasoningEffort: task.reasoningEffort } : {}),
+      ...(task.providerAccountId !== undefined ? { providerAccountId: task.providerAccountId } : {}),
     };
   }
 
@@ -1695,12 +1782,26 @@ function branchTitle(sourceTitle: string, titles: readonly string[]): string {
   return `${prefix}${last + 1}`;
 }
 
+function extractThreadOverride(task: AgentThreadRecord): ThreadModelOverride | null {
+  if (!hasThreadModelOverride(task)) return null;
+  return {
+    ...(task.provider !== undefined ? { provider: task.provider } : {}),
+    ...(task.model !== undefined ? { model: task.model } : {}),
+    ...(task.reasoningEffort !== undefined ? { reasoningEffort: task.reasoningEffort } : {}),
+    ...(task.providerAccountId !== undefined ? { providerAccountId: task.providerAccountId } : {}),
+  };
+}
+
 function startedTaskResult(task: AgentThreadRecord, waiting: readonly string[]): OpenBotToolResponse {
   const note =
     "The task runs in its own conversation beside this chat, and the user can follow it in its tab. When its turn ends, OpenBot shows its final answer to the user in your main chat. When you start more than one task in a turn, their answers come back to you as task reports instead. Start the other independent tasks now, do the quick parts yourself, tell the user in one sentence what runs, and end your turn. Do not wait for the task or read it to check progress.";
   return openBotToolResult({
     taskId: task.taskId,
     title: task.title,
+    ...(task.provider !== undefined ? { provider: task.provider } : {}),
+    ...(task.model !== undefined ? { model: task.model } : {}),
+    ...(task.reasoningEffort !== undefined ? { reasoningEffort: task.reasoningEffort } : {}),
+    ...(task.providerAccountId !== undefined ? { providerAccountId: task.providerAccountId } : {}),
     note:
       waiting.length === 0
         ? note

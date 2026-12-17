@@ -1,4 +1,33 @@
-export type ChatTagKind = "agent" | "skill" | "mcp" | "quote" | "tab" | "thread" | "section";
+export type ChatTagKind = "agent" | "skill" | "mcp" | "quote" | "tab" | "thread" | "section" | "model";
+
+export interface ModelTagReference {
+  provider: string;
+  model: string;
+  accountId?: string;
+}
+
+export function encodeModelTagId(ref: ModelTagReference): string {
+  const base = `${encodeURIComponent(ref.provider)}|${encodeURIComponent(ref.model)}`;
+  return ref.accountId ? `${base}|${encodeURIComponent(ref.accountId)}` : base;
+}
+
+export function parseModelTagId(id: string): ModelTagReference | null {
+  const parts = id.split("|");
+  if (parts.length !== 2 && parts.length !== 3) return null;
+  try {
+    const provider = decodeURIComponent(parts[0] ?? "");
+    const model = decodeURIComponent(parts[1] ?? "");
+    if (!provider.trim() || !model.trim()) return null;
+    if (parts.length === 3) {
+      const accountId = decodeURIComponent(parts[2] ?? "");
+      if (!accountId.trim()) return null;
+      return { provider, model, accountId };
+    }
+    return { provider, model };
+  } catch {
+    return null;
+  }
+}
 
 export interface ChatTagReference {
   kind: ChatTagKind;
@@ -9,7 +38,7 @@ export interface ChatTagReference {
 }
 
 const CHAT_TAG_REFERENCE_PATTERN =
-  /@\[([^\]\r\n]+)\]\((agent|skill|mcp|quote|tab|thread|section)(\+uri)?:([^)\r\n]+)\)/gu;
+  /@\[([^\]\r\n]+)\]\((agent|skill|mcp|quote|tab|thread|section|model)(\+uri)?:([^)\r\n]+)\)/gu;
 
 const UNSAFE_QUOTE_NAME = /[[\]\\`<\r\n]/u;
 
@@ -111,7 +140,8 @@ function chatTagKind(value: string | undefined): ChatTagKind {
     value === "quote" ||
     value === "tab" ||
     value === "thread" ||
-    value === "section"
+    value === "section" ||
+    value === "model"
   )
     return value;
   return "agent";
@@ -178,8 +208,8 @@ function fileQuoteHeading(file: FileQuoteTarget): string {
   return lines.end > lines.start ? `${from}, lines ${lines.start}-${lines.end}:` : `${from}, line ${lines.start}:`;
 }
 
-function expandedChatTag(kind: "agent" | "skill" | "mcp", name: string): string {
-  if (kind === "agent") return `@${name}`;
+function expandedChatTag(kind: "agent" | "skill" | "mcp" | "model", name: string): string {
+  if (kind === "agent" || kind === "model") return `@${name}`;
   return kind === "mcp" ? `${name} (MCP server)` : `${name} (skill)`;
 }
 

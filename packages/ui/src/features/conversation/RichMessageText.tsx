@@ -48,7 +48,7 @@ const UNAVAILABLE_TAG_LABELS = {
   mcp: "chat.tag.unavailableMcp",
 } as const satisfies Record<UnavailableTagKind, AppTextKey>;
 
-type UnavailableTagKind = Exclude<ChatTagKind, "quote" | "tab" | "thread" | "section">;
+type UnavailableTagKind = Exclude<ChatTagKind, "quote" | "tab" | "thread" | "section" | "model">;
 
 export function RichMessageText(props: RichMessageTextProps) {
   const { t } = useText();
@@ -506,6 +506,8 @@ function semanticTagParts(body: string, agents: ComposerAgent[], skills: Compose
       parts.push({ text: reference.name, quote: { messageId: reference.id, text: reference.name } });
     } else if (reference.kind === "tab" || reference.kind === "thread" || reference.kind === "section") {
       parts.push({ text: reference.name, reference: { kind: reference.kind, id: reference.id } });
+    } else if (reference.kind === "model") {
+      parts.push({ text: `@${reference.name}` });
     } else {
       const skill = skills.find(
         (candidate) =>

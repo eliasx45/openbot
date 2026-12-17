@@ -89,6 +89,7 @@ import { mcpFallbackRunsServer, mcpToolCallFallback } from "./mcp-tools";
 import { isProviderTimeout } from "./provider-status";
 import { sessionSettingsIdentity } from "./session-settings";
 import { isArchivedThreadError, isMissingProviderSessionError, providerLabel } from "./thread-items";
+import { effectiveAgentForThread, type ThreadModelOverride } from "./thread-model-override";
 import { toolCatalogNames, visibleDynamicTools } from "./tool-catalog";
 import {
   AGENT_INSTRUCTIONS_FILE_BYTES,
@@ -272,6 +273,7 @@ export interface ThreadLifecycleOptions {
   branchThread?: (threadId: string) => boolean;
   importedHistory?: (threadId: string) => boolean;
   routineThread?: (threadId: string) => boolean;
+  threadOverride?: (threadId: string) => ThreadModelOverride | null;
   asksFirst?: (agentId: string) => boolean;
 }
 
@@ -310,6 +312,7 @@ export class ThreadLifecycle {
   readonly #branchThread: (threadId: string) => boolean;
   readonly #importedHistory: (threadId: string) => boolean;
   readonly #routineThread: (threadId: string) => boolean;
+  readonly #threadOverride: (threadId: string) => ThreadModelOverride | null;
   readonly #asksFirst: (agentId: string) => boolean;
   readonly #pendingHandoffs = new Map<string, string>();
   readonly #failedTurnImages = new Map<string, readonly string[]>();
@@ -364,6 +367,7 @@ export class ThreadLifecycle {
     this.#branchThread = options.branchThread ?? (() => false);
     this.#importedHistory = options.importedHistory ?? (() => false);
     this.#routineThread = options.routineThread ?? (() => false);
+    this.#threadOverride = options.threadOverride ?? (() => null);
     this.#asksFirst = options.asksFirst ?? (() => false);
   }
 
@@ -453,8 +457,9 @@ export class ThreadLifecycle {
         const given = this.#sessionMcpSets.get(session.externalSessionId);
         if (!given || !this.#conversation.loadedClientFor(session.externalSessionId)) return false;
         const publicThreadId = this.#conversation.publicThreadId(agent.id, session.externalSessionId);
+        const effective = effectiveAgentForThread(agent, this.#threadOverride(publicThreadId));
         const now = this.#mcpGivenFingerprint(
-          this.#agentMcpServers(this.#sessionAgent(agent, publicThreadId)),
+          this.#agentMcpServers(this.#sessionAgent(effective, publicThreadId)),
           this.#toolRuntimes(),
         );
         if (given !== now) return false;
@@ -620,10 +625,22 @@ export class ThreadLifecycle {
     const publicThreadId =
       executionThreadId ?? (yield* this.#store.ensureThreadId(agent.id).pipe(toThreadOperationFailed));
     if (executionThreadId) this.#conversation.registerExecutionThread(agent.id, executionThreadId);
-    const { currentAgent, session } = yield* threadStep(() => ({
-      currentAgent: this.#store.list().find((candidate) => candidate.id === agent.id) ?? agent,
-      session: this.#store.database.activeProviderSession(publicThreadId, agent.provider),
-    }));
+    const { currentAgent, session } = yield* threadStep(() => {
+      const stored = this.#store.list().find((candidate) => candidate.id === agent.id);
+      const effective = stored
+        ? {
+            ...stored,
+            provider: agent.provider,
+            model: agent.model,
+            reasoningEffort: agent.reasoningEffort,
+            providerAccountId: agent.providerAccountId,
+          }
+        : agent;
+      return {
+        currentAgent: effective,
+        session: this.#store.database.activeProviderSession(publicThreadId, effective.provider),
+      };
+    });
     if (session) {
       this.#conversation.bindThread(session.externalSessionId, agent.id, publicThreadId);
       const handoff = yield* Effect.result(
@@ -1791,9 +1808,10 @@ export class ThreadLifecycle {
     externalThreadId: string,
     failedTurnImages: readonly string[] = [],
   ) {
-    const agent = this.#store.list().find((candidate) => candidate.id === agentId);
-    if (!agent) return;
+    const baseAgent = this.#store.list().find((candidate) => candidate.id === agentId);
+    if (!baseAgent) return;
     const publicThreadId = this.#conversation.publicThreadId(agentId, externalThreadId);
+    const agent = effectiveAgentForThread(baseAgent, this.#threadOverride(publicThreadId));
     yield* this.#releaseProviderSession(externalThreadId);
     this.retireProviderSession(agent, externalThreadId);
     if (failedTurnImages.length > 0) this.#failedTurnImages.set(publicThreadId, failedTurnImages);
@@ -1802,9 +1820,10 @@ export class ThreadLifecycle {
   }, Effect.uninterruptible).bind(this);
 
   rotatesSession(agentId: string, externalThreadId: string): boolean {
-    const agent = this.#store.list().find((candidate) => candidate.id === agentId);
-    if (!agent) return false;
+    const baseAgent = this.#store.list().find((candidate) => candidate.id === agentId);
+    if (!baseAgent) return false;
     const publicThreadId = this.#conversation.publicThreadId(agentId, externalThreadId);
+    const agent = effectiveAgentForThread(baseAgent, this.#threadOverride(publicThreadId));
     if (publicThreadId !== agent.threadId && !this.#channelThread(publicThreadId)) return false;
     return (
       this.#store.database.activeProviderSession(publicThreadId, agent.provider)?.externalSessionId === externalThreadId
@@ -1817,9 +1836,10 @@ export class ThreadLifecycle {
     client: AgentClient,
     externalThreadId: string,
   ) {
-    const agent = this.#store.list().find((candidate) => candidate.id === agentId);
-    if (!agent) return false;
+    const baseAgent = this.#store.list().find((candidate) => candidate.id === agentId);
+    if (!baseAgent) return false;
     const publicThreadId = this.#conversation.publicThreadId(agentId, externalThreadId);
+    const agent = effectiveAgentForThread(baseAgent, this.#threadOverride(publicThreadId));
     if (!(yield* this.#hasCurrentSessionTools(this.#sessionAgent(agent, publicThreadId), client, externalThreadId)))
       return false;
     const resumed = yield* Effect.result(
@@ -1840,9 +1860,10 @@ export class ThreadLifecycle {
     client: AgentClient,
     externalThreadId: string,
   ) {
-    const agent = this.#store.list().find((candidate) => candidate.id === agentId);
-    if (!agent) return null;
+    const baseAgent = this.#store.list().find((candidate) => candidate.id === agentId);
+    if (!baseAgent) return null;
     const publicThreadId = this.#conversation.publicThreadId(agentId, externalThreadId);
+    const agent = effectiveAgentForThread(baseAgent, this.#threadOverride(publicThreadId));
     if (publicThreadId !== agent.threadId && !this.#channelThread(publicThreadId)) return null;
     const session = this.#store.database.activeProviderSession(publicThreadId, client.provider);
     if (session?.externalSessionId !== externalThreadId) return null;

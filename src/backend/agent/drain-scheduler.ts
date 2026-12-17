@@ -78,6 +78,7 @@ import {
   providerLabel,
 } from "./thread-items";
 import type { ThreadLifecycle } from "./thread-lifecycle";
+import { effectiveAgentForThread, type ThreadModelOverride } from "./thread-model-override";
 import type { DeliveryStart } from "./turn-lifecycle";
 import { TurnSlots } from "./turn-slots";
 import { type RunAccount, runAccountOf, type UsageLimitGate } from "./usage-limit-gate";
@@ -170,9 +171,10 @@ export interface DrainHooks {
 
 export interface TaskLanes {
   threadId(taskId: string): string | null;
+  threadOverride?(taskId: string): ThreadModelOverride | null;
   openTaskIds(agentId: string): readonly string[];
-  limit(agentId: string): number;
-  oneTurnAtATime(agentId: string): boolean;
+  limit(agentId: string, taskId?: string | null): number;
+  oneTurnAtATime(agentId: string, taskId?: string | null): boolean;
   isRoutineThread(taskId: string): boolean;
   taskReport(taskId: string): TaskReportState | null;
   openThreads(agentId: string): OpenThreadNote[];
@@ -453,35 +455,49 @@ export class DrainScheduler {
     });
   }
 
+  #effectiveAgent(agent: AgentSummary, taskId: string | null): AgentSummary {
+    const ownTaskId = laneTaskId({ agentId: agent.id, taskId });
+    if (ownTaskId === null) return agent;
+    return effectiveAgentForThread(agent, this.#tasks.threadOverride?.(ownTaskId) ?? null);
+  }
+
+  #laneAgent(lane: Lane): AgentSummary | undefined {
+    const agent = this.#store.get(lane.agentId);
+    return agent ? this.#effectiveAgent(agent, lane.taskId) : undefined;
+  }
+
   #heldBy(lane: Lane): string | null {
     const { agentId, taskId } = lane;
     if (this.#hooks.isDeleting(agentId)) return "deleting";
     if (this.#settingsHolds.has(agentId)) return "session-settings";
     if (this.#laneTurnActive(lane)) return "active-turn";
     if (this.#providerTurnHolds.has(laneKey(lane))) return "provider-turn";
-    if (
-      this.#tasks.oneTurnAtATime(agentId) &&
-      this.#lanesOf(agentId).some((other) => other.taskId !== taskId && this.#laneRunning(other))
-    )
+    const ownTaskId = laneTaskId(lane);
+    const override = ownTaskId !== null ? (this.#tasks.threadOverride?.(ownTaskId) ?? null) : null;
+    const baseAgent = this.#store.get(agentId);
+    const agent = baseAgent ? effectiveAgentForThread(baseAgent, override) : undefined;
+    const sameProviderRunning = (other: Lane): boolean => {
+      if (other.taskId === taskId || !this.#laneRunning(other)) return false;
+      if (!agent) return true;
+      const otherAgent = this.#laneAgent(other);
+      return !otherAgent || providerForAgent(otherAgent) === providerForAgent(agent);
+    };
+    if (this.#tasks.oneTurnAtATime(agentId, ownTaskId) && this.#lanesOf(agentId).some(sameProviderRunning))
       return "one-turn";
     const channelId = laneChannelId(taskId);
     if (channelId !== null && this.#runningChannelTurns(agentId, taskId) >= this.channelTurnLimit(agentId))
       return "channel-turn";
-    const ownTaskId = laneTaskId(lane);
     if (ownTaskId !== null) {
       if (this.#tasks.threadId(ownTaskId) === null) return "task-closed";
       const extraChannelTurns = Math.max(0, this.#runningChannelTurns(agentId, null) - 1);
-      if (this.#runningTasks(agentId, ownTaskId) + extraChannelTurns >= this.#tasks.limit(agentId)) return "task-limit";
+      if (this.#runningTasks(agentId, ownTaskId) + extraChannelTurns >= this.#tasks.limit(agentId, ownTaskId))
+        return "task-limit";
     }
-    const agent = this.#store.get(agentId);
-    if (
-      agent &&
-      !this.#providers.agentClientCurrent(agent) &&
-      this.#lanesOf(agentId).some((other) => other.taskId !== taskId && this.#laneRunning(other))
-    )
+    if (agent && !this.#providers.agentClientCurrent(agent) && this.#lanesOf(agentId).some(sameProviderRunning))
       return "agent-client-changing";
     if (
-      agent?.pendingRuntime &&
+      !override &&
+      baseAgent?.pendingRuntime &&
       this.#lanesOf(agentId).some((other) => other.taskId !== taskId && this.#laneRunning(other))
     )
       return "runtime-change";
@@ -506,9 +522,9 @@ export class DrainScheduler {
     if (!this.#duplication.mayDrain(agentId)) return "duplication";
     if (this.#compactionHolds(lane)) return "compaction";
     if (!this.#routines.mayDrain(agentId)) return "routine";
-    if (!this.#usageLimits.mayDrain(agentId) && !this.#usageLimits.mayTry(agentId)) return "usage-limit";
-    if (this.#usageLimits.passesOver(agentId) && this.#hooks.mayFailOver(agentId)) return "usage-limit";
-    if (this.#hooks.pendingRuntimeWaits(agentId)) return "pending-runtime";
+    if (!override && !this.#usageLimits.mayDrain(agentId) && !this.#usageLimits.mayTry(agentId)) return "usage-limit";
+    if (!override && this.#usageLimits.passesOver(agentId) && this.#hooks.mayFailOver(agentId)) return "usage-limit";
+    if (!override && this.#hooks.pendingRuntimeWaits(agentId)) return "pending-runtime";
     if (taskId === null && this.#nextRunsOnMainThread(agentId) && this.#hooks.waitsForStoppedTurn(agentId))
       return "stopped-turn";
     return null;
@@ -541,7 +557,7 @@ export class DrainScheduler {
   }
 
   #laneProvider(lane: Lane): AgentProvider | null {
-    const agent = this.#store.get(lane.agentId);
+    const agent = this.#laneAgent(lane);
     return agent ? providerForAgent(agent) : null;
   }
 
@@ -575,19 +591,22 @@ export class DrainScheduler {
     const lane = { agentId, taskId };
     if (!this.#mailbox.nextQueued(agentId, taskId)) return null;
     const heldByMachine = !this.#memory.mayDrain(agentId) || this.#slotWaiters.has(laneKey(lane));
-    return this.#heldBy(lane) ?? this.#providerHold(agentId) ?? (heldByMachine ? "machine" : null);
+    return this.#heldBy(lane) ?? this.#providerHold(agentId, taskId) ?? (heldByMachine ? "machine" : null);
   }
 
-  #providerHold(agentId: string): "providers-not-ready" | "provider-cli-replaced" | "endpoint-reload" | null {
+  #providerHold(
+    agentId: string,
+    taskId: string | null = null,
+  ): "providers-not-ready" | "provider-cli-replaced" | "endpoint-reload" | null {
     if (!this.#providers.isReady()) return "providers-not-ready";
-    if (this.#deliveryProviders(agentId).some((provider) => this.#providers.isReplacingCli(provider)))
+    if (this.#deliveryProviders(agentId, taskId).some((provider) => this.#providers.isReplacingCli(provider)))
       return "provider-cli-replaced";
-    if (this.awaitsEndpointReload(agentId)) return "endpoint-reload";
+    if (this.awaitsEndpointReload(agentId, taskId)) return "endpoint-reload";
     return null;
   }
 
-  awaitsEndpointReload(agentId: string): boolean {
-    const agent = this.#store.get(agentId);
+  awaitsEndpointReload(agentId: string, taskId: string | null = null): boolean {
+    const agent = this.#laneAgent({ agentId, taskId });
     if (!agent) return false;
     const provider = providerForAgent(agent);
     if (!this.#providers.reloadPending(provider)) return false;
@@ -790,7 +809,7 @@ export class DrainScheduler {
     return (
       !this.#hooks.isStopping() &&
       !this.#drainingLanes.has(laneKey(lane)) &&
-      this.#providerHold(lane.agentId) === null &&
+      this.#providerHold(lane.agentId, lane.taskId) === null &&
       this.#heldBy(lane) === null
     );
   }
@@ -806,7 +825,7 @@ export class DrainScheduler {
     const hold =
       (this.#drainingLanes.has(key) && "drain-running") ||
       this.#heldBy(lane) ||
-      this.#providerHold(agentId) ||
+      this.#providerHold(agentId, taskId) ||
       (this.#heldByMachine(lane) && "machine");
     if (hold) {
       this.#reportHold(lane, hold);
@@ -941,7 +960,7 @@ export class DrainScheduler {
       if (!batch.some((member) => member.delivery.id === item.delivery.id)) batch = [...batch, item];
     let confirmedTurnId: string | null = null;
     let routineThreadId: string | null = null;
-    const claimed = this.#deliveryProviders(delivery.recipientAgentId);
+    const claimed = this.#deliveryProviders(delivery.recipientAgentId, taskId);
     for (const provider of claimed) this.#startingDeliveries.set(provider, this.#starting(provider) + 1);
     let releaseRuntimeRefresh: () => void = () => {};
     const releaseReservation = this.#memory.reserveTurn();
@@ -974,7 +993,9 @@ export class DrainScheduler {
         batch = batch.filter((item) => !failedCompanions.has(item.delivery.id));
         this.#mailboxSync.emitQueue(delivery.recipientAgentId);
       }
-      const agent = yield* this.#store.getOrCreate(delivery.recipientAgentId).pipe(toDeliveryStartFailed);
+      const baseAgent = yield* this.#store.getOrCreate(delivery.recipientAgentId).pipe(toDeliveryStartFailed);
+      const threadOverride = taskId !== null ? (this.#tasks.threadOverride?.(taskId) ?? null) : null;
+      const agent = effectiveAgentForThread(baseAgent, threadOverride);
       yield* checkAgentFolders(agent);
       requestedModel = agent.model;
       requestedRun = runAccountOf(agent);
@@ -983,7 +1004,8 @@ export class DrainScheduler {
           throw new Error(REMOVED_ENDPOINT_MESSAGE);
       };
       yield* drainStep(requireServedModel(null));
-      yield* this.#threads.applyPendingRuntimeRefresh(agent, new Set(batch.map((item) => item.delivery.id)));
+      if (!threadOverride)
+        yield* this.#threads.applyPendingRuntimeRefresh(agent, new Set(batch.map((item) => item.delivery.id)));
       releaseRuntimeRefresh = this.#threads.holdRuntimeRefresh(agent.id, laneId !== null && laneId !== MESSAGING_LANE);
       const providerRunning = this.#providers.agentClientRunning(agent);
       const providerStartedAt = Date.now();
@@ -1280,7 +1302,9 @@ export class DrainScheduler {
                 threadId: providerThreadId,
                 model: agent.model,
                 effort: agent.reasoningEffort,
-                sessionSettings: sessionSettingsOverrides(this.#store.get(agent.id) ?? agent),
+                sessionSettings: sessionSettingsOverrides(
+                  this.#effectiveAgent(this.#store.get(agent.id) ?? baseAgent, taskId),
+                ),
                 clientUserMessageId: delivery.id,
                 ...((context.resumeAfterUsageLimit || planNote !== undefined) && client.provider !== "codex"
                   ? { clientTurnId: randomUUID() }
@@ -1406,7 +1430,9 @@ export class DrainScheduler {
             );
             return;
           }
-          const recipient = this.#store.get(delivery.recipientAgentId);
+          const storedRecipient = this.#store.get(delivery.recipientAgentId);
+          const recipient = storedRecipient ? this.#effectiveAgent(storedRecipient, taskId) : undefined;
+          const hasOverride = taskId !== null && this.#tasks.threadOverride?.(taskId) !== null;
           const providerStopped = error instanceof ProviderStoppedError;
           const settingsConflict = error instanceof ProviderSettingsConflictError;
           const resumeTimedOut =
@@ -1444,6 +1470,7 @@ export class DrainScheduler {
           const modelNotOffered = error instanceof ProviderModelNotOfferedError;
           const failsOver =
             (modelNotOffered || modelLimited) &&
+            !hasOverride &&
             !channelDelivery &&
             !messagingDelivery &&
             this.#hooks.mayFailOver(delivery.recipientAgentId);
@@ -1960,13 +1987,22 @@ export class DrainScheduler {
     return !(this.#channels?.store.assignmentForDelivery(delivery.id) || this.#messaging?.ownsDelivery(delivery.id));
   }
 
-  #deliveryProviders(agentId: string): AgentProvider[] {
-    const agent = this.#store.get(agentId);
+  #deliveryProviders(agentId: string, taskId: string | null = null): AgentProvider[] {
+    const agent = this.#laneAgent({ agentId, taskId });
     return agent ? [providerForAgent(agent)] : [...AGENT_PROVIDERS];
   }
 
   #serviceTier(agent: AgentSummary, provider: "codex" | "claude"): { serviceTier?: string | null } {
-    const current = this.#store.get(agent.id) ?? agent;
+    const stored = this.#store.get(agent.id);
+    const current = stored
+      ? {
+          ...stored,
+          provider: agent.provider,
+          model: agent.model,
+          reasoningEffort: agent.reasoningEffort,
+          providerAccountId: agent.providerAccountId,
+        }
+      : agent;
     return serviceTier(current, provider, [
       ...this.#providers.accountModels(provider, current.providerAccountId),
       ...this.#providers.listModels(),

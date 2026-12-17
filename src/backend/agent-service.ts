@@ -364,6 +364,7 @@ import {
 } from "./agent/provider-runtime";
 import { ProviderSignInWaits } from "./agent/provider-sign-in-waits";
 import { QueueControls } from "./agent/queue-controls";
+import { resolveTaskModelOverride } from "./agent/resolve-task-model";
 import { runRoutineCheckScript } from "./agent/routine-check-script";
 import {
   type FollowsUpOwnAnswer,
@@ -1077,6 +1078,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         waitingFor: (agentId, threadId) => this.#attention.waitsForThread(agentId, threadId),
         contextState: (agentId, threadId) => this.#compaction.threadContextState(agentId, threadId),
         redact: (text) => this.#mcp.redact(text),
+        resolveTaskModel: (agentId, request) => {
+          const caller = store.get(agentId);
+          if (!caller) return { ok: false, error: sourceText("error.agent.selectedGone") };
+          return resolveTaskModelOverride(caller, request, {
+            listModels: () => this.listModels(),
+            agentModels: (choice) => this.#agentModels(choice),
+            providerAccounts: (provider) => this.getStatus().providers?.find((row) => row.id === provider)?.accounts,
+            providerStatuses: () => this.getStatus().providers ?? [],
+            customEndpoints: () =>
+              credentials.customProviders().map((endpoint) => ({
+                id: endpoint.id,
+                name: endpoint.name,
+                provider: endpoint.harness ?? DEFAULT_CUSTOM_PROVIDER_HARNESS,
+                loading: this.#endpoints.waits(endpoint.harness ?? DEFAULT_CUSTOM_PROVIDER_HARNESS, endpoint.id),
+              })),
+          });
+        },
       },
     });
     this.#messageDeletion = new MessageDeletion({
@@ -2083,6 +2101,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       branchThread: (threadId) => this.#tasks.isBranchThread(threadId),
       importedHistory: (threadId) => store.database.threadHasEvent(threadId, HISTORY_IMPORTED_EVENT),
       routineThread: (threadId) => this.#tasks.isRoutineThreadId(threadId),
+      threadOverride: (threadId) => this.#tasks.threadOverrideForThread(threadId),
       ...(approvalAutomation === undefined
         ? {}
         : { asksFirst: (agentId: string) => !approvalAutomation.autoApproves(agentId) }),
