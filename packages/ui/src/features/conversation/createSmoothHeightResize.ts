@@ -1,29 +1,23 @@
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 
+// Fork (docs/fork/FEATURES.md #201): observe box height via ResizeObserver only (no subtree
+// MutationObserver forcing getBoundingClientRect() layout reflows on every DOM/style/text edit),
+// and deduplicate unchanged heights.
 export function observeContentHeight(element: HTMLElement, measure: (height: number) => void): () => void {
-  let frame = 0;
-  const schedule = () => {
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      if (element.isConnected) measure(element.getBoundingClientRect().height);
-    });
-  };
-  const sizes = new ResizeObserver(schedule);
-  const changes = new MutationObserver(schedule);
-  sizes.observe(element);
-  changes.observe(element, {
-    childList: true,
-    characterData: true,
-    subtree: true,
-    attributeFilter: ["style", "data-selected"],
+  let lastHeight: number | undefined;
+  const sizes = new ResizeObserver((entries) => {
+    if (!element.isConnected) return;
+    const entry = entries.at(-1);
+    if (!entry) return;
+    const height = observedHeight(entry);
+    if (lastHeight !== undefined && height === lastHeight) return;
+    lastHeight = height;
+    measure(height);
   });
-  schedule();
+  sizes.observe(element);
   return () => {
     sizes.disconnect();
-    changes.disconnect();
-    cancelAnimationFrame(frame);
   };
 }
 

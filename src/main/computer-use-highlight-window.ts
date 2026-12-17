@@ -16,7 +16,6 @@ const DEFAULT_POLL_INTERVAL_MS = 33;
 const SEARCH_POLL_INTERVAL_MS = 250;
 const STEADY_POLL_INTERVAL_MS = 100;
 const STEADY_AFTER_MS = 1_000;
-const RESEND_AFTER_MS = 1_000;
 const IDLE_OVERLAY_MS = 60_000;
 const LOAD_RETRY_MS = 5_000;
 const DEFAULT_CORNER_RADIUS = 12;
@@ -190,7 +189,6 @@ export class ComputerUseHighlightController<W extends HighlightOverlayWindow = B
           window: this.#options.createWindow(display.bounds),
           loaded: false,
           bounds: display.bounds,
-          sentAt: 0,
         };
         this.#overlays.set(display.id, overlay);
       }
@@ -240,11 +238,11 @@ export class ComputerUseHighlightController<W extends HighlightOverlayWindow = B
     const window = overlay.window;
     const sent = JSON.stringify(placements);
     const changed = sent !== overlay.sent;
-    const now = Date.now();
-    if (changed || !window.isVisible() || now - overlay.sentAt >= RESEND_AFTER_MS) {
+    // Fork (docs/fork/FEATURES.md #201): only send placement IPC when placements actually changed or
+    // the overlay is hidden, avoiding 1 Hz forced repaints on full-display transparent NSPanels.
+    if (changed || !window.isVisible()) {
       this.#options.place(window, placements);
       overlay.sent = sent;
-      overlay.sentAt = now;
     }
     if (!window.isVisible()) window.showInactive();
     this.#hiddenAt = null;
@@ -287,7 +285,6 @@ interface Overlay<W> {
   loaded: boolean;
   bounds: Rectangle;
   sent?: string;
-  sentAt: number;
 }
 
 function inDisplay(area: Rectangle, display: Rectangle): ComputerUseCoveredArea {

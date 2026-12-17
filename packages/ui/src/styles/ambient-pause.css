@@ -17,7 +17,10 @@
   .trace-bar[data-running],
   .task-list-item[data-state="active"] .task-list-item-text,
   .awaiting-replies-item[data-state="active"] .awaiting-replies-state-label,
-  [data-wait-state="resuming"] .open-waits-row-state
+  [data-wait-state="resuming"] .open-waits-row-state,
+  .team-board-live[data-activity="working"],
+  .live-work-pulse,
+  .agent-avatar[data-breathe]
 ) {
   animation-play-state: paused;
 }

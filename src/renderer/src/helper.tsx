@@ -1,3 +1,4 @@
+import { installHiddenVideoPause } from "@openbot/ui/hidden-video-pause";
 import { installPointerFocusGuard } from "@openbot/ui/pointer-focus";
 import { render } from "@solidjs/web";
 import { syncAppearance } from "./appearance-choice";
@@ -23,6 +24,7 @@ if (!root) {
 }
 
 installPointerFocusGuard();
+installHiddenVideoPause(); // Fork (docs/fork/FEATURES.md #75, #201): pause hidden helper videos (agent-dock/screen-ask).
 markSoftwareRendering();
 
 const query = new URLSearchParams(window.location.search);

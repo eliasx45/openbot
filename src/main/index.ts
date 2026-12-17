@@ -168,6 +168,7 @@ import {
 } from "./linux-wayland-output";
 import { openLocalServerControl, takeLocalServerChildEnvironment } from "./local-server-child";
 import { MacHapticFeedback } from "./mac-haptic-feedback";
+import { configureMacOsGpu, macOsGpuRelaunchArguments } from "./macos-gpu-recovery";
 import { startMainStallReporter } from "./main-stall-reporter";
 import {
   configureApplicationMenu,
@@ -346,7 +347,9 @@ const developmentRemoteDebuggingPort = !app.isPackaged
   ? readDevelopmentRemoteDebuggingPort(process.env.OPENBOT_DEV_REMOTE_DEBUGGING_PORT)
   : null;
 const analyticsCaptureUrl = !app.isPackaged ? readAnalyticsCaptureUrl(process.env.OPENBOT_ANALYTICS_CAPTURE_URL) : null;
-app.commandLine.appendSwitch("disable-features", "FedCm");
+// Fork (docs/fork/FEATURES.md #201): disable SkiaGraphite (GraphiteDawnMetal) on macOS to prevent
+// Electron 45 GpuMain/VideoToolbox watchdog hangs and WindowServer IOGPUEventMachine panics.
+app.commandLine.appendSwitch("disable-features", process.platform === "darwin" ? "FedCm,SkiaGraphite" : "FedCm");
 if (developmentRemoteDebuggingPort) {
   app.commandLine.appendSwitch("remote-debugging-port", developmentRemoteDebuggingPort);
   app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
@@ -470,6 +473,9 @@ configureLinuxGpu({
   userDataPath: app.getPath("userData"),
   ownsInstance: hasSingleInstanceLock,
   server: hostedServer !== null || serverMode !== null,
+});
+const macOsGpu = configureMacOsGpu({
+  ownsInstance: hasSingleInstanceLock,
 });
 const windowsGpu = configureWindowsGpu({
   ownsInstance: hasSingleInstanceLock,
@@ -774,6 +780,7 @@ function attachWindowsSessionEndHandlers(window: BrowserWindow): void {
   if (process.platform !== "win32") return;
   window.on("query-session-end", () => {
     systemSessionEnding = true;
+    macOsGpu.setSessionEnding(true);
     windowsGpu.setSessionEnding(true);
     isQuitting = true;
     if (systemSessionEndFlushStarted) return;
@@ -790,6 +797,7 @@ function attachWindowsSessionEndHandlers(window: BrowserWindow): void {
   window.hookWindowMessage(WM_ENDSESSION, (wParam) => {
     if (quitStarted || !systemSessionEnding || wParam.some((byte) => byte !== 0)) return;
     systemSessionEnding = false;
+    macOsGpu.setSessionEnding(false);
     windowsGpu.setSessionEnding(false);
     systemSessionEndFlushStarted = false;
     isQuitting = false;
@@ -798,6 +806,7 @@ function attachWindowsSessionEndHandlers(window: BrowserWindow): void {
   window.on("session-end", () => {
     recordExit("session_end");
     systemSessionEnding = true;
+    macOsGpu.setSessionEnding(true);
     windowsGpu.setSessionEnding(true);
     isQuitting = true;
     quitStarted = true;
@@ -1851,7 +1860,7 @@ if (!hasSingleInstanceLock) {
           type: "warning",
           message: built.language.translate("error.remote.localServerCleanupPending"),
         });
-      windowsGpu.onSoftwareRestart({
+      const softwareRestartHandlers = {
         whenIdle: () => {
           const pending = built.updater.getStatus().idleRestart;
           if (pending && !pending.error) return;
@@ -1862,10 +1871,18 @@ if (!hasSingleInstanceLock) {
           }
         },
         now: () => {
-          if (app.isPackaged) relaunchApp(app, [...process.argv.slice(1), ...windowsGpuRelaunchArguments()]);
+          if (app.isPackaged) {
+            relaunchApp(app, [
+              ...process.argv.slice(1),
+              ...macOsGpuRelaunchArguments(),
+              ...windowsGpuRelaunchArguments(),
+            ]);
+          }
           app.quit();
         },
-      });
+      };
+      macOsGpu.onSoftwareRestart(softwareRestartHandlers);
+      windowsGpu.onSoftwareRestart(softwareRestartHandlers);
       performance.mark("openbot:services-built");
       if (pendingSavedAppLink) acceptSavedAppLink(pendingSavedAppLink); // Fork (docs/fork/FEATURES.md #123)
       placeWindowButtons(BrowserWindow.getAllWindows());

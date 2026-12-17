@@ -428,6 +428,7 @@ import { MAC_PERMISSION_URLS } from "./mac-permission-urls";
 import { stageSquirrelUpdate } from "./mac-squirrel-stage";
 import { MACHINE_ALERTS_PREFERENCE_FILE, MachineAlertMonitor, MachineAlertPreferenceStore } from "./machine-alerts";
 import { desktopMemoryLow, MachineMetricsSampler } from "./machine-metrics";
+import { macOsGpuRelaunchArguments } from "./macos-gpu-recovery";
 import { MainStallStackCapture } from "./main-stall-stack";
 import {
   computerUseCoveringWindowIds,
@@ -2650,7 +2651,13 @@ export async function createApplicationServices({
     loadWindow: loadComputerUseHighlightRenderer,
     place: sendComputerUseHighlightPlacement,
     displays: computerUseDisplays,
-    idle: () => service.earliestRunningTurnStartedAt() === null,
+    // Fork (docs/fork/FEATURES.md #201): stay idle unless an actual Computer Use session or recent
+    // tool call is active, instead of polling cua-driver every 250ms for every non-CU agent turn.
+    idle: () =>
+      service.earliestRunningTurnStartedAt() === null ||
+      (cuaDriver.computerUseSessions().length === 0 &&
+        cuaDriver.lastAction(COMPUTER_USE_ACTION_MAX_AGE_MS) === null &&
+        cuaDriver.lastPointer(COMPUTER_USE_ACTION_MAX_AGE_MS) === null),
     readTargets: (previous) =>
       Effect.gen(function* () {
         if (!cuaDriver.mcpServerForProviders()) return [];
@@ -3519,7 +3526,13 @@ export async function createApplicationServices({
     });
   }
   const startComputerUseHighlight = () => {
-    if (drawsComputerUseHighlight && cuaDriver.mcpServerForProviders()) computerUseHighlight.start();
+    if (
+      drawsComputerUseHighlight &&
+      cuaDriver.mcpServerForProviders() &&
+      (cuaDriver.computerUseSessions().length > 0 || cuaDriver.lastAction(COMPUTER_USE_ACTION_MAX_AGE_MS) !== null)
+    ) {
+      computerUseHighlight.start();
+    }
   };
   cuaDriver.onMcpServerChanged(() => {
     if (cuaDriver.mcpServerForProviders()) {
@@ -5717,7 +5730,9 @@ export async function createApplicationServices({
       }
     },
     relaunch: () => {
-      if (app.isPackaged) relaunchApp(app, [...process.argv.slice(1), ...windowsGpuRelaunchArguments()]);
+      if (app.isPackaged) {
+        relaunchApp(app, [...process.argv.slice(1), ...macOsGpuRelaunchArguments(), ...windowsGpuRelaunchArguments()]);
+      }
       app.quit();
     },
     log: (message) => logger.info(message),
