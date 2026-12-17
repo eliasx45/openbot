@@ -63,6 +63,7 @@ import {
   ContextUsageMeter,
   contextUsageView,
 } from "@openbot/ui/features/conversation/ContextUsage";
+import { buildComposerModelOptions } from "@openbot/ui/features/conversation/composer-model-options";
 import { type OpenWaitItem, OpenWaits } from "@openbot/ui/features/conversation/OpenWaits";
 import { SpeakingBar } from "@openbot/ui/features/conversation/SpeakingBar";
 import { ComposerVoiceControls } from "@openbot/ui/features/conversation/VoiceRecordingMorph";
@@ -206,6 +207,15 @@ export function ConversationComposer() {
       : props.agent?.name
         ? t("composer.placeholder.message", { name: props.agent.name })
         : t("composer.placeholder.messageAgent");
+  const taggableModels = createMemo(() =>
+    buildComposerModelOptions({
+      modelOptions: props.modelOptions,
+      agentStatus: props.agentStatus,
+      customProviders: props.customProviders,
+      runtimeStatuses: props.providerRuntimeStatuses,
+      t,
+    }),
+  );
   const [skillPickerRequest, setSkillPickerRequest] = createSignal(0);
   const pickSkill = () => setSkillPickerRequest((current) => current + 1);
   const teachTask = () => (channel || !canTeachBrowserTask() ? undefined : () => void openBrowserTeach());
@@ -1095,6 +1105,7 @@ export function ConversationComposer() {
               browserTabs={taggableBrowserTabs()}
               threads={taggableThreads()}
               sections={taggableSections()}
+              models={taggableModels()}
               onSearchThreads={props.onSearchThreads}
               onOpenTag={openTaggedReference}
               onValueChange={(text) => {

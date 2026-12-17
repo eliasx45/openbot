@@ -1,3 +1,4 @@
+import { ProviderLogo } from "@openbot/brand";
 import { rankAgentMentions } from "@openbot/contracts/agent-mention-rank";
 import { attachmentReferenceIds, expandAttachmentReferences } from "@openbot/contracts/attachment-references";
 import {
@@ -7,13 +8,14 @@ import {
   serializeChatTagReference,
 } from "@openbot/contracts/chat-tag-references";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import { AGENT_COMMAND_ID_PREFIX, type DraftAttachment } from "@openbot/contracts/ipc";
+import { AGENT_COMMAND_ID_PREFIX, type DraftAttachment, isAgentProvider } from "@openbot/contracts/ipc";
 import {
   AppWindow,
   ArrowRightToLine,
   Badge,
   Blocks,
   Button,
+  Cpu,
   Folder,
   Listbox,
   Puzzle,
@@ -40,6 +42,7 @@ import type {
   ComposerAgent,
   ComposerBrowserTab,
   ComposerMcpServer,
+  ComposerModel,
   ComposerSection,
   ComposerSkill,
   ComposerThread,
@@ -74,6 +77,7 @@ import {
   trackEditorIndex,
 } from "./composer-dom";
 import { shouldRestoreComposerFocus } from "./composer-focus";
+import { filterComposerModels } from "./composer-model-options";
 import {
   measurePickerFrame,
   type PickerFrame,
@@ -94,6 +98,7 @@ import {
   createAttachmentToken,
   createMcpToken,
   createMentionToken,
+  createModelToken,
   createQuoteToken,
   createSectionToken,
   createSkillToken,
@@ -125,6 +130,7 @@ interface ComposerEditorProps {
   browserTabs?: ComposerBrowserTab[] | undefined;
   threads?: ComposerThread[] | undefined;
   sections?: ComposerSection[] | undefined;
+  models?: ComposerModel[] | undefined;
   onSearchThreads?: ((query: string) => Promise<ComposerThreadMessageMatch[]>) | undefined;
   onOpenTag?: ((kind: "tab" | "thread", id: string) => void) | undefined;
   value: string;
@@ -198,6 +204,7 @@ const DICTATION_INTERIM_WORDS = 2;
 const EMPTY_TABS: ComposerBrowserTab[] = [];
 const EMPTY_THREADS: ComposerThread[] = [];
 const EMPTY_SECTIONS: ComposerSection[] = [];
+const EMPTY_MODELS: ComposerModel[] = [];
 const THREAD_SEARCH_MIN_QUERY = 3;
 const THREAD_SEARCH_DELAY_MS = 150;
 const THREAD_SEARCH_ROWS = 5;
@@ -338,6 +345,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
   const browserTabs = () => props.browserTabs ?? EMPTY_TABS;
   const threads = () => props.threads ?? EMPTY_THREADS;
   const sections = () => props.sections ?? EMPTY_SECTIONS;
+  const models = () => props.models ?? EMPTY_MODELS;
   const references = createMemo(
     () => ({
       tabIds: new Set(browserTabs().map((tab) => tab.id)),
@@ -363,6 +371,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
     const query = mention()?.query.trim().toLocaleLowerCase() ?? "";
     return sections().filter((section) => !query || section.name.toLocaleLowerCase().includes(query));
   });
+  const matchingModels = createMemo(() => filterComposerModels(models(), mention()?.query ?? ""));
   const threadSearchQuery = createMemo(() => {
     const context = mention();
     const query = context?.trigger === "@" ? context.query.trim() : "";
@@ -447,6 +456,11 @@ export function ComposerEditor(props: ComposerEditorProps) {
         ],
       },
       {
+        id: "models",
+        title: "provider.settings.models",
+        options: matchingModels().map((model) => ({ type: "model" as const, model })),
+      },
+      {
         id: "files",
         title: "composer.picker.section.files",
         options: matchingAttachments().map((attachment) => ({ type: "attachment" as const, attachment })),
@@ -502,7 +516,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
   });
   const pickerQuery = () => mention()?.query.trim() ?? "";
   const descriptionMatchQuery = (option: PickerOption) =>
-    option.type === "tab" || (option.type === "thread" && option.snippet !== undefined) ? pickerQuery() : "";
+    option.type === "tab" || option.type === "model" || (option.type === "thread" && option.snippet !== undefined)
+      ? pickerQuery()
+      : "";
   let keyMove = false;
   const takeKeyMove = () => {
     const moved = keyMove;
@@ -592,6 +608,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
       agents: props.agents,
       skills: props.skills ?? [],
       mcpServers: props.mcpServers ?? [],
+      models: props.models ?? EMPTY_MODELS,
       attachments: props.attachments ?? [],
       references: references(),
       text: tokenText(),
@@ -609,6 +626,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
       agents,
       skills,
       mcpServers,
+      models,
       attachments,
       references,
       text,
@@ -665,7 +683,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
         renderEditorValue(
           editor,
           value,
-          { agents, skills, mcpServers, attachments, references, text },
+          { agents, skills, mcpServers, models, attachments, references, text },
           attachmentTokenActions,
         );
         setMention(null);
@@ -714,6 +732,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
       agents: props.agents,
       skills: props.skills ?? [],
       mcpServers: props.mcpServers ?? [],
+      models: props.models ?? EMPTY_MODELS,
       attachments: props.attachments ?? [],
       references: references(),
       text: tokenText(),
@@ -801,6 +820,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
       agents: props.agents,
       skills: props.skills ?? [],
       mcpServers: props.mcpServers ?? [],
+      models: props.models ?? EMPTY_MODELS,
       attachments: props.attachments ?? [],
       references: references(),
       text: tokenText(),
@@ -914,17 +934,19 @@ export function ComposerEditor(props: ComposerEditorProps) {
           ? createMentionToken(option.agent, t)
           : option.type === "everyone"
             ? document.createTextNode(EVERYONE_MENTION)
-            : option.type === "skill"
-              ? createSkillToken(option.skill, t)
-              : option.type === "mcp"
-                ? createMcpToken(option.server, t)
-                : option.type === "tab"
-                  ? createTabToken(option.tab, t)
-                  : option.type === "thread"
-                    ? createThreadToken(option.thread, t)
-                    : option.type === "section"
-                      ? createSectionToken(option.section, t)
-                      : createAttachmentToken(option.attachment, attachmentTokenActions, { t, format });
+            : option.type === "model"
+              ? createModelToken(option.model, t)
+              : option.type === "skill"
+                ? createSkillToken(option.skill, t)
+                : option.type === "mcp"
+                  ? createMcpToken(option.server, t)
+                  : option.type === "tab"
+                    ? createTabToken(option.tab, t)
+                    : option.type === "thread"
+                      ? createThreadToken(option.thread, t)
+                      : option.type === "section"
+                        ? createSectionToken(option.section, t)
+                        : createAttachmentToken(option.attachment, attachmentTokenActions, { t, format });
     const trailingSpace = document.createTextNode(" ");
     range.insertNode(trailingSpace);
     range.insertNode(token);
@@ -1352,6 +1374,12 @@ export function ComposerEditor(props: ComposerEditorProps) {
           <span class="mention-picker-skill-icon" aria-hidden="true">
             <UsersRound />
           </span>
+        ) : kind === "model" ? (
+          <span class="mention-picker-skill-icon" aria-hidden="true">
+            <Show when={optionModelProvider(option())} fallback={<Cpu />}>
+              {(provider) => <ProviderLogo provider={provider()} class="mention-picker-provider-logo" />}
+            </Show>
+          </span>
         ) : kind === "skill" ? (
           <span class="mention-picker-skill-icon" aria-hidden="true">
             <Puzzle />
@@ -1614,6 +1642,10 @@ export function ComposerEditor(props: ComposerEditorProps) {
 
 function optionAgent(option: PickerOption): ComposerAgent | undefined {
   return option.type === "agent" ? option.agent : undefined;
+}
+
+function optionModelProvider(option: PickerOption) {
+  return option.type === "model" && isAgentProvider(option.model.provider) ? option.model.provider : undefined;
 }
 
 function optionAttachment(option: PickerOption): DraftAttachment | undefined {

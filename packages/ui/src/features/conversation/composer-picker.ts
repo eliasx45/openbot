@@ -5,6 +5,7 @@ import type {
   ComposerAgent,
   ComposerBrowserTab,
   ComposerMcpServer,
+  ComposerModel,
   ComposerSection,
   ComposerSkill,
   ComposerThread,
@@ -20,6 +21,7 @@ export interface PickerFrame {
 export type PickerOption =
   | { type: "agent"; agent: ComposerAgent }
   | { type: "everyone" }
+  | { type: "model"; model: ComposerModel }
   | { type: "skill"; skill: ComposerSkill; showSlug: boolean }
   | { type: "mcp"; server: ComposerMcpServer }
   | { type: "attachment"; attachment: DraftAttachment }
@@ -36,6 +38,7 @@ export interface PickerSection {
 export function pickerOptionKey(option: PickerOption): string {
   if (option.type === "agent") return `agent:${option.agent.id}`;
   if (option.type === "everyone") return "everyone";
+  if (option.type === "model") return `model:${option.model.id}`;
   if (option.type === "skill") return `skill:${option.skill.skillId}`;
   if (option.type === "tab") return `tab:${option.tab.id}`;
   if (option.type === "thread") return `thread:${option.thread.id}`;
@@ -46,6 +49,7 @@ export function pickerOptionKey(option: PickerOption): string {
 export function pickerOptionText(option: PickerOption, t: TextValue["t"]): string {
   if (option.type === "agent") return t("composer.picker.option.agent", { name: option.agent.name });
   if (option.type === "everyone") return t("composer.picker.everyone");
+  if (option.type === "model") return `${option.model.name} ${option.model.providerName}`;
   if (option.type === "skill") {
     const name = option.showSlug ? `${option.skill.name} ${option.skill.slug}` : option.skill.name;
     const owners = skillOwnersText(option.skill, t);
@@ -62,6 +66,7 @@ export function pickerOptionText(option: PickerOption, t: TextValue["t"]): strin
 export function pickerOptionName(option: PickerOption, t: TextValue["t"]): string {
   if (option.type === "agent") return option.agent.name;
   if (option.type === "everyone") return t("composer.picker.everyone");
+  if (option.type === "model") return option.model.name;
   if (option.type === "skill") return option.skill.name;
   if (option.type === "tab") return tabTitle(option.tab);
   if (option.type === "thread") return option.thread.title;
@@ -84,6 +89,10 @@ export function pickerOptionDescription(
   format: TextValue["format"],
 ): string | undefined {
   if (option.type === "everyone") return t("composer.picker.everyoneDescription");
+  if (option.type === "model") {
+    if (option.model.accountLabel) return option.model.accountLabel;
+    return option.model.model !== option.model.name ? option.model.model : undefined;
+  }
   if (option.type === "attachment") return format.fileSize(option.attachment.size);
   if (option.type === "skill") return skillDescription(option.skill);
   if (option.type === "mcp") return mcpServerDescription(option.server);
@@ -146,6 +155,7 @@ export function pickerOptionBadge(
   t: TextValue["t"],
 ): { label: string; icon?: typeof Puzzle } | null {
   if (option.type === "tab") return null;
+  if (option.type === "model") return { label: option.model.providerName };
   if (option.type === "section") return { label: t("composer.picker.badge.section"), icon: Folder };
   if (option.type === "thread") return { label: t(THREAD_STATE_LABELS[threadStateLabel(option.thread)]) };
   if (option.type === "agent") return { label: t("composer.picker.badge.agent"), icon: Bot };

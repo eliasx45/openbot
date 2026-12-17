@@ -26,6 +26,9 @@ export function sideThreadItem(
   if (task.error) item.error = task.error;
   if (unread !== undefined) item.unread = unread;
   if (task.naming === true) item.naming = true;
+  if (task.provider) item.provider = task.provider;
+  if (task.model) item.model = task.model;
+  if (task.providerAccountId) item.providerAccountId = task.providerAccountId;
   return item;
 }
 

@@ -2,6 +2,7 @@ import { Button, Plus } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { ThreadMenu } from "./ThreadMenu";
+import { ThreadModelBadge } from "./ThreadModelBadge";
 import { ThreadTabs } from "./ThreadTabs";
 import { carriedThreadTab } from "./thread-tab-drag";
 import type { ThreadHeaderProps, ThreadRowMode } from "./thread-types";
@@ -68,6 +69,9 @@ function ThreadRow(props: ThreadHeaderProps) {
   const [fold, setFold] = createSignal<RowFold | undefined>();
   const mode = (): ThreadRowMode => (props.tabs.length === 0 && measured() === "compact" ? "tabs" : measured());
   const foldMark = () => (mode() === "minimal" ? fold() : undefined);
+  const activeThread = () =>
+    props.tabs.find((thread) => thread.id === props.activeId) ??
+    props.threads.find((thread) => thread.id === props.activeId);
   const dropTarget = () => (carriedThreadTab()?.from === "side" ? "" : undefined);
   createEffect(
     () => ({ mode: mode(), fold: foldMark(), tabs: mode() === "tabs" && props.tabs.length > 0 }),
@@ -138,6 +142,9 @@ function ThreadRow(props: ThreadHeaderProps) {
         <NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />
       </Show>
       <ThreadMenu {...props} mode={mode()} />
+      <Show when={mode() !== "tabs" && activeThread()}>
+        {(thread) => <ThreadModelBadge provider={thread().provider} model={thread().model} compact />}
+      </Show>
       <Show when={mode() !== "tabs" && (foldMark() === undefined || foldMark() === "name")}>
         <NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />
       </Show>

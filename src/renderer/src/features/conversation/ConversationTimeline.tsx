@@ -702,6 +702,10 @@ export function ConversationTimeline() {
   );
   const webhookRoutines = createChatWebhookRoutines(webhookRoutineSource);
   const threadTitle = (taskId: string) => props.threads?.tasks.find((task) => task.id === taskId)?.title;
+  const threadModel = (taskId: string) => {
+    const task = props.threads?.tasks.find((item) => item.id === taskId);
+    return task && (task.provider || task.model) ? { provider: task.provider, model: task.model } : undefined;
+  };
   const openRoutineThread = (routineId: string) => {
     const routine =
       props.routines?.find((candidate) => candidate.id === routineId) ??
@@ -1342,6 +1346,7 @@ export function ConversationTimeline() {
                                                                         )}
                                                                         onSelectAgent={props.onSelectAgent}
                                                                         threadTitle={threadTitle}
+                                                                        threadModel={threadModel}
                                                                         onOpenRoutine={openRoutineSettings}
                                                                         openRoutineThread={openRoutineThread}
                                                                         routineRunFailure={routineRunFailure}

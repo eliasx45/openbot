@@ -2,7 +2,9 @@ import { Button, ContextMenu, X } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { formatTaskModelBadge } from "../composer-model-options";
 import { ThreadArchiveItems } from "./ThreadArchiveItems";
+import { ThreadModelBadge } from "./ThreadModelBadge";
 import { ThreadStatusMark, threadStatusLabel } from "./ThreadStatusMark";
 import type { ThreadItem } from "./thread-types";
 
@@ -66,6 +68,11 @@ function StripChip(props: {
   const [menuOpen, setMenuOpen] = createSignal(false);
   const status = () => props.thread.status;
   const detail = () => threadDetail(props.thread, threadStatusLabel(status(), t));
+  const modelBadge = () => formatTaskModelBadge(props.thread.provider, props.thread.model);
+  const chipTitle = () => {
+    const model = modelBadge();
+    return model ? `${props.thread.title} (${model.tooltip}) — ${detail()}` : `${props.thread.title} — ${detail()}`;
+  };
   const waitReason = () => {
     const current = status();
     return current.kind === "waiting" ? current.reason : undefined;
@@ -77,11 +84,12 @@ function StripChip(props: {
       <Button
         variant="ghost"
         class="side-threads-strip-open"
-        title={`${props.thread.title} — ${detail()}`}
+        title={chipTitle()}
         onClick={() => props.onOpen(props.thread.id)}
       >
         <ThreadStatusMark status={status()} unread={props.thread.unread} />
         <span class="side-threads-strip-title">{props.thread.title}</span>
+        <ThreadModelBadge provider={props.thread.provider} model={props.thread.model} />
         <Show when={detail()}>{(text) => <span class="side-threads-strip-detail">{text()}</span>}</Show>
       </Button>
       <Show when={dismiss()}>

@@ -1,5 +1,6 @@
+import { providerLogoShape } from "@openbot/brand/provider-logo-shape";
 import { chatTagReferences, referenceName } from "@openbot/contracts/chat-tag-references";
-import type { DraftAttachment } from "@openbot/contracts/ipc";
+import { type DraftAttachment, isAgentProvider } from "@openbot/contracts/ipc";
 import type { AppTranslate } from "@openbot/i18n";
 import { referenceChipClasses } from "@openbot/ui/reference-chip";
 import { usesTouchLayout } from "@openbot/ui/utils";
@@ -8,6 +9,7 @@ import type {
   ComposerAgent,
   ComposerBrowserTab,
   ComposerMcpServer,
+  ComposerModel,
   ComposerSection,
   ComposerSkill,
   ComposerThread,
@@ -15,6 +17,7 @@ import type {
 import { createStaticIcon } from "../../interface-icon";
 import type { TextValue } from "../../text";
 import { appendAttachmentReferenceVisual } from "./AttachmentReference";
+import { modelChipInfo } from "./composer-model-options";
 import { tabTitle } from "./composer-picker";
 
 export const MENTION_PATTERN = /@\[([^\]]+)]\(([^)]+)\)/g;
@@ -272,6 +275,57 @@ export function createSectionToken(section: ComposerSection, t: AppTranslate): H
   return token;
 }
 
+function createStaticProviderLogo(provider: string): SVGSVGElement {
+  if (!isAgentProvider(provider)) return createStaticIcon("cpu");
+  const shape = providerLogoShape(provider);
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", shape.viewBox);
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("data-provider", provider);
+  svg.setAttribute("class", "model-chip-provider-logo");
+  for (const path of shape.paths) {
+    const element = document.createElementNS(ns, "path");
+    element.setAttribute("d", path.d);
+    if (path.opacity !== undefined) element.setAttribute("opacity", String(path.opacity));
+    if (path.evenOdd) element.setAttribute("fill-rule", "evenodd");
+    svg.append(element);
+  }
+  return svg;
+}
+
+export function createModelToken(model: ComposerModel, t: AppTranslate): HTMLSpanElement {
+  return createModelTokenFromReference(model.displayLabel, model.id, t);
+}
+
+export function createModelTokenFromReference(
+  displayLabel: string,
+  encodedId: string,
+  t: AppTranslate,
+): HTMLSpanElement {
+  const safeName = referenceName(displayLabel);
+  const info = modelChipInfo(safeName, encodedId);
+  const token = document.createElement("span");
+  token.className = `composer-mention-token ${referenceChipClasses.root}`;
+  token.dataset.kind = "model";
+  token.dataset.modelId = encodedId;
+  token.dataset.modelName = safeName;
+  if (info.provider) token.dataset.modelProvider = info.provider;
+  token.title = info.tooltip;
+  token.contentEditable = "false";
+  token.setAttribute("aria-label", `${t("provider.picker.model")}: ${info.chipLabel}`);
+  const iconWrap = document.createElement("span");
+  iconWrap.className = referenceChipClasses.icon;
+  iconWrap.setAttribute("aria-hidden", "true");
+  iconWrap.append(createStaticProviderLogo(info.provider));
+  const nameElement = document.createElement("span");
+  nameElement.className = referenceChipClasses.name;
+  nameElement.textContent = info.chipLabel;
+  token.append(iconWrap, nameElement);
+  return token;
+}
+
 function updateReferenceToken(
   token: HTMLSpanElement,
   kind: "tab" | "thread" | "section",
@@ -310,9 +364,7 @@ function updateReferenceToken(
   const iconWrap = document.createElement("span");
   iconWrap.className = referenceChipClasses.icon;
   iconWrap.setAttribute("aria-hidden", "true");
-  iconWrap.append(
-    kind === "section" ? createFolderGlyph() : createStaticIcon(kind === "tab" ? "app-window" : "split"),
-  );
+  iconWrap.append(kind === "section" ? createFolderGlyph() : createStaticIcon(kind === "tab" ? "app-window" : "split"));
   const nameElement = document.createElement("span");
   nameElement.className = referenceChipClasses.name;
   nameElement.textContent = name;
@@ -413,6 +465,7 @@ export interface EditorTagSources {
   agents: ComposerAgent[];
   skills: ComposerSkill[];
   mcpServers: ComposerMcpServer[];
+  models?: ComposerModel[] | undefined;
   attachments: DraftAttachment[];
   references: EditorReferences;
   text: TokenText;
@@ -478,6 +531,16 @@ export function renderEditorValue(
             : sources.references.threadIds.has(id);
       updateReferenceToken(token, kind, id, semanticReference.name, available, t);
       editor.append(token);
+      cursor = index + match[0].length;
+      continue;
+    }
+    if (semanticReference?.kind === "model") {
+      const matched = sources.models?.find((candidate) => candidate.id === semanticReference.id);
+      editor.append(
+        matched
+          ? createModelToken(matched, t)
+          : createModelTokenFromReference(semanticReference.name, semanticReference.id, t),
+      );
       cursor = index + match[0].length;
       continue;
     }

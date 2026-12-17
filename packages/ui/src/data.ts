@@ -364,6 +364,25 @@ export interface ComposerSection {
   detail?: string | undefined;
 }
 
+export interface ComposerModel {
+  /** Encoded model tag id: `encodeModelTagId({ provider, model, accountId })`. */
+  id: string;
+  provider: AgentProviderId;
+  model: string;
+  /** Human-readable model name (e.g. "GPT-5.4", "Claude Opus 4.7"). */
+  name: string;
+  /** Provider or harness display label (e.g. "Codex", "Claude", "DeepSeek"). */
+  providerName: string;
+  /** Account ID when targeting a specific provider account. */
+  accountId?: string | undefined;
+  /** Account display label when the provider has multiple signed-in accounts. */
+  accountLabel?: string | undefined;
+  /** Label shown in chips and serialized into `@[displayLabel](model:...)`. */
+  displayLabel: string;
+  /** Extra search terms (raw model ID, provider ID, custom harness name). */
+  searchText?: string | undefined;
+}
+
 export interface ComposerThreadMessageMatch {
   threadId: string;
   body: string;

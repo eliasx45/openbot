@@ -1134,6 +1134,10 @@
   height: var(--openbot-icon-md);
 }
 
+.mention-picker-provider-logo {
+  fill: currentColor;
+}
+
 .mention-picker-option > strong {
   min-width: 0;
   color: var(--mention-picker-name-color);

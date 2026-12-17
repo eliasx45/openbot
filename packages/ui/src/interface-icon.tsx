@@ -75,6 +75,7 @@ const referenceShapes = {
   "text-quote": shapes.TextQuote,
   "app-window": shapes.AppWindow,
   blocks: shapes.Blocks,
+  cpu: shapes.Cpu,
   puzzle: shapes.Puzzle,
   split: shapes.Split,
 };

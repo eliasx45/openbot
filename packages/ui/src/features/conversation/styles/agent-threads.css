@@ -944,3 +944,54 @@
     transition: none;
   }
 }
+
+.thread-model-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 180px;
+  height: 20px;
+  flex: 0 1 auto;
+  padding-inline: 6px;
+  border: 1px solid var(--openbot-border-strong);
+  border-radius: var(--openbot-radius-pill);
+  background: var(--openbot-bg-surface-subtle, transparent);
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-xs);
+  font-weight: var(--openbot-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.thread-model-badge[data-compact] {
+  max-width: 96px;
+  height: 18px;
+  padding-inline: 5px;
+  gap: 3px;
+}
+
+.thread-model-badge-icon {
+  display: inline-grid;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  place-items: center;
+}
+
+.thread-model-badge-logo {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.thread-model-badge-glyph {
+  width: 12px;
+  height: 12px;
+}
+
+.thread-model-badge-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

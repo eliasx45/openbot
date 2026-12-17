@@ -32,6 +32,17 @@
   color: var(--openbot-accent-text);
 }
 
+.reference-chip[data-kind="model"] {
+  max-width: min(320px, 100%);
+  border: 1px solid var(--openbot-border-strong);
+  background: var(--openbot-bg-surface-subtle, var(--openbot-border));
+  color: var(--openbot-text-primary);
+}
+
+.model-chip-provider-logo {
+  fill: currentColor;
+}
+
 .reference-chip:is([data-kind="tab"], [data-kind="thread"], [data-kind="dashboard"]) {
   max-width: min(260px, 100%);
 }

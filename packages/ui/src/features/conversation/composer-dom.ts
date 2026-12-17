@@ -163,6 +163,9 @@ function serializeNode(node: Node): string {
   const sectionId = node.dataset.sectionId;
   const sectionName = node.dataset.sectionName;
   if (sectionId && sectionName) return serializeChatTagReference("section", sectionName, sectionId);
+  const modelId = node.dataset.modelId;
+  const modelName = node.dataset.modelName;
+  if (modelId && modelName) return serializeChatTagReference("model", modelName, modelId);
   if (node.tagName === "BR") return "\n";
   const content = Array.from(node.childNodes).map(serializeNode).join("");
   return node.tagName === "DIV" || node.tagName === "P" ? `${content}\n` : content;
@@ -424,7 +427,7 @@ function closestMentionToken(node: Node, editor: HTMLDivElement): HTMLElement | 
   const element = node instanceof HTMLElement ? node : node.parentElement;
   const token =
     element?.closest<HTMLElement>(
-      "[data-mention-id], [data-skill-id], [data-mcp-id], [data-quote-message-id], [data-tab-id], [data-thread-id], [data-section-id]",
+      "[data-mention-id], [data-skill-id], [data-mcp-id], [data-quote-message-id], [data-tab-id], [data-thread-id], [data-section-id], [data-model-id]",
     ) ?? null;
   return token && editor.contains(token) ? token : null;
 }

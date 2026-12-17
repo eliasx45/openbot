@@ -1,8 +1,9 @@
+import { ProviderLogo } from "@openbot/brand";
 import { type ChatTagKind, chatTagReferences } from "@openbot/contracts/chat-tag-references";
-import type { AttachmentSummary } from "@openbot/contracts/ipc";
+import { type AttachmentSummary, isAgentProvider } from "@openbot/contracts/ipc";
 import { isMaskedLinkTarget } from "@openbot/contracts/masked-text";
 import type { AppTextKey } from "@openbot/i18n";
-import { AppWindow, ArrowUp, Blocks, Button, Folder, Puzzle, Split, TextQuote } from "@openbot/ui";
+import { AppWindow, ArrowUp, Blocks, Button, Cpu, Folder, Puzzle, Split, TextQuote } from "@openbot/ui";
 import { ReferenceChip } from "@openbot/ui/reference-chip";
 import { usesTouchLayout } from "@openbot/ui/utils";
 import type { JSX } from "@solidjs/web";
@@ -13,6 +14,7 @@ import { AgentAvatar } from "../agents/AgentAvatar";
 import { AnchoredTooltip } from "./AnchoredTooltip";
 import { AttachmentReferenceVisual, attachmentReferenceTone } from "./AttachmentReference";
 import { LinkIcon } from "./ConversationIcons";
+import { modelChipInfo, type ParsedModelChipInfo } from "./composer-model-options";
 import { messageFileReferences, visibleFileName } from "./FileReference";
 import {
   sameStreamingTailOffsets,
@@ -181,6 +183,24 @@ export function RichMessageText(props: RichMessageTextProps) {
           }
           if (part.mcpName) {
             return <ReferenceChip class="message-reference-chip" kind="mcp" name={part.mcpName} icon={<Blocks />} />;
+          }
+          if (part.model) {
+            const model = part.model;
+            return (
+              <ReferenceChip
+                class="message-reference-chip"
+                kind="model"
+                name={model.chipLabel}
+                title={model.tooltip}
+                icon={
+                  isAgentProvider(model.provider) ? (
+                    <ProviderLogo provider={model.provider} class="model-chip-provider-logo" />
+                  ) : (
+                    <Cpu />
+                  )
+                }
+              />
+            );
           }
           if (part.quote) {
             const quote = part.quote;
@@ -388,6 +408,9 @@ function sameRichMessagePart(left: RichMessagePart, right: RichMessagePart): boo
     left.agent === right.agent &&
     left.skill === right.skill &&
     left.mcpName === right.mcpName &&
+    left.model?.chipLabel === right.model?.chipLabel &&
+    left.model?.tooltip === right.model?.tooltip &&
+    left.model?.provider === right.model?.provider &&
     left.unavailableKind === right.unavailableKind &&
     left.citation === right.citation &&
     left.attachment === right.attachment &&
@@ -418,6 +441,7 @@ function plainTextPart(part: RichMessagePart): boolean {
     part.agent ||
     part.skill ||
     part.mcpName ||
+    part.model ||
     part.quote ||
     part.reference ||
     part.unavailableKind ||
@@ -432,6 +456,7 @@ interface RichMessagePart {
   agent?: ComposerAgent | undefined;
   skill?: ComposerSkill;
   mcpName?: string;
+  model?: ParsedModelChipInfo;
   quote?: { messageId: string; text: string };
   reference?: { kind: "tab" | "thread" | "section"; id: string };
   unavailableKind?: UnavailableTagKind;
@@ -461,6 +486,7 @@ function richMessageParts(
       taggedReference.agent ||
       taggedReference.skill ||
       taggedReference.mcpName ||
+      taggedReference.model ||
       taggedReference.quote ||
       taggedReference.reference ||
       taggedReference.unavailableKind
@@ -507,7 +533,8 @@ function semanticTagParts(body: string, agents: ComposerAgent[], skills: Compose
     } else if (reference.kind === "tab" || reference.kind === "thread" || reference.kind === "section") {
       parts.push({ text: reference.name, reference: { kind: reference.kind, id: reference.id } });
     } else if (reference.kind === "model") {
-      parts.push({ text: `@${reference.name}` });
+      const model = modelChipInfo(reference.name, reference.id);
+      parts.push({ text: model.chipLabel, model });
     } else {
       const skill = skills.find(
         (candidate) =>

@@ -3,7 +3,9 @@ import { ContextMenu, Input, SlidingTabs, X } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, flush, onSettled, Show } from "solid-js";
+import { formatTaskModelBadge } from "../composer-model-options";
 import { modelPickerFit } from "../model-picker-fit";
+import { ThreadModelBadge } from "./ThreadModelBadge";
 import { ThreadStatusText, ThreadTabIcon, threadAttention } from "./ThreadStatusMark";
 import { ThreadTabGhost } from "./ThreadTabGhost";
 import { ThreadTabMenuItems } from "./ThreadTabMenuItems";
@@ -60,6 +62,10 @@ function ThreadTab(props: {
   const renameMark = () => (props.renaming ? "" : undefined);
   let closePressed = false;
   const closeLabel = () => t("conversation.threads.closeTab");
+  const tabTooltip = () => {
+    const badge = formatTaskModelBadge(props.thread.provider, props.thread.model);
+    return badge ? `${props.thread.title} · ${badge.tooltip}` : props.thread.title;
+  };
   return (
     <SlidingTabs.Trigger
       value={props.thread.id}
@@ -68,7 +74,7 @@ function ThreadTab(props: {
       data-attention={threadAttention(props.thread.status)}
       data-menu-open={menuMark()}
       data-renaming={renameMark()}
-      title={props.thread.title}
+      title={tabTooltip()}
       onDblClick={(event: MouseEvent) => {
         if (event.target instanceof Element && event.target.closest(".agent-threads-tab-close")) return;
         props.onRename();
@@ -114,6 +120,7 @@ function ThreadTab(props: {
         <X class="agent-threads-tab-x" />
       </span>
       <ThreadTitle class="agent-threads-tab-title" title={props.thread.title} naming={props.thread.naming} />
+      <ThreadModelBadge provider={props.thread.provider} model={props.thread.model} compact />
       <ThreadStatusText status={props.thread.status} unread={props.thread.unread} />
     </SlidingTabs.Trigger>
   );

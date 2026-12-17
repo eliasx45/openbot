@@ -13,6 +13,7 @@ import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { ThreadArchiveItems } from "./ThreadArchiveItems";
+import { ThreadModelBadge } from "./ThreadModelBadge";
 import { ThreadStatusMark, ThreadStatusText, ThreadTabIcon, threadAttention } from "./ThreadStatusMark";
 import { ThreadTabMenuItems } from "./ThreadTabMenuItems";
 import { ThreadTitle } from "./ThreadTitle";
@@ -77,6 +78,7 @@ function ThreadMenuRow(props: { thread: ThreadItem; header: ThreadHeaderProps })
     <>
       <Show when={props.thread.stem}>{(stem) => <ThreadStemMark stem={stem()} />}</Show>
       <ThreadTitle class="agent-threads-menu-title" title={props.thread.title} naming={props.thread.naming} />
+      <ThreadModelBadge provider={props.thread.provider} model={props.thread.model} compact />
       <ThreadStatusMark status={props.thread.status} unread={props.thread.unread} />
       <span class="agent-threads-menu-trailing ui-menu-trailing">
         <span class="agent-threads-menu-time">{sidebarMessageTime(props.thread.updatedAt, format)}</span>

@@ -42,7 +42,13 @@ import { formatChatTimestamp } from "./chat-timestamp";
 import { FeedbackSentCard } from "./FeedbackSentCard";
 import { InstructionsChangeActions } from "./InstructionsChangeActions";
 import { TeamStateChip } from "./TeamBoard";
+import { ThreadModelBadge } from "./threads/ThreadModelBadge";
 import { MAIN_THREAD_ID } from "./threads/thread-types";
+
+export interface ThreadModelOverride {
+  provider?: string | undefined;
+  model?: string | undefined;
+}
 
 interface ChatActionMarkerProps {
   marker: ChatActionMarkerModel;
@@ -52,6 +58,7 @@ interface ChatActionMarkerProps {
   routineAvailable?: boolean | undefined;
   onSelectAgent: (agentId: string, tabId?: string) => void;
   threadTitle?: ((taskId: string) => string | undefined) | undefined;
+  threadModel?: ((taskId: string) => ThreadModelOverride | undefined) | undefined;
   onOpenRoutine?: ((routine: { routineId: string; name: string }) => void) | undefined;
   openRoutineThread?: ((routineId: string) => (() => void) | undefined) | undefined;
   routineRunFailure?: ((runId: string) => string | undefined) | undefined;
@@ -136,6 +143,7 @@ export function ChatActionMarker(props: ChatActionMarkerProps) {
                       routineAvailable={props.routineAvailable}
                       onSelectAgent={props.onSelectAgent}
                       threadTitle={props.threadTitle}
+                      threadModel={props.threadModel}
                       onOpenRoutine={props.onOpenRoutine}
                       openRoutineThread={props.openRoutineThread}
                       routineRunFailure={props.routineRunFailure}
@@ -202,6 +210,7 @@ export function ChatActionMarker(props: ChatActionMarkerProps) {
           drawnMessageCount={drawnEntryCount}
           onSelectAgent={props.onSelectAgent}
           threadTitle={props.threadTitle}
+          threadModel={props.threadModel}
           onToggleAgentMessage={props.onToggleAgentMessage}
           agentMessageText={props.agentMessageText}
         />
@@ -227,6 +236,7 @@ function MarkerGroup(
     routineAvailable?: boolean | undefined;
     onSelectAgent: (agentId: string, tabId?: string) => void;
     threadTitle?: ((taskId: string) => string | undefined) | undefined;
+    threadModel?: ((taskId: string) => ThreadModelOverride | undefined) | undefined;
     onOpenRoutine?: ((routine: { routineId: string; name: string }) => void) | undefined;
     expanded?: boolean | undefined;
     onToggle?: (() => void) | undefined;
@@ -273,6 +283,7 @@ function MarkerGroup(
                         routineAvailable={props.routineAvailable}
                         onSelectAgent={props.onSelectAgent}
                         threadTitle={props.threadTitle}
+                        threadModel={props.threadModel}
                         onOpenRoutine={props.onOpenRoutine}
                         onToggleAgentMessage={props.onToggleAgentMessage}
                         agentMessageText={props.agentMessageText}
@@ -301,6 +312,7 @@ function AgentMessageGroupMarker(
     drawnMessageCount: number;
     onSelectAgent: (agentId: string, tabId?: string) => void;
     threadTitle?: ((taskId: string) => string | undefined) | undefined;
+    threadModel?: ((taskId: string) => ThreadModelOverride | undefined) | undefined;
   },
 ) {
   const { t, format } = useText();
@@ -330,6 +342,7 @@ function AgentMessageGroupMarker(
       agents={props.agents}
       onSelectAgent={props.onSelectAgent}
       threadTitle={props.threadTitle}
+      threadModel={props.threadModel}
       onToggleAgentMessage={props.onToggleAgentMessage}
       agentMessageText={props.agentMessageText}
       summary={(control) => (
@@ -529,6 +542,9 @@ function SingleChatActionMarker(
                 onOpen={() => props.onSelectAgent(thread().agentId, thread().taskId)}
               />
             )}
+          </Show>
+          <Show when={senderThreadModel(props.marker, props.threadModel)}>
+            {(model) => <ThreadModelBadge provider={model().provider} model={model().model} />}
           </Show>
           <Show when={props.marker.kind === "routine-lifecycle" && props.marker}>
             {(marker) => (
@@ -1086,6 +1102,15 @@ function senderThread(
   if (marker.kind !== "agent-message" || marker.direction !== "incoming" || !marker.senderTaskId) return undefined;
   const title = threadTitle?.(marker.senderTaskId);
   return title ? { agentId: marker.sourceAgentId, taskId: marker.senderTaskId, title } : undefined;
+}
+
+function senderThreadModel(
+  marker: SingleChatActionMarkerModel,
+  threadModel: ((taskId: string) => ThreadModelOverride | undefined) | undefined,
+) {
+  if (marker.kind !== "agent-message" || marker.direction !== "incoming" || !marker.senderTaskId) return undefined;
+  const model = threadModel?.(marker.senderTaskId);
+  return model && (model.provider || model.model) ? model : undefined;
 }
 
 function instructionsChange(

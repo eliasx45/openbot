@@ -1,3 +1,4 @@
+import type { AgentProviderRef } from "@openbot/contracts/ipc";
 import type { SidebarWaitReason } from "@openbot/ui/features/sidebar/sidebar-types";
 import type { JSX } from "@solidjs/web";
 
@@ -21,6 +22,9 @@ export interface ThreadItem {
   unread?: number | undefined;
   naming?: boolean | undefined;
   stem?: ThreadStem | undefined;
+  provider?: AgentProviderRef | undefined;
+  model?: string | undefined;
+  providerAccountId?: string | undefined;
 }
 
 export interface ThreadStem {
