@@ -943,7 +943,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   {
     name: START_TASK_TOOL,
     description:
-      "Start a task: a thread of yours, with its own context, that the user sees in Threads. Use it for background work and topics the user comes back to, not your own subagents. Its brief must stand alone: it does not see this chat. Its final answer shows here. Main chat only; side threads use subagents instead.",
+      "Start a task: a thread of yours, with its own context, that the user sees in Threads. Use it for background work and topics the user comes back to, not your own subagents. Pass optional provider, model, reasoningEffort, and accountId to run the task on a different model, harness, or account (call list_models to inspect available ones). Its brief must stand alone: it does not see this chat. Its final answer shows here. Main chat only; side threads use subagents instead.",
     shape: startTaskToolSchema.shape,
   },
   {

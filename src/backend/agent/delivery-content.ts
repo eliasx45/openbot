@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { attachmentReferenceIds, expandAttachmentReferences } from "@openbot/contracts/attachment-references";
-import { chatTagReferences, expandChatTagReferences } from "@openbot/contracts/chat-tag-references";
+import { chatTagReferences, expandChatTagReferences, parseModelTagId } from "@openbot/contracts/chat-tag-references";
 import { feedbackRequest, feedbackSentIssue } from "@openbot/contracts/feedback";
 import type {
   AgentSummary,
@@ -799,6 +799,8 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
   if (delivery.sender.kind === "user" && sources.executionText === undefined) {
     const note = taggedAgentsNote(delivery.text, delivery.recipientAgentId, agentNames);
     if (note) text += `\n\n${note}`;
+    const modelsNote = taggedModelsNote(delivery.text);
+    if (modelsNote) text += `\n\n${modelsNote}`;
   }
   if (
     delivery.sender.kind === "user" &&
@@ -954,6 +956,32 @@ function taggedAgentsNote(
     `The user tagged these agents in this message: ${agents.join(", ")}. Only you received the message.`,
     "When the user wants a tagged agent to do or know something, send that agent your own message with openbot.send_message, with its id in recipientAgentIds, and tell the user that you sent it. When the user only names the agent, send nothing.",
   ].join(" ");
+}
+
+function taggedModelsNote(text: string): string | null {
+  const seen = new Set<string>();
+  const models: string[] = [];
+  for (const reference of chatTagReferences(text)) {
+    if (reference.kind !== "model") continue;
+    const parsed = parseModelTagId(reference.id);
+    if (!parsed) continue;
+    const key = `${parsed.provider}\0${parsed.model}\0${parsed.accountId ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const label = reference.name.replace(/[\r\n]+/gu, " ").trim() || parsed.model;
+    const args = [
+      `provider=${JSON.stringify(parsed.provider)}`,
+      `model=${JSON.stringify(parsed.model)}`,
+      ...(parsed.accountId ? [`accountId=${JSON.stringify(parsed.accountId)}`] : []),
+    ].join(", ");
+    models.push(`- @${label}: ${args}`);
+  }
+  if (!models.length) return null;
+  return [
+    "The user tagged these models in this message (tagging a model does not auto-spawn it; you orchestrate the exact steps the user asked for):",
+    ...models,
+    "To run work on a tagged model, call openbot.start_task with { title, brief, provider, model } (and accountId when listed). You can spawn several tasks in parallel or in sequence, pass outputs between them with openbot.read_task and openbot.message_task to cross-check, review, or optimize each other's work, and close them with openbot.close_task when done.",
+  ].join("\n");
 }
 
 interface ContinuationPosition {
