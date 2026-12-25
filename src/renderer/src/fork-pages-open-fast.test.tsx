@@ -96,10 +96,10 @@ describe("a page crossfades with the chat", () => {
     expect(usage).not.toMatch(/\[data-window-page-motion[^\]]*\][^{,]*\*/u);
     const window = css("features/window/window.css");
     expect(window).toContain(
-      '.app-frame-edge:not([data-window-page-kind="agents"]) > .sidebar:not([data-under-page]) > :not(.sidebar-topbar)',
+      '.app-frame-edge-layout:not([data-window-page-kind="agents"]) > .sidebar:not([data-under-page]) > :not(.sidebar-topbar)',
     );
     // The chat's header and sidebar keep their chat look while the page moves.
-    expect(window).toContain('.app-frame-edge:is([data-window-page-kind="agents"], [data-window-page-motion])');
+    expect(window).toContain('.app-frame-edge-layout:is([data-window-page-kind="agents"], [data-window-page-motion])');
   });
 
   it("keeps a closing page mounted with its frame attributes until its exit has played", () => {

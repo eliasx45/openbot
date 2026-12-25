@@ -1,7 +1,10 @@
 import { parseAgentTemplateUrl } from "@openbot/contracts/agent-template-links";
+import { type ChatLink, parseOpenBotChatUrl } from "@openbot/contracts/chat-links";
+import { type EmailLink, parseOpenBotEmailUrl } from "@openbot/contracts/email-links";
 import { parseSavedAppLink } from "@openbot/contracts/fork-saved-apps";
 import { type InviteLinkOptions, parseInviteUrl } from "@openbot/contracts/invite-links";
 import { type MarketplaceListingLink, parseMarketplaceUrl } from "@openbot/contracts/marketplace-links";
+import { type McpInstallRequest, parseMcpInstallUrl } from "@openbot/contracts/mcp-install-links";
 import { parsePluginUrl } from "@openbot/contracts/plugin-links";
 
 export type DeepLink =
@@ -9,6 +12,9 @@ export type DeepLink =
   | { kind: "plugin"; slug: string }
   | { kind: "agent-template"; id: string }
   | { kind: "marketplace"; link: MarketplaceListingLink }
+  | { kind: "email"; link: EmailLink }
+  | { kind: "chat"; link: ChatLink }
+  | { kind: "mcp-install"; request: McpInstallRequest }
   | { kind: "mcp-auth"; state: string; code: string }
   | { kind: "slack-workspace"; nonce: string; grant: string }
   | { kind: "discord-guild"; nonce: string; grant: string }
@@ -43,6 +49,14 @@ export function parseDeepLink(value: string, options: InviteLinkOptions = {}): D
   // Fork (docs/fork/FEATURES.md #123): openbot://app/<id>[?window=1], a saved app.
   const savedApp = parseSavedAppLink(value);
   if (savedApp) return { kind: "app", ...savedApp };
+  const mcpInstall = parseMcpInstallUrl(value);
+  if (mcpInstall) return { kind: "mcp-install", request: mcpInstall };
+
+  const email = parseOpenBotEmailUrl(value);
+  if (email) return { kind: "email", link: email };
+
+  const chat = parseOpenBotChatUrl(value);
+  if (chat) return { kind: "chat", link: chat };
 
   return parseMcpAuthUrl(value) ?? parseSlackUrl(value);
 }

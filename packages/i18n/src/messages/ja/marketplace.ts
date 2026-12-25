@@ -85,6 +85,8 @@ export const messages = {
   "marketplace.app.reconnect": "再接続",
   "marketplace.app.connectNamed": "{name} を接続",
   "marketplace.app.reconnectNamed": "{name} を再接続",
+  "marketplace.app.addAgent": "エージェントを追加",
+  "marketplace.app.addAgentNamed": "{name} のエージェントを追加",
   "marketplace.app.connected": "接続済み",
   "marketplace.app.attention": "対応が必要",
   "marketplace.app.partialTitle": "{name} は完了していません",
@@ -214,6 +216,39 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "今、Ethereum 上の USDC の利率が高いのは Aave V3 と V4 のどちらですか？",
   "marketplace.plugin.aave.prompt.healthFactor":
     "0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c のヘルスファクターはいくつですか？清算まであとどのくらいですか？",
+  "marketplace.plugin.t3Code.tagline": "T3 Code のスレッドを開始して追跡",
+  "marketplace.plugin.t3Code.description":
+    "エージェントがプロジェクトで T3 Code のスレッドを開始し、完了を待って結果を読みます。OpenBot に許可する操作は T3 Code が決めます: Read only、Supervised、Full access。",
+  "marketplace.plugin.t3Code.app": "T3 Code 環境のスレッド、プロジェクト、モデル。",
+  "marketplace.plugin.t3Code.prompt.launch":
+    "私のプロジェクトで、失敗しているテストを修正する T3 Code のスレッドを開始してください。",
+  "marketplace.plugin.t3Code.prompt.wait": "T3 Code のスレッドが終わるまで待って、返信が必要なものを教えてください。",
+  "marketplace.plugin.t3Code.prompt.list": "今実行中の T3 Code のスレッドはどれですか？",
+  "marketplace.t3Code.steps": "ステップ",
+  "marketplace.t3Code.step.where": "実行場所",
+  "marketplace.t3Code.step.signIn": "サインイン",
+  "marketplace.t3Code.step.agents": "エージェント",
+  "marketplace.t3Code.where.title": "T3 Code はどこで動いていますか？",
+  "marketplace.t3Code.where.description": "OpenBot はその T3 Code の MCP サーバーに接続します。",
+  "marketplace.t3Code.where.choice": "T3 Code の実行場所",
+  "marketplace.t3Code.where.here": "このコンピューター",
+  "marketplace.t3Code.where.server": "サーバー {name}",
+  "marketplace.t3Code.where.found": "検出",
+  "marketplace.t3Code.where.looking": "検索中",
+  "marketplace.t3Code.where.notRunning": "停止中",
+  "marketplace.t3Code.where.foundHint": "{address} · バージョン {version}",
+  "marketplace.t3Code.where.notRunningHint": "ここで使うには、このコンピューターで T3 Code を開いてください。",
+  "marketplace.t3Code.where.notRunningServerHint": "そこで使うには、{name} で T3 Code を起動してください。",
+  "marketplace.t3Code.where.other": "別のコンピューター",
+  "marketplace.t3Code.where.otherHint": "T3 Code › Settings › Sharing & access にある MCP URL を使ってください。",
+  "marketplace.t3Code.where.address": "MCP URL",
+  "marketplace.t3Code.where.invalid": "T3 Code に表示される MCP URL を貼り付けてください。",
+  "marketplace.t3Code.where.notSecure":
+    "サインインには https のアドレスが必要です。T3 Code で T3 Connect をオンにして、その MCP URL を使ってください。",
+  "marketplace.t3Code.agents.title": "T3 Code を使うエージェントを選択",
+  "marketplace.t3Code.agents.description":
+    "T3 Code のツールを使えるのはこれらのエージェントだけです。あとでこのページで変更できます。",
+  "marketplace.t3Code.agents.label": "T3 Code を使えるエージェント",
   "marketplace.plugin.canva.tagline": "デザイン、素材、エクスポート",
   "marketplace.plugin.canva.description":
     "Canva を使うと、言葉でデザインを作成・編集し、自分のデザインライブラリを検索し、素材をアップロードして整理し、チャネルに合った形式でエクスポートし、作業中の場所にコメントを残せます。各ユーザーは自分の Canva アカウントにサインインし、エージェントはそのアカウントでできる操作を実行できます。",
@@ -282,7 +317,7 @@ export const messages = {
     "チェックアウトのファイルを引き渡してください。画面、コンポーネント、スタイルを一覧にしてください。",
   "marketplace.plugin.figma.prompt.audit": "このファイルで余白と色の使い方に不統一がないか監査してください。",
   "marketplace.plugin.figma.prompt.assets": "アプリバンドル用に、マーケティングアイコンを 2x で書き出してください。",
-  "marketplace.plugin.paper.tagline": "HTML と CSS で作られたデザインキャンバス",
+  "marketplace.plugin.paper.tagline": "Paper Desktop を使用",
   "marketplace.plugin.paper.description":
     "Paper を使うと、エージェントは Paper Desktop で開いているデザインファイルを読み書きできます。アートボード、選択範囲、計算済みのスタイル、JSX、トークンを調べ、フレーム、テキスト、スタイルを作成・変更できます。Paper Desktop をインストールして一度開き、始める前にファイルを開いてください。OpenBot は Paper Desktop がインストールする Paper CLI を起動します。Paper にキーは不要です。書き込みツールは開いているファイルを変更するので、承認する前に各書き込みを確認してください。",
   "marketplace.plugin.paper.app":
@@ -293,6 +328,13 @@ export const messages = {
     "このリポジトリのスタイルを使って、Paper で設定ページをデザインしてください。",
   "marketplace.plugin.paper.prompt.tokens":
     "開いている Paper のファイルにあるデザイントークンを一覧にして、私たちのテーマと比較してください。",
+  "marketplace.plugin.paperCloud.tagline": "Paper Desktop は不要",
+  "marketplace.plugin.paperCloud.description":
+    "Paper を使うと、エージェントはあなたの Paper のデザインファイルを読み書きできます。アートボード、選択範囲、計算済みのスタイル、JSX、トークンを調べ、フレーム、テキスト、スタイルを作成・変更できます。Paper のアカウントでサインインしてください。OpenBot は Paper のリモート MCP サーバーに接続するので、エージェントがサーバーで動いていても Paper Desktop は不要です。Paper はこのサーバーを早期アクセスとしています。書き込みツールはファイルを変更するので、承認する前に各書き込みを確認してください。",
+  "marketplace.plugin.paperCloud.app":
+    "Paper のリモート MCP サーバーで、あなたの Paper のファイルを読み書きします。各ユーザーが自分の Paper アカウントでサインインします。",
+  "marketplace.plugin.paperCloud.prompt.tokens":
+    "私の Paper のファイルにあるデザイントークンを一覧にして、私たちのテーマと比較してください。",
   "marketplace.plugin.higgsfield.tagline": "AI による画像、動画、音声",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield を使うと、エージェントは Seedance、Kling、Veo、MiniMax Hailuo などの Higgsfield モデルで画像、動画、キャラクター、音声を生成し、クレジット残高を確認し、Asset Library を閲覧できます。結果はユーザーの Higgsfield Assets に保存されます。各ユーザーはブラウザで自分の Higgsfield アカウントにサインインします。生成のたびに、そのアカウントのクレジットが標準料金で使われます。無制限プランでも同じです。",
@@ -448,7 +490,7 @@ export const messages = {
   "marketplace.plugin.obsidian.prompt.save": "この決定を保管庫に新しいノートとして保存してください。",
   "marketplace.plugin.obsidian.prompt.log": "今日の作業のまとめを「作業ログ」ノートに追加してください。",
   "marketplace.plugin.obsidian.hint.apiKey":
-    "Obsidian で Settings > Local REST API を開き、API キーをコピーしてください。",
+    "Obsidian で 設定 > コミュニティプラグイン > 閲覧 を開き、Adam Coddington の「Local REST API with MCP」をインストールして有効にしてください。その後、プラグインの設定から API キーをコピーしてください。",
   "marketplace.plugin.resend.tagline": "トランザクションメール",
   "marketplace.plugin.resend.description":
     "Resend を使うと、エージェントは 1 つの API でトランザクションメールを送信し、配信を確認できます。Resend ダッシュボードの API キーは、1 つの環境変数としてローカルサーバーに渡されます。",
@@ -710,6 +752,7 @@ export const messages = {
   "marketplace.skills.github.openName": "GitHub で {repository} を開く",
   "marketplace.skills.status.notAdded": "未追加",
   "marketplace.skills.status.on": "{agents} でオン",
+  "marketplace.skills.status.newAgents": "新しいエージェントでオン",
   "marketplace.skills.agentCount": { other: "エージェント {count} 件" },
   "marketplace.skills.allAgents": "すべてのエージェント",
   "marketplace.skills.agentsTitle": "エージェント · {total}",
@@ -726,6 +769,11 @@ export const messages = {
   "marketplace.skills.addToAgents": "エージェントに追加",
   "marketplace.skills.onOf": "{total} 件中 {have} 件でオン",
   "marketplace.skills.chooseAgents": "{name} は {agents} にあります。エージェントを選択",
+  "marketplace.skills.newAgents.choice": "新しいエージェントにも追加",
+  "marketplace.skills.newAgents.title": "新しいエージェント",
+  "marketplace.skills.newAgents.description": "今後作成するエージェントにこのスキルが追加されます",
+  "marketplace.skills.newAgents.inline": "新しいエージェント",
+  "marketplace.skills.newAgents.removeName": "新しいエージェントから {name} を削除",
   "marketplace.skills.dialog.list": "{name} を持つエージェント",
   "marketplace.skills.dialog.search": { other: "エージェント {count} 件を検索" },
   "marketplace.skills.dialog.all": { other: "すべてのエージェント ({count} 件)" },
@@ -762,6 +810,8 @@ export const messages = {
   "marketplace.notice.serverRemoved": "{name} を削除しました。",
   "marketplace.notice.skillInstalled": { other: "{name} をエージェント {count} 件にインストールしました。" },
   "marketplace.notice.skillRemoved": { other: "{name} をエージェント {count} 件から削除しました。" },
+  "marketplace.notice.newAgentsOn": "{name} は新しいエージェントごとに追加されます。",
+  "marketplace.notice.newAgentsOff": "{name} は新しいエージェントに追加されなくなりました。",
   "marketplace.error.skillPartial": "次のエージェントでは {name} が変更されませんでした: {agents}。{reason}",
 
   "marketplace.error.openLink": "リンクを開けませんでした。",
@@ -779,4 +829,22 @@ export const messages = {
   "marketplace.error.uninstallPartial": "{name} の一部を削除できませんでした。{failures}",
   "marketplace.error.actionFailed": "マーケットプレイスの操作を完了できませんでした。もう一度お試しください。",
   "marketplace.thisAgent": "このエージェント",
+  "marketplace.plugin.outlookMail.tagline": "メール検索、下書き、フォルダー管理",
+  "marketplace.plugin.outlookMail.description":
+    "Outlook Mail を使うと、エージェントはメールやスレッドの検索・閲覧、下書きの作成・編集、フォルダー整理、既読やフラグの設定ができます。メールの送信は承認制です。エージェントが下書きを作成し、OpenBot が宛先・件名・本文を表示して、サーバーの所有者または管理者が「送信」を押した場合のみ送信されます。通常メールの完全削除はできません。このサーバーから Microsoft Graph 経由で個人の Outlook.com アカウントおよび職場・学校の Microsoft 365 アカウントの両方で動作します。他者からのメールにエージェントへの指示が含まれる場合があるため、信頼できないメールを読んだ後の動作を確認してください。",
+  "marketplace.plugin.outlookMail.app":
+    "個人用 Outlook.com および Microsoft 365 アカウント向けのメール検索・閲覧・下書き・フォルダー管理。",
+  "marketplace.plugin.outlookMail.prompt.unread": "今日の未読 Outlook メールを要約して。",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "四半期レビューに関する最新のメールを探して、未対応のアクション項目を一覧にして。",
+  "marketplace.plugin.outlookMail.prompt.draft": "上司からの最新メールへの返信下書きを作成して。",
+  "marketplace.plugin.outlookCalendar.tagline": "スケジュール、予定、招待",
+  "marketplace.plugin.outlookCalendar.description":
+    "Outlook Calendar を使うと、エージェントはカレンダーの一覧取得、今後の予定の閲覧、空き時間の確認、予定の作成・更新・キャンセル、招待の承諾・辞退ができます。このサーバーから Microsoft Graph 経由で個人の Outlook.com アカウントおよび職場・学校の Microsoft 365 アカウントの両方で動作します。他者からの招待にエージェントへの指示が含まれる場合があるため、共有予定の変更内容を確認してください。",
+  "marketplace.plugin.outlookCalendar.app":
+    "個人用 Outlook.com および Microsoft 365 アカウント向けの予定管理・スケジュール調整・招待返信。",
+  "marketplace.plugin.outlookCalendar.prompt.today": "今日と明日の Outlook カレンダーの予定を教えて。",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "明日の午後に30分のプロジェクト同期会議を Outlook カレンダーに予定して。",
+  "marketplace.plugin.outlookCalendar.prompt.invites": "まだ返信していないカレンダーの招待を表示して。",
 } as const satisfies PartialTranslation<typeof source>;

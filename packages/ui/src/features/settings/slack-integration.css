@@ -43,6 +43,32 @@
   justify-content: center;
 }
 
+.channel-link-qr {
+  display: grid;
+  gap: var(--openbot-space-2);
+  justify-items: center;
+  margin-top: var(--openbot-space-3);
+  text-align: center;
+}
+
+.channel-link-actions {
+  display: flex;
+  gap: var(--openbot-space-2);
+  justify-content: center;
+}
+
+.channel-paste-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+  align-items: flex-start;
+  margin-top: var(--openbot-space-4);
+}
+
+.channel-paste-link-field {
+  align-self: stretch;
+}
+
 .channel-orchestrator-card {
   display: flex;
   gap: var(--openbot-space-3);
@@ -259,4 +285,18 @@
 /* Fork (#76): the choice under the watched contacts, the full width of its row. */
 .whatsapp-watch-placement .whatsapp-choice {
   margin-top: var(--openbot-space-2);
+}
+
+.messaging-status-fields {
+  display: grid;
+  min-width: 0;
+  gap: var(--openbot-space-3);
+  padding: var(--openbot-space-3) var(--openbot-space-4);
+}
+
+.messaging-status-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--openbot-space-2);
 }

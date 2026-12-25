@@ -75,6 +75,17 @@ function mockMatchMedia(reduced: boolean) {
   }));
 }
 
+// The DOM emulator supplies no layout. Let the avatar's batched first measurement see a real width.
+async function measureAvatar(container: HTMLElement) {
+  const avatar = container.querySelector<HTMLElement>(".agent-avatar");
+  if (!avatar) throw new Error("Missing header avatar");
+  avatar.style.width = "32px";
+  Object.defineProperty(avatar, "clientWidth", { value: 32, configurable: true });
+  await Promise.resolve();
+  flush();
+  expect(avatar.childElementCount).toBeGreaterThan(0);
+}
+
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 describe("ConversationHeader avatar switch and title measurement", () => {
@@ -89,7 +100,7 @@ describe("ConversationHeader avatar switch and title measurement", () => {
     vi.restoreAllMocks();
   });
 
-  it("swaps header avatars on agent switch without starting PlushBot rAF animation loops", () => {
+  it("swaps header avatars on agent switch without starting PlushBot rAF animation loops", async () => {
     mockMatchMedia(false);
     const rafCalls: FrameRequestCallback[] = [];
     const realRaf = globalThis.requestAnimationFrame;
@@ -117,6 +128,7 @@ describe("ConversationHeader avatar switch and title measurement", () => {
     );
     flush();
 
+    await measureAvatar(container);
     const firstAvatar = container.querySelector<HTMLElement>(".agent-avatar");
     expect(firstAvatar).not.toBeNull();
     // Idle cut avatar stays frozen on mount: zero PlushBot rAF loop scheduled.
@@ -126,6 +138,7 @@ describe("ConversationHeader avatar switch and title measurement", () => {
     setAgent(makeAgent({ id: "agent-b", name: "Beta", title: "", avatarSeed: "seed-beta", avatarHue: 215 }));
     flush();
 
+    await measureAvatar(container);
     const secondAvatar = container.querySelector<HTMLElement>(".agent-avatar");
     expect(secondAvatar).not.toBeNull();
     expect(secondAvatar).not.toBe(firstAvatar);
@@ -143,13 +156,14 @@ describe("ConversationHeader avatar switch and title measurement", () => {
     setAgent(makeAgent({ id: "agent-c", name: "Gamma", title: "", avatarSeed: "seed-gamma", avatarHue: 320 }));
     flush();
 
+    await measureAvatar(container);
     const thirdAvatar = container.querySelector<HTMLElement>(".agent-avatar");
     expect(thirdAvatar).not.toBeNull();
     expect(thirdAvatar).not.toBe(secondAvatar);
     expect(rafSpy.mock.calls.length).toBe(callsBeforeSwitchC);
   });
 
-  it("keeps header avatar frozen on hover when prefers-reduced-motion is enabled", () => {
+  it("keeps header avatar frozen on hover when prefers-reduced-motion is enabled", async () => {
     mockMatchMedia(true);
     const rafSpy = vi.spyOn(globalThis, "requestAnimationFrame");
 
@@ -167,6 +181,7 @@ describe("ConversationHeader avatar switch and title measurement", () => {
     );
     flush();
 
+    await measureAvatar(container);
     const titleButton = container.querySelector<HTMLButtonElement>(".conversation-title");
     titleButton?.dispatchEvent(new Event("pointerenter"));
     flush();

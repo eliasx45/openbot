@@ -4,9 +4,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AGENT_PROVIDERS } from "@openbot/contracts/ipc";
-import { Effect } from "effect";
-import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
-import { readJsonl } from "./provider-fakes/host";
+import { idleAgentBrowser as browser, readJsonl, waitForProvider } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/opencode-steer-e2e");
 const STEERED_MESSAGE = "Use the other branch.";
@@ -41,38 +39,6 @@ interface RaceResult {
 }
 
 const report: { passed: boolean; races: RaceResult[]; error?: string } = { passed: false, races: [] };
-
-const unused = () => Effect.die(new Error("Not used by this check."));
-const browser: AgentBrowserHost = {
-  listTabs: () => [],
-  toolCanUseTab: () => false,
-  beginTakeover: unused,
-  endTakeover: () => {},
-  userControlTabFor: () => null,
-  awaitUserControlRelease: unused,
-  resolveUploadTarget: unused,
-  handleDynamicTool: unused,
-  onChanged: () => () => {},
-  onControlChanged: () => () => {},
-  onDocumentChanged: () => () => {},
-  clearControls: () => {},
-  endControl: () => {},
-  close: () => Effect.void,
-  clearAgentSession: () => Effect.void,
-  shareTab: () => undefined,
-  unshareThread: () => undefined,
-  agentTab: () => null,
-};
-
-async function waitFor<T>(label: string, read: () => Promise<T | null | undefined | false>, timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await read();
-    if (value) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}.`);
-    await new Promise((done) => setTimeout(done, 25));
-  }
-}
 
 async function race(order: Order): Promise<RaceResult> {
   const folder = join(root, order);
@@ -122,14 +88,16 @@ async function race(order: Order): Promise<RaceResult> {
         initialMessage: "work",
       }),
     );
-    await waitFor("the long turn to start", async () =>
+    await waitForProvider("the long turn to start", async () =>
       (await entries()).some((entry) => entry.event === "prompt" && /(^|>)work$/u.test(entry.text ?? "")),
     );
     const receipt = await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: STEERED_MESSAGE }));
     const deliveryId = receipt.deliveries[0]?.id;
     assert.ok(deliveryId, "The message has a delivery.");
-    await waitFor("the steer request", async () => (await entries()).some((entry) => entry.event === "steering"));
-    await waitFor("the message to finish", async () => {
+    await waitForProvider("the steer request", async () =>
+      (await entries()).some((entry) => entry.event === "steering"),
+    );
+    await waitForProvider("the message to finish", async () => {
       const delivery = agents.listQueue(agent.id).deliveries.find((item) => item.id === deliveryId);
       return idle(agent.id) && (delivery === undefined || ["completed", "failed"].includes(delivery.status));
     });

@@ -2,7 +2,8 @@ import { createCipheriv, createHash, pbkdf2, randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import type { DashboardPageProtection } from "@openbot/contracts/ipc";
 import { TRANSLATED_LOCALES } from "@openbot/i18n";
-import { sourceText, sourceTranslateFor } from "@openbot/i18n/source";
+import { sourceText } from "@openbot/i18n/source";
+import { sourceTranslateOnce } from "@openbot/i18n/source-languages";
 
 const derive = promisify(pbkdf2);
 
@@ -246,7 +247,7 @@ export function protectedContentHash(contentHash: string, access: DashboardPageP
 type ShellText = Record<keyof typeof SHELL_TEXT_KEYS, string>;
 
 function shellText(locale: (typeof TRANSLATED_LOCALES)[number]): ShellText {
-  const translate = sourceTranslateFor(locale);
+  const translate = sourceTranslateOnce(locale);
   return {
     title: translate(SHELL_TEXT_KEYS.title),
     prompt: translate(SHELL_TEXT_KEYS.prompt),
@@ -260,8 +261,11 @@ function shellText(locale: (typeof TRANSLATED_LOCALES)[number]): ShellText {
   };
 }
 
+let shellTextsInEachLanguage: Record<string, ShellText> | undefined;
+
 function shellTexts(): Record<string, ShellText> {
-  return Object.fromEntries(TRANSLATED_LOCALES.map((locale) => [locale, shellText(locale)]));
+  shellTextsInEachLanguage ??= Object.fromEntries(TRANSLATED_LOCALES.map((locale) => [locale, shellText(locale)]));
+  return shellTextsInEachLanguage;
 }
 
 function scriptJson(value: unknown): string {

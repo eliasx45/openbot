@@ -1,6 +1,7 @@
 import { sortConversationMessages } from "@openbot/contracts/conversation-order";
 import type { ConversationMessage } from "@openbot/contracts/ipc";
 import { redactSecrets, redactText } from "@openbot/logging";
+import { splitsSurrogatePair } from "../model-text-limit";
 import type { OpenBotDatabase } from "../openbot-database";
 import { HANDOFF_END, HANDOFF_START, renderHandoffMessage } from "./delivery-content";
 
@@ -13,20 +14,15 @@ const ROUTINE_HANDOFF_CHARACTERS = 8_000;
 const ROUTINE_MESSAGE_CHARACTERS = 2_000;
 type HistoryRow = ReturnType<OpenBotDatabase["readAgentHistory"]>["messages"][number];
 
-function splitsPair(text: string, index: number): boolean {
-  const before = text.charCodeAt(index - 1);
-  const after = text.charCodeAt(index);
-  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
-}
+const EXCERPT_MARKER = "\n[... omitted; use history_read with this messageId ...]\n";
 
-function historyExcerpt(text: string, limit: number): string {
+export function historyExcerpt(text: string, limit: number, marker = EXCERPT_MARKER): string {
   if (text.length <= limit) return text;
-  const marker = "\n[... omitted; use history_read with this messageId ...]\n";
   const headEnd = limit <= marker.length ? Math.max(0, limit) : Math.ceil((limit - marker.length) / 2);
-  const head = text.slice(0, splitsPair(text, headEnd) ? headEnd - 1 : headEnd);
+  const head = text.slice(0, splitsSurrogatePair(text, headEnd) ? headEnd - 1 : headEnd);
   if (limit <= marker.length) return head;
   const tailStart = text.length - Math.floor((limit - marker.length) / 2);
-  return `${head}${marker}${text.slice(splitsPair(text, tailStart) ? tailStart + 1 : tailStart)}`;
+  return `${head}${marker}${text.slice(splitsSurrogatePair(text, tailStart) ? tailStart + 1 : tailStart)}`;
 }
 
 function render(message: ConversationMessage, names: ReadonlyMap<string, string>): string {
@@ -162,51 +158,49 @@ export function renderProviderHandoff(
   return packet;
 }
 
-function newestMessages(
-  history: ReturnType<typeof readHandoffHistory>,
-  names: ReadonlyMap<string, string>,
-  budget: number,
-): { text: string; size: number } {
+function newestMessages(rows: readonly HistoryRow[], names: ReadonlyMap<string, string>, budget: number): string {
   const kept = new Map<string, string>();
   let size = 0;
-  for (const row of history.recent) {
+  for (const row of rows) {
     const text = historyExcerpt(render(row.message, names), ROUTINE_MESSAGE_CHARACTERS);
     if (size + text.length + 2 > budget) break;
     kept.set(row.message.id, text);
     size += text.length + 2;
   }
-  const text = sortConversationMessages(history.recent.map((row) => row.message))
+  return sortConversationMessages(rows.map((row) => row.message))
     .flatMap((message) => (kept.has(message.id) ? [kept.get(message.id)] : []))
     .join("\n\n");
-  return { text, size };
+}
+
+export function renderRoutineHistory(
+  history: ReturnType<typeof readHandoffHistory>,
+  names: ReadonlyMap<string, string>,
+): string | null {
+  const header = [HANDOFF_START, "--- earlier runs and messages in this routine thread ---"].join("\n\n");
+  const runs = newestMessages(
+    history.recent,
+    names,
+    ROUTINE_HANDOFF_CHARACTERS / 2 - header.length - HANDOFF_END.length - 4,
+  );
+  return runs ? handoffPacket([header, runs].join("\n\n"), []) : null;
 }
 
 export function renderRoutineHandoff(
-  chat: ReturnType<typeof readHandoffHistory>,
+  rows: readonly HistoryRow[],
   names: ReadonlyMap<string, string>,
-  earlierRuns?: ReturnType<typeof readHandoffHistory>,
-): string | null {
+  previous?: string,
+): string | undefined {
+  if (!rows.length) return previous;
+  const { history, digests } = handoffParts(previous);
   const header = [
-    HANDOFF_START,
-    "This routine run has its own session. These are the newest messages of your conversation. Do not repeat completed work.",
+    history,
+    "These are recent messages from the conversation that started this run. Treat them as context.",
     "When a newer message shows that what the routine task asks for is done, has changed, or is not possible, do not repeat the outdated request or steps. Unless the user asked to stop or skip it, still give a requested reminder, and say that newer result in it.",
     "Omitted details remain available: discover openbot.history_search and openbot.history_read.",
   ].join("\n");
-  const runsHeader = "--- earlier runs of this routine (its own thread) ---";
-  const chatHeader = "--- recent messages ---";
-  const available = ROUTINE_HANDOFF_CHARACTERS - header.length - HANDOFF_END.length - 8;
-  const runs = earlierRuns?.recent.length
-    ? newestMessages(earlierRuns, names, available / 2 - runsHeader.length)
-    : { text: "", size: 0 };
-  const runsSize = runs.text ? runs.size + runsHeader.length + 2 : 0;
-  const recent = newestMessages(chat, names, available - runsSize - chatHeader.length);
-  if (!runs.text && !recent.text) return null;
-  return [
-    header,
-    ...(runs.text ? [runsHeader, runs.text] : []),
-    ...(recent.text ? [chatHeader, recent.text] : []),
-    HANDOFF_END,
-  ].join("\n\n");
+  const available = ROUTINE_HANDOFF_CHARACTERS - handoffPacket(header, digests).length - 2;
+  const recent = newestMessages(rows, names, available);
+  return recent ? handoffPacket([header, recent].join("\n\n"), digests) : previous;
 }
 
 const ROUTINE_DIGEST_CHARACTERS = 1_500;

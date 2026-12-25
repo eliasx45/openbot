@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { agentProviderDescriptor, MANAGED_SKILL_FOLDERS } from "@openbot/contracts/agent-providers";
@@ -11,35 +12,39 @@ import { isMissingFileError } from "../backend/file-errors";
 import { SKILL_OWNERSHIP_MARKER } from "../backend/home-skills";
 import { isPathInside } from "../backend/path-containment";
 
-const MANAGED_SKILL_SLUG = "openbot-site-hosting";
-export const SKILL_CREATOR_SKILL_SLUG = "openbot-skill-creator";
-export const DATA_SKILL_SLUG = "openbot-data";
 export const MANAGED_SKILL_SLUGS: ReadonlySet<string> = new Set([
-  MANAGED_SKILL_SLUG,
-  SKILL_CREATOR_SKILL_SLUG,
-  DATA_SKILL_SLUG,
+  "openbot-site-hosting",
+  "openbot-skill-creator",
+  "openbot-data",
+  "openbot-charts",
 ]);
+
+export function managedSkillsAt(root: string) {
+  return Array.from(MANAGED_SKILL_SLUGS, (slug) => new ManagedSkillService(join(root, slug, "SKILL.md"), slug));
+}
+
 export const OWNERSHIP_MARKER = SKILL_OWNERSHIP_MARKER;
 
 const logger = createOpenBotLogger("managed-skill-service");
+const AGENTS_SYNCED_TOGETHER = 16;
 
 interface SyncTargetsResult {
   collisions: string[];
   failures: { target: string; error: unknown }[];
 }
 
-export class ManagedSkillService {
+class ManagedSkillService {
   #content: string | null = null;
 
   constructor(
     private readonly sourcePath: string,
+    private readonly slug: string,
     private readonly reportCollision: (target: string) => void = (target) => {
       logger.warn(`OpenBot preserved an unowned managed-skill collision at ${target}.`);
     },
     private readonly reportFailure: (target: string, error: unknown) => void = (target, error) => {
       logger.error(`OpenBot could not synchronize the managed skill at ${target}.`, toLogValue(error));
     },
-    private readonly slug = MANAGED_SKILL_SLUG,
   ) {}
 
   syncAll(agents: AgentSummary[]): Effect.Effect<void> {
@@ -52,7 +57,7 @@ export class ManagedSkillService {
       const results = yield* Effect.forEach(
         agents,
         (agent) => Effect.result(syncTargets(agent.workspacePath, content.success, this.slug)),
-        { concurrency: "unbounded" },
+        { concurrency: AGENTS_SYNCED_TOGETHER },
       );
       for (const [index, result] of results.entries()) {
         if (Result.isSuccess(result)) this.reportResult(result.success);
@@ -76,7 +81,7 @@ export class ManagedSkillService {
       if (this.#content !== null) return this.#content;
       const content = yield* managedIO(() => readFile(this.sourcePath, "utf8"));
       if (!content.startsWith(`---\nname: ${this.slug}\n`))
-        return yield* new ManagedSkillFailure({ cause: new Error("The managed site hosting skill is invalid.") });
+        return yield* new ManagedSkillFailure({ cause: new Error("The managed skill is invalid.") });
       this.#content = content;
       return content;
     });
@@ -121,8 +126,9 @@ const syncTarget = Effect.fn("ManagedSkill.syncTarget")(function* (
 ): Effect.fn.Return<"synced" | "collision", ManagedSkillFailure> {
   const ownershipContent = `${JSON.stringify({ managedBy: "openbot", slug, version: 1 })}\n`;
   const parent = dirname(target);
-  yield* ensureSafeDirectory(workspaceRoot, parent);
   const marker = join(parent, OWNERSHIP_MARKER);
+  if (yield* isAlreadySynced(workspaceRoot, target, content, marker, ownershipContent)) return "synced";
+  yield* ensureSafeDirectory(workspaceRoot, parent);
   yield* rejectSymlink(target);
   yield* rejectSymlink(marker);
   if (yield* fileExists(target)) {
@@ -150,6 +156,32 @@ const syncTarget = Effect.fn("ManagedSkill.syncTarget")(function* (
   }
   return "synced";
 }, Effect.uninterruptible);
+
+const isAlreadySynced = (
+  workspaceRoot: string,
+  target: string,
+  content: string,
+  marker: string,
+  ownershipContent: string,
+): Effect.Effect<boolean> =>
+  managedIO(async () => {
+    if (!hasRealDirectories(workspaceRoot, dirname(target)) || !isRealFile(marker) || !isRealFile(target)) return false;
+    const [savedOwnership, savedContent] = await Promise.all([readFile(marker, "utf8"), readFile(target, "utf8")]);
+    return savedOwnership === ownershipContent && savedContent === content;
+  }).pipe(Effect.catch(() => Effect.succeed(false)));
+
+function hasRealDirectories(workspaceRoot: string, directory: string): boolean {
+  let current = workspaceRoot;
+  for (const segment of ["", ...containedRelativePath(workspaceRoot, directory).split(sep)]) {
+    current = join(current, segment);
+    if (!lstatSync(current, { throwIfNoEntry: false })?.isDirectory()) return false;
+  }
+  return true;
+}
+
+function isRealFile(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+}
 
 const atomicWrite = Effect.fn("ManagedSkill.atomicWrite")(function* (
   workspaceRoot: string,

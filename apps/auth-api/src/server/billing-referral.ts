@@ -208,17 +208,6 @@ export class BillingReferral {
     invoice: PaidInvoice,
   ): Effect.fn.Return<void, Failure> {
     if ((invoice.total ?? invoice.amount_paid) <= 0 || (invoice.discounts ?? []).length === 0) return;
-    const referred = yield* billingCall(() =>
-      this.#database
-        .prepare(
-          `SELECT 1 AS referred FROM billing_customers c
-           JOIN referrals r ON r.referred_user_id = c.user_id
-           WHERE c.stripe_customer_id = ?`,
-        )
-        .bind(invoice.customer)
-        .first<{ referred: number }>(),
-    );
-    if (!referred) return;
     yield* this.#stripeCall(() =>
       this.#stripe.removeSubscriptionCoupon(invoiceSubscriptionId(invoice), [FIRST_PAYMENT_COUPON_ID]),
     );

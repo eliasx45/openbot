@@ -82,8 +82,7 @@ const generateVideoToolSchema = z.strictObject({
   images: z.array(localPath).max(CREDIT_MEDIA_REFERENCE_LIMIT).describe("Local reference pictures.").optional(),
 });
 
-const PAID_RULE =
-  "It spends OpenBot credits. OpenBot asks the user above the price limit, so do not ask for approval yourself.";
+const PAID_RULE = "It spends OpenBot credits. OpenBot asks the user above the price limit, so do not ask yourself.";
 
 const OWN_TOOL_RULE =
   "only when you have no such tool of your own, when the user asks for OpenBot credits, or when the user names a model that your own tool cannot make.";
@@ -118,6 +117,7 @@ export interface CreditMediaShown {
 
 export interface CreditMediaToolCall {
   agentId: string;
+  threadId: string;
   turnId: string;
   tool: string;
   arguments: unknown;
@@ -133,8 +133,9 @@ export interface CreditMediaToolCall {
 }
 
 export interface CreditMediaAnswerBefore {
-  at: number;
-  late: (text: string) => void;
+  at: number | null;
+  timedOut?: AbortSignal | undefined;
+  late: ((text: string) => void) | null;
 }
 
 export interface CreditAsksPerson {
@@ -183,9 +184,14 @@ export interface CreditMediaReport {
   durationMs: number;
 }
 
+interface CallWindow {
+  startedAt: number;
+  limitAt: number | null;
+}
+
 interface CreditMediaRun {
   facts: Omit<CreditMediaReport, "durationMs">;
-  startedAt: number;
+  window: CallWindow;
   delivering: boolean;
 }
 
@@ -231,7 +237,7 @@ interface PlannedJob {
 const failure = (message: string) => openBotToolFailure(message);
 
 const STILL_MAKING_NOTE =
-  "It is still being made. It shows in the chat when it is ready, and its result arrives as the user's next message. Do not call the tool again for it. End your turn unless other work does not need it.";
+  "It is still being made. It shows in the chat when it is ready, and its result arrives as the user's next message. Do not call the tool again for it. End your turn unless other work does not need it. When another agent asked you for it, send that agent the file with send_message after it is ready.";
 
 const lateResultSchema = z.object({ file: z.string().optional(), error: z.string().optional() });
 
@@ -547,8 +553,63 @@ interface UnfinishedJob {
 
 type Delivery = Pick<UnfinishedJob, "jobId" | "planned" | "roles"> & { files: readonly Uint8Array[]; key: string };
 
+interface RunningJob {
+  window: CallWindow;
+  key: string;
+  digest: string;
+  planned: PlannedJob;
+  fiber: Fiber.Fiber<DynamicToolResult>;
+  retries: number;
+  lateNoted: boolean;
+}
+
 function requestKey(call: CreditMediaToolCall, args: JobArguments, inputs: Inputs): string {
   return JSON.stringify([call.agentId, call.tool, args, inputs]);
+}
+
+function runningKey(call: CreditMediaToolCall, key: string): string {
+  return JSON.stringify([call.threadId, key]);
+}
+
+function callWindow({ answerBefore }: CreditMediaToolCall): CallWindow {
+  const window: CallWindow = { startedAt: Date.now(), limitAt: answerBefore?.at ?? null };
+  const end = () => {
+    window.limitAt = Math.min(window.limitAt ?? Number.POSITIVE_INFINITY, Date.now());
+  };
+  if (answerBefore?.timedOut?.aborted) end();
+  else answerBefore?.timedOut?.addEventListener("abort", end, { once: true });
+  return window;
+}
+
+function limitReached({ at, timedOut }: CreditMediaAnswerBefore): Effect.Effect<void> {
+  return Effect.callback((resume) => {
+    const end = () => resume(Effect.void);
+    if (timedOut?.aborted) return end();
+    const timer = at === null ? undefined : setTimeout(end, Math.max(0, at - Date.now()));
+    timedOut?.addEventListener("abort", end, { once: true });
+    return Effect.sync(() => {
+      clearTimeout(timer);
+      timedOut?.removeEventListener("abort", end);
+    });
+  });
+}
+
+function startedAfterLimit(later: CallWindow, earlier: CallWindow): boolean {
+  return earlier.limitAt !== null && earlier.limitAt <= later.startedAt;
+}
+
+function isRetryPair(one: CallWindow, other: CallWindow): boolean {
+  return startedAfterLimit(one, other) || startedAfterLimit(other, one);
+}
+
+function isSameJob(one: PlannedJob, other: PlannedJob): boolean {
+  return JSON.stringify([one.model.id, one.job]) === JSON.stringify([other.model.id, other.job]);
+}
+
+function joinedResult(kind: CreditMediaGenerationKind, result: DynamicToolResult): DynamicToolResult {
+  if (!result.success) return result;
+  const text = `This is the ${kind} of your earlier call with the same arguments. No second ${kind} was started or charged. When the user wants another take, call again with a changed prompt.`;
+  return { ...result, contentItems: [...result.contentItems, { type: "inputText", text }] };
 }
 
 function inputsDigest(files: readonly Uint8Array[]): string {
@@ -576,7 +637,7 @@ function startRun(call: CreditMediaToolCall, kind: CreditMediaGenerationKind): C
       hold: null,
       approval: null,
     },
-    startedAt: Date.now(),
+    window: callWindow(call),
     delivering: false,
   };
 }
@@ -613,6 +674,7 @@ function inputRoles(inputs: Inputs): InputRole[] {
 export class CreditMediaTools {
   readonly #options: CreditMediaToolsOptions;
   readonly #unfinished = new Map<string, UnfinishedJob>();
+  readonly #running = new Set<RunningJob>();
 
   constructor(options: CreditMediaToolsOptions) {
     this.#options = options;
@@ -665,7 +727,7 @@ export class CreditMediaTools {
   #report(run: CreditMediaRun, outcome: CreditMediaOutcome) {
     const report = this.#options.report;
     if (!report) return Effect.void;
-    return Effect.sync(() => report({ ...run.facts, outcome, durationMs: Date.now() - run.startedAt })).pipe(
+    return Effect.sync(() => report({ ...run.facts, outcome, durationMs: Date.now() - run.window.startedAt })).pipe(
       Effect.catchDefect(() => Effect.void),
     );
   }
@@ -709,6 +771,8 @@ export class CreditMediaTools {
     run.facts.references = roles.length;
     run.facts.modelSource = args.model === undefined ? "default" : "agent";
     const key = requestKey(call, args, inputs);
+    const joined = yield* this.#join(call, run, key, roles);
+    if (joined) return joined;
     const resumed = yield* this.#resume(call, run, key);
     if (resumed) return resumed;
     const models = yield* media.models();
@@ -797,6 +861,39 @@ export class CreditMediaTools {
     return yield* this.#delivered(paidBy, call, run, { ...earlier, files: read.success, key });
   });
 
+  #join = Effect.fn("CreditMediaTools.join")(function* (
+    this: CreditMediaTools,
+    call: CreditMediaToolCall,
+    run: CreditMediaRun,
+    key: string,
+    roles: readonly InputRole[],
+  ) {
+    const jobKey = runningKey(call, key);
+    const retried = [...this.#running].some((job) => job.key === jobKey && isRetryPair(run.window, job.window));
+    if (!retried) return null;
+    const read = yield* Effect.result(call.readInputs(roles.map(({ path }) => path)));
+    if (read._tag === "Failure") return null;
+    const running = this.#retriedJob(jobKey, inputsDigest(read.success), run.window, null);
+    return running ? yield* this.#joinJob(call, run, running) : null;
+  });
+
+  #retriedJob(key: string, digest: string, window: CallWindow, planned: PlannedJob | null): RunningJob | null {
+    const jobs = [...this.#running].filter(
+      (job) =>
+        job.key === key &&
+        job.digest === digest &&
+        isRetryPair(window, job.window) &&
+        (planned === null || isSameJob(planned, job.planned)),
+    );
+    return jobs.sort((one, other) => one.retries - other.retries)[0] ?? null;
+  }
+
+  #joinJob(call: CreditMediaToolCall, run: CreditMediaRun, running: RunningJob) {
+    run.delivering = true;
+    running.retries += 1;
+    return this.#answer(call, run, running).pipe(Effect.map((result) => joinedResult(run.facts.kind, result)));
+  }
+
   #delivered(media: CreditMediaWorkflows, call: CreditMediaToolCall, run: CreditMediaRun, delivery: Delivery) {
     const { roles, files } = delivery;
     const readInput: CreditMediaInputRead = (attachmentId) => {
@@ -805,31 +902,51 @@ export class CreditMediaTools {
       const mimeType = roles[index] && bytes ? creditMediaInputType(bytes) : null;
       return Effect.succeed(bytes && mimeType ? { mimeType, bytes: Effect.succeed(bytes) } : null);
     };
-    return Effect.suspend(() => {
+    const key = runningKey(call, delivery.key);
+    const digest = inputsDigest(files);
+    const { window } = run;
+    const { planned } = delivery;
+    const start = Effect.suspend(() => {
       run.delivering = true;
       return this.#deliver(media, call, run, delivery, readInput);
     }).pipe(
       Effect.onExit((exit) => this.#report(run, exitOutcome(exit, run.facts.outcome))),
       Effect.forkIn(this.#options.scope(), { startImmediately: true }),
-      Effect.flatMap((fiber) => this.#answer(call, run, fiber)),
+      Effect.flatMap((fiber) => {
+        const running: RunningJob = { window, key, digest, planned, fiber, retries: 0, lateNoted: false };
+        this.#running.add(running);
+        fiber.addObserver(() => this.#running.delete(running));
+        return this.#answer(call, run, running);
+      }),
     );
+    return Effect.suspend(() => {
+      const running = this.#retriedJob(key, digest, window, planned);
+      return running ? this.#joinJob(call, run, running) : start;
+    });
   }
 
   #answer = Effect.fn("CreditMediaTools.answer")(function* (
     this: CreditMediaTools,
     call: CreditMediaToolCall,
     run: CreditMediaRun,
-    delivery: Fiber.Fiber<DynamicToolResult>,
+    running: RunningJob,
   ) {
-    const answerBefore = call.answerBefore;
-    if (!answerBefore) return yield* Fiber.join(delivery);
-    const early = yield* Fiber.join(delivery).pipe(Effect.timeoutOption(Math.max(0, answerBefore.at - Date.now())));
-    if (Option.isSome(early)) return early.value;
-    yield* Fiber.join(delivery).pipe(
-      Effect.flatMap((result) => Effect.sync(() => answerBefore.late(lateText(run.facts.kind, result)))),
-      Effect.ignore,
-      Effect.forkIn(this.#options.scope(), { startImmediately: true }),
+    const delivery = running.fiber;
+    const late = call.answerBefore?.late;
+    if (!call.answerBefore || !late) return yield* Fiber.join(delivery);
+    const early = yield* Effect.raceFirst(
+      Fiber.join(delivery).pipe(Effect.map(Option.some)),
+      limitReached(call.answerBefore).pipe(Effect.as(Option.none<DynamicToolResult>())),
     );
+    if (Option.isSome(early)) return early.value;
+    if (!running.lateNoted) {
+      running.lateNoted = true;
+      yield* Fiber.join(delivery).pipe(
+        Effect.flatMap((result) => Effect.sync(() => late(lateText(run.facts.kind, result)))),
+        Effect.ignore,
+        Effect.forkIn(this.#options.scope(), { startImmediately: true }),
+      );
+    }
     return openBotToolResult({ status: "making", next: STILL_MAKING_NOTE });
   });
 

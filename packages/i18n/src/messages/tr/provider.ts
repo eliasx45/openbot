@@ -133,6 +133,9 @@ export const messages = {
   "provider.picker.customCounts": "{endpoints} · {agents}",
   "provider.picker.agentModel": "Ajanın modeli",
   "provider.picker.model": "Model",
+  "provider.picker.threadModel": "Mesaj dizisi modeli",
+  "provider.picker.threadOnly": "Yalnızca bu mesaj dizisi",
+  "provider.picker.sameAsAgent": "Ajanla aynı",
   "provider.picker.title": "Ajan için model seçin",
   "provider.picker.providers": "Model sağlayıcılar",
   "provider.picker.downloading": "İndiriliyor %{percent}",
@@ -155,7 +158,7 @@ export const messages = {
   "provider.picker.endpointModelsInCustom": "{name} özel uç noktalarınızı çalıştırıyor. Modelleri Özel sekmesinde.",
   "provider.picker.showCustomModels": "Modelleri göster",
   "provider.picker.museNoModels":
-    "Muse bu hesap için model göndermedi. Muse, bu ajanın çalıştığı ülkede kullanılamıyor olabilir. Başka bir sağlayıcıdan model seçin.",
+    "Muse Code bu hesap için model göndermedi. Muse Code, bu ajanın çalıştığı ülkede kullanılamıyor olabilir. Başka bir sağlayıcıdan model seçin.",
   "provider.picker.customEmpty":
     "OpenAI uyumlu bir uç nokta ekleyin: bu bilgisayardaki bir model sunucusu veya temel URL'si ve anahtarı olan herhangi bir hizmet.",
   "provider.picker.customPending":
@@ -168,6 +171,7 @@ export const messages = {
   "provider.picker.usageLimitResets": "{limit} · {time} tarihinde sıfırlanır",
   "provider.picker.usageLimitLabel": "{name}, kullanım sınırına ulaşıldı",
   "provider.picker.usageLimitResetsLabel": "{name}, kullanım sınırına ulaşıldı, {time} tarihinde sıfırlanır",
+  "provider.picker.thinking": "Düşünme",
   "provider.picker.effort": "Efor düzeyi",
   "provider.picker.effortLabel": "Ajanın akıl yürütme eforu",
   "provider.picker.effortFixed": "{effort}, {provider} tarafından sabit",
@@ -198,9 +202,9 @@ export const messages = {
   "provider.effort.ultra": "Ultra",
   "provider.effort.persistent": "Kalıcı",
 
-  "provider.museKey.title": "Muse için Meta API anahtarı",
+  "provider.museKey.title": "Muse Code için Meta API anahtarı",
   "provider.museKey.description":
-    "Ana makineye bir Meta API anahtarı kaydedin veya oturum açmak için Muse CLI'yi kullanın.",
+    "Ana makineye bir Meta API anahtarı kaydedin veya oturum açmak için Muse Code CLI'yi kullanın.",
   "provider.museKey.label": "Meta API anahtarı",
   "provider.geminiKey.title": "Gemini API anahtarı",
   "provider.geminiKey.description":
@@ -210,7 +214,7 @@ export const messages = {
   "provider.geminiKey.label": "Gemini API anahtarı",
   "provider.claudeKey.title": "Anthropic API anahtarı",
   "provider.claudeKey.description":
-    'Ana bilgisayara bir Anthropic API anahtarı kaydedin. Anthropic her isteği Claude planınıza değil, anahtarın API kredisine faturalar. Bir ajan için kullanmak üzere ajanın model menüsünde "API anahtarı" hesabını seçin. Claude\'da oturum açık değilse tüm ajanlar anahtarı kullanır.',
+    'Ana bilgisayara bir Anthropic API anahtarı kaydedin. Anthropic her isteği Claude planınıza değil, anahtarın API kredisine faturalar. Bir ajan için kullanmak üzere ajanın model menüsünde "API anahtarı" hesabını seçin. Claude\'da hiç oturum açmadıysanız veya bağlantısını keserseniz tüm ajanlar anahtarı kullanır. Claude oturumunuzun süresi dolarsa o hesaptaki ajanlar, yeniden oturum açana kadar durur.',
   "provider.claudeKey.label": "Anthropic API anahtarı",
   "provider.codexAccountKey.description":
     "Codex anahtarı yalnızca bu hesap için bu bilgisayara kaydeder. OpenAI her isteği bir ChatGPT planına değil, anahtara faturalandırır. Diğer hesaplarınız değişmez.",
@@ -230,6 +234,11 @@ export const messages = {
   "provider.cursorKey.descriptionHost":
     "İlkinden sonraki her Cursor hesabı bir API anahtarı kullanır. Cursor panelinde, Integrations bölümünde bir anahtar oluşturun ve buraya yapıştırın. Anahtar ana makineye kaydedilir.",
   "provider.cursorKey.label": "Cursor API anahtarı",
+  "provider.openCodeAccountKey.title": "OpenCode Go hesabı ekle",
+  "provider.openCodeAccountKey.description":
+    "İlkinden sonraki her OpenCode hesabı bir OpenCode Go anahtarı kullanır. OpenCode konsolunda bir anahtar oluşturun ve buraya yapıştırın. Anahtar bu bilgisayara kaydedilir.",
+  "provider.openCodeAccountKey.descriptionHost":
+    "İlkinden sonraki her OpenCode hesabı bir OpenCode Go anahtarı kullanır. OpenCode konsolunda bir anahtar oluşturun ve buraya yapıştırın. Anahtar sunucuya kaydedilir.",
   "provider.inceptionKey.title": "Inception API anahtarı",
   "provider.inceptionKey.description":
     "Mercury modellerini kullanmak için bu bilgisayara bir Inception API anahtarı kaydedin. OpenBot bunları indirdiği Pi CLI'da çalıştırır.",
@@ -309,16 +318,24 @@ export const messages = {
   "provider.account.poolChip": "Havuz",
   "provider.account.poolCount": "{accounts} havuzu",
   "provider.account.poolInUse": "{pool} · {name} kullanımda",
+  "provider.settings.defaultModel": "Varsayılan model",
+  "provider.settings.defaultModelHint": "Yeni ajanlar bu modelle başlar.",
+  "provider.settings.useRecommended": "Önerileni kullan",
   "provider.settings.accountsPooledDescription": "{count}/{max}. Ajanlar bu hesapları paylaşır.",
   "provider.settings.disconnectTitle": "{name} bağlantısı kesilsin mi?",
   "provider.settings.disconnectOthers": "Diğer {provider} hesapları, {provider} yeniden bağlanana kadar bekler.",
+  "provider.settings.disconnectBackup":
+    "{agents}, hazır bir yedek model varsa onu kullanır. Yoksa yeniden oturum açana kadar çalışamaz.",
   "provider.settings.disconnectLocal":
     "OpenBot bu bilgisayarda {provider} oturumunu kapatır. Terminalinizdeki {provider} CLI oturumu da kapanır.",
   "provider.settings.disconnectHost": "OpenBot sunucuda {provider} oturumunu kapatır.",
   "provider.settings.geminiKeyReplacesAccount":
     "Google oturumu yerine kayıtlı bir Gemini API anahtarı kullanılıyor. Bir Google planını ve modellerini kullanmak için anahtarı kaldır.",
+  "provider.settings.claudeKeyAlternative":
+    "Ya da bir Anthropic API anahtarı kullanın. Claude planı olmadan çalışır. Anthropic her isteği anahtara faturalandırır.",
+  "provider.settings.claudePlanHint": "Claude girişi için Claude Code içeren bir Claude planı gerekir.",
   "provider.settings.museKeyInUse":
-    "Muse oturum açmanızı değil, bu anahtarı kullanır. Oturum açmanızı kullanmak için anahtarı kaldırın.",
+    "Muse Code oturum açmanızı değil, bu anahtarı kullanır. Oturum açmanızı kullanmak için anahtarı kaldırın.",
   "provider.settings.versionInstalledByUser": "{version} · senin yüklediğin",
   "provider.settings.versionDownloaded": "{version} · OpenBot tarafından indirildi",
   "provider.settings.otherVersionInstalledByUser": "Kullanılmıyor: {version} · senin yüklediğin",
@@ -403,8 +420,7 @@ export const messages = {
   "provider.settings.deleteTitle": "{name} sil",
   "provider.settings.deleteOn":
     "{name} kapatılır ve OpenBot'un indirdiği CLI silinir. Hesaplar, oturumlar ve ajanlar kalır.",
-  "provider.settings.deleteOff":
-    "OpenBot'un {name} için indirdiği CLI silinir ({size}). Hesaplar, oturumlar ve ajanlar kalır.",
+  "provider.settings.deleteOff": "OpenBot'un indirdiği CLI silinir ({size}). Hesaplar, oturumlar ve ajanlar kalır.",
   "provider.settings.removeDownloadFailed": "İndirme kaldırılamadı.",
   "provider.settings.disconnectLocalOnly":
     "OpenBot bu bilgisayarda {provider} oturumunu kapatır. Terminalindeki {provider} CLI kendi oturumunu korur.",

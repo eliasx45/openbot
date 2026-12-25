@@ -27,6 +27,10 @@ import {
   PROVIDER_ACCOUNT_POOL_ROUTES,
 } from "@openbot/contracts/team-protocol/provider-account-pool-v1";
 import {
+  PROVIDER_ACCOUNT_SPEEDS_CAPABILITY,
+  PROVIDER_ACCOUNT_SPEEDS_ROUTES,
+} from "@openbot/contracts/team-protocol/provider-account-speeds-v1";
+import {
   PROVIDER_ACCOUNTS_CAPABILITY,
   PROVIDER_ACCOUNTS_ROUTES,
 } from "@openbot/contracts/team-protocol/provider-accounts-v1";
@@ -148,6 +152,18 @@ export async function routeProviderAccountModels(
   requireAdmin(member);
   requireAllAccountsFit(capabilities, accounts);
   return json(200, accounts.models());
+}
+
+export async function routeProviderAccountSpeeds(
+  context: TeamApiRequestContext,
+  accounts: TeamApiProviderAccounts | undefined,
+): Promise<RouteOutcome> {
+  const { method, url, capabilities, member, json } = context;
+  if (method !== "POST" || url.pathname !== PROVIDER_ACCOUNT_SPEEDS_ROUTES.list) return "unmatched";
+  if (!accounts || !capabilities.has(PROVIDER_ACCOUNT_SPEEDS_CAPABILITY))
+    throw new HttpError(400, sourceText("error.team.providersUnsupported"));
+  requireAdmin(member);
+  return json(200, accounts.speeds());
 }
 
 const POOL_ROUTES: ReadonlySet<string> = new Set(Object.values(PROVIDER_ACCOUNT_POOL_ROUTES));

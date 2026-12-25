@@ -32,6 +32,7 @@ import type { AccountDeletion } from "./account-deletion";
 import {
   type AuthService,
   AuthServiceError,
+  analyticsRegionDefault,
   isStrictAccountWrite,
   ownAccountReadsFor,
   readAnalyticsAnswer,
@@ -71,9 +72,13 @@ export interface BrowserApiServices {
     | "verifyEmailCode"
     | "authenticate"
     | "enforceTeamInviteRateLimit"
-    | "ensureReceivesMail"
+    | "admitInviteRecipient"
+    | "releaseInviteRecipient"
     | "updateAnalytics"
+    | "readAnalytics"
+    | "recordAnalyticsRegion"
     | "updateChatColor"
+    | "updateFollowUpPreferences"
     | "updateName"
     | "updateAvatar"
     | "listAccountSessions"
@@ -504,12 +509,21 @@ const handleAccount = Effect.fn("BrowserApi.handleAccount")(function* (
       return yield* new AuthServiceError(400, "invalid_profile_name", "Enter a valid display name.");
     return json(yield* services.auth.updateName(token, body.name));
   }
+  if (path === "v1/me/analytics" && request.method === "GET") {
+    return json(yield* services.auth.readAnalytics(token));
+  }
+  if (path === "v1/me/analytics" && request.method === "POST") {
+    const body = yield* readJsonObject(request);
+    return json(yield* services.auth.recordAnalyticsRegion(token, analyticsRegionDefault(request, body)));
+  }
   if (path === "v1/me/analytics" && request.method === "PUT") {
     const answer = readAnalyticsAnswer(yield* readJsonObject(request));
     if (!answer)
       return yield* new AuthServiceError(400, "invalid_analytics_preference", "The analytics setting is not valid.");
     return json(yield* services.auth.updateAnalytics(token, answer));
   }
+  if (path === "v1/me/follow-ups" && request.method === "PUT")
+    return json(yield* services.auth.updateFollowUpPreferences(user, yield* readJsonObject(request)));
   if (path === "v1/me/chat-color" && request.method === "PUT") {
     const chatColor = readChatColor(yield* readJsonObject(request));
     if (chatColor === undefined)
@@ -603,10 +617,11 @@ const handleBilling = Effect.fn("BrowserApi.handleBilling")(function* (
     );
   }
   if (path === "v1/me/license" && request.method === "GET")
-    return json(billing ? yield* billing.license.getState(user.id) : LICENSE_UNAVAILABLE_STATE);
+    return json(billing ? yield* billing.license.getState(user.id, "replica") : LICENSE_UNAVAILABLE_STATE);
   if (!path.startsWith("v1/me/license/") || request.method !== "POST") return null;
   if (!billing) return failure(503, "billing_unavailable", "Billing is not available.");
   const body = yield* readJsonObject(request);
+  if (path === "v1/me/license/reminder") return json(yield* billing.license.claimReminder(user.id, body));
   if (path === "v1/me/license/checkout") {
     const input = parseLicenseCheckoutRequest(body);
     if (!input) return failure(400, "invalid_billing_request", "The billing request is invalid.");
@@ -626,7 +641,7 @@ const handleBilling = Effect.fn("BrowserApi.handleBilling")(function* (
   if (path === "v1/me/license/renewal") {
     const input = parseLicenseRenewalRequest(body);
     if (!input) return failure(400, "invalid_billing_request", "The billing request is invalid.");
-    return json(yield* billing.license.setRenewal(user.id, input.cancel));
+    return json(yield* billing.license.setRenewal(user.id, input.cancel, input.feedback));
   }
   return null;
 }, refuseWith(BillingError));
@@ -686,6 +701,7 @@ const handleHosting = Effect.fn("BrowserApi.handleHosting")(function* (
           interval: body.interval,
           currency: body.currency,
           entryPoint: body.entryPoint,
+          configuration: body.configuration,
           license: body.license,
           earlyStart: body.earlyStart,
         },

@@ -1,6 +1,6 @@
 import { sourceText } from "@openbot/i18n/source";
 import type { CauseCode } from "@openbot/telemetry";
-import { getString } from "../protocol";
+import { getString, isRecord } from "../protocol";
 
 export function isMcpSubsystemDiagnostic(message: string): boolean {
   if (/openbot/i.test(message)) return false;
@@ -8,19 +8,45 @@ export function isMcpSubsystemDiagnostic(message: string): boolean {
 }
 
 export function isMcpSignInDiagnostic(message: string): boolean {
-  return /\bAuth ?Required\b|\bunauthori[sz]ed\b|\bnot (?:authenticated|logged in)\b|\b(?:HTTP|status(?:\s+code)?)\W{0,3}401\b/i.test(
-    message,
+  return (
+    message.includes(sourceText("error.backend.mcpSignInRequired")) ||
+    /\bAuth ?Required\b|\bunauthori[sz]ed\b|\bnot (?:authenticated|logged in)\b|\b(?:HTTP|status(?:\s+code)?)\W{0,3}401\b/i.test(
+      message,
+    )
   );
+}
+
+const MCP_START_STEP = String.raw`(?:start|spawn|launch|initiali[sz]e|list (?:MCP )?tools|connect to (?:the )?(?:MCP )?server)`;
+
+const MCP_START_FAILURE = [
+  /\bworker quit with (?:fatal|join error|reason):/i,
+  new RegExp(String.raw`\b(?:(?:failed|unable) to|could not|cannot|can't) ${MCP_START_STEP}\b`, "i"),
+  /\bspawn \S+ ENOENT\b/,
+  /\b(?:handshake|initiali[sz]e)(?:[ _](?:request|response))?[ _](?:failed|error|timed out)\b/i,
+  /\bconnection closed:\s*initiali[sz]e\b/i,
+  /\berror connecting to (?:the )?(?:MCP )?server\b/i,
+  /\bMCP server (['"`]).+?\1 (?:connection failed|failed initial (?:connection|authentication))\b/i,
+  /\bMCP connect failed for\b/i,
+  /\bserver (?:was )?(?:not|never) started\b|\bserver did not start\b/i,
+  /\bsetup timed out\b/i,
+];
+
+const TOOL_RESULT_MARKER = /\breturned an error\b/i;
+
+export function isMcpStartFailureDiagnostic(message: string): boolean {
+  const beforeToolResult = message.split(TOOL_RESULT_MARKER, 1)[0] ?? message;
+  return isMcpSignInDiagnostic(message) || MCP_START_FAILURE.some((pattern) => pattern.test(beforeToolResult));
 }
 
 export function isMcpSessionClosingDiagnostic(message: string): boolean {
   return /\bsession is closing \(process scope already reclaimed\)/u.test(message);
 }
 
-export type McpProviderFailureKind = "sign_in" | "timeout" | "unavailable" | "unreachable" | "failed";
+export type McpProviderFailureKind = "sign_in" | "rate_limit" | "timeout" | "unavailable" | "unreachable" | "failed";
 
 export function mcpProviderFailureKind(message: string): McpProviderFailureKind {
   if (isMcpSignInDiagnostic(message)) return "sign_in";
+  if (isMcpRateLimitDiagnostic(message)) return "rate_limit";
   if (isMcpTimeoutDiagnostic(message)) return "timeout";
   if (isMcpUnavailableDiagnostic(message)) return "unavailable";
   return isMcpUnreachableDiagnostic(message) ? "unreachable" : "failed";
@@ -28,11 +54,18 @@ export function mcpProviderFailureKind(message: string): McpProviderFailureKind 
 
 export const MCP_PROVIDER_FAILURE_TEXT = {
   sign_in: "error.backend.mcpServerSignInForProvider",
+  rate_limit: "error.backend.mcpServerRateLimitedInProvider",
   timeout: "error.backend.mcpServerTimedOutInProvider",
   unavailable: "error.backend.mcpServerUnavailableInProvider",
   unreachable: "error.backend.mcpServerUnreachableInProvider",
   failed: "error.backend.mcpServerFailedInProvider",
 } as const;
+
+function isMcpRateLimitDiagnostic(message: string): boolean {
+  return /\b(?:HTTP|status(?:\s+code)?)\W{0,3}429\b|\btoo many requests\b|\brate[- ]?limits? (?:exceeded|reached)\b|\brate[- ]?limited\b/i.test(
+    message,
+  );
+}
 
 function isMcpTimeoutDiagnostic(message: string): boolean {
   return /\btimed out\b|\bdeadline has elapsed\b/i.test(message);
@@ -216,8 +249,11 @@ export function usageLimitCause(cause: CauseCode, message: string): CauseCode {
 
 export const GOOGLE_TIMED_QUOTA = /\b(?:individual|third-party) quota reached\b[\s\S]{0,200}?\bresets? in \d/iu;
 
+const CLAUDE_SPEND_CAP_AT_PLAN_LIMIT =
+  /\bhit your (?:[\w'’-]+ ){0,2}spend limit\b[^\n]{0,400}?· your (?:[\w-]+ ){0,3}limit resets\b/iu;
+
 export function isPlanLimitDiagnostic(message: string): boolean {
-  if (GOOGLE_TIMED_QUOTA.test(message)) return true;
+  if (GOOGLE_TIMED_QUOTA.test(message) || CLAUDE_SPEND_CAP_AT_PLAN_LIMIT.test(message)) return true;
   if (isBalanceDiagnostic(message) && !/\b(?:try again at|limit · resets)\b/iu.test(message)) return false;
   return (
     /\bhit your (?:(?:session|daily|weekly|usage|plan|opus|sonnet|fable|\d+-hour) )*limit\b/iu.test(message) ||
@@ -225,16 +261,19 @@ export function isPlanLimitDiagnostic(message: string): boolean {
       message,
     ) ||
     /\b(?:session|weekly) (?:usage )?limit\b.{0,80}\b(?:reached|resets?)\b/iu.test(message) ||
-    /\b(?:GoUsageLimitError|Go usage limit exceeded)\b/u.test(message) ||
+    /\b(?:GoUsageLimitError|Go usage limit exceeded|OpenCode Go (?:[\w-]+ ){0,2}usage limit reached)\b/u.test(
+      message,
+    ) ||
     /\busage limit reached for \d+ ?hours?\b/iu.test(message) ||
     /\b(?:daily|weekly|monthly) limit exhausted\b/iu.test(message) ||
+    /\breached your monthly (?:[\w-]+ ){0,6}allowance in third-party apps\b/iu.test(message) ||
     /\bsubscription:free-usage-exhausted\b/u.test(message)
   );
 }
 
 const RESET_DELAY_UNIT = "(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])";
 const RESET_DELAY = new RegExp(
-  String.raw`\bresets? (?:in|after) ((?:\d+(?:\.\d+)?\s*${RESET_DELAY_UNIT}(?:,?\s*(?:and\s+)?))+)`,
+  String.raw`\b(?:resets? (?:in|after)|retry after) ((?:\d+(?:\.\d+)?\s*${RESET_DELAY_UNIT}(?:,?\s*(?:and\s+)?))+)`,
   "iu",
 );
 const RESET_DELAY_PART = new RegExp(String.raw`(\d+(?:\.\d+)?)\s*(${RESET_DELAY_UNIT})`, "giu");
@@ -267,10 +306,14 @@ function googleResetDelayMs(message: string): number {
   return retry ? durationMs(retry) : 0;
 }
 
-export function providerResetDelayMs(message: string): number | null {
+export function providerResetDelayMs(message: string, retryAfterMs = 0): number | null {
   const named = RESET_DELAY.exec(message)?.[1];
-  const delay = named ? durationMs(named) : googleResetDelayMs(message);
+  const delay = Math.max(retryAfterMs, named ? durationMs(named) : googleResetDelayMs(message));
   return delay > 0 ? delay : null;
+}
+
+export function reportedRetryAfter(params: unknown): { retryAfterMs?: number } {
+  return isRecord(params) && typeof params.retryAfterMs === "number" ? { retryAfterMs: params.retryAfterMs } : {};
 }
 
 export function isBalanceDiagnostic(message: string): boolean {
@@ -279,6 +322,13 @@ export function isBalanceDiagnostic(message: string): boolean {
 
 export function isWorkspaceCreditsDiagnostic(message: string): boolean {
   return /\bworkspace is out of credits\b/iu.test(message);
+}
+
+export function codexWorkspaceCreditsText(message: string): string | null {
+  if (!isWorkspaceCreditsDiagnostic(message)) return null;
+  return /\bask your workspace owner\b/iu.test(message)
+    ? sourceText("error.provider.codexWorkspaceMemberNoCredit")
+    : sourceText("error.provider.codexWorkspaceNoCredit");
 }
 
 export function isSpentBalanceDiagnostic(message: string): boolean {
@@ -300,9 +350,11 @@ export function isImageTooLargeDiagnostic(message: string): boolean {
 }
 
 export function isImageUnreadableDiagnostic(message: string): boolean {
-  return /\bUnable to process input(?: image\b|: the file or media data is empty, corrupted, or malformed)/iu.test(
-    message,
-  );
+  return /\bUnable to process input image\b/iu.test(message);
+}
+
+export function isMediaUnreadableDiagnostic(message: string): boolean {
+  return /\bUnable to process input: the file or media data is empty, corrupted, or malformed\b/iu.test(message);
 }
 
 export const GEMINI_INVALID_ARGUMENT = /\bRequest contains an invalid argument\b/iu;
@@ -320,7 +372,7 @@ export function isGeminiLicenseRefusal(provider: string | undefined, message: st
 }
 
 const IMAGE_COUNT_LIMIT =
-  /\b(?:at most|no more than|maximum of) \d+ image(?:s|\(s\))?(?![\w-])|\bmaximum number of images\b/iu;
+  /\b(?:at most|no more than|maximum of) \d+ image(?:s|\(s\))?(?![\w-])|\bmaximum number of images\b|\bnum(?:ber)? of images? is (?:larger|greater|more) than the limit:? \d+\b/iu;
 
 const IMAGE_QUOTA_PERIOD =
   /\b(?:per|a|each|every) (?:second|minute|hour|day|week|month)\b|\b(?:hourly|daily|weekly|monthly|quota)\b/iu;
@@ -337,8 +389,11 @@ const INPUT_TOKEN_CAP_ZH = /输入[^\n]{0,30}超过[^\n]{0,30}token ?上限/iu;
 
 const TOKEN_QUOTA_ZH = /每(?:秒|分钟|小时|天|日|月)|(?:今|本|当)(?:日|天|月)|分钟内|额度|配额|余额|\b[TR]PM\b/iu;
 
+export const GEMINI_MEDIA_BUDGET_EXCEEDED = /\brequest inline media budget exceeded\b/iu;
+
 export function isRequestBodyLimitDiagnostic(message: string): boolean {
   return (
+    GEMINI_MEDIA_BUDGET_EXCEEDED.test(message) ||
     /\brequest body exceeds \d+ bytes\b|\bmessage size exceeds [\d.,]+ ?MB limit\b|\b(?:payload|request entity) too large\b|\b(?:status(?: code)?|HTTP(?:\/[\d.]+)?)\W{0,4}413\b/iu.test(
       message,
     ) ||
@@ -358,8 +413,13 @@ export function isCodexAccountSettingsFailure(message: string): boolean {
   return /\bfailed to (?:re)?load workspace requirements\b/iu.test(message);
 }
 
+const UNREADABLE_CONTENT =
+  /\[unsupported_content_type\]|\bis not a multimodal model\b|\bmultimodal processing is not enabled\b|\bcontent part type "[^"]*" is not supported\b|\binvalid part type\b|\b(?:supports?|accepts?) (?:text[- ]only|only text)\b|\bdoes not support media type\b|\bimage_url is only supported by certain models\b|\b(?:does not|doesn['’]t|that) support image input\b|\bcontent\.type is invalid, allowed values: \[\\?['"]?text\\?['"]?\]|\bInvalid image or video input\b|\bcontent\[\d+\]\.type has unsupported value ['"]?image_url\b|\bImage content is not supported\b/iu;
+
 export function isUnreadableContentDiagnostic(message: string): boolean {
-  return /\[unsupported_content_type\]|\bis not a multimodal model\b|\bmultimodal processing is not enabled\b|\bcontent part type "[^"]*" is not supported\b|\binvalid part type\b|\b(?:supports?|accepts?) (?:text[- ]only|only text)\b|\bdoes not support media type\b|\bimage_url is only supported by certain models\b|\b(?:does not|doesn['’]t|that) support image input\b|\bcontent\.type is invalid, allowed values: \[\\?['"]?text\\?['"]?\]|\bInvalid image or video input\b/iu.test(
-    message,
-  );
+  return UNREADABLE_CONTENT.test(message);
+}
+
+export function unreadableContentDiagnostic(message: string): string | null {
+  return UNREADABLE_CONTENT.exec(message)?.[0] ?? null;
 }

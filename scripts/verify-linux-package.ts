@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
-import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
+import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { isMissingFileError } from "../src/backend/file-errors";
 import { elfSearchPaths, ORIGIN_SEARCH_PATH } from "./elf-search-paths";
+import { readArchivedFile, verifyPackagedLibraries } from "./packaged-archive";
 
 const logger = createOpenBotLogger("verify-linux-package");
 
@@ -72,6 +73,7 @@ await Promise.all([
   access(resolve(resourcesPath, "managed-skills")),
   access(resolve(resourcesPath, "licenses/Electron-LICENSE")),
   access(resolve(resourcesPath, "licenses/LICENSES.chromium.html")),
+  access(resolve(resourcesPath, "licenses/THIRD-PARTY-LICENSES.txt")),
   access(resolve(resourcesPath, "licenses/sherpa-onnx-LICENSE")),
   access(resolve(resourcesPath, "licenses/onnxruntime-LICENSE")),
   ...voiceRuntimeLibraries.map((name) => access(resolve(voiceRuntimePath, name))),
@@ -84,9 +86,13 @@ await Promise.all([
   ),
   ...HOSTED_SCRIPTS.map((file) => access(resolve(resourcesPath, "hosting", file), constants.X_OK)),
   access(resolve(resourcesPath, "hosting/openbot-desktop"), constants.X_OK),
-  ...["openbox/openbot-rc.xml", "openbox/openbot-menu.xml", "themes/OpenBot/openbox-3/themerc", "openbot-logo.png"].map(
-    (file) => access(resolve(resourcesPath, "hosting/desktop", file)),
-  ),
+  ...[
+    "openbox/openbot-rc.xml",
+    "openbox/openbot-menu.xml",
+    "themes/OpenBot/openbox-3/themerc",
+    "tint2/openbot-panelrc",
+    "openbot-logo.png",
+  ].map((file) => access(resolve(resourcesPath, "hosting/desktop", file))),
   access(resolve(resourcesPath, `cua-driver/linux/${architecture}/cua-driver`)),
   access(resolve(resourcesPath, `cua-driver/linux/${architecture}/wayland-helper/winrects@cua/extension.js`)),
   access(resolve(resourcesPath, `cua-driver/linux/${architecture}/LICENSE.md`)),
@@ -117,6 +123,7 @@ await Promise.all(
     "voice/qwen3-asr-0.6b-int8-2026-03-25",
     "voice/sense-voice-small-int8-2024-07-17",
     "voice/zipformer-thai-2024-06-20",
+    "voice/lomasub-open-int8",
     "voice/supertonic-3-int8",
     "voice/runtime/encoder.int8.onnx",
     "voice/runtime/turbo-encoder.int8.onnx",
@@ -160,12 +167,13 @@ await assertAbsent(
   resolve(resourcesPath, `app.asar.unpacked/node_modules/@anthropic-ai/claude-agent-sdk-linux-${architecture}`),
   "The native Claude runtime must not be duplicated",
 );
+await verifyPackagedLibraries(asarPath);
 
 const packageJson = JSON.parse(await readFile("package.json", "utf8"));
 if (!isDynamicRecord(packageJson)) throw new Error("package.json is not a JSON object.");
 if (!isString(packageJson.version)) throw new Error("package.json version is missing.");
 
-const packagedManifest = JSON.parse(await readAsarFile(asarPath, "package.json"));
+const packagedManifest = JSON.parse(await readArchivedFile(asarPath, "package.json"));
 if (!isDynamicRecord(packagedManifest)) throw new Error("The packaged package.json is not a JSON object.");
 expectEqual(packagedManifest.name, "openbot", "packaged name");
 expectEqual(packagedManifest.productName, "OpenBot", "packaged product name");
@@ -244,22 +252,6 @@ async function assertAbsent(path: string, reason: string): Promise<void> {
 
 async function findAppImages(): Promise<string[]> {
   return (await readdir("dist")).filter((name) => name.endsWith(".AppImage"));
-}
-
-async function readAsarFile(archive: string, name: string): Promise<string> {
-  const buffer = await readFile(archive);
-  const headerSize = buffer.readUInt32LE(4);
-  const headerJsonLength = buffer.readUInt32LE(12);
-  const header = JSON.parse(buffer.toString("utf8", 16, 16 + headerJsonLength));
-  if (!isDynamicRecord(header) || !isDynamicRecord(header.files)) {
-    throw new Error(`${archive} has no asar file table.`);
-  }
-  const entry = header.files[name];
-  if (!isDynamicRecord(entry) || !isString(entry.offset) || !isNumber(entry.size)) {
-    throw new Error(`${archive} does not contain ${name}.`);
-  }
-  const start = 8 + headerSize + Number(entry.offset);
-  return buffer.toString("utf8", start, start + entry.size);
 }
 
 async function verifyLaunch(executable: string): Promise<void> {

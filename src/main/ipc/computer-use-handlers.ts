@@ -10,8 +10,9 @@ import { authorizedHandler, eventHandler, handler, type IpcGroupHandlers, payloa
 const logger = createOpenBotLogger("computer-use");
 
 export interface ComputerUseIpcDependencies {
-  cuaDriver: Pick<CuaDriverRuntime, "state" | "running" | "existingChromeProfileGranted">;
-  chromeProfile: ComputerUseChromeProfileStore;
+  cuaDriver: Pick<CuaDriverRuntime, "state" | "setBrowserProfileAccess" | "running" | "existingChromeProfileGranted">;
+  chromeProfile: Pick<ComputerUseChromeProfileStore, "get">;
+  mainRendererIds: () => ReadonlySet<number>;
   hasScreenRecordingAccess: () => boolean;
   openExternal: (url: string) => Promise<void>;
   permissionHelp: Pick<
@@ -23,6 +24,7 @@ export interface ComputerUseIpcDependencies {
 export function computerUseIpcHandlers({
   cuaDriver,
   chromeProfile,
+  mainRendererIds,
   hasScreenRecordingAccess,
   openExternal,
   permissionHelp,
@@ -38,6 +40,21 @@ export function computerUseIpcHandlers({
   return {
     computerUse: {
       getState: handler(state),
+      setBrowserProfileAccess: authorizedHandler(
+        (event) => {
+          if (
+            !event.senderFrame ||
+            event.senderFrame !== event.sender.mainFrame ||
+            !mainRendererIds().has(event.sender.id)
+          )
+            throw new Error("Expected the main window.");
+        },
+        (value) => {
+          if (typeof value !== "boolean") throw new Error("Expected browser profile access.");
+          return value;
+        },
+        (_event, enabled) => runCauseEffect(cuaDriver.setBrowserProfileAccess(enabled)),
+      ),
       hasScreenRecordingAccess: handler(hasScreenRecordingAccess),
       reopenPermissionPane: payloadHandler(parseMacPermission, (permission) =>
         openExternal(MAC_PERMISSION_URLS[permission]),
@@ -74,10 +91,21 @@ export function computerUseIpcHandlers({
         permissionHelp.reveal(event.sender.id);
       }),
       getChromeProfile: handler(async () => chromeProfileAnswer()),
-      setChromeProfile: payloadHandler(parseComputerUseChromeProfileChange, async ({ enabled }) => {
-        await runCauseEffect(chromeProfile.set({ existingProfile: enabled }));
-        return chromeProfileAnswer();
-      }),
+      setChromeProfile: authorizedHandler(
+        (event) => {
+          if (
+            !event.senderFrame ||
+            event.senderFrame !== event.sender.mainFrame ||
+            !mainRendererIds().has(event.sender.id)
+          )
+            throw new Error("Expected the main window.");
+        },
+        parseComputerUseChromeProfileChange,
+        async (_event, { enabled }) => {
+          await runCauseEffect(cuaDriver.setBrowserProfileAccess(enabled));
+          return chromeProfileAnswer();
+        },
+      ),
     },
   };
 }

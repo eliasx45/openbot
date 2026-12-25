@@ -19,6 +19,7 @@ export const MuseItem = Schema.Struct({
   failureReason: Schema.optional(text),
   outcome: Schema.optional(text),
   background: Schema.optional(Schema.Boolean),
+  controlStatus: Schema.optional(text),
 });
 export type MuseItem = typeof MuseItem.Type;
 export const MuseTaskList = Schema.Struct({

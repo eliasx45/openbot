@@ -9,11 +9,29 @@ import {
 import { type TeamCurrentCapability, teamCapabilityHeaders } from "@openbot/contracts/team-protocol/current";
 import { teamHttpCodec } from "@openbot/contracts/team-protocol/http-codecs";
 import {
+  addPromptAnsweringAgents,
+  TEAM_PROMPT_ANSWERED_BY_CAPABILITY,
+} from "@openbot/contracts/team-protocol/prompt-answered-by-v1";
+import {
+  addPromptCloseReasons,
+  TEAM_PROMPT_CLOSE_REASON_CAPABILITY,
+} from "@openbot/contracts/team-protocol/prompt-close-reason-v1";
+import {
   addPromptQuestionDetails,
   TEAM_PROMPT_DETAIL_CAPABILITY,
 } from "@openbot/contracts/team-protocol/prompt-detail-v1";
+import { addReplySteps, TEAM_REPLY_STEPS_CAPABILITY } from "@openbot/contracts/team-protocol/reply-steps-v1";
 import { type TeamSideRouteOptions, teamSideRouteCodec } from "@openbot/contracts/team-protocol/side-routes";
 import { addSkillSuggestionNames, SKILL_LEARNING_CAPABILITY } from "@openbot/contracts/team-protocol/skill-learning-v1";
+import { addRecipientThreads, TEAMMATE_THREADS_CAPABILITY } from "@openbot/contracts/team-protocol/teammate-threads-v1";
+import {
+  addUiBlockAdminActions,
+  TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY,
+} from "@openbot/contracts/team-protocol/ui-block-admin-actions-v1";
+import {
+  addUiBlockArchiveThreads,
+  TEAM_UI_BLOCK_ARCHIVE_THREADS_CAPABILITY,
+} from "@openbot/contracts/team-protocol/ui-block-archive-threads-v1";
 import { TEAM_APP_VERSION_HEADER, TEAM_PROTOCOL_VERSION_HEADER } from "@openbot/contracts/team-protocol/v1";
 import { decodeTeamProtocolV1CurrentHttpResponse } from "@openbot/contracts/team-protocol/v1-adapter";
 import { decodeTeamProtocolV2Json, type TeamProtocolV2Json } from "@openbot/contracts/team-protocol/v2";
@@ -67,6 +85,9 @@ export const requestJson = Effect.fn("RemoteHttp.requestJson")(function* <T>(
               channelIsolation: true,
               channelPicture: true,
               channelBrowser: true,
+              channelTaskRetry: true,
+              channelParallelLimit: true,
+              channelAssignmentLimit: true,
               providerManyAccounts: true,
               providerManyAccountsV2: true,
             }),
@@ -171,20 +192,28 @@ export const requestJson = Effect.fn("RemoteHttp.requestJson")(function* <T>(
 const SIDE_ROUTE_RESPONSE_OPTIONS: TeamSideRouteOptions = {
   historyExtent: true,
   channelAttention: true,
+  routineCards: true,
   agentTaskUiBlocks: true,
   promptMultiSelect: true,
   channelIsolation: true,
   channelPicture: true,
   channelBrowser: true,
+  channelTaskRetry: true,
+  channelParallelLimit: true,
+  channelAssignmentLimit: true,
   channelSeenSubtasks: true,
   channelTaskWaits: true,
   channelTaskWaitsV2: true,
+  channelTaskWaitsV3: true,
   channelTaskStarts: true,
+  channelStoppedWork: true,
   mcpManyServers: true,
   providerManyAccounts: true,
   providerManyAccountsV2: true,
+  providerAccountUsage: "receive",
   routineResultsWhatsApp: true,
   storageWorkflowFiles: true,
+  storageShared: true,
 };
 
 export function decodeRemoteBody<T>(
@@ -203,6 +232,12 @@ export function decodeRemoteBody<T>(
     : teamHttpCodec(protocol).decodeResponse(method, path, status, input, queueWelcome);
   if (capabilities?.includes(SKILL_LEARNING_CAPABILITY)) addSkillSuggestionNames(decoded, input);
   if (capabilities?.includes(TEAM_PROMPT_DETAIL_CAPABILITY)) addPromptQuestionDetails(decoded, input);
+  if (capabilities?.includes(TEAM_PROMPT_CLOSE_REASON_CAPABILITY)) addPromptCloseReasons(decoded, input);
+  if (capabilities?.includes(TEAM_PROMPT_ANSWERED_BY_CAPABILITY)) addPromptAnsweringAgents(decoded, input);
+  if (capabilities?.includes(TEAMMATE_THREADS_CAPABILITY)) addRecipientThreads(decoded, input);
+  if (capabilities?.includes(TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY)) addUiBlockAdminActions(decoded, input);
+  if (capabilities?.includes(TEAM_UI_BLOCK_ARCHIVE_THREADS_CAPABILITY)) addUiBlockArchiveThreads(decoded, input);
+  if (capabilities?.includes(TEAM_REPLY_STEPS_CAPABILITY)) addReplySteps(decoded, input);
   addVoiceRecordings(decoded, input);
   addAttachmentDimensions(decoded, input);
   return decoder(decoded);

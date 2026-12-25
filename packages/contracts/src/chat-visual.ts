@@ -19,11 +19,13 @@ export const CHAT_VISUAL_DEFAULT_HEIGHT = 240;
 
 export const CHAT_VISUAL_THEME_FRAGMENT = "openbot-theme=";
 export const CHAT_VISUAL_COLOR_SCHEME = "--openbot-color-scheme";
+export const CHAT_VISUAL_STANDALONE_FRAME = "openbot-standalone";
 
 export const CHAT_VISUAL_SIZE_CHANGED = "ui/notifications/size-changed";
 export const CHAT_VISUAL_HOST_CONTEXT_CHANGED = "ui/notifications/host-context-changed";
 export const CHAT_VISUAL_OPEN_LINK = "ui/open-link";
 export const CHAT_VISUAL_OPEN_FILE = "openbot/open-file";
+export const CHAT_VISUAL_COPY_TEXT = "openbot/copy-text";
 export const CHAT_VISUAL_REQUEST_DISPLAY_MODE = "ui/request-display-mode";
 export const CHAT_VISUAL_MESSAGE = "ui/message";
 export const CHAT_VISUAL_UPDATE_MODEL_CONTEXT = "ui/update-model-context";
@@ -54,6 +56,7 @@ const LINK_SPACE = /[\t\n\r]/gu;
 export const CHAT_VISUAL_ITEM_TYPE_PREFIX = "visual-reply:";
 export const CHAT_VISUAL_HTML_LIMIT = 512_000;
 export const CHAT_VISUAL_PAGE_LIMIT = 8 * 1_024 * 1_024;
+export const PAGE_FILE_LIMIT = 24 * 1_024 * 1_024;
 export const CHAT_VISUAL_FRAME_SANDBOX = "allow-scripts allow-forms";
 export const CHAT_VISUAL_TITLE_LIMIT = 200;
 
@@ -181,20 +184,43 @@ const APP_THEMES: Record<ChatVisualAppearance, ChatVisualTheme> = {
   },
 };
 
+export const CHART_THEME_COLORS = {
+  dark: {
+    "--chart-1": "#6d6aff",
+    "--chart-2": "#f8c735",
+    "--chart-3": "#b67aee",
+    "--chart-4": "#86a2a9",
+    "--chart-5": "#eeeeef",
+    "--chart-6": "#23bcb5",
+    "--chart-7": "#ee78ab",
+    "--chart-8": "#ed8e51",
+    "--chart-positive": "#22ca94",
+    "--chart-negative": "#f77179",
+    "--chart-other": "#6a6a6a",
+  },
+  light: {
+    "--chart-1": "#5752e8",
+    "--chart-2": "#ad7300",
+    "--chart-3": "#803ca5",
+    "--chart-4": "#54717b",
+    "--chart-5": "#25262a",
+    "--chart-6": "#087c76",
+    "--chart-7": "#b33870",
+    "--chart-8": "#c55019",
+    "--chart-positive": "#007a5c",
+    "--chart-negative": "#c73648",
+    "--chart-other": "#8e8e93",
+  },
+} as const;
+
 const SHARED_APP_THEME: ChatVisualTheme = {
-  "--chart-1": "#3987e5",
-  "--chart-2": "#d95926",
-  "--chart-3": "#199e70",
-  "--chart-4": "#9085e9",
-  "--chart-5": "#d6adf2",
-  "--chart-6": "#6bc7d9",
   "--radius": "12px",
   "--font-sans": '"Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   "--font-mono": 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace',
 };
 
 export function chatVisualAppTheme(appearance: ChatVisualAppearance): ChatVisualTheme {
-  return { ...APP_THEMES[appearance], ...SHARED_APP_THEME };
+  return { ...APP_THEMES[appearance], ...CHART_THEME_COLORS[appearance], ...SHARED_APP_THEME };
 }
 
 export interface ChatVisualKey {
@@ -204,6 +230,7 @@ export interface ChatVisualKey {
   ctrlKey: boolean;
   shiftKey: boolean;
   altKey: boolean;
+  modifierAltGraph?: boolean;
 }
 
 export interface ChatVisualRect {
@@ -220,6 +247,7 @@ export type ChatVisualMessage =
   | { type: "display-mode"; id: number | string; mode: ChatVisualDisplayMode }
   | { type: "message"; id: number | string; text: string }
   | { type: "context"; id: number | string; text: string }
+  | { type: "copy-text"; id: number | string; text: string }
   | { type: "refused"; id: number | string }
   | { type: "open-image"; src: string; name: string }
   | { type: "key"; key: ChatVisualKey }
@@ -322,17 +350,26 @@ export function parseChatVisualMessage(data: unknown): ChatVisualMessage | null 
       const text = contentText(params.content, CHAT_VISUAL_CONTEXT_LIMIT);
       return id !== null && text !== null ? { type: "context", id, text } : refused(id);
     }
+    case CHAT_VISUAL_COPY_TEXT: {
+      const id = requestId(data.id);
+      const text = isBoundedString(params.text, INPUT_LIMITS.messageText) ? params.text : "";
+      return id !== null && text ? { type: "copy-text", id, text } : refused(id);
+    }
     case CHAT_VISUAL_OPEN_IMAGE: {
       const src = isBoundedString(params.src, IMAGE_SOURCE_LIMIT) ? imageUrl(params.src) : null;
       const name = params.name === undefined ? "" : params.name;
       return src && isBoundedString(name, CHAT_VISUAL_TITLE_LIMIT) ? { type: "open-image", src, name } : null;
     }
     case CHAT_VISUAL_KEY_DOWN: {
-      const { key, code, metaKey, ctrlKey, shiftKey, altKey } = params;
+      const { key, code, metaKey, ctrlKey, shiftKey, altKey, modifierAltGraph } = params;
       if (!isBoundedString(key, KEY_LIMIT) || !key || !isBoundedString(code, KEY_LIMIT)) return null;
       if (!isBoolean(metaKey) || !isBoolean(ctrlKey) || !isBoolean(shiftKey) || !isBoolean(altKey)) return null;
+      if (modifierAltGraph !== undefined && !isBoolean(modifierAltGraph)) return null;
       if (!metaKey && !ctrlKey && key !== "Escape") return null;
-      return { type: "key", key: { key, code, metaKey, ctrlKey, shiftKey, altKey } };
+      return {
+        type: "key",
+        key: { key, code, metaKey, ctrlKey, shiftKey, altKey, modifierAltGraph: modifierAltGraph === true },
+      };
     }
     case CHAT_VISUAL_FOCUSED:
       return { type: "focused" };
@@ -447,7 +484,9 @@ try{Object.defineProperty(window,name,{configurable:true,enumerable:true,get:()=
 const BOOTSTRAP = `(()=>{
 ${CHAT_VISUAL_STORAGE_STAND_IN}
 const parentWindow=window.parent,root=document.documentElement,marker="#${CHAT_VISUAL_THEME_FRAGMENT}";
-const baseSheet=document.getElementById("openbot-visual-base")?.sheet;
+const standaloneFrame=window.name==="${CHAT_VISUAL_STANDALONE_FRAME}";
+if(standaloneFrame)document.getElementById("openbot-visual-base")?.remove();
+const baseStyle=document.getElementById("openbot-visual-base"),baseSheet=baseStyle?.sheet;
 let themeRule;
 const themeDeclarations=()=>{if(!themeRule&&baseSheet){try{themeRule=baseSheet.cssRules[baseSheet.insertRule(":root{}",baseSheet.cssRules.length)];}catch{}}return themeRule&&themeRule.style;};
 const apply=(theme)=>{if(!theme||typeof theme!=="object")return;const declarations=themeDeclarations();if(!declarations)return;for(const [name,value] of Object.entries(theme)){if(name.startsWith("--")&&typeof value==="string")declarations.setProperty(name,value);}};
@@ -477,6 +516,7 @@ const text=(value)=>value===undefined||value===null||value===""?[]:[{type:"text"
 window.openbotPage=Object.freeze({
 sendMessage:(value)=>request("${CHAT_VISUAL_MESSAGE}",{role:"user",content:text(value)}),
 setContext:(value)=>request("${CHAT_VISUAL_UPDATE_MODEL_CONTEXT}",{content:text(value)}),
+copyText:(value)=>request("${CHAT_VISUAL_COPY_TEXT}",{text:value===undefined||value===null?"":String(value)}),
 requestFullscreen:()=>request("${CHAT_VISUAL_REQUEST_DISPLAY_MODE}",{mode:"fullscreen"}),
 exitFullscreen:()=>request("${CHAT_VISUAL_REQUEST_DISPLAY_MODE}",{mode:"inline"}),
 get displayMode(){return displayMode;},
@@ -498,7 +538,7 @@ addEventListener("load",report);
 addEventListener("focus",(event)=>{if(event.isTrusted)send({method:"${CHAT_VISUAL_FOCUSED}",params:{}});});
 const fields=new Set(["INPUT","TEXTAREA","SELECT"]);
 addEventListener("keydown",(event)=>{
-if(!event.isTrusted||event.isComposing)return;
+if(!event.isTrusted||event.isComposing||event.keyCode===229||event.key==="Process"||event.repeat)return;
 const escape=event.key==="Escape"&&displayMode==="fullscreen";
 if(!escape&&!event.metaKey&&!event.ctrlKey)return;
 const target=event.composedPath()[0];
@@ -506,12 +546,12 @@ if(!escape&&target instanceof Element&&(fields.has(target.tagName)||target.isCon
 const late=(next)=>{
 removeEventListener("keydown",late);
 if(next!==event||event.defaultPrevented)return;
-send({method:"${CHAT_VISUAL_KEY_DOWN}",params:{key:event.key,code:event.code,metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,altKey:event.altKey}});
+send({method:"${CHAT_VISUAL_KEY_DOWN}",params:{key:event.key,code:event.code,metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,altKey:event.altKey,modifierAltGraph:event.getModifierState("AltGraph")}});
 };
 addEventListener("keydown",late);
 setTimeout(()=>removeEventListener("keydown",late));
 },true);
-document.addEventListener("click",(event)=>{
+if(baseStyle)document.addEventListener("click",(event)=>{
 if(!event.isTrusted||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||!(event.target instanceof Element))return;
 const image=event.target.closest("img");
 if(!image||image.closest("a[href],button,label"))return;
@@ -520,6 +560,13 @@ const src=image.currentSrc||image.src;
 if(!event.defaultPrevented&&src)send({method:"${CHAT_VISUAL_OPEN_IMAGE}",params:{src,name:image.alt||image.title||""}});
 });
 });
+const framed=parentWindow!==window,nativeOpen=window.open;
+const resolved=(address)=>{try{return new URL(address,document.baseURI);}catch{return null;}};
+const isWeb=(url)=>url!==null&&(url.protocol==="http:"||url.protocol==="https:");
+const sendAddress=(url,path)=>{
+if(isWeb(url))send({id:nextId++,method:"${CHAT_VISUAL_OPEN_LINK}",params:{url:url.href}});
+else if(!${NOT_FILE_LINK}.test(path))send({id:nextId++,method:"${CHAT_VISUAL_OPEN_FILE}",params:{path}});
+};
 const jump=(fragment)=>{
 const target=document.getElementById(decodeURIComponent(fragment.slice(1)));
 if(target)target.scrollIntoView();
@@ -536,21 +583,51 @@ jump(href);
 return;
 }
 if(!event.isTrusted)return;
-let url=null;
-try{url=new URL(href,document.baseURI);}catch{}
+const url=resolved(href);
 if(url&&url.hash&&url.href.split("#")[0]===location.href.split("#")[0]){
 event.preventDefault();
 jump(url.hash);
 return;
 }
-if(!url||(url.protocol!=="http:"&&url.protocol!=="https:")){
-if(${NOT_FILE_LINK}.test(href))return;
+if(!isWeb(url)&&${NOT_FILE_LINK}.test(href))return;
+let sent=false,popup="",restoreTarget=null;
+const sendLink=()=>{
+if(sent)return;
+sent=true;
+sendAddress(url,href);
+};
+const open=()=>{
+if(event.defaultPrevented)return;
 event.preventDefault();
-send({id:nextId++,method:"${CHAT_VISUAL_OPEN_FILE}",params:{path:href}});
-return;
+sendLink();
+};
+const late=(next)=>{if(next===event)open();};
+const takePopup=(address)=>{popup=String(address||"");return null;};
+const blockNavigation=()=>{
+if(restoreTarget||event.defaultPrevented)return;
+const target=link.getAttribute("target");
+restoreTarget=()=>{if(target===null)link.removeAttribute("target");else link.setAttribute("target",target);};
+link.setAttribute("target","_blank");
+};
+addEventListener("click",late);
+if(framed){
+for(const name of ["stopPropagation","stopImmediatePropagation"])event[name]=()=>{Event.prototype[name].call(event);queueMicrotask(blockNavigation);};
+Object.defineProperty(event,"cancelBubble",{configurable:true,get:()=>Reflect.get(Event.prototype,"cancelBubble",event),set:(stop)=>{if(stop)event.stopPropagation();}});
+if(window.open===nativeOpen)window.open=takePopup;
+addEventListener("beforeunload",sendLink);
 }
-event.preventDefault();
-send({id:nextId++,method:"${CHAT_VISUAL_OPEN_LINK}",params:{url:url.href}});
+setTimeout(()=>{
+removeEventListener("click",late);
+removeEventListener("beforeunload",sendLink);
+if(window.open===takePopup)window.open=nativeOpen;
+if(restoreTarget)restoreTarget();
+if(!framed)return;
+open();
+if(sent||!popup)return;
+const popupUrl=resolved(popup);
+if(url&&popupUrl&&popupUrl.href===url.href)sendLink();
+else sendAddress(popupUrl,popup);
+});
 },true);
 let selected="",reported="",selectionFrame=0;
 const reportSelection=()=>{
@@ -598,6 +675,7 @@ export interface ChatVisualDocumentOptions {
   theme?: ChatVisualTheme;
   appearance?: ChatVisualAppearance;
   bootstrap?: boolean;
+  standalone?: boolean;
   head?: string;
 }
 
@@ -613,7 +691,7 @@ function preamble(options: ChatVisualDocumentOptions): string {
   return [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<style id="openbot-visual-base">${BASE_STYLE}${themeStyle(options)}</style>`,
+    options.standalone ? "" : `<style id="openbot-visual-base">${BASE_STYLE}${themeStyle(options)}</style>`,
     options.head ?? "",
     options.bootstrap === false ? "" : `<script id="openbot-visual-bootstrap">${BOOTSTRAP}</script>`,
   ].join("");

@@ -20,6 +20,7 @@ import {
 } from "./media-generation-frame";
 import { mediaCrossOrigin } from "./media-origin";
 import { rememberedMediaSize, rememberMediaSize } from "./media-size-memory";
+import { type LoadOriginalImage, PictureMenu } from "./PictureMenu";
 import { createSteadyImageUrl } from "./steady-image-url";
 
 const TILE_WIDTH = 420;
@@ -35,6 +36,7 @@ export interface ImageGenerationProps {
   aspectRatio: ImageGenerationAspectRatio;
   attachment?: AttachmentSummary | undefined;
   copyUrl?: string | undefined;
+  loadOriginal?: LoadOriginalImage | undefined;
   error?: string | undefined;
   loading?: boolean | undefined;
   onPreview?: (attachment: AttachmentSummary, origin: HTMLElement) => void;
@@ -196,33 +198,34 @@ export function ImageGeneration(props: ImageGenerationProps) {
           <MediaGenerationSpecs class="media-generation-chip" values={[props.resolution]} />
         </Show>
         <Show when={Boolean(props.attachment?.previewUrl) && !previewError()}>
-          <Button
-            variant="ghost"
-            type="button"
-            class={["image-generation-preview", { "image-generation-preview-visible": hasImage() }]}
-            aria-label={previewLabel()}
-            data-attachment-id={props.attachment?.id}
-            onClick={preview}
-          >
-            <Show when={retry.attempt() + 1} keyed>
-              <img
-                crossorigin={mediaCrossOrigin(imageUrl())}
-                src={imageUrl() ?? ""}
-                alt={props.prompt ?? t("chat.image.generated")}
-                loading="lazy"
-                decoding="async"
-                data-keeps-box={props.status === "completed" && frameSize() ? "" : undefined}
-                ref={(element) => {
-                  image = element;
-                }}
-                onLoad={(event) => readRatio(event.currentTarget)}
-                onError={(event) => {
-                  if (event.currentTarget.src === untrack(copy)) setCopyFailed(true);
-                  else if (!retry.failed()) setPreviewError(true);
-                }}
-              />
-            </Show>
-          </Button>
+          <PictureMenu image={props.attachment} loadOriginal={props.loadOriginal} onDownload={props.onDownload}>
+            <Button
+              variant="ghost"
+              type="button"
+              class={["image-generation-preview", { "image-generation-preview-visible": hasImage() }]}
+              aria-label={previewLabel()}
+              data-attachment-id={props.attachment?.id}
+              onClick={preview}
+            >
+              <Show when={retry.attempt() + 1} keyed>
+                <img
+                  crossorigin={mediaCrossOrigin(imageUrl())}
+                  src={imageUrl() ?? ""}
+                  alt={props.prompt ?? t("chat.image.generated")}
+                  loading="lazy"
+                  decoding="async"
+                  ref={(element) => {
+                    image = element;
+                  }}
+                  onLoad={(event) => readRatio(event.currentTarget)}
+                  onError={(event) => {
+                    if (event.currentTarget.src === untrack(copy)) setCopyFailed(true);
+                    else if (!retry.failed()) setPreviewError(true);
+                  }}
+                />
+              </Show>
+            </Button>
+          </PictureMenu>
         </Show>
         <Show when={hasImage() && props.attachment && (props.onDownload || props.onQuote)}>
           <div class="media-generation-actions">

@@ -8,7 +8,9 @@ export function installNotificationHandler(): void {
   Notifications.setNotificationHandler(null);
 }
 
+const FOLLOW_UP_KIND: PushNotificationKind = "follow-up";
 const WORKFLOW_KIND: PushNotificationKind = "workflow";
+const REPLY_KIND: PushNotificationKind = "reply";
 
 let handled: string | null = null;
 
@@ -16,10 +18,13 @@ export function useNotificationTaps(
   open: (target: NotificationTarget) => void,
   onScreen: (target: NotificationTarget) => boolean,
   openWorkflow: (target: WorkflowTarget) => void,
+  openFollowUps: (serverId: string) => void,
 ): void {
   const response = Notifications.useLastNotificationResponse();
   const openRef = useRef(open);
   openRef.current = open;
+  const openFollowUpsRef = useRef(openFollowUps);
+  openFollowUpsRef.current = openFollowUps;
   const openWorkflowRef = useRef(openWorkflow);
   openWorkflowRef.current = openWorkflow;
   const onScreenRef = useRef(onScreen);
@@ -44,6 +49,11 @@ export function useNotificationTaps(
     const identifier = response.notification.request.identifier;
     if (handled === identifier) return;
     handled = identifier;
+    const data = response.notification.request.content.data;
+    if (data?.kind === FOLLOW_UP_KIND) {
+      if (isString(data.serverId) && data.serverId) openFollowUpsRef.current(data.serverId);
+      return;
+    }
     const workflow = workflowTarget(response.notification);
     if (workflow) {
       openWorkflowRef.current(workflow);
@@ -66,6 +76,14 @@ export function dismissChatNotifications(chat: NotificationTarget): void {
     .catch(() => undefined);
 }
 
+export async function shownReplyNotifications(): Promise<NotificationTarget[]> {
+  const presented = await Notifications.getPresentedNotificationsAsync();
+  return presented.flatMap((notification) => {
+    const target = notificationTarget(notification);
+    return target && notification.request.content.data?.kind === REPLY_KIND ? [target] : [];
+  });
+}
+
 function belongsToChat(target: NotificationTarget | null, chat: NotificationTarget): boolean {
   if (target?.agentId !== chat.agentId) return false;
   if (target.serverId !== null && target.serverId !== chat.serverId) return false;
@@ -82,7 +100,7 @@ function workflowTarget(notification: Notifications.Notification): WorkflowTarge
 
 function notificationTarget(notification: Notifications.Notification): NotificationTarget | null {
   const data = notification.request.content.data;
-  if (data?.kind === WORKFLOW_KIND) return null;
+  if (data?.kind === WORKFLOW_KIND || data?.kind === FOLLOW_UP_KIND) return null;
   const agentId = data?.agentId;
   if (!isString(agentId) || !agentId) return null;
   const serverId = data?.serverId;

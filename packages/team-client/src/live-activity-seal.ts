@@ -1,3 +1,4 @@
+import { equalBytes } from "@noble/ciphers/utils.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes, utf8ToBytes } from "@noble/hashes/utils.js";
@@ -29,40 +30,36 @@ export function sealLiveActivity(
   nonce: Uint8Array,
 ): string {
   if (nonce.length !== LIVE_ACTIVITY_NONCE_BYTES) throw new Error("The Live Activity nonce has a wrong size.");
-  const plain = utf8ToBytes(text);
-  const cipher = new Uint8Array(plain.length);
-  for (let offset = 0; offset < plain.length; offset += BLOCK_BYTES) {
-    const stream = hmac(sha256, keys.seal, concatBytes(nonce, counter(offset / BLOCK_BYTES)));
-    for (let index = 0; index < BLOCK_BYTES && offset + index < plain.length; index += 1) {
-      cipher[offset + index] = (plain[offset + index] ?? 0) ^ (stream[index] ?? 0);
-    }
-  }
+  const cipher = applyActivityStream(utf8ToBytes(text), nonce, keys.seal);
   const body = concatBytes(nonce, cipher);
   return base64Url(concatBytes(body, hmac(sha256, keys.tag, body).subarray(0, TAG_BYTES)));
 }
 
-export function openLiveActivity(sealed: string, keys: Pick<LiveActivityKeys, "seal" | "tag">): string | null {
-  const bytes = decodeLiveActivityBytes(sealed);
-  if (!bytes || bytes.length <= LIVE_ACTIVITY_NONCE_BYTES + TAG_BYTES) return null;
-  const body = bytes.subarray(0, bytes.length - TAG_BYTES);
-  const tag = bytes.subarray(bytes.length - TAG_BYTES);
-  const expected = hmac(sha256, keys.tag, body).subarray(0, TAG_BYTES);
-  let difference = expected.length ^ tag.length;
-  for (let index = 0; index < expected.length; index += 1) {
-    difference |= (expected[index] ?? 0) ^ (tag[index] ?? 0);
-  }
-  if (difference !== 0) return null;
-  const nonce = body.subarray(0, LIVE_ACTIVITY_NONCE_BYTES);
-  const cipher = body.subarray(LIVE_ACTIVITY_NONCE_BYTES);
-  const plain = new Uint8Array(cipher.length);
-  for (let offset = 0; offset < cipher.length; offset += BLOCK_BYTES) {
-    const stream = hmac(sha256, keys.seal, concatBytes(nonce, counter(offset / BLOCK_BYTES)));
-    for (let index = 0; index < BLOCK_BYTES && offset + index < cipher.length; index += 1) {
-      plain[offset + index] = (cipher[offset + index] ?? 0) ^ (stream[index] ?? 0);
+function applyActivityStream(plain: Uint8Array, nonce: Uint8Array, key: Uint8Array): Uint8Array {
+  const cipher = new Uint8Array(plain.length);
+  for (let offset = 0; offset < plain.length; offset += BLOCK_BYTES) {
+    const stream = hmac(sha256, key, concatBytes(nonce, counter(offset / BLOCK_BYTES)));
+    for (let index = 0; index < BLOCK_BYTES && offset + index < plain.length; index += 1) {
+      cipher[offset + index] = (plain[offset + index] ?? 0) ^ (stream[index] ?? 0);
     }
   }
+  return cipher;
+}
+
+export function openLiveActivity(sealed: string, keys: Pick<LiveActivityKeys, "seal" | "tag">): string | null {
+  const packet = decodeLiveActivityBytes(sealed);
+  if (!packet || packet.byteLength < LIVE_ACTIVITY_NONCE_BYTES + 1 + TAG_BYTES) return null;
+  const authenticated = packet.subarray(0, -TAG_BYTES);
+  const digest = hmac(sha256, keys.tag, authenticated);
+  if (!equalBytes(packet.subarray(-TAG_BYTES), digest.subarray(0, TAG_BYTES))) return null;
+
+  const plaintext = applyActivityStream(
+    authenticated.subarray(LIVE_ACTIVITY_NONCE_BYTES),
+    authenticated.subarray(0, LIVE_ACTIVITY_NONCE_BYTES),
+    keys.seal,
+  );
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(plain);
+    return new TextDecoder("utf-8", { fatal: true }).decode(plaintext);
   } catch {
     return null;
   }

@@ -96,7 +96,7 @@ const CHALLENGE_SCRIPT = String.raw`(() => {
   if (short && frame(/_Incapsula_Resource/)) return found("imperva", "interactive", "incapsula-frame");
   if (/^access denied/i.test(title) && /reference #\s*\d+\.[0-9a-f]+/i.test(text))
     return found("akamai", "block", "akamai-reference");
-  if (short && has("#sec-if-cpt-container, #sec-cpt-if, #sec-container"))
+  if (short && [...document.querySelectorAll("#sec-if-cpt-container, #sec-cpt-if, #sec-container")].some(visible))
     return found("akamai", "non-interactive", "akamai-sec-cpt");
   if (has("html:has(head > script[src*='.awswaf.com/'][src$='/captcha.js']) > body > #captcha-container"))
     return found("aws-waf", "interactive", "aws-waf-captcha");
@@ -108,7 +108,7 @@ const CHALLENGE_SCRIPT = String.raw`(() => {
   if (!hcaptchaPassed && frame(/hcaptcha\.com/)) return found("hcaptcha", "interactive", "hcaptcha-frame");
   if (!recaptchaPassed && frame(/\/recaptcha\/(api2|enterprise)\/|recaptcha\.net/))
     return found("recaptcha", "interactive", "recaptcha-frame");
-  if (/you have been blocked|your request (has been|was) blocked|request blocked/i.test(text) || /^(access denied|403 forbidden)/i.test(title))
+  if (/you have been blocked|your request (has been|was) blocked|request blocked/i.test(text))
     return found("generic", "block", "block-text");
   if (/checking (if the site connection is secure|your browser)|verifying you are human|please wait while we (verify|check)/i.test(text))
     return found("generic", "non-interactive", "wait-text");

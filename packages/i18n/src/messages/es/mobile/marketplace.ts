@@ -47,6 +47,9 @@ export const messages = {
   "mobile.marketplace.installed": "Instalado",
   "mobile.marketplace.row.installed": "{name}, instalado",
   "mobile.marketplace.empty": "No hay resultados. Borra el filtro o cambia la búsqueda.",
+  "mobile.marketplace.emptySearch": "No hay resultados. Cambia la búsqueda.",
+  "mobile.marketplace.library.title": "Habilidades en este servidor",
+  "mobile.marketplace.library.loadFailed": "No se pudieron cargar las habilidades de este servidor.",
   "mobile.marketplace.loadFailed": "No se pudo cargar el marketplace.",
   "mobile.marketplace.loadMore": "Cargar más",
   "mobile.marketplace.installFailed": "La instalación no se completó.",
@@ -88,6 +91,11 @@ export const messages = {
   "mobile.marketplace.skill.adding": "Añadiendo habilidad",
   "mobile.marketplace.skill.chooseAgents": "Elegir agentes",
   "mobile.marketplace.skill.loadFailed": "No se pudo cargar la habilidad.",
+  "mobile.marketplace.skill.newAgents": "Añadir también a agentes nuevos",
+  "mobile.marketplace.skill.newAgentsHint": "Los agentes creados más tarde reciben esta habilidad.",
+  "mobile.marketplace.skill.newAgentsUnsupported":
+    "Actualiza OpenBot en este servidor para elegir aquí habilidades para agentes nuevos.",
+  "mobile.marketplace.skill.newAgentsFailed": "No se pudo guardar la opción para agentes nuevos.",
   "mobile.marketplace.skill.addNamed": "Añadir {name} a",
   "mobile.marketplace.skill.addToHint": "Selecciona los agentes que reciben esta habilidad.",
   "mobile.marketplace.skill.hasIt": "Añadida",
@@ -116,6 +124,8 @@ export const messages = {
   "mobile.marketplace.app.connected": "Conectada",
   "mobile.marketplace.app.connectedHint":
     "Tus agentes pueden usar esta app. Gestiónala en los ajustes de MCP del servidor.",
+  "mobile.marketplace.app.connectAgainHint":
+    "El servidor conserva el inicio de sesión. Para añadir la app, repite el mismo paso.",
   "mobile.marketplace.app.connectFailed": "No se pudo conectar la app.",
   "mobile.marketplace.app.linkInvalid": "Usa un enlace https de {hostname}.",
   "mobile.marketplace.app.docs": "Obtener clave",

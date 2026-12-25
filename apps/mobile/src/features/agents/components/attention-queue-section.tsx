@@ -38,6 +38,7 @@ import {
   AGENT_WAIT_STATE,
   agentListStateLabel,
 } from "@/features/agents/components/agent-wait-badge";
+import { AgentWorkingBadge } from "@/features/agents/components/agent-working-badge";
 import { BloubAvatar } from "@/features/agents/components/bloub-avatar";
 import { CHAT_ROW_AVATAR_SIZE, ChatRowHeading, ChatRowTime } from "@/features/agents/components/chat-row";
 import { FeltCount, FeltSurface } from "@/features/agents/components/felt-surface";
@@ -68,6 +69,7 @@ import { formatUpdatedAt } from "@/shared/lib/format-updated-at";
 import { haptics } from "@/shared/lib/haptics";
 import { useReducedMotion } from "@/shared/lib/motion";
 import { isAndroid, longPressDelay } from "@/shared/lib/platform";
+import { fitTallScript } from "@/shared/lib/tall-script";
 import { currentText, useText } from "@/shared/lib/text";
 import { END_X } from "@/shared/lib/text-direction";
 import { typeScale } from "@/shared/lib/type-scale";
@@ -629,6 +631,7 @@ function GroupHeader({
   const unreadCount = useAgentListUnreadCount(agent.id) + useAgentListUnreadThreadCount(agent.id);
   const [menuKey, setMenuKey] = useState(0);
   const first = entries[0];
+  const mood = groupMood(entries, agentActivityMood(activity));
   const preview = markdownPreviewText(agent.preview);
   const openLabel = agent.title.trim()
     ? t("mobile.agent.list.openWithTitle", { name: agent.name, title: agent.title.trim() })
@@ -660,10 +663,12 @@ function GroupHeader({
               avatarUrl={agent.avatarUrl}
               size={CHAT_ROW_AVATAR_SIZE}
               animateIdle={false}
-              rings
-              activityMood={groupMood(entries, agentActivityMood(activity))}
+              thinkingDots={false}
+              activityMood={mood}
             />
-            {unreadCount > 0 ? (
+            {mood === "working" ? (
+              <AgentWorkingBadge avatarSize={CHAT_ROW_AVATAR_SIZE} ringColor={background} />
+            ) : unreadCount > 0 ? (
               <AgentUnreadBadge count={unreadCount} avatarSize={CHAT_ROW_AVATAR_SIZE} ringColor={background} />
             ) : first ? (
               <KindBadge kind={first.kind} />
@@ -679,7 +684,7 @@ function GroupHeader({
               <Typography.Paragraph
                 className={unreadCount > 0 ? "font-semibold" : "text-text-secondary"}
                 numberOfLines={1}
-                style={typeScale.chatDetail}
+                style={fitTallScript(typeScale.chatDetail, preview)}
               >
                 {preview}
               </Typography.Paragraph>
@@ -746,13 +751,21 @@ function ItemBlock({
         <View className="w-full gap-1" style={{ opacity: pending ? 0.5 : pressed ? PRESSED_OPACITY : 1 }}>
           <View className="flex-row items-center gap-2">
             {pending ? <Spinner size="sm" /> : kind === "reply" ? <ThreadMark /> : <KindChip kind={kind} />}
-            <Typography.Paragraph numberOfLines={1} className="min-w-0 flex-1 font-medium" style={typeScale.chatDetail}>
+            <Typography.Paragraph
+              numberOfLines={1}
+              className="min-w-0 flex-1 font-medium"
+              style={fitTallScript(typeScale.chatDetail, title)}
+            >
               {title}
             </Typography.Paragraph>
             {item.updatedAt ? <ChatRowTime label={formatUpdatedAt(item.updatedAt)} /> : null}
           </View>
           {item.summary ? (
-            <Typography.Paragraph numberOfLines={2} className="text-text-secondary" style={typeScale.chatDetail}>
+            <Typography.Paragraph
+              numberOfLines={2}
+              className="text-text-secondary"
+              style={fitTallScript(typeScale.chatDetail, item.summary)}
+            >
               {item.summary}
             </Typography.Paragraph>
           ) : null}

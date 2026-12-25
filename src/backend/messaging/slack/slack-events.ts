@@ -99,19 +99,28 @@ export function slackInboundAction(payload: unknown, workspaceId: string): Inbou
 
 function inboundFiles(value: unknown): InboundFile[] {
   if (!Array.isArray(value)) return [];
-  return value.filter(isDynamicRecord).flatMap((file: DynamicRecord) =>
-    isString(file.id) && isString(file.url_private_download)
-      ? [
-          {
-            id: file.id,
-            name: isString(file.name) ? file.name : file.id,
-            mimeType: isString(file.mimetype) ? file.mimetype : "application/octet-stream",
-            size: isNumber(file.size) ? file.size : 0,
-            url: file.url_private_download,
-          },
-        ]
-      : [],
-  );
+  return value.filter(isDynamicRecord).flatMap((file) => {
+    const inbound = slackInboundFile(file);
+    return inbound ? [inbound] : [];
+  });
+}
+
+const UNREADABLE_FILE_MODES = new Set(["tombstone", "hidden_by_limit", "external"]);
+
+export function slackInboundFile(file: DynamicRecord): InboundFile | null {
+  if (!isString(file.id) || (isString(file.mode) && UNREADABLE_FILE_MODES.has(file.mode))) return null;
+  const url = isString(file.url_private_download)
+    ? file.url_private_download
+    : isString(file.url_private)
+      ? file.url_private
+      : "";
+  return {
+    id: file.id,
+    name: isString(file.name) ? file.name : file.id,
+    mimeType: isString(file.mimetype) ? file.mimetype : "application/octet-stream",
+    size: isNumber(file.size) ? file.size : 0,
+    url,
+  };
 }
 
 function addressesBotId(event: DynamicRecord, text: string, botUserId: string, botId: string): boolean {
@@ -128,20 +137,23 @@ export function slackMentionIds(text: string, botUserId: string, botId: string):
   return [...new Set(mentionedIds(text))].filter((id) => id && id !== botUserId && id !== botId);
 }
 
+function mailLink(_tag: string, value: string): string {
+  const separator = value.indexOf("|");
+  if (separator <= 0 || separator === value.length - 1) return value;
+  const address = value.slice(0, separator);
+  const label = value.slice(separator + 1);
+  return label === address ? label : `${label} (${address})`;
+}
+
 export function plainText(text: string, botUserId: string, botId: string): string {
   return text
     .replaceAll(`<@${botUserId}>`, "")
     .replace(/<@([A-Z0-9]+)(?:\|[^>]*)?>/g, (_match, id: string) => (botId && id === botId ? "" : `@${id}`))
-    .replace(
-      /<!subteam\^([A-Z0-9]+)(?:\|([^>]+))?>/g,
-      (_match, id: string, label: string | undefined) => label ?? `@group:${id}`,
-    )
+    .replace(/<!subteam\^[A-Z0-9]+\|([^>]+)>/gu, "$1")
+    .replace(/<!subteam\^([A-Z0-9]+)>/gu, "@group:$1")
     .replace(/<#[A-Z0-9]+\|([^>]*)>/g, "#$1")
     .replace(/<!(here|channel|everyone)>/g, "@$1")
-    .replace(/<mailto:([^|>]+)\|([^>]+)>/g, (_match, address: string, label: string) =>
-      label === address ? address : `${label} (${address})`,
-    )
-    .replace(/<mailto:([^>]+)>/g, "$1")
+    .replace(/<mailto:([^>]+)>/gu, mailLink)
     .replace(/<(https?:[^|>]+)\|([^>]+)>/g, "$2 ($1)")
     .replace(/<(https?:[^>]+)>/g, "$1")
     .replaceAll("&lt;", "<")

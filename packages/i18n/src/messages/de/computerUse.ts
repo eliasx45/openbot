@@ -4,10 +4,16 @@ import type { messages as source } from "../en/computerUse";
 export const messages = {
   "computerUse.permission.screenRecording.title": "Bildschirmaufnahme",
   "computerUse.permission.screenRecording.description": "Erlaubt OpenBot, App-Fenster zu sehen.",
+  "computerUse.permission.screenRecording.stillMissing":
+    "Ist der Schalter schon an, entferne OpenBot mit − aus „Bildschirm- und Systemaudioaufnahme“ und füge es erneut hinzu. Starte OpenBot dann neu.",
   "computerUse.permission.screenRecording.pane": "Bildschirm- und Systemaudioaufnahme",
   "computerUse.permission.accessibility.title": "Bedienungshilfen",
   "computerUse.permission.accessibility.description": "Erlaubt OpenBot, zu klicken und zu tippen.",
+  "computerUse.permission.accessibility.stillMissing":
+    "Ist der Schalter schon an, entferne OpenBot mit − aus „Bedienungshilfen“ und füge es erneut hinzu.",
   "computerUse.permission.accessibility.pane": "Bedienungshilfen",
+  "computerUse.permission.accessibility.newName":
+    "In macOS 27 heißt die Seite „Bedienungshilfen“ jetzt „Umgehen von Schutzfunktionen für System und Apps“.",
   "computerUse.error.check": "OpenBot konnte die Computersteuerung nicht prüfen.",
   "computerUse.error.openSettings": "OpenBot konnte die Systemeinstellungen nicht öffnen.",
   "computerUse.error.startDriver": "OpenBot konnte den Treiber für die Computersteuerung nicht starten.",
@@ -16,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "Computersteuerung ist noch nicht verfügbar",
   "computerUse.permissions.title": "Systemberechtigungen",
   "computerUse.permissions.description": "macOS verwaltet die Berechtigungen.",
+  "computerUse.browserProfileAccess.title": "Angemeldete Browserprofile verwenden",
+  "computerUse.browserProfileAccess.description":
+    "Alle Agenten mit Computerzugriff auf diesem Gerät können über Remote-Debugging auf deine Konten in Chrome und anderen unterstützten Browsern zugreifen. Eine Änderung startet den Computerzugriff neu.",
   "computerUse.ready.title": "Die Computersteuerung ist bereit",
   "computerUse.ready.description":
     "OpenBot kann Apps auf diesem Computer sehen und bedienen. Dieses System fordert keine zusätzliche Berechtigung an.",

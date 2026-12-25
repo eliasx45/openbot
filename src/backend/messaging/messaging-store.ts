@@ -78,6 +78,23 @@ export interface MessagingLinkInput {
 
 const LINK_LIST_LIMIT = 200;
 
+export interface MessagingQuestion extends MessagingPing {
+  messageIds: readonly string[] | null;
+}
+
+function questionPrefix(threadKey: string): string {
+  return `${threadKey}:question:`;
+}
+
+function decodePing(row: Parameters<typeof requiredStringColumn>[0]): MessagingPing {
+  return {
+    userId: requiredStringColumn(row, "user_id"),
+    agentId: requiredStringColumn(row, "agent_id"),
+    text: requiredStringColumn(row, "text"),
+    createdAt: requiredStringColumn(row, "created_at"),
+  };
+}
+
 export class MessagingStore {
   readonly #database: OpenBotDatabase;
 
@@ -243,7 +260,7 @@ export class MessagingStore {
       .run(connectionId, senderId);
   }
 
-  savePings(input: MessagingPingInput): void {
+  savePings(input: MessagingPingInput, threadKeys: readonly string[] = [input.threadKey]): void {
     const db = this.#database.connection;
     withTransaction(db, () => {
       const upsert = db.prepare(
@@ -254,16 +271,9 @@ export class MessagingStore {
          DO UPDATE SET agent_id = excluded.agent_id, text = excluded.text, created_at = excluded.created_at`,
       );
       const now = new Date().toISOString();
-      for (const userId of input.userIds)
-        upsert.run(
-          input.connectionId,
-          input.platformChannelId,
-          input.threadKey,
-          userId,
-          input.agentId,
-          input.text,
-          now,
-        );
+      for (const threadKey of threadKeys)
+        for (const userId of input.userIds)
+          upsert.run(input.connectionId, input.platformChannelId, threadKey, userId, input.agentId, input.text, now);
     });
   }
 
@@ -275,12 +285,68 @@ export class MessagingStore {
            WHERE connection_id = ? AND platform_channel_id = ? AND thread_key = ?`,
         )
         .all(connectionId, platformChannelId, threadKey),
-    ).map((row) => ({
-      userId: requiredStringColumn(row, "user_id"),
-      agentId: requiredStringColumn(row, "agent_id"),
-      text: requiredStringColumn(row, "text"),
-      createdAt: requiredStringColumn(row, "created_at"),
-    }));
+    ).map(decodePing);
+  }
+
+  saveQuestion(input: MessagingPingInput, messageIds: readonly string[]): void {
+    const prefix = questionPrefix(input.threadKey);
+    withTransaction(this.#database.connection, () => {
+      const replaced = this.#database.connection.prepare(
+        `DELETE FROM projection_messaging_pings
+         WHERE connection_id = ? AND platform_channel_id = ? AND substr(thread_key, 1, ?) = ? AND user_id = ?`,
+      );
+      for (const userId of input.userIds)
+        replaced.run(input.connectionId, input.platformChannelId, prefix.length, prefix, userId);
+      this.savePings(input, messageIds.length ? messageIds.map((id) => `${prefix}${id}`) : [prefix]);
+    });
+  }
+
+  question(
+    connectionId: string,
+    platformChannelId: string,
+    threadKey: string,
+    userId: string,
+    firstContact: boolean,
+  ): MessagingQuestion | null {
+    const prefix = questionPrefix(threadKey);
+    const rows = databaseRows(
+      this.#database.connection
+        .prepare(
+          `SELECT thread_key, user_id, agent_id, text, created_at FROM projection_messaging_pings
+           WHERE connection_id = ? AND platform_channel_id = ? AND substr(thread_key, 1, ?) = ? AND user_id = ?`,
+        )
+        .all(connectionId, platformChannelId, prefix.length, prefix, userId),
+    );
+    const [asked] = rows;
+    if (asked)
+      return {
+        ...decodePing(asked),
+        messageIds: rows.map((row) => requiredStringColumn(row, "thread_key").slice(prefix.length)),
+      };
+    const earlier = firstContact
+      ? this.pings(connectionId, platformChannelId, threadKey).find((ping) => ping.userId === userId)
+      : undefined;
+    return earlier ? { ...earlier, messageIds: null } : null;
+  }
+
+  deleteQuestion(connectionId: string, platformChannelId: string, threadKey: string, ping: MessagingPing): void {
+    const prefix = questionPrefix(threadKey);
+    this.#database.connection
+      .prepare(
+        `DELETE FROM projection_messaging_pings
+         WHERE connection_id = ? AND platform_channel_id = ? AND (thread_key = ? OR substr(thread_key, 1, ?) = ?)
+           AND user_id = ? AND agent_id = ? AND created_at = ?`,
+      )
+      .run(
+        connectionId,
+        platformChannelId,
+        threadKey,
+        prefix.length,
+        prefix,
+        ping.userId,
+        ping.agentId,
+        ping.createdAt,
+      );
   }
 
   link(linkId: string): MessagingLink | null {
@@ -476,6 +542,15 @@ export class MessagingStore {
       this.#database.connection
         .prepare("UPDATE projection_messaging_threads SET updated_at = ?, history_cursor = ? WHERE link_id = ?")
         .run(now, historyCursor, linkId);
+  }
+
+  retireLinksOfOtherAgents(connectionId: string, agentId: string): void {
+    this.#database.connection
+      .prepare(
+        `UPDATE projection_messaging_threads SET thread_key = 'retired:' || link_id
+         WHERE connection_id = ? AND agent_id != ? AND thread_key != 'retired:' || link_id`,
+      )
+      .run(connectionId, agentId);
   }
 
   deleteForAgent(agentId: string): string[] {

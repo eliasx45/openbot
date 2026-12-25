@@ -23,6 +23,7 @@ import {
   usableMcpServers,
 } from "../src/backend/mcp-provider-shapes";
 import { decodeRecordResponse, getRecord, getString } from "../src/backend/protocol";
+import { modelStreamServer } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/codex-mcp-name-clash-e2e");
 const NL = String.fromCharCode(10);
@@ -54,50 +55,18 @@ interface ModelItem {
   content: Array<{ type: string; text: string }>;
 }
 
-interface ModelEvent {
-  type: string;
-  response?: {
-    id: string;
-    status: string;
-    output?: ModelItem[];
-    usage?: { input_tokens: number; output_tokens: number; total_tokens: number };
-  };
-  output_index?: number;
-  item?: ModelItem;
-}
-
 async function startFakeModel() {
   const offered: string[][] = [];
-  const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
-    });
-    request.on("end", () => {
-      const parsed: ResponsesRequest = JSON.parse(body || "{}");
-      offered.push((parsed.tools ?? []).flatMap((tool) => (tool.name?.startsWith("mcp__") ? [tool.name] : [])).sort());
-      const item: ModelItem = {
-        type: "message",
-        role: "assistant",
-        id: "m",
-        content: [{ type: "output_text", text: "done" }],
-      };
-      const send = (event: ModelEvent) =>
-        response.write(`event: ${event.type}${NL}data: ${JSON.stringify(event)}${NL}${NL}`);
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      send({ type: "response.created", response: { id: "r", status: "in_progress" } });
-      send({ type: "response.output_item.done", output_index: 0, item });
-      send({
-        type: "response.completed",
-        response: {
-          id: "r",
-          status: "completed",
-          output: [item],
-          usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-        },
-      });
-      response.end();
-    });
+  const server = modelStreamServer((body) => {
+    const parsed: ResponsesRequest = JSON.parse(body || "{}");
+    offered.push((parsed.tools ?? []).flatMap((tool) => (tool.name?.startsWith("mcp__") ? [tool.name] : [])).sort());
+    const item: ModelItem = {
+      type: "message",
+      role: "assistant",
+      id: "m",
+      content: [{ type: "output_text", text: "done" }],
+    };
+    return item;
   });
   return { offered, ...(await listen(server)) };
 }
@@ -266,7 +235,7 @@ async function run(executable: string, modelPort: number, test: Case): Promise<O
             approvalPolicy: "on-request",
             sandbox: "danger-full-access",
             model: "fake-model",
-            config: { mcp_servers: codexThreadMcpServers(own.disabled, servers) },
+            config: { mcp_servers: codexThreadMcpServers(own.disabled, servers, true) },
           },
           decodeRecordResponse,
         ),

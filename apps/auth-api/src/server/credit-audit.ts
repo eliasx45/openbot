@@ -45,10 +45,11 @@ interface CreditAuditUpstream {
 
 export interface CreditAuditTrace {
   upstream: CreditAuditUpstream | null;
+  submitUnclear: boolean;
 }
 
 export function creditAuditTrace(): CreditAuditTrace {
-  return { upstream: null };
+  return { upstream: null, submitUnclear: false };
 }
 
 export function creditAuditCode(error: BillingError | BillingOperationError): string {
@@ -76,7 +77,12 @@ function detailJson(detail: CreditAuditFailure["detail"]): string | null {
 export function upstreamDetail(trace: CreditAuditTrace): Record<string, CreditAuditDetailValue> {
   const upstream = trace.upstream;
   if (!upstream) return {};
-  return { operation: upstream.operation, upstream_status: upstream.status, upstream_code: upstream.code };
+  return {
+    operation: upstream.operation,
+    upstream_status: upstream.status,
+    upstream_code: upstream.code,
+    ...(trace.submitUnclear ? { submit_result: "unclear" } : {}),
+  };
 }
 
 interface KnownUsers {

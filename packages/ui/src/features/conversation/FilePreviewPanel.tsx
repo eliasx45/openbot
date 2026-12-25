@@ -1,4 +1,3 @@
-import type { ChatVisualKey } from "@openbot/contracts/chat-visual";
 import { ATTACHMENT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type FilePreview,
@@ -23,7 +22,6 @@ import {
   LabelTooltipTrigger,
   Moon,
   Popover,
-  Progress,
   RadialProgress,
   SliderField,
   Sun,
@@ -40,13 +38,22 @@ import { type CodeToken, fileCodeLanguage, highlightedCodeLines } from "@openbot
 import { visibleFileName } from "@openbot/ui/features/conversation/FileReference";
 import { MarkdownFilePreview } from "@openbot/ui/features/conversation/MarkdownFilePreview";
 import type { QuoteShortcutModifier } from "@openbot/ui/features/conversation/SelectionActions";
-import { SpreadsheetFilePreview } from "@openbot/ui/features/conversation/SpreadsheetFilePreview";
+import {
+  type OpenSpreadsheetCanvas,
+  type SpreadsheetCellEditing,
+  SpreadsheetFilePreview,
+} from "@openbot/ui/features/conversation/SpreadsheetFilePreview";
 import { WordFilePreview } from "@openbot/ui/features/conversation/WordFilePreview";
 import { useText } from "@openbot/ui/text";
 import { holdFlag } from "@openbot/ui/utils";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
-
+import {
+  createTransferRate,
+  type FileTransferProgress,
+  transferPercent as percentOf,
+  TransferTooltip,
+} from "./FileTransferTooltip";
 import {
   clampFilePreviewBrightness,
   FILE_PREVIEW_BRIGHTNESS_MAX,
@@ -71,8 +78,6 @@ import {
 
 const PANEL_MIN = SETTINGS_PANEL_DEFAULT;
 const TEXT_LIMIT = 1_000_000;
-const HIGHLIGHT_LIMIT = 200_000;
-const HIGHLIGHT_LINE_LIMIT = 5_000;
 const BLOB_PREVIEW_KINDS = new Set<FilePreview["previewKind"]>(["image", "pdf", "audio", "video"]);
 const PDF_FRAME_POSITION_POLL_MS = 1_000;
 const PDF_FRAME_RESTORE_DELAY_MS = 250;
@@ -83,11 +88,6 @@ type HeaderPopup = "pageColors" | "brightness";
 
 type FileToolbarAction = "open" | "download" | "reveal";
 type FileToolbarHandler = () => void | Promise<void>;
-export interface FileTransferProgress {
-  received: number;
-  total: number;
-}
-
 interface FilePreviewPanelProps {
   readWidth: () => number;
   onResizeEnd: (width: number) => void;
@@ -110,7 +110,7 @@ interface FilePreviewPanelProps {
   maxWidth: () => number;
   onWidthChange: (width: number) => void;
   onOpenLink: (url: string) => void;
-  onOpenSharedFile: (path: string) => void;
+  onOpenSharedFile: (path: string, asWritten?: string, cutPath?: string) => void;
   onOpenWorkspaceFile?: ((path: string) => void) | undefined;
   onOpenWorkspaceFolder?: (path: string) => void;
   onBack?: (() => void) | undefined;
@@ -122,7 +122,8 @@ interface FilePreviewPanelProps {
   onPageQuote?: ((text: string) => void) | undefined;
   onPageContext?: ((text: string) => void) | undefined;
   onPageMessage?: ((text: string) => void) | undefined;
-  isPageAppShortcut?: ((key: ChatVisualKey) => boolean) | undefined;
+  onPageCopyText?: ((text: string) => Promise<void>) | undefined;
+  isPageAppShortcut?: ((event: KeyboardEvent) => boolean) | undefined;
   quoteShortcut?: QuoteShortcutModifier | undefined;
   macWindowControls?: boolean | undefined;
   remoteContent?: boolean | undefined;
@@ -131,6 +132,8 @@ interface FilePreviewPanelProps {
   onDownload?: FileToolbarHandler;
   onReveal?: FileToolbarHandler | undefined;
   transfer?: FileTransferProgress | undefined;
+  spreadsheetEditing?: SpreadsheetCellEditing | undefined;
+  openSpreadsheetCanvas?: OpenSpreadsheetCanvas | undefined;
   onClose: () => void;
 }
 
@@ -151,31 +154,9 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   const [busyActions, setBusyActions] = createSignal<ReadonlySet<FileToolbarAction>>(new Set());
   let toolbarRun = 0;
   const busy = (action: FileToolbarAction) => busyActions().has(action);
-  const transferPercent = () => {
-    const transfer = props.transfer;
-    if (!transfer || transfer.total <= 0) return undefined;
-    return Math.min(100, Math.floor((transfer.received / transfer.total) * 100));
-  };
+  const transferPercent = () => percentOf(props.transfer);
   const progress = (action: FileToolbarAction) => (busy(action) ? transferPercent() : undefined);
-  const [transferRate, setTransferRate] = createSignal<number | null>(null);
-  let transferStart: { at: number; received: number } | null = null;
-  createEffect(
-    (): FileTransferProgress | undefined => {
-      const transfer = busyActions().size === 0 ? undefined : props.transfer;
-      return transfer ? { received: transfer.received, total: transfer.total } : undefined;
-    },
-    (transfer) => {
-      const now = Date.now();
-      if (!transfer || !transferStart || transfer.received < transferStart.received) {
-        transferStart = transfer ? { at: now, received: transfer.received } : null;
-        setTransferRate(null);
-        return;
-      }
-      const seconds = (now - transferStart.at) / 1000;
-      const bytes = transfer.received - transferStart.received;
-      if (seconds >= MIN_RATE_SECONDS && bytes > 0) setTransferRate(bytes / seconds);
-    },
-  );
+  const transferRate = createTransferRate(() => (busyActions().size === 0 ? undefined : props.transfer));
   const transferTooltip = (action: FileToolbarAction) => {
     const shown = createMemo(() => props.transfer !== undefined && progress(action) !== undefined);
     return () =>
@@ -209,8 +190,6 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
     };
     void pending.then(settle, settle);
   };
-  let currentPreviewUrl: string | null = null;
-  let revealFrame: number | undefined;
   const file = () => (props.directory ? null : props.preview);
   const previewKind = () => file()?.previewKind;
   const pageUrl = () => (previewKind() === "text" ? props.pageUrl : null) ?? null;
@@ -271,9 +250,9 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   };
 
   createEffect(
-    () => panelWidth(),
-    (width) => {
-      props.onWidthChange(width);
+    () => ({ width: panelWidth(), onWidthChange: props.onWidthChange }),
+    ({ width, onWidthChange }) => {
+      onWidthChange(width);
     },
   );
   const shownFile = createMemo(() => props.fileKey ?? file());
@@ -292,8 +271,6 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   createEffect(
     () => ({ preview: file(), sourceUrl: props.sourceUrl, pageUrl: props.pageUrl, frameKey: props.pdfPositionKey }),
     ({ preview, sourceUrl, pageUrl, frameKey }) => {
-      if (currentPreviewUrl) URL.revokeObjectURL(currentPreviewUrl);
-      currentPreviewUrl = null;
       setPdfFrameSource(null);
       if (!preview) {
         setPreviewUrl(null);
@@ -327,31 +304,25 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
         };
       }
       const url = URL.createObjectURL(blob);
-      currentPreviewUrl = url;
       setPreviewUrl(url);
       if (preview.previewKind === "pdf")
         setPdfFrameSource({ src: url, key: frameKey, identity: pdfBytesFingerprint(preview.bytes) });
+      return () => URL.revokeObjectURL(url);
     },
   );
-  onSettled(() => () => {
-    if (currentPreviewUrl) URL.revokeObjectURL(currentPreviewUrl);
-    if (revealFrame !== undefined) cancelAnimationFrame(revealFrame);
-  });
 
   let panel!: HTMLElement;
   onSettled(() => {
     const conversation = panel.closest("[data-side-split]") ? null : panel.closest(".conversation-panel");
-    return conversation ? holdFlag(conversation, "file-preview-panel") : undefined;
-  });
-
-  const revealPanel = (element: HTMLElement) => {
-    panel = element;
-    revealFrame = requestAnimationFrame(() => {
-      revealFrame = requestAnimationFrame(() => {
-        setRevealed(true);
-      });
+    const release = conversation ? holdFlag(conversation, "file-preview-panel") : undefined;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setRevealed(true));
     });
-  };
+    return () => {
+      cancelAnimationFrame(frame);
+      release?.();
+    };
+  });
 
   const toggleWrapLines = () => {
     const wrap = !wrapLines();
@@ -421,7 +392,9 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
 
   return (
     <aside
-      ref={revealPanel}
+      ref={(node) => {
+        panel = node;
+      }}
       id="file-preview-panel"
       class="browser-panel file-preview-panel t-panel-slide"
       data-open={revealed() ? "true" : "false"}
@@ -615,7 +588,6 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
           <MarkdownFilePreview
             class="file-preview-markdown"
             renderedClass="message-markdown"
-            statusClass="file-preview-markdown-status"
             truncatedClass="file-preview-truncated"
             selectionQuoteId={props.selectionQuoteId}
             body={text().value}
@@ -639,6 +611,7 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
             onQuote={props.onPageQuote}
             onContext={props.onPageContext}
             onMessage={props.onPageMessage}
+            onCopyText={props.onPageCopyText}
             isAppShortcut={props.isPageAppShortcut}
             quoteShortcut={props.quoteShortcut}
             macWindowControls={props.macWindowControls}
@@ -694,10 +667,17 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
           />
         </Show>
         <Show when={previewKind() === "spreadsheet"}>
-          <SpreadsheetFilePreview class="file-preview-spreadsheet" bytes={file()?.bytes ?? null} />
+          <SpreadsheetFilePreview
+            class="file-preview-spreadsheet"
+            bytes={file()?.bytes ?? null}
+            fileKey={props.fileKey ?? file()?.name}
+            editing={props.spreadsheetEditing}
+            openCanvas={props.openSpreadsheetCanvas}
+            onOpenLink={props.onOpenLink}
+          />
         </Show>
         <Show when={previewKind() === "document"}>
-          <WordFilePreview class="file-preview-markdown" bytes={file()?.bytes ?? null} />
+          <WordFilePreview class="file-preview-document" bytes={file()?.bytes ?? null} onOpenLink={props.onOpenLink} />
         </Show>
         <Show when={previewKind() === "none"}>
           <div class="file-preview-unsupported">
@@ -779,48 +759,6 @@ function PdfFrame(props: { source: PdfFrameSource; title: string; positions: Pdf
     },
   );
   return <div ref={host} class="file-preview-pdf-host" />;
-}
-
-const MIN_RATE_SECONDS = 0.5;
-const SECONDS_PER_MINUTE = 60;
-const MINUTES_PER_HOUR = 60;
-
-function timeLeftParts(seconds: number): { value: number; unit: "second" | "minute" | "hour" } {
-  if (seconds < SECONDS_PER_MINUTE) return { value: Math.max(1, Math.ceil(seconds)), unit: "second" };
-  const minutes = Math.ceil(seconds / SECONDS_PER_MINUTE);
-  if (minutes < MINUTES_PER_HOUR) return { value: minutes, unit: "minute" };
-  return { value: Math.ceil(minutes / MINUTES_PER_HOUR), unit: "hour" };
-}
-
-function TransferTooltip(props: { received: number; total: number; percent: number; rate: number | null }) {
-  const { t, format } = useText();
-  const speed = () => (props.rate === null ? undefined : format.fileSize(Math.round(props.rate)));
-  const timeLeft = () => {
-    const rate = props.rate;
-    const remaining = props.total - props.received;
-    if (rate === null || remaining <= 0) return undefined;
-    const { value, unit } = timeLeftParts(remaining / rate);
-    return format.number(value, { style: "unit", unit, unitDisplay: "short" });
-  };
-  return (
-    <div class="file-preview-transfer-card">
-      <div class="file-preview-transfer-head">
-        <span>{t("preview.panel.transfer.title")}</span>
-        <span class="file-preview-transfer-percent">{format.percent(props.percent / 100)}</span>
-      </div>
-      <Progress class="file-preview-transfer-bar" value={props.percent} aria-hidden="true" />
-      <div class="file-preview-transfer-details">
-        <span>
-          {t("attachment.downloadProgress", {
-            received: format.fileSizeAmount(props.received, props.total),
-            total: format.fileSize(props.total),
-          })}
-        </span>
-        <Show when={speed()}>{(size) => <span>{t("preview.panel.transfer.speed", { size: size() })}</span>}</Show>
-        <Show when={timeLeft()}>{(time) => <span>{t("preview.panel.transfer.timeLeft", { time: time() })}</span>}</Show>
-      </div>
-    </div>
-  );
 }
 
 function HeaderButton(props: {
@@ -995,8 +933,6 @@ function FileSourceText(props: { name: string; text: string; wrap: boolean; sele
     ({ language, text }) => {
       const run = ++highlightRun;
       setTokens(null);
-      if (language === "plain" || text.length > HIGHLIGHT_LIMIT) return;
-      if (text.split("\n").some((line) => line.length > HIGHLIGHT_LINE_LIMIT)) return;
       void highlightedCodeLines(text, language).then((lines) => {
         if (run !== highlightRun || !lines) return;
         setTokens(lines.flatMap((line, index) => (index === 0 ? line : [{ text: "\n" }, ...line])));

@@ -17,7 +17,7 @@ import type {
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { nextValidRoutineOccurrence, routineOnceInstant } from "@openbot/team-client/routine-schedule";
-import { Context, Effect, Exit, Layer, ManagedRuntime, Schema, Scope, Semaphore } from "effect";
+import { Context, Duration, Effect, Exit, Layer, ManagedRuntime, Schema, Scope, Semaphore } from "effect";
 import { quietRoutineRun } from "../agent/routine-quiet-runs";
 import { coalescedPasses } from "../coalesced-passes";
 import { routineFlowDepths } from "./routine-flow-graph";
@@ -28,6 +28,10 @@ const logger = createOpenBotLogger("routine-flows");
 const SWEEP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const FULL_SWEEP_INTERVAL_MS = 30 * 60 * 1000;
 const SWEEP_OVERLAP_MS = 10 * 60 * 1000;
+const SWEEP_SLICE_MS = 12 * 60 * 60 * 1000;
+const SWEEP_SLICE_PAUSE = Duration.millis(5);
+const LATER_ANSWER_WAIT_MS = 60 * 60 * 1000;
+const LATER_ANSWER_CHECK = Duration.minutes(1);
 const UPCOMING_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const UPCOMING_LIMIT = 400;
 const RECENT_RUNS = 10;
@@ -50,7 +54,10 @@ export interface RoutineFlowsDependencies {
     listRuns(agentId: string, routineId: string, limit?: number): RoutineRun[];
   };
   delivery(deliveryId: string): RoutineFlowDelivery | null;
+  laterTurns(deliveryId: string): { turnIds: string[]; waiting: boolean } | null;
   turnAnswer(agentId: string, turnId: string): string | null;
+  stoppedByPerson(agentId: string, turnId: string): boolean;
+  runAnswer(agentId: string, deliveryId: string): string | null;
   agentName(agentId: string): string;
   sendHandoff(input: {
     run: Pick<RoutineFlowRun, "id" | "routineId" | "routineName" | "scheduledFor">;
@@ -84,7 +91,12 @@ export interface RoutineFlowsShape {
 }
 
 export function routineFlowNoticeEvent(event: AgentEvent): boolean {
-  return event.type === "turn-completed" || event.type === "queue-changed" || event.type === "routines-changed";
+  return (
+    event.type === "turn-completed" ||
+    event.type === "thread-turn-completed" ||
+    event.type === "queue-changed" ||
+    event.type === "routines-changed"
+  );
 }
 
 class RoutineFlows extends Context.Service<RoutineFlows, RoutineFlowsShape>()("openbot/backend/RoutineFlows") {
@@ -97,6 +109,9 @@ class RoutineFlows extends Context.Service<RoutineFlows, RoutineFlowsShape>()("o
         const { store } = dependencies;
         const now = () => (dependencies.now ?? (() => new Date()))();
         let swept: SweepMark | null = null;
+        let awaited: ReadonlyMap<string, AwaitedAnswer> = new Map();
+        let stillAwaited = new Map<string, AwaitedAnswer>();
+        let checking = false;
 
         const attempt = <A>(work: () => A) =>
           Effect.try({ try: work, catch: (cause) => new RoutineFlowFailed({ cause }) });
@@ -205,17 +220,46 @@ class RoutineFlows extends Context.Service<RoutineFlows, RoutineFlowsShape>()("o
           });
         });
 
+        const handsOn = (run: RoutineFlowRun, agentId: string): boolean =>
+          store
+            .linksForRoutines([run.routineId])
+            .some((link) => link.fromAgentId === agentId && link.createdAt <= run.createdAt);
+
+        const finalAnswer = (
+          run: RoutineFlowRun | null,
+          agentId: string,
+          deliveryId: string,
+          ownAnswer: () => string | null,
+        ): { waiting: true } | { waiting: false; output: string | null } => {
+          const later = run && handsOn(run, agentId) ? dependencies.laterTurns(deliveryId) : null;
+          if (run && later?.waiting) {
+            const at = now().getTime();
+            const since = awaited.get(deliveryId)?.since ?? at;
+            if (at - since < LATER_ANSWER_WAIT_MS) {
+              stillAwaited.set(deliveryId, { runId: run.id, since });
+              return { waiting: true };
+            }
+          }
+          const laterAnswers = (later?.turnIds ?? []).map((turnId) => dependencies.turnAnswer(agentId, turnId));
+          const answers = [ownAnswer(), ...laterAnswers].filter((answer) => answer !== null);
+          return { waiting: false, output: [...new Set(answers)].join("\n\n") || null };
+        };
+
         const recordOwnerStep = (run: RoutineFlowRun): boolean => {
           const delivery = run.deliveryId ? dependencies.delivery(run.deliveryId) : null;
           if (run.status === "succeeded") {
-            const output = delivery?.turnId ? dependencies.turnAnswer(run.agentId, delivery.turnId) : null;
+            const { deliveryId } = run;
+            const answer = deliveryId
+              ? finalAnswer(run, run.agentId, deliveryId, () => dependencies.runAnswer(run.agentId, deliveryId))
+              : null;
+            if (answer?.waiting) return false;
             return (
               store.addStep({
                 runId: run.id,
                 agentId: run.agentId,
                 input: run.instruction,
                 status: "succeeded",
-                output,
+                output: answer?.output ?? null,
               }) !== null
             );
           }
@@ -239,10 +283,19 @@ class RoutineFlows extends Context.Service<RoutineFlows, RoutineFlowsShape>()("o
           if (delivery.status === "completed" && delivery.error !== null)
             return store.settleStep(step.id, "failed", null, delivery.error);
           if (delivery.status === "completed") {
-            const output = delivery.turnId ? dependencies.turnAnswer(step.agentId, delivery.turnId) : null;
-            return store.settleStep(step.id, "succeeded", output, null);
+            const { turnId } = delivery;
+            const answer = finalAnswer(store.run(step.runId), step.agentId, step.deliveryId, () =>
+              turnId ? dependencies.turnAnswer(step.agentId, turnId) : null,
+            );
+            return !answer.waiting && store.settleStep(step.id, "succeeded", answer.output, null);
           }
           if (delivery.status === "cancelled") return store.settleStep(step.id, "cancelled", null, delivery.error);
+          if (
+            delivery.status === "interrupted" &&
+            delivery.turnId &&
+            dependencies.stoppedByPerson(step.agentId, delivery.turnId)
+          )
+            return store.settleStep(step.id, "cancelled", null, delivery.error);
           if (delivery.status === "failed" || delivery.status === "interrupted")
             return store.settleStep(step.id, "failed", null, delivery.error);
           return false;
@@ -284,7 +337,8 @@ class RoutineFlows extends Context.Service<RoutineFlows, RoutineFlowsShape>()("o
               ({ step }) => step?.status === "succeeded" && !(step.output === null && quietRoutineRun(run)),
             );
             if (answered.length === 0) {
-              const skipped = store.addStep({ runId: run.id, agentId, input: "", status: "skipped" });
+              const error = skipReason(sources.flatMap(({ step }) => step ?? []));
+              const skipped = store.addStep({ runId: run.id, agentId, input: "", status: "skipped", error });
               if (skipped) {
                 steps.set(agentId, skipped);
                 changed.add(agentId);
@@ -316,11 +370,24 @@ class RoutineFlows extends Context.Service<RoutineFlows, RoutineFlowsShape>()("o
           const since = new Date(window.since).toISOString();
           const changed = new Set<string>();
           const runIds = new Set<string>();
-          for (const run of store.endedRunsWithoutOwnerStep(since)) {
-            if (recordOwnerStep(run)) {
-              changed.add(run.agentId);
-              runIds.add(run.id);
-            }
+          stillAwaited = new Map();
+          const recordOwner = (run: RoutineFlowRun) => {
+            if (!recordOwnerStep(run)) return;
+            changed.add(run.agentId);
+            runIds.add(run.id);
+          };
+          for (const [deliveryId, { runId }] of awaited) {
+            const run = store.run(runId);
+            if (run?.deliveryId === deliveryId) recordOwner(run);
+          }
+          for (let from = window.since; from < at; from += SWEEP_SLICE_MS) {
+            const before = from + SWEEP_SLICE_MS;
+            const ended = store.endedRunsWithoutOwnerStep(
+              new Date(from).toISOString(),
+              before < at ? new Date(before).toISOString() : null,
+            );
+            for (const run of ended) if (!stillAwaited.has(run.deliveryId ?? "")) recordOwner(run);
+            if (before < at) yield* Effect.sleep(SWEEP_SLICE_PAUSE);
           }
           for (const step of store.runningSteps()) {
             if (!step.deliveryId) {
@@ -343,18 +410,36 @@ class RoutineFlows extends Context.Service<RoutineFlows, RoutineFlowsShape>()("o
             for (const agentId of yield* advance(run)) changed.add(agentId);
             if (changed.size > 0) for (const agentId of agentsOfRoutine(run.routineId)) changed.add(agentId);
           }
+          awaited = stillAwaited;
           swept = { at, fullAt: window.fullAt };
           if (changed.size > 0) dependencies.changed([...changed]);
         });
 
-        const sweep = coalescedPasses(() =>
+        const sweep: () => Effect.Effect<void> = coalescedPasses(() =>
           lock.withPermit(sweepOnce()).pipe(
             Effect.catchCause((cause) =>
               Effect.sync(() => logger.warn("A routine flow sweep failed.", { cause: String(cause) })),
             ),
+            Effect.andThen(Effect.suspend(() => checkAwaited())),
             Effect.withSpan("RoutineFlows.sweep"),
           ),
         );
+
+        const checkAwaited = Effect.fn("RoutineFlows.checkAwaited")(function* () {
+          if (checking || awaited.size === 0) return;
+          checking = true;
+          yield* Effect.forkIn(
+            Effect.sleep(LATER_ANSWER_CHECK).pipe(
+              Effect.andThen(
+                Effect.suspend(() => {
+                  checking = false;
+                  return sweep();
+                }),
+              ),
+            ),
+            scope,
+          );
+        });
 
         const notice = Effect.fn("RoutineFlows.notice")(function* (event: AgentEvent) {
           if (!routineFlowNoticeEvent(event)) return;
@@ -380,7 +465,13 @@ class RoutineFlows extends Context.Service<RoutineFlows, RoutineFlowsShape>()("o
               const started = new Set(steps.map((step) => step.agentId));
               for (const agentId of routineFlowDepths(run.agentId, links).keys())
                 if (agentId !== run.agentId && !started.has(agentId))
-                  store.addStep({ runId: run.id, agentId, input: "", status: "skipped" });
+                  store.addStep({
+                    runId: run.id,
+                    agentId,
+                    input: "",
+                    status: "skipped",
+                    error: sourceText("error.backend.routineFlowEarlierAgentEnded"),
+                  });
               return open;
             }),
           );
@@ -431,6 +522,11 @@ export const createRoutineFlows = Effect.fn("createRoutineFlows")(function* (dep
   return { ...service, close: () => runtime.disposeEffect } satisfies RoutineFlowsHandle;
 });
 
+interface AwaitedAnswer {
+  runId: string;
+  since: number;
+}
+
 interface SweepMark {
   at: number;
   fullAt: number;
@@ -440,6 +536,13 @@ function sweepWindow(swept: SweepMark | null, at: number): { since: number; full
   if (swept === null || at < swept.at || at - swept.fullAt >= FULL_SWEEP_INTERVAL_MS)
     return { since: at - SWEEP_WINDOW_MS, fullAt: at };
   return { since: swept.at - SWEEP_OVERLAP_MS, fullAt: swept.fullAt };
+}
+
+function skipReason(sources: readonly RoutineFlowStep[]): string {
+  return sources.some((step) => step.status === "succeeded") &&
+    !sources.some((step) => step.status === "failed" || step.status === "cancelled")
+    ? sourceText("error.backend.routineFlowNoReport")
+    : sourceText("error.backend.routineFlowEarlierAgentEnded");
 }
 
 function handoffText(

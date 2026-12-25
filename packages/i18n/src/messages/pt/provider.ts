@@ -127,6 +127,9 @@ export const messages = {
   "provider.picker.customCounts": "{endpoints} · {agents}",
   "provider.picker.agentModel": "Modelo para o agente",
   "provider.picker.model": "Modelo",
+  "provider.picker.threadModel": "Modelo do tópico",
+  "provider.picker.threadOnly": "Apenas este tópico",
+  "provider.picker.sameAsAgent": "Igual ao agente",
   "provider.picker.title": "Escolha o modelo do agente",
   "provider.picker.providers": "Provedores de modelo",
   "provider.picker.downloading": "Download em {percent}",
@@ -149,7 +152,7 @@ export const messages = {
     "{name} executa seus endpoints personalizados. Os modelos deles estão na aba Personalizado.",
   "provider.picker.showCustomModels": "Ver modelos",
   "provider.picker.museNoModels":
-    "O Muse não enviou modelos para esta conta. O Muse pode não estar disponível no país onde este agente é executado. Escolha um modelo de outro provedor.",
+    "O Muse Code não enviou modelos para esta conta. O Muse Code pode não estar disponível no país onde este agente é executado. Escolha um modelo de outro provedor.",
   "provider.picker.customEmpty":
     "Adicione um endpoint compatível com a OpenAI — um servidor de modelos neste computador ou qualquer serviço com URL base e chave.",
   "provider.picker.customPending":
@@ -162,6 +165,7 @@ export const messages = {
   "provider.picker.usageLimitResets": "{limit} · Renova em {time}",
   "provider.picker.usageLimitLabel": "{name}, limite de uso atingido",
   "provider.picker.usageLimitResetsLabel": "{name}, limite de uso atingido, renova em {time}",
+  "provider.picker.thinking": "Raciocínio",
   "provider.picker.effort": "Esforço",
   "provider.picker.effortLabel": "Nível de esforço de raciocínio do agente",
   "provider.picker.effortFixed": "{effort}, definido por {provider}",
@@ -191,9 +195,9 @@ export const messages = {
   "provider.effort.max": "Máximo",
   "provider.effort.ultra": "Ultra",
   "provider.effort.persistent": "Persistente",
-  "provider.museKey.title": "Chave de API da Meta para o Muse",
+  "provider.museKey.title": "Chave de API da Meta para o Muse Code",
   "provider.museKey.description":
-    "Salve uma chave de API da Meta no computador anfitrião ou use a CLI do Muse para entrar.",
+    "Salve uma chave de API da Meta no computador anfitrião ou use a CLI do Muse Code para entrar.",
   "provider.museKey.label": "Chave de API da Meta",
   "provider.geminiKey.title": "Chave de API do Gemini",
   "provider.geminiKey.description":
@@ -203,8 +207,14 @@ export const messages = {
   "provider.geminiKey.label": "Chave de API do Gemini",
   "provider.claudeKey.title": "Chave de API da Anthropic",
   "provider.claudeKey.description":
-    'Salve uma chave de API da Anthropic no host. A Anthropic cobra cada solicitação no crédito de API da chave, não no seu plano do Claude. Para usá-la em um agente, selecione a conta "Chave de API" no menu de modelos do agente. Quando o Claude não está conectado, todos os agentes usam a chave.',
+    'Salve uma chave de API da Anthropic no host. A Anthropic cobra cada solicitação no crédito de API da chave, não no seu plano do Claude. Para usá-la em um agente, selecione a conta "Chave de API" no menu de modelos do agente. Se você nunca entrou no Claude, ou se o desconectar, todos os agentes usam a chave. Se o seu login no Claude expirar, os agentes dessa conta param até você entrar novamente.',
   "provider.claudeKey.label": "Chave de API da Anthropic",
+  "provider.codexKey.title": "Entrar com uma chave de API da OpenAI",
+  "provider.codexKey.description":
+    "O Codex salva a chave neste computador. A OpenAI cobra cada solicitação na chave, não no seu plano do ChatGPT. Para usar o plano de novo, desconecte a conta e conecte o ChatGPT.",
+  "provider.codexKey.descriptionHost":
+    "O Codex salva a chave no computador anfitrião. A OpenAI cobra cada solicitação na chave, não no seu plano do ChatGPT. Para usar o plano de novo, desconecte a conta e conecte o ChatGPT.",
+  "provider.codexKey.label": "Chave de API da OpenAI",
   "provider.codexAccountKey.description":
     "O Codex salva a chave neste computador só para esta conta. A OpenAI cobra cada solicitação na chave, não em um plano do ChatGPT. Suas outras contas não mudam.",
   "provider.codexAccountKey.descriptionHost":
@@ -223,6 +233,11 @@ export const messages = {
   "provider.cursorKey.descriptionHost":
     "Cada conta do Cursor depois da primeira usa uma chave de API. Crie uma chave no painel do Cursor, em Integrations, e cole aqui. A chave é salva no computador anfitrião.",
   "provider.cursorKey.label": "Chave de API do Cursor",
+  "provider.openCodeAccountKey.title": "Adicionar uma conta OpenCode Go",
+  "provider.openCodeAccountKey.description":
+    "Cada conta OpenCode após a primeira usa uma chave OpenCode Go. Crie uma chave no console do OpenCode e cole-a aqui. A chave é salva neste computador.",
+  "provider.openCodeAccountKey.descriptionHost":
+    "Cada conta OpenCode após a primeira usa uma chave OpenCode Go. Crie uma chave no console do OpenCode e cole-a aqui. A chave é salva no host.",
   "provider.inceptionKey.title": "Chave de API da Inception",
   "provider.inceptionKey.description":
     "Salve uma chave de API da Inception neste computador para usar os modelos Mercury. O OpenBot os executa na CLI do Pi que ele baixa.",
@@ -302,16 +317,72 @@ export const messages = {
   "provider.account.poolChip": "Grupo",
   "provider.account.poolCount": "Grupo de {accounts}",
   "provider.account.poolInUse": "{pool} · {name} em uso",
+  "provider.settings.connected": "Conectados",
+  "provider.settings.other": "Outros provedores",
+  "provider.settings.search": "Buscar provedores",
+  "provider.settings.open": "Abrir {name}",
+  "provider.settings.noneConnected": "Nenhum provedor está conectado.",
+  "provider.settings.noMatch": 'Nenhum provedor corresponde a "{query}".',
+  "provider.settings.noConnectedMatch": 'Nenhum provedor conectado corresponde a "{query}".',
+  "provider.settings.defaultHint": "Novos agentes começam com este provedor.",
+  "provider.settings.defaultModel": "Modelo padrão",
+  "provider.settings.defaultModelHint": "Novos agentes começam com este modelo.",
+  "provider.settings.useRecommended": "Usar recomendado",
+  "provider.settings.accountsWaiting": {
+    one: "{accounts} · {count} precisa de login",
+    other: "{accounts} · {count} precisam de login",
+  },
+  "provider.settings.badge.signIn": "Entrar",
+  "provider.settings.badge.error": "Erro",
+  "provider.settings.status.needsSignIn": "Login necessário",
+  "provider.settings.status.error": "Erro",
+  "provider.settings.unused": "Não usado por agentes",
+  "provider.settings.usedByCount": { one: "Usado por 1 agente", other: "Usado por {count} agentes" },
+  "provider.settings.defaultSubtitle": "Padrão para novos agentes · {use}",
+  "provider.settings.accounts": "Contas",
+  "provider.settings.accountsDescription": "{count} de {max}. Cada agente usa uma conta.",
   "provider.settings.accountsPooledDescription": "{count} de {max}. Os agentes compartilham estas contas.",
+  "provider.settings.accountBlocked": "Estes agentes não rodam até você entrar novamente: {agents}.",
+  "provider.settings.removeTitle": "Remover {name}?",
+  "provider.settings.removeMoves": "Estes agentes passam a usar {name}: {agents}.",
+  "provider.settings.removeUnused": "Nenhum agente usa esta conta.",
+  "provider.settings.removeCredentials": "O OpenBot apaga deste computador o login desta conta.",
   "provider.settings.disconnectTitle": "Desconectar {name}?",
   "provider.settings.disconnectOthers":
     "As outras contas do {provider} esperam até você conectar o {provider} de novo.",
+  "provider.settings.disconnectBackup":
+    "{agents} vão usar um modelo reserva se houver um pronto. Se não houver, não vão funcionar até você entrar de novo.",
   "provider.settings.disconnectLocal":
     "O OpenBot sai do {provider} neste computador. A CLI do {provider} no seu terminal também sai.",
   "provider.settings.disconnectHost": "O OpenBot sai do {provider} no servidor.",
+  "provider.settings.usageLowUsed": "{percent} usado · {window}",
+  "provider.settings.usageOf": "Uso de {name}",
+  "provider.settings.signIn": "Login",
+  "provider.settings.apiKey": "Chave de API",
+  "provider.settings.keySaved": "Chave salva",
+  "provider.settings.noKey": "Sem chave",
+  "provider.settings.keyOptional": "Opcional. Uma chave adiciona modelos pagos.",
+  "provider.settings.keyAlternative": "Ou cole uma chave de API do {name}.",
+  "provider.settings.geminiKeyInUse":
+    "O Gemini usa esta chave, não o seu plano do Google AI. O uso do plano não é mostrado.",
   "provider.settings.geminiKeyReplacesAccount":
     "Uma chave de API do Gemini salva é usada no lugar de um login do Google. Para usar um plano do Google e os modelos dele, remova a chave.",
-  "provider.settings.museKeyInUse": "O Muse usa esta chave, não o seu login. Para usar o seu login, remova a chave.",
+  "provider.settings.claudeKeyInUse":
+    'A Anthropic cobra o crédito de API da chave, não o seu plano do Claude. Selecione a conta "Chave de API" no menu de modelos de um agente. Se você nunca entrou no Claude, ou se o desconectar, todos os agentes usam a chave. Se o seu login no Claude expirar, os agentes dessa conta param até você entrar novamente.',
+  "provider.settings.codexKeyInUse":
+    "O ChatGPT usa esta chave, não o seu plano do ChatGPT. A OpenAI cobra cada solicitação na chave. O uso do plano não é mostrado.",
+  "provider.settings.codexKeyAlternative":
+    "Ou entre com uma chave de API da OpenAI. A OpenAI cobra cada solicitação na chave.",
+  "provider.settings.claudeKeyAlternative":
+    "Ou use uma chave de API da Anthropic. Ela funciona sem um plano Claude. A Anthropic cobra cada solicitação na chave.",
+  "provider.settings.claudePlanHint": "O login no Claude precisa de um plano Claude que inclua o Claude Code.",
+  "provider.settings.museKeyInUse":
+    "O Muse Code usa esta chave, não o seu login. Para usar o seu login, remova a chave.",
+  "provider.settings.addKey": "Adicionar chave",
+  "provider.settings.changeKey": "Trocar chave",
+  "provider.settings.runtime": "Execução",
+  "provider.settings.version": "Versão",
+  "provider.settings.versionAvailable": "{installed} · {available} está disponível",
   "provider.settings.versionInstalledByUser": "{version} · instalada por você",
   "provider.settings.versionDownloaded": "{version} · baixada pelo OpenBot",
   "provider.settings.otherVersionInstalledByUser": "Sem uso: {version} · instalada por você",
@@ -320,6 +391,9 @@ export const messages = {
     "Alguns modelos precisam de uma parte que esta versão não tem. Baixe a versão do OpenBot para usá-los.",
   "provider.settings.useInstalledVersion": "Usar a instalada",
   "provider.settings.useDownloadedVersion": "Usar a do OpenBot",
+  "provider.settings.update": "Atualizar",
+  "provider.settings.downloadLabel": "Download de {name}",
+  "provider.settings.diagnostics": "Diagnóstico",
   "provider.settings.cache": "Cache",
   "provider.settings.promptCache": "Cache de prompts",
   "provider.settings.promptCacheDescription":
@@ -395,12 +469,21 @@ export const messages = {
   "provider.settings.modelShow": "Mostrar {name} ({id}) no seletor de modelos",
   "provider.settings.modelsNoMatch": "Nenhum modelo corresponde à busca.",
   "provider.settings.modelsLoadFailed": "Não foi possível carregar os modelos deste servidor.",
+  "provider.settings.use": "Uso",
+  "provider.settings.defaultForNew": "Padrão para novos agentes",
+  "provider.settings.startsWith": "Novos agentes começam com {name}.",
+  "provider.settings.connectFirst": "Conecte {name} primeiro.",
+  "provider.settings.turnOnFirst": "Ative {name} primeiro.",
+  "provider.settings.makeDefault": "Tornar padrão",
+  "provider.settings.useTitle": "Usar {name}",
   "provider.settings.deleteTitle": "Excluir {name}",
   "provider.settings.deleteOn":
     "Desativa {name} e exclui a CLI que o OpenBot baixou. Contas, logins e agentes continuam.",
-  "provider.settings.deleteOff":
-    "Exclui a CLI que o OpenBot baixou para {name} ({size}). Contas, logins e agentes continuam.",
+  "provider.settings.deleteOff": "Exclui a CLI que o OpenBot baixou ({size}). Contas, logins e agentes continuam.",
   "provider.settings.removeDownloadFailed": "Não foi possível remover o download.",
+  "provider.settings.endpoints": "Endpoints",
+  "provider.settings.noEndpoints": "Nenhum endpoint.",
+  "provider.settings.endpointModels": { one: "{url} · 1 modelo", other: "{url} · {count} modelos" },
   "provider.settings.disconnectLocalOnly":
     "O OpenBot desconecta o {provider} neste computador. A CLI do {provider} no seu terminal mantém o próprio login.",
   "provider.settings.updateAll": "Atualizar tudo",

@@ -1,4 +1,5 @@
 import type { BrowserElementPickerLabels } from "@openbot/contracts/ipc";
+import { BROWSER_SITE_DATA_CAPABILITY } from "@openbot/contracts/team-protocol/browser-site-data-v1";
 import BrowserFullView from "@openbot/ui/features/browser/BrowserFullView";
 import BrowserLocalSignInDialog from "@openbot/ui/features/browser/BrowserLocalSignInDialog";
 import type { BrowserPageMenu } from "@openbot/ui/features/browser/browser-page-cover";
@@ -33,6 +34,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     openBrowserWindow,
     reloadBrowserTab,
     stopBrowserTab,
+    clearBrowserSiteData,
     answerBrowserHttpSignIn,
     setActiveRightPanel,
     setBrowserSurfaceElement,
@@ -46,9 +48,14 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     stopBrowserTeach,
     sendCardFile,
     addPageText,
+    addThreadPageText,
+    threadComposer,
     browserTabs,
     changeBrowserElementNotes,
     startedBrowserElementPickers,
+    liveViewTakeoverFocus,
+    clearTakeoverPageFocus,
+    browserPressHold,
   } = useConversationViewScope();
   const { t } = useText();
   const controls = createBrowserFullViewControls();
@@ -69,11 +76,17 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
   });
 
   async function saveTeach() {
-    const steps = await stopBrowserTeach(true);
-    if (!steps) return;
+    const recording = await stopBrowserTeach(true);
+    if (!recording) return;
+    const { steps, threadId } = recording;
     const message = t("browser.teach.message");
-    if (await sendCardFile(message, browserTeachFile(t, steps))) return;
-    addPageText(`${message}\n\n${browserTeachSteps(t, steps)}`);
+    const file = browserTeachFile(t, steps);
+    const text = `${message}\n\n${browserTeachSteps(t, steps)}`;
+    if (threadId === undefined) {
+      if (!(await sendCardFile(message, file))) addPageText(text);
+      return;
+    }
+    if (!(await threadComposer.sendCardFile(threadId, message, file))) addThreadPageText(threadId, text);
   }
   const teach = createMemo(() => {
     const current = browserTeach();
@@ -97,6 +110,10 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
   if (adapter.pane) onCleanup(() => releaseBrowserPaneSurface(paneSurface));
   else onCleanup(localSignIn.cancel);
   const full = () => adapter.pane === undefined;
+  const renderDock = () => (
+    <BrowserDockAdapter tab={activeBrowserTab()} overlay={!props.runtime && props.server?.kind === "local"} />
+  );
+  const dock = () => (full() && props.agent ? renderDock : undefined);
 
   const pickerLabels = (): BrowserElementPickerLabels => ({
     placeholder: t("browser.elementNotes.placeholder"),
@@ -164,6 +181,11 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
       onReopenTab={controls.reopenTab}
       onReload={(tabId) => void reloadBrowserTab(tabId)}
       onStop={(tabId) => void stopBrowserTab(tabId)}
+      onClearSiteData={
+        props.server?.kind !== "remote" || serverSupportsCapability(props.server, BROWSER_SITE_DATA_CAPABILITY)
+          ? clearBrowserSiteData
+          : undefined
+      }
       onNavigate={(tabId, direction) => void navigateBrowserTab(tabId, direction)}
       onOpenAddress={(url, tabId) => void openBrowserAddress(url, tabId === undefined)}
       canEnterPip={browserCanDetach()}
@@ -176,6 +198,10 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
       }
       liveViewRuntime={props.browserRuntime ?? conversationPort().browser}
       liveViewClipboard={serverSupportsCapability(props.server, "browser-view-clipboard")}
+      liveViewFocus={full() && liveViewTakeoverFocus()}
+      onLiveViewFocused={clearTakeoverPageFocus}
+      onLiveViewPress={full() ? browserPressHold.press : undefined}
+      onLiveViewLeave={full() ? browserPressHold.leave : undefined}
       pageShownElsewhere={nativePageShownElsewhere() ? pageShownHere : undefined}
       onBack={() => setActiveRightPanel("browser")}
       onOpenFullView={full() ? undefined : () => setActiveRightPanel("browser-expanded")}
@@ -189,11 +215,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
       }
       teach={full() ? teach() : undefined}
       onPickElements={elementPicker()}
-      dock={
-        <Show when={full()}>
-          <BrowserDockAdapter tab={activeBrowserTab()} overlay={!props.runtime && props.server?.kind === "local"} />
-        </Show>
-      }
+      dock={dock()}
       dialogs={
         <Show when={full() && localSignIn.state()}>
           {(current) => (
@@ -205,6 +227,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
               pending={current().pending}
               error={current().error}
               onReopen={() => localSignIn.reopen(current().tabId, current().url)}
+              onRestart={() => localSignIn.restart(current().tabId)}
               onCancel={localSignIn.cancel}
               onDone={localSignIn.finish}
             />

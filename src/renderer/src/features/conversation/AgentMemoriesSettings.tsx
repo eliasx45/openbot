@@ -2,6 +2,7 @@ import type {
   AgentMemoryJournalEntry,
   AgentMemorySelectionChange,
   AgentMemorySelectionState,
+  ArchivedAgentMemory,
   MemoryEntry,
 } from "@openbot/contracts/ipc";
 import { ConfirmDialog, toast } from "@openbot/ui";
@@ -35,12 +36,18 @@ export function AgentMemoriesSettings(props: AgentMemoriesSettingsProps) {
       : undefined;
   });
   const [memories, setMemories] = createSignal<MemoryEntry[]>([]);
+  const [archived, setArchived] = createSignal<ArchivedAgentMemory[]>([]);
   const hidden = new Set<string>();
   const [hiddenIds, setHiddenIds] = createSignal<ReadonlySet<string>>(new Set());
   const visibleMemories = createMemo(() => {
     const ids = hiddenIds();
     return ids.size === 0 ? memories() : memories().filter((memory) => !ids.has(memory.id));
   });
+  const visibleArchived = createMemo(() => {
+    const ids = hiddenIds();
+    return ids.size === 0 ? archived() : archived().filter((memory) => !ids.has(memory.id));
+  });
+  const archiveShown = () => props.port.archive !== undefined;
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [savingId, setSavingId] = createSignal<string | null>(null);
@@ -81,24 +88,29 @@ export function AgentMemoriesSettings(props: AgentMemoriesSettingsProps) {
     props.onCountChange(visibleCount(memories(), hidden));
   }
 
+  let loadGeneration = 0;
   async function loadMemories(showLoading = true): Promise<void> {
+    const generation = ++loadGeneration;
     if (showLoading) setLoading(true);
     setError(null);
     try {
-      const [next, nextSelection, nextJournal] = await Promise.all([
+      const [next, nextSelection, nextArchived, nextJournal] = await Promise.all([
         props.port.list(),
         props.port.selection?.read() ?? null,
-        // Fork: the memory journal. A failure leaves it out; the memories still show.
+        props.port.archive?.list() ?? [],
         props.port.journal?.list().catch(() => undefined),
       ]);
+      if (generation !== loadGeneration) return;
       setJournal(nextJournal);
       setSelection(nextSelection);
       setMemories(next);
+      setArchived(nextArchived);
       props.onCountChange(visibleCount(next, hidden));
     } catch (caught) {
+      if (generation !== loadGeneration) return;
       setError(errorMessage(caught, t("memory.loadFailed")));
     } finally {
-      if (showLoading) setLoading(false);
+      if (generation === loadGeneration) setLoading(false);
     }
   }
 
@@ -122,7 +134,7 @@ export function AgentMemoriesSettings(props: AgentMemoriesSettingsProps) {
   );
 
   async function createMemory(text: string): Promise<boolean> {
-    if (reachedLimit() !== null) return false;
+    if (reachedLimit() !== null && !archiveShown()) return false;
     const analytics = desktopAnalytics.scope();
     let operationSucceeded = false;
     setSavingId("new");
@@ -259,6 +271,28 @@ export function AgentMemoriesSettings(props: AgentMemoriesSettingsProps) {
     }
   }
 
+  async function moveMemory(memory: MemoryEntry, direction: "archive" | "restore"): Promise<void> {
+    const archive = props.port.archive;
+    if (!archive || savingId()) return;
+    setSavingId(memory.id);
+    setError(null);
+    try {
+      await (direction === "archive" ? archive.archive(memory.id) : archive.restore(memory.id));
+      await loadMemories(false);
+    } catch (caught) {
+      await loadMemories(false);
+      setError(errorMessage(caught, t(direction === "archive" ? "memory.archiveFailed" : "memory.restoreFailed")));
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  const archivedList = () => (archiveShown() ? visibleArchived() : undefined);
+  const archiveAction = () =>
+    archiveShown() ? (memory: MemoryEntry) => void moveMemory(memory, "archive") : undefined;
+  const restoreAction = () =>
+    archiveShown() ? (memory: MemoryEntry) => void moveMemory(memory, "restore") : undefined;
+
   const pageError = () => (clearConfirmation() ? null : error());
 
   return (
@@ -273,6 +307,8 @@ export function AgentMemoriesSettings(props: AgentMemoriesSettingsProps) {
           loading={loading()}
           error={pageError()}
           reachedLimit={reachedLimit()}
+          archivesAtLimit={archiveShown()}
+          archived={archivedList()}
           savingId={savingId()}
           onBack={props.onBack}
           onClose={props.onClose}
@@ -281,6 +317,8 @@ export function AgentMemoriesSettings(props: AgentMemoriesSettingsProps) {
           onDelete={deleteMemory}
           onSetEveryChat={(memory, everyChat) => void setInclusion(memory, everyChat ? "essential" : "searchable")}
           onLetAgentDecide={(memory) => void setInclusion(memory, "automatic")}
+          onArchive={archiveAction()}
+          onRestore={restoreAction()}
           onClearAll={() => setClearConfirmation(true)}
           journal={journal()}
           journalUndoingId={undoingId()}
@@ -292,7 +330,10 @@ export function AgentMemoriesSettings(props: AgentMemoriesSettingsProps) {
         onCancel={() => setClearConfirmation(false)}
         onConfirm={clearMemories}
         title={t("memory.clearTitle")}
-        description={t("memory.clearDescription", { total: visibleMemories().length, name: props.port.ownerLabel })}
+        description={t("memory.clearDescription", {
+          total: visibleMemories().length + visibleArchived().length,
+          name: props.port.ownerLabel,
+        })}
         confirmLabel={t("memory.clearAll")}
         pending={savingId() === "clear"}
         error={error()}

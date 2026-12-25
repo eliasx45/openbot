@@ -1,17 +1,28 @@
 import { serializeAttachmentReference } from "@openbot/contracts/attachment-references";
-import type { AgentEvent, AttachmentSummary, DraftAttachment, QueueSnapshot } from "@openbot/contracts/ipc";
 import {
-  type ConversationUiBlock,
-  type UiChoiceBlock,
+  type AgentEvent,
+  type AgentTask,
+  type AttachmentSummary,
+  DEFAULT_SPEECH_SETTINGS,
+  type DraftAttachment,
+  type QueueSnapshot,
+  type ServerSummary,
+} from "@openbot/contracts/ipc";
+import {
+  type UiBlockResponse,
+  type UiBlockSpec,
   type UiConfirmBlock,
   uiBlockFallbackQuestions,
+  uiBlockOutcomeText,
 } from "@openbot/contracts/ui-blocks";
-import type { AgentMessage as RendererAgentMessage, RoutineRunMarkerModel } from "@openbot/ui/data";
+import type { AgentMessage as RendererAgentMessage } from "@openbot/ui/data";
 import { BrowserTakeoverCard } from "@openbot/ui/features/conversation/ConversationPrompts";
+import { threadLists } from "@openbot/ui/features/conversation/threads/thread-items";
+import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import type { VoicePhase } from "@openbot/ui/features/conversation/VoiceRecordingMorph";
 import { currentText } from "@openbot/ui/text";
 import { Portal } from "@solidjs/web";
-import { createEffect, createSignal, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import { clipboardFiles } from "../../preload/clipboard-files";
@@ -19,6 +30,7 @@ import { Conversation, createConversationController } from "../src/features/conv
 import { ConversationView } from "../src/features/conversation/ConversationView";
 import { ConversationControllerProvider } from "../src/features/conversation/conversation-controller-context";
 import { composerDraftKey } from "../src/features/conversation/conversation-keys";
+import type { ConversationThreads } from "../src/features/conversation/conversation-types";
 import browserTakeoverPreviewUrl from "./assets/browser-takeover-preview.svg";
 import {
   CONVERSATION_STORY_ARGS,
@@ -529,32 +541,8 @@ const markdownImageMessages: RendererAgentMessage[] = [
   },
 ];
 
-const longPathReplyMessages: RendererAgentMessage[] = [
-  {
-    id: "long-path-user",
-    author: "you",
-    body: "Clean up the old build logs, and keep a copy of what you delete first.",
-    time: "10:02",
-    kind: "text",
-  },
-  {
-    id: "long-path-agent",
-    author: "agent",
-    body: [
-      "I deleted 42 build logs older than 30 days. Together they took 3.2 GB, and none of them belonged to an open release.",
-      "",
-      "- **Nightly builds:** removed. The 28 logs of the nightly channel from before the last release are gone.",
-      "- **Disk after the clean-up:**",
-      "  - Used: 81% → **64%**. The next full rotation is due in 12 days.",
-      "  - Largest folder now: **release-candidates**, with 410 MB.",
-      "- **Copies:** I kept the list of deleted logs and their checksums in `/Users/test/OpenBot/Agents/agent-5b0c2e7a-91d4-4f3e-8a6b-2c7d9e1f0a3b/backups/build-log-cleanup-2026-10-15/deleted-build-logs-with-checksums.json`.",
-      "",
-      "Nothing else on the disk changed. Tell me if you also want the crash dumps archived.",
-    ].join("\n"),
-    time: "10:03",
-    kind: "text",
-  },
-];
+const archiveFile =
+  "/Users/demo/OpenBot/Agents/diagnostics-8f4e3a9d/maintenance/sensor-reports/annual-inspection/2026-10-19/archive-before-calibration/raw-measurement-summary-for-test-station-47.json";
 
 const replyQuoteMessages: RendererAgentMessage[] = [
   {
@@ -882,6 +870,7 @@ const promptChatMessages: RendererAgentMessage[] = [
   },
   {
     id: "prompt-chat-agent",
+    turnId: "turn-prompt-questions",
     author: "agent",
     body: "I have a few decisions to confirm before I finish the setup.",
     time: "10:01",
@@ -889,86 +878,79 @@ const promptChatMessages: RendererAgentMessage[] = [
   },
 ];
 
-const uiBlockLetter: UiConfirmBlock = {
-  type: "confirm",
-  title: "Send the letter to the board?",
-  danger: true,
-  fields: [
-    { label: "To", value: "board@example.com" },
-    { label: "From", select: "from", options: ["me@example.com", "team@example.com"] },
-  ],
-  preview: "Hello,\n\nThe **heating** is off in block B since Monday. Could you send someone?",
-  actions: [
-    { id: "send", label: "Send", style: "primary" },
-    { id: "cancel", label: "Do not send", style: "ghost" },
-  ],
-};
-
-const uiBlockAudience: UiChoiceBlock = {
-  type: "choice",
-  title: "Who gets the offer?",
-  options: [
-    { id: "active", label: "Active customers", meta: "1 284" },
-    { id: "sleeping", label: "Sleeping customers", meta: "3 102" },
-  ],
-};
-
-const uiBlockPendingLetter: ConversationUiBlock = {
-  version: 1,
-  blockId: "letter",
-  spec: uiBlockLetter,
-  state: { status: "pending" },
-};
-
-const uiBlockPrompt: Extract<AgentEvent, { type: "prompt" }> = {
-  type: "prompt",
-  requestId: "ui-block-letter",
-  agentId: "chief",
-  threadId: "thread-chief",
-  turnId: "turn-ui-block",
-  questions: uiBlockFallbackQuestions(uiBlockLetter),
-};
-
-const uiBlockChatMessages: RendererAgentMessage[] = [
-  {
-    id: "ui-block-chat-user",
-    author: "you",
-    body: "Write to the board about the heating, and pick who gets the spring offer.",
-    time: "10:00",
-    kind: "text",
-  },
-  {
-    id: "question-prompt:turn-ui-block-earlier:ui-block-audience",
-    turnId: "turn-ui-block-earlier",
-    author: "agent",
-    body: "",
-    time: "10:01",
-    kind: "question",
-    itemType: "question_prompt",
-    questionPrompt: {
-      requestId: "ui-block-audience",
-      questions: uiBlockFallbackQuestions(uiBlockAudience),
-      resolution: { status: "answered", responses: {} },
+function calibrationSession() {
+  const sensors: UiBlockSpec = {
+    type: "choice",
+    title: "Which sensor do you want to test?",
+    options: [
+      { id: "north", label: "North wall", meta: "24 °C" },
+      { id: "south", label: "South wall", meta: "29 °C" },
+    ],
+  };
+  const selection: UiBlockResponse = { actionId: "submit", values: { selected: ["south"] } };
+  const request: UiConfirmBlock = {
+    title: "Send the test report?",
+    type: "confirm",
+    danger: true,
+    fields: [
+      { label: "Recipient", value: "service@example.test" },
+      { label: "Sender", select: "sender", options: ["lab@example.test", "lead@example.test"] },
+    ],
+    preview: "The **south wall sensor** reads 29 °C. Please check the calibration.",
+    actions: [
+      { id: "send", style: "primary", label: "Send report" },
+      { id: "cancel", style: "ghost", label: "Cancel" },
+    ],
+  };
+  const messages: RendererAgentMessage[] = [
+    {
+      author: "you",
+      id: "inspect",
+      kind: "text",
+      time: "13:00",
+      body: "Select a sensor and send the temperature to the service team.",
     },
-    uiBlock: {
-      version: 1,
-      blockId: "audience",
-      spec: uiBlockAudience,
-      state: {
-        status: "answered",
-        response: { actionId: "submit", values: { selected: ["sleeping"] } },
-        outcome: "Sleeping customers",
+    {
+      author: "agent",
+      id: "question-prompt:inspection:sensor",
+      turnId: "inspection",
+      time: "13:01",
+      kind: "question",
+      itemType: "question_prompt",
+      body: "",
+      uiBlock: {
+        version: 1,
+        blockId: "sensor",
+        spec: sensors,
+        state: { status: "answered", response: selection, outcome: uiBlockOutcomeText(sensors, selection) },
+      },
+      questionPrompt: {
+        questions: uiBlockFallbackQuestions(sensors),
+        requestId: "sensor",
+        resolution: { status: "answered", responses: {} },
       },
     },
-  },
-  {
-    id: "ui-block-chat-agent",
-    author: "agent",
-    body: "The offer goes to sleeping customers. Here is the letter for the board.",
-    time: "10:02",
-    kind: "text",
-  },
-];
+    {
+      author: "agent",
+      id: "result",
+      kind: "text",
+      time: "13:02",
+      body: "I prepared a report for the south wall sensor.",
+    },
+  ];
+  return {
+    messages,
+    prompt: {
+      agentId: "chief",
+      threadId: "thread-chief",
+      turnId: "report",
+      requestId: "send-report",
+      type: "prompt",
+      questions: uiBlockFallbackQuestions(request),
+    },
+    promptUiBlock: { blockId: "report", spec: request, version: 1, state: { status: "pending" } },
+  } satisfies Pick<Parameters<typeof Conversation>[0], "messages" | "prompt" | "promptUiBlock">;
+}
 
 type QueueDeliveryFixture = QueueSnapshot["deliveries"][number];
 
@@ -1098,9 +1080,21 @@ function MockedConversation(props: {
   takeoverStateGallery?: boolean;
   conversationError?: string;
   replyToMessageId?: string;
+  liveVoice?: LiveVoiceProvider;
 }) {
   const previousApi = window.openbot;
-  const mock = createMockOpenBot();
+  const mock = createMockOpenBot(
+    props.liveVoice
+      ? {
+          speechSettings: {
+            ...DEFAULT_SPEECH_SETTINGS,
+            codexLive: props.liveVoice === "gpt",
+            geminiLive: props.liveVoice === "gemini",
+          },
+        }
+      : {},
+  );
+  if (props.liveVoice === "gemini") void mock.api.voice.setGeminiLiveKey({ key: "story-key" });
   const controller = createConversationController({ onTypingChange: props.args.onTypingChange });
   const previewUrls = new Set<string>();
   let storyFrameElement: HTMLDivElement | undefined;
@@ -1335,19 +1329,15 @@ export const ProviderSignInRequired: Story = {
   },
 };
 
+function exhaustedWindow() {
+  const hour = 60 * 60;
+  const resetsAt = Math.trunc(Date.now() / 1000) + hour;
+  return { id: "codex", secondary: null, primary: { resetsAt, windowDurationMins: 5 * 60, usedPercent: 100 } };
+}
+
 export const UsageLimitReached: Story = {
   name: "Usage limit reached",
-  args: {
-    accountUsage: {
-      limits: [
-        {
-          id: "codex",
-          primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1_000) + 3_600 },
-          secondary: null,
-        },
-      ],
-    },
-  },
+  args: { accountUsage: { limits: [exhaustedWindow()] } },
 };
 
 export const ProviderErrorBanner: Story = {
@@ -1593,13 +1583,37 @@ export const MarkdownInChat: Story = {
 };
 
 export const LongFilePathInReply: Story = {
-  name: "Long file path in a reply",
   args: {
-    messages: longPathReplyMessages,
+    messages: [
+      {
+        id: "archive-request",
+        kind: "text",
+        author: "you",
+        time: "11:43",
+        body: "Save the latest readings. Show me where you put them.",
+      },
+      {
+        id: "archive-summary",
+        kind: "text",
+        author: "agent",
+        time: "11:44",
+        body: [
+          "I saved the readings for all **47 stations**.",
+          "",
+          "- Each station has a separate folder.",
+          "- The summary includes these measurements.",
+          "  - The temperature at noon.",
+          "  - The average temperature for the day.",
+          `- Open the report for station 47 at \`${archiveFile}\`.`,
+          "",
+          "All stations passed the calibration check.",
+        ].join("\n"),
+      },
+    ],
   },
-  render: (storyArgs) => (
-    <section style={{ width: "720px", height: "820px", overflow: "hidden" }}>
-      <MockedConversation args={storyArgs} />
+  render: (props) => (
+    <section style={{ overflow: "hidden", height: "820px", width: "720px" }}>
+      <MockedConversation args={props} />
     </section>
   ),
 };
@@ -1688,6 +1702,273 @@ export const ReplyBurstWhileReadingLongHistory: Story = {
     firstUnreadMessageId: null,
   },
   render: (storyArgs) => <ReplyBurstConversation args={storyArgs} history={longReadingHistory} />,
+};
+
+type LiveVoiceProvider = "gpt" | "gemini";
+type LiveCallRow = "long-reply" | "short-reply" | "request" | "member-message" | "routine";
+
+declare global {
+  interface DocumentEventMap {
+    "story:live-call-rows": CustomEvent<LiveCallRow[]>;
+    "story:live-call-thread": CustomEvent<boolean>;
+    "story:thread-question": CustomEvent<ThreadQuestionStep>;
+  }
+}
+
+function liveCallMessage(row: LiveCallRow, index: number): RendererAgentMessage {
+  const id = `live-call-${index}-${row}`;
+  const base = { id, time: "10:02", kind: "text" as const };
+  switch (row) {
+    case "long-reply":
+      return {
+        ...base,
+        author: "agent",
+        body: Array.from(
+          { length: 48 },
+          (_, step) => `Step ${step + 1}: the owner checks the release plan, notes each open risk and sets a date.`,
+        ).join("\n\n"),
+      };
+    case "short-reply":
+      return { ...base, author: "agent", body: "The note is ready for you to check." };
+    case "request":
+      return { ...base, author: "you", body: "Please send the note to the team." };
+    case "member-message":
+      return {
+        ...base,
+        author: "you",
+        body: "I also need the plan.",
+        senderMember: { id: "live-call-member", name: "Noor" },
+      };
+    case "routine":
+      return {
+        ...base,
+        author: "you",
+        body: "Check the release plan.",
+        routine: { routineId: "routine-1", runId: id, name: "Plan check", scheduledFor: "2026-12-24T10:00:00.000Z" },
+      };
+  }
+}
+
+const liveCallThread: AgentTask = {
+  id: "live-call-thread",
+  threadId: "live-call-thread",
+  agentId: "chief",
+  title: "Release notes",
+  origin: "user",
+  state: "idle",
+  outcome: null,
+  hold: null,
+  activeTurnId: null,
+  progress: null,
+  error: null,
+  queuedMessages: [],
+  createdAt: "2026-12-24T10:00:00.000Z",
+  updatedAt: "2026-12-24T10:00:00.000Z",
+  closedAt: null,
+};
+
+function liveCallThreads(open: boolean, onOpen: (open: boolean) => void): ConversationThreads {
+  const back = () => onOpen(false);
+  const none = () => undefined;
+  return {
+    header: {
+      ...threadLists({
+        tasks: [liveCallThread],
+        open: open ? [liveCallThread.id] : [],
+        mainUpdatedAt: liveCallThread.updatedAt,
+        draft: false,
+        draftTitle: "",
+        hidden: new Set(),
+        waitsFor: none,
+      }),
+      activeId: open ? liveCallThread.id : MAIN_THREAD_ID,
+      canStartNew: false,
+      onOpen: (id) => onOpen(id === liveCallThread.id),
+      onNew: none,
+      onClose: back,
+      onCloseOthers: none,
+      onCloseToTheLeft: none,
+      onCloseToTheRight: none,
+      onMove: none,
+      onRestore: none,
+    },
+    side: { tabs: [], thread: none, onToSide: none, onToChat: back, onClose: back, onMove: none },
+    open: open ? liveCallThread : undefined,
+    tasks: [liveCallThread],
+    limit: 4,
+    running: 0,
+    conversation: open
+      ? { agentId: "chief", threadId: liveCallThread.threadId, activeTurnId: null, revision: 1, messages: [] }
+      : undefined,
+    olderMessages: undefined,
+    newerMessages: undefined,
+    approval: undefined,
+    acceptsFiles: false,
+    acceptsReplies: false,
+    onSend: async () => true,
+    onStop: none,
+    onRead: undefined,
+    onRespondApproval: async () => true,
+    contextState: undefined,
+    branchSource: none,
+    routineThread: none,
+    onOpenRoutineThread: async () => false,
+    onOpenRoutineRun: async () => false,
+    focusMessage: null,
+    onOpenMessage: async () => false,
+  };
+}
+
+function LiveVoiceCallConversation(props: { args: Parameters<typeof Conversation>[0]; provider: LiveVoiceProvider }) {
+  const [rows, setRows] = createSignal<RendererAgentMessage[]>([]);
+  const addRows = (event: CustomEvent<LiveCallRow[]>) =>
+    setRows((current) => [
+      ...current,
+      ...event.detail.map((row, offset) => liveCallMessage(row, current.length + offset)),
+    ]);
+  const [threadOpen, setThreadOpen] = createSignal(false);
+  const threads = createMemo(() => liveCallThreads(threadOpen(), setThreadOpen));
+  const showThread = (event: CustomEvent<boolean>) => setThreadOpen(event.detail);
+  document.addEventListener("story:live-call-rows", addRows);
+  document.addEventListener("story:live-call-thread", showThread);
+  onCleanup(() => {
+    document.removeEventListener("story:live-call-rows", addRows);
+    document.removeEventListener("story:live-call-thread", showThread);
+  });
+  return (
+    <MockedConversation
+      args={{ ...props.args, threads: threads() }}
+      messages={[...longReadingHistory, ...rows()]}
+      liveVoice={props.provider}
+    />
+  );
+}
+
+type ConversationArgs = Parameters<typeof Conversation>[0];
+
+interface ThreadQuestionStep extends Partial<Pick<ConversationArgs, "prompt" | "promptUiBlock">> {
+  messages: NonNullable<ConversationThreads["conversation"]>["messages"];
+}
+
+function ThreadQuestionConversation(props: { args: ConversationArgs }) {
+  const [step, setStep] = createSignal<ThreadQuestionStep>({ messages: [] });
+  const showStep = (event: CustomEvent<ThreadQuestionStep>) => setStep(event.detail);
+  document.addEventListener("story:thread-question", showStep);
+  onCleanup(() => document.removeEventListener("story:thread-question", showStep));
+  const threads = createMemo((): ConversationThreads => {
+    const open: AgentTask = { ...liveCallThread, state: "running", activeTurnId: "thread-turn" };
+    const { agentId, threadId, activeTurnId } = open;
+    return {
+      ...liveCallThreads(true, () => undefined),
+      open,
+      tasks: [open],
+      conversation: { agentId, threadId, activeTurnId, revision: 1, messages: step().messages },
+    };
+  });
+  return (
+    <MockedConversation
+      args={{ ...props.args, threads: threads(), prompt: step().prompt, promptUiBlock: step().promptUiBlock }}
+    />
+  );
+}
+
+export const QuestionInThread: Story = {
+  render: (storyArgs) => <ThreadQuestionConversation args={storyArgs} />,
+};
+
+const liveVoiceCallArgs: Partial<Parameters<typeof Conversation>[0]> = {
+  presence: { ...STORY_PRESENCE, serverId: null },
+  isOwnSender: (senderId) => senderId === STORY_PRESENCE.members[0]?.id,
+  messages: longReadingHistory,
+  activeTurnId: null,
+  unreadCount: 0,
+  firstUnreadMessageId: null,
+};
+
+export const GptLiveVoiceCall: Story = {
+  args: liveVoiceCallArgs,
+  render: (storyArgs) => <LiveVoiceCallConversation args={storyArgs} provider="gpt" />,
+};
+
+export const GeminiLiveVoiceCall: Story = {
+  args: liveVoiceCallArgs,
+  render: (storyArgs) => <LiveVoiceCallConversation args={storyArgs} provider="gemini" />,
+};
+
+const progressReplyTurn = "progress-reply-turn";
+const progressReplyAnswerId = `${progressReplyTurn}:assistant`;
+const progressReplyUpdates = Array.from(
+  { length: 10 },
+  (_, index) =>
+    `I check part ${index + 1} of the release plan. I compare each owner with the team list, I look at the date of each step, and I write down each open risk that I find so that the final answer can name it.`,
+);
+const progressReplyMessages: RendererAgentMessage[] = [
+  {
+    id: `thinking:${progressReplyTurn}`,
+    author: "agent",
+    body: "",
+    time: "10:05",
+    turnId: progressReplyTurn,
+    kind: "thinking",
+    items: progressReplyUpdates,
+    itemIds: progressReplyUpdates.map((_, index) => `${progressReplyTurn}:narration:${index}`),
+  },
+  {
+    id: progressReplyAnswerId,
+    author: "agent",
+    body: "The release plan is ready. Each step has an owner and a date.",
+    time: "10:05",
+    turnId: progressReplyTurn,
+    kind: "text",
+  },
+];
+
+function ProgressReplyWhileReadingHistoryConversation(props: {
+  args: Parameters<typeof Conversation>[0];
+  history: RendererAgentMessage[];
+}) {
+  const [replied, setReplied] = createSignal(false);
+  const [focusRequest, setFocusRequest] = createSignal<Parameters<typeof Conversation>[0]["messageFocusRequest"]>(null);
+  const messages = () => (replied() ? [...props.history, ...progressReplyMessages] : props.history);
+  const replyAtTop = (event: Event) => {
+    if (
+      event.target instanceof HTMLElement &&
+      event.target.matches(".conversation-scroll") &&
+      event.target.scrollTop < 200
+    )
+      setReplied(true);
+  };
+  document.addEventListener("scroll", replyAtTop, true);
+  onCleanup(() => document.removeEventListener("scroll", replyAtTop, true));
+  const openMessage = async (messageId: string) => {
+    const agentId = props.args.agent?.id;
+    if (!agentId || !messages().some((message) => message.id === messageId)) return;
+    setFocusRequest({ agentId, messageId, nonce: Date.now() });
+  };
+
+  return (
+    <MockedConversation
+      args={{
+        ...props.args,
+        responseStyle: "natural",
+        unreadCount: replied() ? 1 : 0,
+        firstUnreadMessageId: replied() ? progressReplyAnswerId : null,
+        messageFocusRequest: focusRequest(),
+        onOpenSearchMessage: openMessage,
+      }}
+      messages={messages()}
+    />
+  );
+}
+
+export const ProgressReplyWhileReadingLongHistory: Story = {
+  args: {
+    messages: longReadingHistory,
+    activeTurnId: null,
+    unreadCount: 0,
+    firstUnreadMessageId: null,
+  },
+  render: (storyArgs) => <ProgressReplyWhileReadingHistoryConversation args={storyArgs} history={longReadingHistory} />,
 };
 
 export const ComparisonTableInChat: Story = {
@@ -1826,8 +2107,8 @@ export const AnsweredQuestionsInChat: Story = {
     messages: [
       ...promptChatMessages,
       {
-        id: "question-prompt:turn-answered:answered-auth",
-        turnId: "turn-answered",
+        id: "question-prompt:turn-prompt-questions:answered-auth",
+        turnId: "turn-prompt-questions",
         author: "agent",
         body: "",
         time: "10:02",
@@ -1841,6 +2122,7 @@ export const AnsweredQuestionsInChat: Story = {
       },
       {
         id: "answered-chat-agent",
+        turnId: "turn-prompt-questions",
         author: "agent",
         body: "Session cookies it is. I will keep the secrets where they are and ship to everyone.",
         time: "10:03",
@@ -1851,12 +2133,8 @@ export const AnsweredQuestionsInChat: Story = {
 };
 
 export const UiBlocksInChat: Story = {
-  name: "Agent UI blocks in chat",
-  args: {
-    messages: uiBlockChatMessages,
-    prompt: uiBlockPrompt,
-    promptUiBlock: uiBlockPendingLetter,
-  },
+  args: calibrationSession(),
+  name: "Answered choice and pending report",
 };
 
 const uiBlockEpicTable = [
@@ -2058,6 +2336,44 @@ export const QueuedAfterSteerFallback: Story = {
           steerFallback: "steer-failed",
         },
         runningDelivery,
+      ],
+    },
+  },
+};
+
+const joinedServer = {
+  notificationsMuted: false,
+  notificationsMutedUntil: null,
+  notificationLevel: "all",
+  id: "remote-studio",
+  name: "Studio",
+  kind: "remote",
+  state: "online",
+  apiUrl: "https://studio.example.com",
+  remoteDesktopAvailable: false,
+  logoUrl: null,
+  role: "admin",
+  active: true,
+} satisfies ServerSummary;
+
+export const QueuedBehindAgentRequestOnJoinedServer: Story = {
+  args: {
+    activeTurnId: "turn-active",
+    server: joinedServer,
+    defaultBusyMessageMode: "steer",
+    queue: {
+      ...queue,
+      deliveries: [
+        { ...queuedDelivery, text: "Use the staging database, not production." },
+        {
+          ...queuedDelivery,
+          id: "queued-2",
+          messageId: "queued-message-2",
+          sender: { kind: "agent", agentId: "research" },
+          text: "The research is ready.",
+          position: 2,
+        },
+        { ...runningDelivery, sender: { kind: "agent", agentId: "research" } },
       ],
     },
   },
@@ -2465,55 +2781,49 @@ export const AgentMessageGroupInChat: Story = {
   },
 };
 
-function routineRunMessages(
-  hour: number,
-  minute: number,
-  status: RoutineRunMarkerModel["status"] = "succeeded",
-): RendererAgentMessage[] {
-  const runId = `watch-${hour}-${minute}`;
-  return (["running", status] as const).map((markerStatus, offset) => {
-    const timestamp = new Date(Date.UTC(2026, 7, 19, hour, minute + offset)).toISOString();
-    return {
-      id: `${runId}-${markerStatus}`,
-      author: "agent",
-      body: "Watchdog",
-      time: timestamp.slice(11, 16),
-      createdAt: timestamp,
-      kind: "action-marker",
-      actionMarker: {
-        kind: "routine-run",
-        sourceAgentId: null,
-        routineId: "routine-watch",
-        runId,
-        routineName: "Watchdog",
-        status: markerStatus,
-        timestamp,
-      },
-    };
-  });
+function inspectionLog(): RendererAgentMessage[] {
+  const start = Date.UTC(2026, 10, 2, 14);
+  const rows: RendererAgentMessage[] = [
+    {
+      author: "you",
+      body: "Check the sensors every 15 minutes. Report any failures.",
+      time: "14:00",
+      createdAt: new Date(start).toISOString(),
+      kind: "text",
+      id: "monitor",
+    },
+  ];
+  for (let index = 1; index <= 7; index++) {
+    const runId = `inspection-${index}`;
+    const final = index === 5 ? "failed" : "succeeded";
+    for (const status of ["running", final] as const) {
+      const elapsedMinutes = index * 15 + Number(status !== "running");
+      const timestamp = new Date(start + elapsedMinutes * 60_000).toISOString();
+      rows.push({
+        kind: "action-marker",
+        time: timestamp.slice(11, 16),
+        createdAt: timestamp,
+        id: `${runId}-${status}`,
+        author: "agent",
+        body: "Sensor check",
+        actionMarker: {
+          status,
+          timestamp,
+          runId,
+          kind: "routine-run",
+          routineName: "Sensor check",
+          routineId: "sensors",
+          sourceAgentId: null,
+        },
+      });
+    }
+  }
+  return rows;
 }
 
 export const RoutineRunGroupInChat: Story = {
-  name: "Routine run group in chat",
-  args: {
-    messages: [
-      {
-        id: "watch-user",
-        author: "you",
-        body: "Check the site every 15 minutes and tell me only when something breaks.",
-        time: "17:00",
-        createdAt: "2026-08-19T17:00:00.000Z",
-        kind: "text",
-      },
-      ...routineRunMessages(17, 15),
-      ...routineRunMessages(17, 30),
-      ...routineRunMessages(17, 45),
-      ...routineRunMessages(18, 0),
-      ...routineRunMessages(18, 15, "failed"),
-      ...routineRunMessages(18, 30),
-      ...routineRunMessages(18, 45),
-    ],
-  },
+  args: { messages: inspectionLog() },
+  name: "Repeated checks with one failure",
 };
 
 function NaturalSendLoopConversation(props: { args: Parameters<typeof Conversation>[0]; historyRows: number }) {

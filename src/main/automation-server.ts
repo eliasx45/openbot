@@ -5,10 +5,13 @@ import { join } from "node:path";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type AgentDefaults,
+  type AgentInstructionsFile,
   type AgentModelChoice,
   type AgentModelOption,
   type AgentSummary,
   agentAutomationAllowed,
+  type CreateRoutineInput,
+  type DeleteRoutineInput,
   isAgentModel,
   isAgentProvider,
   isProviderAccountId,
@@ -16,45 +19,66 @@ import {
   type QueueDelivery,
   type Routine,
   type RoutineRun,
+  type SaveAgentInstructionsInput,
   type UpdateAgentInput,
+  type UpdateRoutineInput,
 } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { ContextResetBusyError } from "@openbot/contracts/team-protocol/context-reset-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, type LogValue, registerSecretValue, toLogValue } from "@openbot/logging";
 import { RoutineInputError } from "@openbot/team-client/routine-schedule";
+import { userErrorMessage } from "@openbot/user-errors";
 import { Effect, Exit, Schema, Scope, Semaphore } from "effect";
 import { AgentSettingsRefused } from "../backend/agent/agent-settings-refused";
-import { ForbiddenAttentionAnswer, InactiveAttentionRequest } from "../backend/agent/inactive-attention-request";
 import {
+  ForbiddenAttentionAnswer,
+  InactiveAttentionRequest,
+  UnlistedPromptAnswer,
+} from "../backend/agent/inactive-attention-request";
+import {
+  type HiddenModels,
   type ModelRequest,
   type ProviderStatusRow,
   requestedRuntime,
   requestModels,
   requireRunnableChange,
 } from "../backend/agent/model-tools";
+import { ProviderUnavailableError } from "../backend/agent/provider-unavailable";
 import type { AgentLifecycleFailed, AgentService } from "../backend/agent-service";
 import { writeFileAtomically } from "../backend/atomic-json-file";
 import { AUTOMATION_HEADERS_FILE, AUTOMATION_TOKEN_FILE, AUTOMATION_URL_FILE } from "../backend/automation-command";
 import { causeHelpers, runCauseEffect } from "../backend/effect-boundary";
+import { AgentInstructionsRefusedError } from "./agent-instructions-files";
 import { readBodyWithin } from "./http-body";
+import { parseCreateRoutine, parseUpdateRoutine } from "./ipc/agent-inputs";
 import { listenLoopback } from "./listen-loopback";
 import { HttpError } from "./team-api/http-error";
 import { approvalDecision, promptAnswers } from "./team-api/request-helpers";
 
 const logger = createOpenBotLogger("automation");
 
+const INTERNAL_ERROR = "internal error";
 const HOUR_MS = 60 * 60 * 1000;
 const BODY_LIMIT_BYTES = 32 * 1024;
 const RUN_PATH = /^\/v1\/agents\/([^/]+)\/routines\/([^/]+)\/run$/;
+const INSTRUCTIONS_BODY_LIMIT_BYTES = 256 * 1024;
+const LONG_TEXT_BODY_LIMIT_BYTES = 1024 * 1024;
 const AGENT_PATH =
-  /^\/v1\/agents\/([^/]+)\/(messages|pending|settings|context\/clear|deliveries\/([^/]+)|prompts\/([^/]+)\/answer|approvals\/([^/]+)\/respond)$/;
-const ENDED_DELIVERY_STATUSES: ReadonlySet<QueueDelivery["status"]> = new Set([
-  "completed",
-  "failed",
-  "interrupted",
-  "cancelled",
-]);
+  /^\/v1\/agents\/([^/]+)\/(messages|pending|settings|profile|instructions|agents|routines|context\/clear|deliveries\/([^/]+)|prompts\/([^/]+)\/answer|approvals\/([^/]+)\/respond|routines\/([^/]+)\/delete|routines\/([^/]+))$/;
+type DeliveryState = Pick<QueueDelivery, "recipientAgentId" | "turnId" | "error" | "status">;
+
+function answerTurn({ status, turnId }: DeliveryState) {
+  switch (status) {
+    case "completed":
+    case "cancelled":
+    case "failed":
+    case "interrupted":
+      return turnId;
+    default:
+      return null;
+  }
+}
 
 class AutomationServerFailed extends Schema.TaggedError<AutomationServerFailed>()("AutomationServerFailed", {
   cause: Schema.Defect(),
@@ -62,36 +86,49 @@ class AutomationServerFailed extends Schema.TaggedError<AutomationServerFailed>(
 
 const { io: automationIO, rewrap: toAutomationServerFailed } = causeHelpers(AutomationServerFailed);
 
-export type UpdatedAgent = Pick<
-  AgentSummary,
-  "id" | "name" | "provider" | "model" | "reasoningEffort" | "providerAccountId"
->;
+type AgentRuntime = Pick<AgentSummary, "provider" | "model" | "reasoningEffort" | "providerAccountId">;
+export type UpdatedAgent = AgentRuntime & Pick<AgentSummary, "id" | "name" | "title" | "description">;
+type AgentChange<Result> = Effect.Effect<Result, { readonly cause: unknown }>;
+
+export interface AutomationTeammateInput {
+  parentId: string;
+  name: string;
+  description: string;
+  title?: string;
+  initialMessage: string;
+  operationId?: string;
+  runtime: Pick<UpdateAgentInput, "provider" | "model" | "reasoningEffort"> & { providerAccountId?: string };
+}
 
 export interface AutomationServerOptions {
   root: string;
-  listAgents: () => readonly Pick<
-    AgentSummary,
-    "id" | "name" | "allowAutomation" | "provider" | "model" | "reasoningEffort" | "providerAccountId"
-  >[];
+  listAgents: () => readonly (AgentRuntime & Pick<AgentSummary, "id" | "name" | "allowAutomation">)[];
   agentDefaults: () => AgentDefaults;
   agentModels: (choice: Pick<AgentModelChoice, "provider" | "providerAccountId">) => AgentModelOption[];
   poolModel: (provider: AgentModelOption["provider"], model: string) => AgentModelOption | undefined;
+  hiddenModels?: HiddenModels;
   providerStatuses: () => readonly ProviderStatusRow[];
-  listRoutines: (agentId: string) => readonly Pick<Routine, "id" | "name" | "active">[];
+  listRoutines: (agentId: string) => readonly Routine[];
+  createRoutine: (input: CreateRoutineInput) => Routine;
+  updateRoutine: (input: UpdateRoutineInput) => Routine;
+  deleteRoutine: (input: DeleteRoutineInput) => Effect.Effect<void, { readonly cause: unknown }>;
+  readInstructions: (agentId: string) => Promise<AgentInstructionsFile>;
+  saveInstructions: (input: SaveAgentInstructionsInput) => Promise<AgentInstructionsFile>;
+  createTeammate: (input: AutomationTeammateInput) => Effect.Effect<UpdatedAgent, { readonly cause: unknown }>;
   runRoutine: (input: {
     agentId: string;
     routineId: string;
     payload: string;
     waitId?: string;
-  }) => Effect.Effect<Pick<RoutineRun, "id" | "deliveryId">, AgentLifecycleFailed>;
+  }) => Effect.Effect<Pick<RoutineRun, "id" | "deliveryId" | "status" | "error">, AgentLifecycleFailed>;
   now?: () => number;
   sendMessage: AgentService["sendQueuedMessage"];
   getLocalAttention: AgentService["getLocalAttention"];
   respondToLocalAttention: AgentService["respondToLocalAttention"];
-  delivery: (deliveryId: string) => Pick<QueueDelivery, "recipientAgentId" | "status" | "turnId" | "error"> | null;
+  delivery: (deliveryId: string) => DeliveryState | null;
   turnAnswer: (agentId: string, turnId: string) => string | null;
-  updateAgent: (input: UpdateAgentInput) => Effect.Effect<UpdatedAgent, { readonly cause: unknown }>;
-  clearAgentContext: (agentId: string) => Effect.Effect<void, { readonly cause: unknown }>;
+  updateAgent: (input: UpdateAgentInput) => AgentChange<UpdatedAgent>;
+  clearAgentContext: (agentId: string) => AgentChange<void>;
 }
 
 export class AutomationServer {
@@ -209,13 +246,8 @@ export class AutomationServer {
       if (agentMatch?.[1] && agentMatch[2]) {
         const agentId = decodePathPart(agentMatch[1]);
         if (agentId === null) return send(response, 404, { error: "not found" });
-        await this.#agentRequest(
-          request,
-          response,
-          agentId,
-          agentMatch[2],
-          agentMatch[3] ?? agentMatch[4] ?? agentMatch[5],
-        );
+        const resource = agentMatch.slice(3).find((capture) => capture !== undefined);
+        await this.#agentRequest(request, response, agentId, agentMatch[2], resource);
         return;
       }
       const match = RUN_PATH.exec(path);
@@ -229,10 +261,18 @@ export class AutomationServer {
       if (error instanceof HttpError) return send(response, error.status, { error: error.message });
       if (error instanceof InactiveAttentionRequest) return send(response, 409, { error: error.message });
       if (error instanceof ForbiddenAttentionAnswer) return send(response, 403, { error: error.message });
-      if (error instanceof AgentSettingsRefused) return send(response, 409, { error: error.message });
-      if (error instanceof ContextResetBusyError) return send(response, 409, { error: error.message });
+      if (
+        error instanceof AgentSettingsRefused ||
+        error instanceof ContextResetBusyError ||
+        error instanceof AgentInstructionsRefusedError
+      )
+        return send(response, 409, { error: error.message });
+      if (error instanceof RoutineInputError || error instanceof UnlistedPromptAnswer)
+        return send(response, 400, { error: error.message });
       logger.warn("An automation request failed.", error);
-      if (!response.headersSent) send(response, 500, { error: "internal error" });
+      const message =
+        error instanceof ProviderUnavailableError ? userErrorMessage(error, INTERNAL_ERROR) : INTERNAL_ERROR;
+      if (!response.headersSent) send(response, 500, { error: message });
     }
   }
 
@@ -245,10 +285,8 @@ export class AutomationServer {
   ): Promise<void> {
     this.#requireAgent(agentId);
     if (route.startsWith("deliveries/")) {
-      if (request.method !== "GET") return send(response, 405, { error: "method not allowed" });
-      const deliveryId = encodedRequestId === undefined ? null : decodePathPart(encodedRequestId);
-      if (!deliveryId) return send(response, 404, { error: "not found" });
-      return send(response, 200, this.#deliveryResult(agentId, deliveryId));
+      if (request.method !== "GET") throw new HttpError(405, "method not allowed");
+      return send(response, 200, this.#readDelivery(agentId, encodedRequestId));
     }
     if (route === "pending") {
       if (request.method !== "GET") return send(response, 405, { error: "method not allowed" });
@@ -259,18 +297,68 @@ export class AutomationServer {
           ...prompt,
           questions: prompt.requiresOpenBot
             ? []
-            : prompt.questions.map(({ id, header, question, options }) => ({ id, header, question, options })),
+            : prompt.questions.map(({ id, header, question, detail, options, multiSelect }) => ({
+                id,
+                header,
+                question,
+                ...(detail ? { detail } : {}),
+                options,
+                ...(multiSelect ? { multiSelect: true } : {}),
+              })),
         })),
       });
     }
+    if (request.method === "GET" && route === "instructions")
+      return send(response, 200, await this.#options.readInstructions(agentId));
+    if (request.method === "GET" && route === "routines")
+      return send(response, 200, this.#options.listRoutines(agentId));
     if (request.method !== "POST") return send(response, 405, { error: "method not allowed" });
-    if (route === "context/clear") {
-      await runCauseEffect(this.#options.clearAgentContext(agentId));
-      logger.info(`A local script started a new chat with agent ${agentId}.`);
+    if (route === "context/clear") return this.#resetConversation(agentId, response);
+    const routineId = route.startsWith("routines/") ? decodeRequestId(encodedRequestId) : null;
+    if (routineId !== null && route.split("/").length === 3) {
+      await runCauseEffect(this.#options.deleteRoutine({ agentId, routineId }));
+      logger.info(`A local script deleted routine ${routineId} of agent ${agentId}.`);
       return send(response, 200, { ok: true });
     }
-    const value = await readJson(request);
+    const value = await readJson(request, agentBodyLimit(route));
     const agent = this.#requireAgent(agentId);
+    if (route === "profile") {
+      const updated = await runCauseEffect(this.#options.updateAgent({ agentId, ...profileRequest(value) }));
+      logger.info(`A local script changed the profile of agent ${agentId}.`);
+      return send(response, 200, {
+        id: updated.id,
+        name: updated.name,
+        title: updated.title,
+        description: updated.description,
+      });
+    }
+    if (route === "instructions") {
+      const text = value.text;
+      if (!isString(text) || text.length > INPUT_LIMITS.agentInstructionsFile)
+        throw new HttpError(400, "text is invalid.");
+      if (value.expected !== undefined && !isString(value.expected)) throw new HttpError(400, "expected is invalid.");
+      const current = (await this.#options.readInstructions(agentId)).text;
+      const shown = shownText(current);
+      if (hiddenMasks(current, shown).some((mask) => text.includes(mask)))
+        throw new HttpError(409, sourceText("error.agent.instructionsHiddenSecrets"));
+      const expected = value.expected === undefined || value.expected === shown ? current : value.expected;
+      const file = await this.#options.saveInstructions({ agentId, text, expected });
+      logger.info(`A local script changed the instructions of agent ${agentId}.`);
+      return send(response, 200, file);
+    }
+    if (route === "routines") {
+      const routine = this.#options.createRoutine(
+        decodeInput(parseCreateRoutine, { active: true, timezone: serverTimezone(), ...value, agentId }),
+      );
+      logger.info(`A local script created routine ${routine.id} of agent ${agentId}.`);
+      return send(response, 201, routine);
+    }
+    if (routineId !== null) {
+      const routine = this.#options.updateRoutine(decodeInput(parseUpdateRoutine, { ...value, agentId, routineId }));
+      logger.info(`A local script changed routine ${routineId} of agent ${agentId}.`);
+      return send(response, 200, routine);
+    }
+    if (route === "agents") return this.#createTeammate(response, agent, value);
     if (route === "settings") {
       const { runtime, providerAccountId } = settingsRequest(value);
       const statuses = this.#options.providerStatuses();
@@ -279,6 +367,7 @@ export class AutomationServer {
         runtime,
         requestModels(agent, { ...runtime, providerAccountId }, this.#options),
         statuses,
+        this.#options.hiddenModels,
       );
       requireRunnableChange(agent, requested, statuses);
       const input: UpdateAgentInput = {
@@ -286,16 +375,16 @@ export class AutomationServer {
         ...requested,
         ...(providerAccountId === undefined ? {} : { providerAccountId }),
       };
-      const updated = await runCauseEffect(this.#options.updateAgent(input));
-      logger.info(`A local script changed the settings of agent ${agentId}.`);
-      return send(response, 200, {
-        id: updated.id,
-        name: updated.name,
-        provider: updated.provider,
-        model: updated.model,
-        reasoningEffort: updated.reasoningEffort,
-        providerAccountId: updated.providerAccountId ?? null,
-      });
+      const {
+        id,
+        name,
+        provider,
+        model,
+        reasoningEffort,
+        providerAccountId: account,
+      } = await runCauseEffect(this.#options.updateAgent(input));
+      logger.info(`Local automation updated settings for agent ${agentId}.`);
+      return send(response, 200, { id, name, provider, model, reasoningEffort, providerAccountId: account ?? null });
     }
     if (route === "messages") {
       const text = requiredString(value, "text", INPUT_LIMITS.messageText);
@@ -311,8 +400,7 @@ export class AutomationServer {
         throw error;
       }
     }
-    const requestId = encodedRequestId === undefined ? null : decodePathPart(encodedRequestId);
-    if (!requestId || requestId.length > INPUT_LIMITS.identifier) throw new HttpError(400, "requestId is invalid.");
+    const requestId = decodeRequestId(encodedRequestId);
     const input = route.startsWith("prompts/")
       ? { kind: "prompt" as const, requestId, answers: promptAnswers(value.answers) }
       : { kind: "approval" as const, requestId, decision: approvalDecision(value.decision) };
@@ -320,17 +408,78 @@ export class AutomationServer {
     send(response, 200, { ok: true });
   }
 
-  #deliveryResult(agentId: string, deliveryId: string) {
-    const delivery = this.#options.delivery(deliveryId);
-    if (!delivery || delivery.recipientAgentId !== agentId) throw new HttpError(404, "not found");
-    const ended = ENDED_DELIVERY_STATUSES.has(delivery.status);
-    return {
-      id: deliveryId,
-      status: delivery.status,
-      turnId: delivery.turnId,
-      error: delivery.error,
-      answer: ended && delivery.turnId ? this.#options.turnAnswer(agentId, delivery.turnId) : null,
+  async #createTeammate(
+    response: ServerResponse,
+    parent: ReturnType<AutomationServerOptions["listAgents"]>[number],
+    value: DynamicRecord,
+  ): Promise<void> {
+    requireOnlyKeys(value, TEAMMATE_KEYS);
+    const runtime = runtimeRequest(value);
+    const { title, operationId } = value;
+    const statuses = this.#options.providerStatuses();
+    const requested = requestedRuntime(
+      parent,
+      runtime,
+      requestModels(parent, runtime, this.#options),
+      statuses,
+      this.#options.hiddenModels,
+    );
+    requireRunnableChange(parent, requested, statuses);
+    const input: AutomationTeammateInput = {
+      parentId: parent.id,
+      name: requiredString(value, "name", INPUT_LIMITS.agentName),
+      description: requiredString(value, "description", INPUT_LIMITS.agentDescription),
+      initialMessage: requiredString(value, "initialMessage", INPUT_LIMITS.messageText),
+      ...(title === undefined ? {} : { title: requiredString(value, "title", INPUT_LIMITS.agentTitle) }),
+      ...(operationId === undefined
+        ? {}
+        : { operationId: `automation:${requiredString(value, "operationId", INPUT_LIMITS.identifier)}` }),
+      runtime:
+        requested.provider === parent.provider && parent.providerAccountId
+          ? { ...requested, providerAccountId: parent.providerAccountId }
+          : requested,
     };
+    const now = this.#takeSlot(parent.id);
+    let created: UpdatedAgent;
+    try {
+      created = await runCauseEffect(this.#options.createTeammate(input));
+    } catch (error) {
+      this.#releaseSlot(parent.id, now);
+      throw error;
+    }
+    logger.info(`A local script created agent ${created.id} as a teammate of agent ${parent.id}.`);
+    const localScripts = this.#options
+      .listAgents()
+      .some((agent) => agent.id === created.id && agentAutomationAllowed(agent, this.#options.agentDefaults()));
+    send(response, 201, {
+      id: created.id,
+      name: created.name,
+      title: created.title,
+      description: created.description,
+      provider: created.provider,
+      model: created.model,
+      reasoningEffort: created.reasoningEffort,
+      providerAccountId: created.providerAccountId ?? null,
+      localScripts,
+    });
+  }
+
+  async #resetConversation(agentId: string, response: ServerResponse): Promise<void> {
+    const reset = this.#options.clearAgentContext(agentId);
+    await runCauseEffect(reset);
+    logger.info(`Local automation opened a new chat for agent ${agentId}.`);
+    send(response, 200, { ok: true });
+  }
+
+  #readDelivery(agentId: string, encoded: string | undefined) {
+    const id = encoded && decodePathPart(encoded);
+    if (!id) throw new HttpError(404, "not found");
+    const state = this.#options.delivery(id);
+    if (state?.recipientAgentId !== agentId) throw new HttpError(404, "not found");
+    const { status, turnId, error } = state;
+    const finished = answerTurn(state);
+    const answer = finished ? this.#options.turnAnswer(agentId, finished) : null;
+    return { id, status, turnId, error, answer };
   }
 
   #requireAgent(agentId: string, routine = false) {
@@ -360,7 +509,7 @@ export class AutomationServer {
       return send(response, 404, { error: sourceText("error.backend.routineGone") });
     }
     const now = this.#takeSlot(agentId, true);
-    let run: Pick<RoutineRun, "id" | "deliveryId">;
+    let run: Pick<RoutineRun, "id" | "deliveryId" | "status" | "error">;
     try {
       run = await runCauseEffect(
         this.#options.runRoutine({ agentId, routineId, payload, ...(waitId === undefined ? {} : { waitId }) }),
@@ -371,7 +520,7 @@ export class AutomationServer {
       throw error;
     }
     logger.info(`A local script ran routine ${routineId} of agent ${agentId}.`);
-    send(response, 202, { runId: run.id, deliveryId: run.deliveryId });
+    send(response, 202, { runId: run.id, deliveryId: run.deliveryId, ...cancelledRunFields(run) });
   }
 
   #takeSlot(agentId: string, routine = false): number {
@@ -422,6 +571,11 @@ function writeAutomationFile(path: string, content: string): Effect.Effect<void,
   return writeFileAtomically(path, content).pipe(toAutomationServerFailed);
 }
 
+function cancelledRunFields(run: Pick<RoutineRun, "status" | "error">): { status?: "cancelled"; reason?: string } {
+  if (run.status !== "cancelled") return {};
+  return run.error ? { status: "cancelled", reason: run.error } : { status: "cancelled" };
+}
+
 function decodePathPart(value: string): string | null {
   try {
     return decodeURIComponent(value);
@@ -430,8 +584,8 @@ function decodePathPart(value: string): string | null {
   }
 }
 
-async function readBody(request: IncomingMessage): Promise<string | null> {
-  const body = await readBodyWithin(request, BODY_LIMIT_BYTES);
+async function readBody(request: IncomingMessage, limit: number): Promise<string | null> {
+  const body = await readBodyWithin(request, limit);
   return body === null ? null : body.toString("utf8");
 }
 
@@ -461,12 +615,23 @@ function responseValue(value: unknown, key?: string): LogValue {
   return toLogValue(value);
 }
 
-async function readJson(request: IncomingMessage): Promise<DynamicRecord> {
+function agentBodyLimit(route: string): number {
+  if (route === "instructions") return INSTRUCTIONS_BODY_LIMIT_BYTES;
+  const takesLongText =
+    route === "messages" ||
+    route === "agents" ||
+    route === "routines" ||
+    route.startsWith("routines/") ||
+    route.startsWith("prompts/");
+  return takesLongText ? LONG_TEXT_BODY_LIMIT_BYTES : BODY_LIMIT_BYTES;
+}
+
+async function readJson(request: IncomingMessage, limit = BODY_LIMIT_BYTES): Promise<DynamicRecord> {
   if (request.headers["content-type"]?.split(";", 1)[0]?.trim() !== "application/json") {
     throw new HttpError(415, "Content-Type must be application/json.");
   }
-  const body = await readBody(request);
-  if (body === null) throw new HttpError(413, "The request body is too large.");
+  const body = await readBody(request, limit);
+  if (body === null) throw new HttpError(413, `The request body is too large. The limit is ${limit / 1024} KiB.`);
   let value: unknown;
   try {
     value = body.length === 0 ? {} : JSON.parse(body);
@@ -477,21 +642,95 @@ async function readJson(request: IncomingMessage): Promise<DynamicRecord> {
   return value;
 }
 
+const SETTINGS_KEYS: ReadonlySet<string> = new Set(["provider", "model", "reasoningEffort", "providerAccountId"]);
+const PROFILE_KEYS: ReadonlySet<string> = new Set(["name", "title", "description"]);
+const TEAMMATE_KEYS: ReadonlySet<string> = new Set([
+  "name",
+  "title",
+  "description",
+  "initialMessage",
+  "operationId",
+  "provider",
+  "model",
+  "reasoningEffort",
+]);
+
+function requireOnlyKeys(value: DynamicRecord, allowed: ReadonlySet<string>): void {
+  const extra = Object.keys(value).find((key) => !allowed.has(key));
+  if (extra !== undefined) throw new HttpError(400, `${extra} cannot be changed here.`);
+}
+
+function setting<T>(value: DynamicRecord, field: string, valid: (input: unknown) => input is T): T | undefined {
+  const input = value[field];
+  if (input === undefined || valid(input)) return input;
+  throw new HttpError(400, `${field} is invalid.`);
+}
+
+function runtimeRequest(value: DynamicRecord): ModelRequest {
+  return {
+    provider: setting(value, "provider", isAgentProvider),
+    model: setting(value, "model", isAgentModel),
+    reasoningEffort: setting(value, "reasoningEffort", isReasoningEffort),
+  };
+}
+
 function settingsRequest(value: DynamicRecord): {
   runtime: ModelRequest;
   providerAccountId: UpdateAgentInput["providerAccountId"];
 } {
-  const { provider, model, reasoningEffort, providerAccountId, ...rest } = value;
-  if (Object.keys(rest).length > 0) throw new HttpError(400, `${Object.keys(rest)[0]} cannot be changed here.`);
-  if (provider !== undefined && !isAgentProvider(provider)) throw new HttpError(400, "provider is invalid.");
-  if (model !== undefined && !isAgentModel(model)) throw new HttpError(400, "model is invalid.");
-  if (reasoningEffort !== undefined && !isReasoningEffort(reasoningEffort))
-    throw new HttpError(400, "reasoningEffort is invalid.");
-  if (providerAccountId !== undefined && providerAccountId !== null && !isProviderAccountId(providerAccountId))
-    throw new HttpError(400, "providerAccountId is invalid.");
-  if (provider === undefined && model === undefined && reasoningEffort === undefined && providerAccountId === undefined)
+  requireOnlyKeys(value, SETTINGS_KEYS);
+  const runtime = runtimeRequest(value);
+  const providerAccountId =
+    value.providerAccountId === null ? null : setting(value, "providerAccountId", isProviderAccountId);
+  if (providerAccountId === undefined && Object.values(runtime).every((field) => field === undefined)) {
     throw new HttpError(400, "Send provider, model, reasoningEffort or providerAccountId.");
-  return { runtime: { provider, model, reasoningEffort }, providerAccountId };
+  }
+  return { runtime, providerAccountId };
+}
+
+function profileRequest(value: DynamicRecord): Pick<UpdateAgentInput, "name" | "title" | "description"> {
+  requireOnlyKeys(value, PROFILE_KEYS);
+  const profile: Pick<UpdateAgentInput, "name" | "title" | "description"> = {};
+  if (value.name !== undefined) profile.name = requiredString(value, "name", INPUT_LIMITS.agentName);
+  if (value.description !== undefined)
+    profile.description = requiredString(value, "description", INPUT_LIMITS.agentDescription);
+  if (value.title !== undefined) {
+    if (!isString(value.title) || value.title.length > INPUT_LIMITS.agentTitle)
+      throw new HttpError(400, "title is invalid.");
+    profile.title = value.title;
+  }
+  if (Object.keys(profile).length === 0) throw new HttpError(400, "Send name, title or description.");
+  return profile;
+}
+
+const REDACTION_MASK = /\[redacted(?:-[a-z]+)?\]/gu;
+
+function shownText(text: string): string {
+  const shown = responseValue(text);
+  return isString(shown) ? shown : "";
+}
+
+function hiddenMasks(current: string, shown: string): string[] {
+  return [...new Set(shown.match(REDACTION_MASK) ?? [])].filter((mask) => !current.includes(mask));
+}
+
+function decodeRequestId(encoded: string | undefined): string {
+  const requestId = encoded === undefined ? null : decodePathPart(encoded);
+  if (!requestId || requestId.length > INPUT_LIMITS.identifier) throw new HttpError(400, "requestId is invalid.");
+  return requestId;
+}
+
+function decodeInput<T>(parse: (value: unknown) => T, value: unknown): T {
+  try {
+    return parse(value);
+  } catch (error) {
+    if (error instanceof RoutineInputError) throw error;
+    throw new HttpError(400, error instanceof Error ? error.message : "The request is invalid.");
+  }
+}
+
+function serverTimezone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 function requiredString(value: DynamicRecord, key: string, limit: number): string {

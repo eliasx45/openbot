@@ -2,7 +2,10 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { type AcpHandler, type AcpRequest, logEntry, serveFakeAcpAgent } from "../acp-agent";
 
-const FAILING_SERVER = "higgsfield";
+const FAILING_SERVER = process.env.FAKE_FAILING_SERVER ?? "higgsfield";
+const SILENT_SERVER = "silent";
+const PRELOAD_LIMIT_MS = 5_000;
+let waitsForSilentServer = false;
 const names = new Map<string, string[]>();
 let sessions = 0;
 const MODELS = {
@@ -16,7 +19,8 @@ const failure = (name: string) =>
 function record(request: AcpRequest, sessionId: string): void {
   const servers = (request.params.mcpServers ?? []).map((server) => server.name);
   names.set(sessionId, servers);
-  logEntry({ method: request.method, sessionId, names: servers });
+  waitsForSilentServer ||= servers.includes(SILENT_SERVER);
+  logEntry({ method: request.method, sessionId, names: servers, pid: process.pid });
 }
 
 const resume: AcpHandler = (request, peer) => {
@@ -29,6 +33,7 @@ serveFakeAcpAgent({
     peer.reply(request, {
       protocolVersion: 1,
       authMethods: [],
+      agentInfo: { name: "antigravity", version: process.env.FAKE_VERSION ?? "1.5.4" },
       agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
     });
   },
@@ -36,7 +41,9 @@ serveFakeAcpAgent({
     sessions += 1;
     const sessionId = `s-${process.pid}-${sessions}`;
     record(request, sessionId);
-    peer.reply(request, { sessionId, models: MODELS });
+    const reply = () => peer.reply(request, { sessionId, models: MODELS });
+    if (waitsForSilentServer) setTimeout(reply, PRELOAD_LIMIT_MS);
+    else reply();
   },
   "session/resume": resume,
   "session/load": resume,
@@ -48,8 +55,17 @@ serveFakeAcpAgent({
       : names.get(sessionId)?.includes(FAILING_SERVER)
         ? FAILING_SERVER
         : null;
-    logEntry({ method: request.method, sessionId, failed });
+    logEntry({ method: request.method, sessionId, failed, waits: waitsForSilentServer, pid: process.pid });
     if (!failed) {
+      if (text.includes("start the dev server"))
+        peer.update(sessionId, {
+          sessionUpdate: "tool_call",
+          toolCallId: "tool-daemon",
+          title: "npm run dev",
+          kind: "execute",
+          status: "in_progress",
+          rawInput: { CommandLine: "npm run dev", IsDaemon: true },
+        });
       peer.say(sessionId, "OK");
       peer.reply(request, { stopReason: "end_turn" });
       return;

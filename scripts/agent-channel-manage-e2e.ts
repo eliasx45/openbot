@@ -142,8 +142,12 @@ interface ChannelToolArgs {
   routineId?: string;
   name?: string;
   instruction?: string;
-  schedule?: { kind: "daily"; time: string } | { kind: "once"; date: string; time: string };
+  schedule?:
+    | { kind: "daily"; time: string }
+    | { kind: "daily"; time: string; timezone: string }
+    | { kind: "once"; date: string; time: string };
   active?: boolean;
+  limitPolicy?: "wait" | "skip";
 }
 
 interface ToolLog {
@@ -422,6 +426,25 @@ try {
     schedule: { kind: "daily", time: "10:00" },
   });
   pass("A duplicate routine name is a tool failure", !duplicate.success && duplicate.text.includes("already exists"));
+  const misplaced = await callTool("misplaced timezone", channelId, lead.id, "channel_create_routine", {
+    name: "Late standup",
+    instruction: "Again.",
+    schedule: { kind: "daily", time: "10:00", timezone: "Europe/Warsaw" },
+  });
+  pass(
+    "A timezone inside the schedule is a tool failure that says where it goes",
+    !misplaced.success && misplaced.text.includes("next to schedule"),
+    misplaced.text,
+  );
+  const misplacedUpdate = await callTool("misplaced timezone update", channelId, lead.id, "channel_update_routine", {
+    routineId: routine.id,
+    schedule: { kind: "daily", time: "10:00", timezone: "Europe/Warsaw" },
+  });
+  pass(
+    "An update with a timezone inside the schedule says that the saved timezone stays",
+    !misplacedUpdate.success && misplacedUpdate.text.includes("keeps its saved timezone"),
+    misplacedUpdate.text,
+  );
   const listed = await callTool("list routines", channelId, lead.id, "channel_list_routines", {});
   pass("The list has the routine", listed.success && listed.text.includes(routine.id), listed.text);
   const paused = await callTool("pause routine", channelId, lead.id, "channel_update_routine", {
@@ -445,6 +468,38 @@ try {
     "The deletion has a note",
     lastNote(channelId)?.message.text === "Lead deleted the routine Standup. Alex asked for it.",
   );
+
+  const once = await callTool("one-time routine with skip", channelId, lead.id, "channel_create_routine", {
+    name: "One reminder",
+    instruction: "Remind the channel.",
+    schedule: { kind: "once", date: "2099-01-01", time: "09:00" },
+    limitPolicy: "skip",
+  });
+  const savedOnce = agents.listChannelRoutines(channelId).find((item) => item.name === "One reminder");
+  assert.ok(savedOnce, once.text);
+  const onceAgain = await callTool("one-time routine update with skip", channelId, lead.id, "channel_update_routine", {
+    routineId: savedOnce.id,
+    limitPolicy: "skip",
+  });
+  pass(
+    "The agent hears that a one-time channel routine does not keep skip",
+    [once, onceAgain].every((call) => call.success && call.text.includes("limitPolicyNote")) &&
+      savedOnce.limitPolicy === "wait",
+    onceAgain.text,
+  );
+  const repeating = await callTool("repeating routine with skip", channelId, lead.id, "channel_update_routine", {
+    routineId: savedOnce.id,
+    schedule: { kind: "daily", time: "09:00" },
+    limitPolicy: "skip",
+  });
+  pass(
+    "A repeating channel routine keeps skip, with no note",
+    repeating.success &&
+      !repeating.text.includes("limitPolicyNote") &&
+      agents.listChannelRoutines(channelId).find((item) => item.id === savedOnce.id)?.limitPolicy === "skip",
+    repeating.text,
+  );
+  await callTool("delete one-time routine", channelId, lead.id, "channel_delete_routine", { routineId: savedOnce.id });
 
   limitedVisibleAgentId = tester.id;
   const limited = await callTool(
@@ -540,7 +595,7 @@ try {
     fromRunText,
   );
 
-  pass("Each change has one note", notes(channelId).length === 7);
+  pass("Each change has one note", notes(channelId).length === 11);
   report.notes = notes(channelId).map((entry) => entry.message.text);
 
   const workId = randomUUID();

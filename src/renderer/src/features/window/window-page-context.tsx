@@ -1,9 +1,14 @@
 import type { PlannerPage } from "@openbot/contracts/planner";
-import { type CreditsMenu, createCreditsSummary } from "@openbot/ui/features/credits/credits-store";
+import {
+  type CreditsMenu,
+  createCreditsSummary,
+  creditServerPictures,
+} from "@openbot/ui/features/credits/credits-store";
 import type { SettingsPageBack, SettingsPagePlacement } from "@openbot/ui/features/settings/SettingsDialogShell";
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import { onScopedAgentEvent } from "../../agent-event-hub";
 import { appPort } from "../../app-port";
+import { useLayout } from "../../layout";
 import { createSimpleContext } from "../../simple-context";
 import { useAuth } from "../account/account-context";
 import { savedAppsPageRequest } from "../saved-apps/fork-saved-apps-store";
@@ -19,7 +24,9 @@ export type WindowPage =
   | "workflows"
   | "usage"
   | "library"
+  | "game-studio"
   | "crm"
+  | "tables"
   | "email"
   | "dashboard"
   | "apps" // Fork (docs/fork/FEATURES.md #123)
@@ -48,15 +55,17 @@ export type SettingsKind = "personal" | "server";
 const context = createSimpleContext({
   name: "WindowPageProvider",
   init: () => {
+    const layout = useLayout();
     const settings = useSettings();
     const serverSettings = useServerSettings();
     const usage = useUsage();
-    const { activeServerId, hostStatus } = useServers();
+    const { activeServerId, hostStatus, servers } = useServers();
     const { signedInAccount } = useAuth();
     const credits = createCreditsSummary(
       () => appPort().credits,
       () => signedInAccount()?.id ?? null,
     );
+    const serverPictures = creditServerPictures(servers, () => hostStatus().serverId);
     const [creditsChanges, setCreditsChanges] = createSignal(0);
     onCleanup(
       onScopedAgentEvent(appPort().agent, ({ event }) => {
@@ -155,6 +164,7 @@ const context = createSimpleContext({
 
     createEffect(activeServerId, (serverId, previous) => {
       if (previous === undefined || serverId === previous || !serverId) return;
+      if (previous) closeCredits();
       if (untrack(serverSettings.serverSettingsOpen)) untrack(() => serverSettings.openServerSettings(serverId, null));
     });
 
@@ -179,6 +189,16 @@ const context = createSimpleContext({
       return page() === "server-settings" ? serverBack() : null;
     }
 
+    function showAgents() {
+      leavePricing();
+      closeCredits();
+      settings.setAppSettingsOpen(false);
+      serverSettings.setServerSettingsOpen(false);
+      settings.setSkillsMarketplaceOpen(false);
+      usage.dismissUsage();
+      layout.setNarrowPane("conversation");
+    }
+
     function openCredits(serverId: string | null) {
       leavePricing();
       usage.dismissUsage();
@@ -190,7 +210,7 @@ const context = createSimpleContext({
 
     return {
       page,
-      conversationCovered: () => page() !== "agents",
+      conversationCovered: () => page() !== "agents" || (layout.narrowWindow() && layout.narrowPane() === "workspace"),
       setSettingsMounts,
       settingsPlacement,
       serverSettingsQuery,
@@ -203,24 +223,24 @@ const context = createSimpleContext({
       setPricingMount: (element: HTMLElement | undefined) => setPricingMount(element),
       leavePricing,
       creditsServerId: () => creditsOpen()?.serverId ?? null,
+      creditServerPictures: serverPictures,
       creditsAvailable: credits.available,
       adoptCredits: credits.adopt,
       creditsChanges,
       creditsMenu: (): CreditsMenu => ({
         state: credits.state(),
         localServerId: hostStatus().serverId,
+        serverPictures,
         onOpen: openCredits,
         onRefresh: credits.refresh,
       }),
       openCredits,
       closeCredits,
-      showAgents() {
-        leavePricing();
-        closeCredits();
-        settings.setAppSettingsOpen(false);
-        serverSettings.setServerSettingsOpen(false);
-        settings.setSkillsMarketplaceOpen(false);
-        usage.dismissUsage();
+      showAgents,
+      toggleAgentList() {
+        const listShown = page() === "agents" && layout.narrowPane() === "workspace";
+        showAgents();
+        if (!listShown) layout.setNarrowPane("workspace");
       },
       openTasks(source: HTMLElement | null) {
         leavePricing();
@@ -260,6 +280,16 @@ const context = createSimpleContext({
         leavePricing();
         const serverId = activeServerId();
         if (serverId) usage.openCrm(serverId, source, connectors);
+      },
+      openGameStudio(source: HTMLElement | null) {
+        leavePricing();
+        const serverId = activeServerId();
+        if (serverId) usage.openGameStudio(serverId, source);
+      },
+      openTables(source: HTMLElement | null, name?: string) {
+        leavePricing();
+        const serverId = activeServerId();
+        if (serverId) usage.openTables(serverId, source, name);
       },
       openEmail(source: HTMLElement | null) {
         leavePricing();

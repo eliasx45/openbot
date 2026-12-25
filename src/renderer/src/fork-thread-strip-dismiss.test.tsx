@@ -152,11 +152,13 @@ describe("SideThreadsStrip dismiss", () => {
 });
 
 describe("thread list rows", () => {
-  it("archive from a row: right-click menu and the hover icon, none for a busy thread", async () => {
+  function openRows() {
     const onArchive = vi.fn();
     const onDelete = vi.fn();
     const rows = [
       item(makeTask("row-done", { title: "Weekly summary" })),
+      item(makeTask("row-queued", { title: "Next task", state: "queued", outcome: null })),
+      { ...item(makeTask("row-meet", { title: "Live meeting" })), liveMeeting: true },
       item(makeTask("row-work", { title: "Index the media", state: "running", outcome: null })),
     ];
     const props: ThreadHeaderProps = {
@@ -169,6 +171,7 @@ describe("thread list rows", () => {
       onNew: vi.fn(),
       onClose: vi.fn(),
       onCloseOthers: vi.fn(),
+      onCloseToTheLeft: vi.fn(),
       onCloseToTheRight: vi.fn(),
       onMove: vi.fn(),
       onArchive,
@@ -181,6 +184,34 @@ describe("thread list rows", () => {
     flush();
     const done = screen.getByRole("menuitem", { name: /Weekly summary/ });
     const work = screen.getByRole("menuitem", { name: /Index the media/ });
+    return { props, done, work, onArchive, onDelete };
+  }
+
+  it("Shift+F10 archives the selected non-tab row exactly once", () => {
+    const { props, done, onArchive, onDelete } = openRows();
+    fireEvent.keyDown(done, { key: "F10", shiftKey: true });
+    flush();
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Archive" }), { key: "Enter" });
+    flush();
+    expect(onArchive).toHaveBeenCalledExactlyOnceWith("row-done");
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(props.onOpen).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Index the media", true],
+    ["Live meeting", true],
+    ["Next task", false],
+  ] as const)("right-click guards on %s", (title, archiveDisabled) => {
+    openRows();
+    fireEvent.contextMenu(screen.getByRole("menuitem", { name: new RegExp(title) }));
+    flush();
+    expect(screen.getByRole("menuitem", { name: "Archive" }).hasAttribute("data-disabled")).toBe(archiveDisabled);
+    expect(screen.getByRole("menuitem", { name: "Delete" }).hasAttribute("data-disabled")).toBe(true);
+  });
+
+  it("archive from a row: right-click menu and the hover icon, none for a busy thread", async () => {
+    const { props, done, work, onArchive, onDelete } = openRows();
     // The hover icon is for the pointer (as the tab's ×): its name is its tooltip.
     expect(within(work).queryByTitle("Archive")).toBeNull();
     fireEvent.click(within(done).getByTitle("Archive"));
@@ -219,6 +250,7 @@ function makePort(tasks: AgentTask[]): AgentTasksPort {
     readTask: vi.fn(async () => conversation),
     startTask: vi.fn(async () => makeTask("started")),
     sendToTask: vi.fn(async () => ({ messageId: "m", deliveries: [] })),
+    stopRoutineRun: vi.fn(async () => undefined),
     stopTask: vi.fn(async () => undefined),
     closeTask: vi.fn(async () => undefined),
     reopenTask: vi.fn(async () => undefined),
@@ -242,6 +274,9 @@ function setup(port: AgentTasksPort) {
       queuedMessageMovable: () => false,
       available: () => true,
       editable: () => true,
+      routineCards: () => false,
+      archivable: () => true,
+      modelsChoosable: () => false,
       readable: () => false,
       branchable: () => false,
       filesAccepted: () => true,
@@ -256,6 +291,8 @@ function setup(port: AgentTasksPort) {
     const tabs = createAgentThreadTabs({ serverId: () => "local", activeAgentId: () => AGENT_ID, tasks });
     const header = () =>
       conversationThreads({
+        canChat: true,
+        canManage: true,
         agent: { id: AGENT_ID, updatedAt: ago(100 * HOUR) },
         tasks,
         tabs,

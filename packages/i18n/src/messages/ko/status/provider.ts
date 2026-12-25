@@ -12,6 +12,10 @@ export const messages = {
   "status.provider.retryUnreachableAgain": "{provider}이(가) 서버에 연결할 수 없어 다시 시도하는 중입니다.",
   "status.provider.retryServerErrorAgain":
     "{provider} 서버가 혼잡하거나 오류가 있습니다. {provider}이(가) 다시 시도하는 중입니다.",
+  "status.provider.retryNow": "{provider}에 다시 시도하는 중…",
+  "status.provider.retryEmptyAnswer": "모델이 {provider}에 빈 응답을 보냈습니다. 재시도 {attempt}/{maxAttempts}.",
+  "status.provider.retryEmptyAnswerAgain":
+    "모델이 {provider}에 빈 응답을 보냈습니다. {provider}이(가) 다시 시도하는 중입니다.",
   "status.provider.modelRetryUnreachable":
     "{provider}이(가) 모델 제공자에 연결할 수 없습니다. 다시 시도하는 중: {attempt}번째.",
   "status.provider.modelRetryServerError":
@@ -45,6 +49,10 @@ export const messages = {
     "Claude가 표준 속도로 답했어요. Claude Code가 이번 턴에서 빠른 모드를 쓸 수 없었어요.",
   "status.provider.claudeOwnApiKey":
     "Claude Code가 Anthropic API 키를 사용하도록 설정되어 있습니다. Anthropic은 각 요청을 Claude 플랜이 아니라 키의 API 크레딧으로 청구합니다. 플랜을 사용하려면 Claude Code 설정 또는 환경 변수에서 키를 제거한 다음 OpenBot을 다시 시작하세요.",
+  "status.provider.claudeCustomApiHost":
+    "Claude Code가 이 계정의 요청을 Anthropic이 아닌 {host}(으)로 보내요. Claude Code 설정 또는 환경 변수에서 이 주소를 지정했어요.",
+  "status.provider.codexAccountShared":
+    "이 {provider} 계정은 다른 행({account})에도 연결되어 있어 두 행이 같은 요금제 한도를 사용합니다. 여기에서 다른 계정을 사용하려면 '연결 해제'를 선택하고 브라우저에서 chatgpt.com에서 로그아웃한 다음 '다시 로그인'을 선택하세요.",
   "status.provider.accountRemovesAfterTurn":
     "진행 중인 턴이 끝나면 OpenBot이 이 계정을 제거해요. 그다음 에이전트는 다른 계정을 써요.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -15,6 +15,7 @@ export const messages = {
   "error.auth.hostCredentialUnavailable":
     "Le credenziali dell’host remoto non sono disponibili. Registra di nuovo l’host.",
   "error.auth.codeNotVerified": "Verifica del codice di accesso non riuscita.",
+  "error.auth.earlierCodeExpired": "Questo codice è scaduto. Usa il codice dell’email più recente.",
   "error.auth.serviceError": "Il servizio account ha risposto con un errore.",
   "error.auth.serviceUnreachable":
     "OpenBot non è riuscito a raggiungere il servizio account. Controlla la connessione e riprova.",
@@ -27,6 +28,8 @@ export const messages = {
   "error.auth.codeNotSent": "OpenBot non ha potuto inviare il codice di accesso.",
   "error.auth.emailUndeliverable":
     "Le email a questo indirizzo vengono respinte. Controlla l’indirizzo o usa un’altra email.",
+  "error.auth.hostedServerSessionProtected":
+    "Non puoi disconnettere la sessione di questo server. Per eliminare il server, apri Fatturazione.",
   "error.auth.deliveryTimeout":
     "OpenBot non è riuscito a confermare la consegna in tempo. Il codice potrebbe comunque arrivare; controlla la consegna prima di inviarlo di nuovo.",
   "error.auth.deliveryInterrupted":

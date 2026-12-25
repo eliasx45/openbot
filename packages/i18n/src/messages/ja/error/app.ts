@@ -13,4 +13,6 @@ export const messages = {
   "error.app.finishLocalTest": "ディスプレイを切り替える前に、ローカルテストを終了してください。",
   "error.app.windowBlockedBySecuritySoftware":
     "このコンピューターのセキュリティソフトが OpenBot のウィンドウを停止した可能性があります。セキュリティソフト（Kaspersky など）で OpenBot.exe を信頼するアプリケーションに追加してから、OpenBot をもう一度起動してください。",
+  "error.app.fileWindowUnavailable":
+    "この Linux デスクトップではファイルウィンドウの画像を読み込めないため、OpenBot はファイルウィンドウを開けません。bubblewrap をインストールまたは修復し、ファイル選択に対応したデスクトップポータル（xdg-desktop-portal-gtk など）をインストールしてから、OpenBot を再起動してください。",
 } as const satisfies PartialTranslation<typeof source>;

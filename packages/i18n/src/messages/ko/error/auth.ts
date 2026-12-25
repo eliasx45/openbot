@@ -13,6 +13,7 @@ export const messages = {
   "error.auth.accountChangedDuringRegister": "이 서버를 등록하는 동안 로그인한 계정이 바뀌었어요.",
   "error.auth.hostCredentialUnavailable": "원격 호스트 자격 증명을 사용할 수 없어요. 호스트를 다시 등록해 주세요.",
   "error.auth.codeNotVerified": "로그인 코드를 확인할 수 없었어요.",
+  "error.auth.earlierCodeExpired": "이 코드는 만료되었어요. 가장 최근 이메일의 코드를 사용하세요.",
   "error.auth.serviceError": "계정 서비스에서 오류가 발생했어요.",
   "error.auth.serviceUnreachable":
     "OpenBot이 계정 서비스에 연결하지 못했어요. 연결 상태를 확인한 후 다시 시도해 주세요.",
@@ -23,6 +24,8 @@ export const messages = {
   "error.auth.invalidAccountDeletion": "계정 서비스가 올바르지 않은 계정 삭제 상태를 반환했어요.",
   "error.auth.codeNotSent": "OpenBot이 로그인 코드를 보내지 못했어요.",
   "error.auth.emailUndeliverable": "이 주소로 보낸 이메일이 반송되었어요. 주소를 확인하거나 다른 이메일을 사용하세요.",
+  "error.auth.hostedServerSessionProtected":
+    "이 서버의 세션은 연결을 해제할 수 없어요. 서버를 삭제하려면 결제를 열어 주세요.",
   "error.auth.deliveryTimeout":
     "OpenBot이 전송 여부를 제때 확인하지 못했어요. 코드가 도착할 수도 있으니, 다시 보내기 전에 전송 여부를 확인해 주세요.",
   "error.auth.deliveryInterrupted":

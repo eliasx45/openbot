@@ -1,6 +1,6 @@
 import { calendarDayOf } from "@openbot/team-client/routine-calendar-dates";
 import { router } from "expo-router";
-import { prefetchFirstScheduleWeeks } from "@/features/servers/model/schedule-weeks";
+import { prefetchFirstScheduleWeek } from "@/features/servers/model/schedule-weeks";
 import type { QueryScope } from "@/features/workspace/model/query-keys";
 import { forgetRoutineReads } from "@/features/workspace/model/routine-read-cache";
 import type { MobileWorkspaceContextValue } from "@/features/workspace/model/workspace-types";
@@ -84,7 +84,7 @@ function createRoutinesPerfProbe() {
     const current = workspace?.();
     if (!current || !scope) throw new Error("The workspace is not ready.");
     const today = calendarDayOf(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone);
-    void prefetchFirstScheduleWeeks(queryClient, scope, serverId, today, current.loadCompactRoutineCalendar);
+    void prefetchFirstScheduleWeek(queryClient, scope, serverId, today, current.loadCompactRoutineCalendar);
   };
 
   const open = async (serverId: string, latency: number, cold: boolean, prefetchMs: number | null = null) => {
@@ -113,6 +113,8 @@ function createRoutinesPerfProbe() {
     const totalRequests = requests;
     latencyMs = 0;
     const calendars = queryClient.getQueriesData<{
+      total?: number;
+      days?: { count: number }[];
       routines: unknown[];
       runs: unknown[];
       scheduled?: { times: number[] }[];
@@ -126,15 +128,19 @@ function createRoutinesPerfProbe() {
       completeMs: completeAt === null ? null : Math.round(completeAt.at - startedAt),
       shownRequests,
       requests: totalRequests,
-      weeks: calendars.length,
+      weeks: calendars.filter(([key]) => key.includes("week")).length,
+      representedRuns: calendars.reduce(
+        (sum, [, data]) => sum + (data?.days ?? []).reduce((count, day) => count + day.count, 0),
+        0,
+      ),
       runs: calendars.reduce(
         (sum, [, data]) =>
           sum +
-          (data?.runs.length ?? 0) +
+          (data?.runs?.length ?? 0) +
           (data?.scheduled ?? []).reduce((count, { times }) => count + times.length, 0),
         0,
       ),
-      routines: Math.max(0, ...calendars.map(([, data]) => data?.routines.length ?? 0)),
+      routines: Math.max(0, ...calendars.map(([, data]) => data?.total ?? data?.routines?.length ?? 0)),
       ...frames,
     };
   };
@@ -154,6 +160,7 @@ function createRoutinesPerfProbe() {
   workloadProbe?.registerCalls(calls);
 
   return {
+    requests: () => requests,
     readWorkspace: (reader: () => MobileWorkspaceContextValue, queryScope: QueryScope) => {
       workspace = reader;
       scope = queryScope;

@@ -1,12 +1,5 @@
 import { mapTextOutsideMath, splitTableRow } from "@openbot/contracts/chat-table-math";
-import { Button, Check, Copy } from "@openbot/ui";
-import type { JSX } from "@solidjs/web";
-import { createSignal, For, onCleanup } from "solid-js";
-import { ScrollEdges } from "../../components/ScrollEdges";
-import { firstTextDirection, plainTextDirectionOverride } from "../../content-direction";
-import { useText } from "../../text";
 import { rangeTextWithFormulas } from "./math-plain-text";
-
 export type DataTableAlignment = "left" | "center" | "right";
 
 export interface DataTableBlock {
@@ -36,14 +29,35 @@ export interface MessageCodeBlock {
 
 export type MessageContentBlock = ComparisonTableBlock | DataTableBlock | MessageCodeBlock | MessageTextBlock;
 
+import { Button, Check, Copy } from "@openbot/ui";
+import type { JSX } from "@solidjs/web";
+import type { Tokens } from "marked";
+import { createMemo, createSignal, For, onCleanup } from "solid-js";
+import { ScrollEdges } from "../../components/ScrollEdges";
+import { firstTextDirection, plainTextDirectionOverride } from "../../content-direction";
+import { useText } from "../../text";
+
 type DataTableFormat = "markdown" | "csv";
 
 export function DataTable(props: {
-  table: DataTableBlock;
-  renderCell?: (text: string) => JSX.Element;
-  /** Fork: the reply's id, so the selection actions open for text selected in the cells. */
+  table: Tokens.Table | DataTableBlock;
+  renderCell?: (cell: Tokens.TableCell) => JSX.Element;
   selectionMessageId?: string | undefined;
 }) {
+  const source = createMemo((): Tokens.Table => {
+    const block = props.table;
+    if ("header" in block) return block;
+    const cells = (values: string[], header: boolean): Tokens.TableCell[] =>
+      values.map((text, index) => ({ text, tokens: [], header, align: block.alignments[index] ?? null }));
+    return {
+      type: "table",
+      raw: dataTableMarkdown(block),
+      header: cells(block.headers, true),
+      align: block.alignments,
+      rows: block.rows.map((row) => cells(row, false)),
+    };
+  });
+
   const { t } = useText();
   const [copied, setCopied] = createSignal<DataTableFormat | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -55,7 +69,18 @@ export function DataTable(props: {
   const copy = async (format: DataTableFormat) => {
     const text =
       format === "markdown"
-        ? dataTableMarkdown(props.table)
+        ? source()
+            .raw.replace(/^[ \t]+/gmu, "")
+            .trimEnd()
+            .split("\n")
+            .map((line, index) =>
+              index === 1
+                ? `| ${source()
+                    .align.map((a) => (a === "center" ? ":---:" : a === "right" ? "---:" : "---"))
+                    .join(" | ")} |`
+                : line,
+            )
+            .join("\n")
         : dataTableCsv([...(table?.rows ?? [])].map((row) => [...row.cells].map(renderedCellText)));
     try {
       await navigator.clipboard.writeText(text);
@@ -93,35 +118,10 @@ export function DataTable(props: {
           ref={(element) => (table = element)}
           class="message-data-table"
           data-selection-message-id={props.selectionMessageId}
-          style={`--message-data-table-columns: ${props.table.headers.length}`}
-          dir={firstTextDirection([...props.table.headers, ...props.table.rows.flat()])}
+          style={`--message-data-table-columns: ${source().header.length}`}
+          dir={firstTextDirection([...source().header, ...source().rows.flat()].map((cell) => cell.text))}
         >
-          <thead>
-            <tr>
-              <For each={props.table.headers} keyed={false}>
-                {(header, index) => (
-                  <th scope="col" data-align={props.table.alignments[index]} dir={plainTextDirectionOverride(header())}>
-                    {props.renderCell?.(header()) ?? header()}
-                  </th>
-                )}
-              </For>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={props.table.rows} keyed={false}>
-              {(row) => (
-                <tr>
-                  <For each={row()} keyed={false}>
-                    {(cell, index) => (
-                      <td data-align={props.table.alignments[index]} dir={plainTextDirectionOverride(cell())}>
-                        {props.renderCell?.(cell()) ?? cell()}
-                      </td>
-                    )}
-                  </For>
-                </tr>
-              )}
-            </For>
-          </tbody>
+          <TableRows table={source()} renderCell={(cell) => (props.renderCell ? props.renderCell(cell) : cell.text)} />
         </table>
       </ScrollEdges>
       <div class="message-data-table-actions">
@@ -130,6 +130,51 @@ export function DataTable(props: {
       </div>
     </div>
   );
+}
+
+export function TableRows(props: {
+  table: Tokens.Table;
+  renderCell: (cell: Tokens.TableCell, column: number) => JSX.Element;
+  cellDirection?: (cell: Tokens.TableCell) => "rtl" | undefined;
+}) {
+  const direction = (cell: Tokens.TableCell) =>
+    props.cellDirection ? props.cellDirection(cell) : plainTextDirectionOverride(cell.text);
+  return (
+    <>
+      <thead>
+        <tr>
+          <For each={props.table.header}>
+            {(cell, index) => (
+              <th scope="col" data-align={cell.align} dir={direction(cell)}>
+                {props.renderCell(cell, index())}
+              </th>
+            )}
+          </For>
+        </tr>
+      </thead>
+      <tbody>
+        <For each={props.table.rows}>
+          {(row) => (
+            <tr>
+              <For each={row}>
+                {(cell, index) => (
+                  <td data-align={cell.align} dir={direction(cell)}>
+                    {props.renderCell(cell, index())}
+                  </td>
+                )}
+              </For>
+            </tr>
+          )}
+        </For>
+      </tbody>
+    </>
+  );
+}
+
+export function dataTableCsv(rows: readonly (readonly string[])[]): string {
+  return rows
+    .map((cells) => cells.map((cell) => (/[",\r\n]/u.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell)).join(","))
+    .join("\n");
 }
 
 export function dataTableMarkdown(table: Pick<DataTableBlock, "headers" | "alignments" | "rows">): string {
@@ -153,12 +198,6 @@ function renderedCellText(cell: HTMLTableCellElement): string {
   return rangeTextWithFormulas(range)
     .replace(/\s*\n\s*/gu, " ")
     .trim();
-}
-
-export function dataTableCsv(rows: readonly (readonly string[])[]): string {
-  return rows
-    .map((cells) => cells.map((cell) => (/[",\r\n]/u.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell)).join(","))
-    .join("\n");
 }
 
 export function messageContentBlocks(body: string, streaming = false): MessageContentBlock[] {

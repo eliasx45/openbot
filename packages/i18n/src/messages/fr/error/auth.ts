@@ -15,6 +15,7 @@ export const messages = {
   "error.auth.hostCredentialUnavailable":
     "L’identifiant de l’hôte distant n’est pas disponible. Enregistrez à nouveau l’hôte.",
   "error.auth.codeNotVerified": "Impossible de vérifier le code de connexion.",
+  "error.auth.earlierCodeExpired": "Ce code a expiré. Utilisez le code de votre e-mail le plus récent.",
   "error.auth.serviceError": "Le service de compte a renvoyé une erreur.",
   "error.auth.serviceUnreachable":
     "OpenBot n’a pas pu joindre le service de compte. Vérifiez votre connexion, puis réessayez.",
@@ -26,6 +27,8 @@ export const messages = {
   "error.auth.codeNotSent": "OpenBot n’a pas pu envoyer le code de connexion.",
   "error.auth.emailUndeliverable":
     "Les e-mails envoyés à cette adresse sont rejetés. Vérifiez l’adresse ou utilisez une autre adresse e-mail.",
+  "error.auth.hostedServerSessionProtected":
+    "La session de ce serveur ne peut pas être déconnectée. Pour supprimer le serveur, ouvrez Facturation.",
   "error.auth.deliveryTimeout":
     "OpenBot n’a pas pu confirmer l’envoi à temps. Le code peut encore arriver ; vérifiez sa réception avant de le renvoyer.",
   "error.auth.deliveryInterrupted":

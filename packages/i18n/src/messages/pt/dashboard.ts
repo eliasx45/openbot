@@ -13,6 +13,9 @@ export const messages = {
   "dashboard.card.chartUnavailable": "Não é possível mostrar o gráfico.",
   "dashboard.card.autoUpdate": "Atualiza automaticamente",
   "dashboard.card.autoUpdateFailed": "A última atualização automática falhou",
+  "dashboard.table.previous": "Página anterior",
+  "dashboard.table.next": "Próxima página",
+  "dashboard.table.range": "{first}–{last} de {total}",
   "dashboard.stat.up": "Alta",
   "dashboard.stat.down": "Queda",
   "dashboard.stat.flat": "Sem mudança",
@@ -115,10 +118,10 @@ export const messages = {
   "dashboard.doc.prompt.ask": "Sobre a página do painel “{title}” (ID da página {id}): {request}",
   "dashboard.doc.prompt.comments":
     "Mude a página do painel “{title}” (ID da página {id}) como dizem estes comentários:\n\n{comments}",
-  "dashboard.doc.prompt.comment": "Nesta parte:\n\n{block}\n\nComentário: {comment}",
-  "dashboard.doc.prompt.commentQuote":
-    "Nesta parte:\n\n{block}\n\nSobre este texto: “{quote}”\n\nComentário: {comment}",
-  "dashboard.doc.prompt.choice": "Nesta parte:\n\n{block}\n\nEscolha: {choice} (ação {action})",
+  "dashboard.doc.prompt.part": "Nesta parte:\n\n{block}\n\n{notes}",
+  "dashboard.doc.prompt.comment": "Comentário: {comment}",
+  "dashboard.doc.prompt.commentQuote": "Sobre este texto: “{quote}”\n\nComentário: {comment}",
+  "dashboard.doc.prompt.choice": "Escolha: {choice} (ação {action})",
   "dashboard.doc.prompt.notes":
     "Na página do painel “{title}” (ID da página {id}), faça o que dizem estas escolhas e comentários. Depois escreva a página de novo para mostrar o resultado:\n\n{notes}",
   "dashboard.doc.prompt.request": "Sobre a página inteira: {request}",

@@ -19,14 +19,8 @@ export const messages = {
   "agentSettings.permissions.title": "權限",
   "agentSettings.folders.title": "資料夾",
   "agentSettings.folders.valueNone": "未新增",
-  "agentSettings.folders.valueCount": {
-    one: "已新增 {count} 個",
-    other: "已新增 {count} 個",
-  },
-  "agentSettings.folders.valueMissing": {
-    one: "{count} 個未找到",
-    other: "{count} 個未找到",
-  },
+  "agentSettings.folders.valueCount": { one: "已新增 {count} 個", other: "已新增 {count} 個" },
+  "agentSettings.folders.valueMissing": { one: "{count} 個未找到", other: "{count} 個未找到" },
   "agentSettings.folders.valueAll": "所有檔案",
   "agentSettings.folders.valueDrop": "鬆開以新增",
   "agentSettings.folders.add": "新增資料夾…",
@@ -50,20 +44,16 @@ export const messages = {
   "agentSettings.folders.inShared": "{folder} 位於共享資料夾中，{agent} 已可更改它",
   "agentSettings.folders.inFolder": "{folder} 位於已新增的 {parent} 中",
   "agentSettings.folders.protected": "無法新增 {folder}：其中包含 OpenBot 資料或其他助手的檔案",
+  "agentSettings.folders.wholeDrive": "{folder} 是整個磁碟。請新增其中的資料夾",
   "agentSettings.folders.missing": "{folder} 不是此電腦上的資料夾",
-  "agentSettings.folders.limit": {
-    one: "最多可新增 {count} 個資料夾",
-    other: "最多可新增 {count} 個資料夾",
-  },
+  "agentSettings.folders.limit": { one: "最多可新增 {count} 個資料夾", other: "最多可新增 {count} 個資料夾" },
   "agentSettings.folders.browse.places": "前往",
   "agentSettings.folders.browse.path": "資料夾路徑",
   "agentSettings.folders.browse.home": "主資料夾",
   "agentSettings.folders.browse.parent": "向上：{folder}",
   "agentSettings.folders.browse.failed": "無法開啟此資料夾。",
   "agentSettings.folders.browse.empty": "此資料夾中沒有資料夾。",
-  "agentSettings.folders.browse.truncated": {
-    other: "僅顯示前 {count} 個資料夾。",
-  },
+  "agentSettings.folders.browse.truncated": { other: "僅顯示前 {count} 個資料夾。" },
   "agentSettings.folders.browse.add": "新增",
   "agentSettings.folders.browse.exclude": "排除",
   "agentSettings.folders.browse.locate": "使用",
@@ -86,14 +76,16 @@ export const messages = {
   "agentSettings.backupModels.title": "備用模型",
   "agentSettings.backupModels.valueAsk": "先詢問",
   "agentSettings.backupModels.valueAutomatic": "自動切換",
-  "agentSettings.backupModels.valueCount": {
-    one: "{mode} · {count}",
-    other: "{mode} · {count}",
-  },
+  "agentSettings.backupModels.valueCount": { one: "{mode} · {count}", other: "{mode} · {count}" },
   "agentSettings.backupModels.intro": "當 {model} 在 {name} 開始寫入前達到用量上限時，{name} 會詢問你使用哪個模型。",
   "agentSettings.backupModels.introAutomatic":
-    "如果 {model} 用完了額度，{name} 會按順序切換到第一個可用模型。只有用完額度才會切換，網路錯誤或供應商錯誤不會。",
+    "當 {model} 達到用量上限或消費上限時，{name} 會切換到順序中第一個可用的模型。如果 {model} 因供應商錯誤而失敗，{name} 也可能會切換。",
+  "agentSettings.backupModels.introLowUsage":
+    "當 {model} 的某個用量上限剩餘不超過 {percent} 時，{name} 會用順序中第一個可用的模型開始下一條訊息。重置後會切換回 {model}。如果 {model} 因供應商錯誤而失敗，{name} 也可能會切換。",
   "agentSettings.backupModels.ask": "切換前先詢問",
+  "agentSettings.backupModels.switchAt": "切換時機",
+  "agentSettings.backupModels.switchAtLimit": "達到上限時",
+  "agentSettings.backupModels.switchAtPercent": "剩餘 {percent}",
   "agentSettings.backupModels.order": "先後順序",
   "agentSettings.backupModels.listLabel": "備用模型，按順序排列",
   "agentSettings.backupModels.position": "備用模型 {position}",
@@ -132,6 +124,7 @@ export const messages = {
   "agentSettings.agentTitle": "頭銜",
   "agentSettings.agentTitleLabel": "助手頭銜",
   "agentSettings.agentTitlePlaceholder": "描述你的助手負責做什麼",
+
   "agentSettings.description": "描述",
   "agentSettings.descriptionLabel": "助手描述",
   "agentSettings.descriptionResize": "調整描述大小",
@@ -149,6 +142,7 @@ export const messages = {
   "agentSettings.avatar.uploadImage": "上傳影像",
   "agentSettings.avatar.imageHint": "PNG、JPEG、GIF 或 WebP · 方形裁剪",
   "agentSettings.avatar.resetToId": "恢復為 ID 頭像",
+
   "agentSettings.avatar.shape": "形狀",
   "agentSettings.avatar.shuffle": "隨機面孔",
   "agentSettings.avatar.style": "頭像風格",
@@ -182,22 +176,25 @@ export const messages = {
   "agentSettings.access.full": "完全訪問",
   "agentSettings.busyMessage.appDefaultQueue": "應用的預設方式（排隊）",
   "agentSettings.busyMessage.appDefaultSteer": "應用的預設方式（引導）",
+
   "agentSettings.busyMessage.hostDefaultQueue": "主機預設（排隊）",
   "agentSettings.busyMessage.hostDefaultSteer": "主機預設（引導）",
   "agentSettings.busyMessage.queue": "排隊",
   "agentSettings.busyMessage.steer": "引導",
   "agentSettings.busyMessage.steerUnsupported":
     "{provider} 無法引導正在執行的輪次。助手工作時傳送的訊息會在佇列中等待。",
+
   "agentSettings.notificationLevel.title": "通知我",
   "agentSettings.notificationLevel.server": "伺服器預設（{level}）",
-  "agentSettings.notificationLevel.note":
-    "此選項僅對你生效，並適用於你的所有裝置。當伺服器已靜音或設為「無」時，此助手也保持靜默。",
+  "agentSettings.notificationLevel.note": "此選項僅對你生效，並適用於你的所有裝置。",
   "agentSettings.newChat.title": "新聊天",
-  "agentSettings.newChat.description": "助手會重新開始，需要時仍可查詢目前對話，已有設定保持不變。",
+
+  "agentSettings.newChat.description":
+    "助手會在主聊天中重新開始，需要時仍可查詢之前的訊息，側邊執行緒和已有設定保持不變。",
   "agentSettings.newChat.button": "啟動",
   "agentSettings.newChat.confirmTitle": "與{name}開始新聊天？",
   "agentSettings.newChat.confirmDescription":
-    "助手會重新開始，需要時仍可查閱這段對話。訊息會保留在分隔線上方。指令、模型、工具、記憶、工作區和瀏覽器均不變。",
+    "助手會在主聊天中重新開始，需要時仍可查閱之前的訊息。訊息會保留在分隔線上方。側邊執行緒、指令、模型、工具、記憶、工作區和瀏覽器均不變。",
   "agentSettings.newChat.confirm": "開始新聊天",
   "agentSettings.newChat.failed": "無法開始新聊天。",
   "agentSettings.newChat.busy": "助手正在工作。要開始新對話，請等待它完成或停止它。",
@@ -220,8 +217,9 @@ export const messages = {
   "agentSettings.fullAccess.confirm": "開啟完全訪問",
   "agentSettings.fullAccess.askConfirm": "改為先詢問",
   "agentSettings.links.usage": "使用量",
+
   "agentSettings.links.apps": "應用",
-  "agentSettings.links.appsScope": "所有助手",
+  "agentSettings.links.appsCount": { one: "{count} 個應用中的 {used} 個", other: "{count} 個應用中的 {used} 個" },
   "agentSettings.links.memories": "記憶",
   "agentSettings.links.memoriesCount": {
     other: "已存 {count} 條",
@@ -244,7 +242,10 @@ export const messages = {
   "agentSettings.checkIn.failed": "無法更改主動檢視。請重試。",
   "agentSettings.runtime.workspaceNote":
     "「僅限工作區」會將寫入限制在此助手的工作區、共享資料夾和臨時資料夾內。讀取和網路存取仍可使用。",
-  "agentSettings.runtime.workspaceEnforcedCommand": "必須在外部寫入的命令會先詢問你。",
+  "agentSettings.runtime.workspaceNoteClaude":
+    "「僅工作區」只限制寫入該助手的工作區、共享資料夾和臨時資料夾，讀取仍可用，但命令無法直接連線其他電腦，例如透過 ssh 或連線資料庫。如需這些連線，請選擇完全訪問。",
+  "agentSettings.runtime.workspaceEnforcedCommand":
+    "必須在外部寫入，或在 Mac 上需要使用 GPU 的命令會先詢問你。如果你同意，只有該命令會在沙盒外執行。",
   "agentSettings.runtime.workspaceEnforcedClaude": "在外部編輯檔案會先詢問你。命令無法在外部寫入。",
   "agentSettings.runtime.workspaceUnlimited": "Computer Use 和 OpenBot 瀏覽器不受限制；你可以在下方關閉 Computer Use。",
   "agentSettings.computerUse.title": "Computer Use",
@@ -253,9 +254,14 @@ export const messages = {
   "agentSettings.automation.description":
     "允許主機上的指令碼傳送訊息、執行自動化任務、回答問題，以及接受或拒絕批准請求",
   "agentSettings.agentNewChat.title": "助手自行開啟新對話",
-  "agentSettings.agentNewChat.description": "當對話變長時，允許助手開啟新對話。它會先儲存筆記。",
+  "agentSettings.agentNewChat.description":
+    "當對話變長時，允許助手開啟新對話。它會先儲存筆記。其他助手也可以為它開啟新對話。",
   "agentSettings.quickAcknowledgement.title": "長任務開始前先顯示計劃",
   "agentSettings.quickAcknowledgement.description": "長任務開始前，助手會先顯示計劃。",
+  "agentSettings.emailSendWithoutAsking.title": "無需詢問即可傳送郵件",
+  "agentSettings.emailSendWithoutAsking.description":
+    "代理無需確認卡片即可從你的帳戶傳送郵件。每封已傳送的郵件都會顯示在聊天中。",
+  "agentSettings.emailSendWithoutAsking.failed": "無法更改郵件設定。請重試。",
   "agentSettings.builtinMemory.title": "OpenBot 記憶",
   "agentSettings.builtinMemory.description":
     "助手會儲存並讀取自己的記憶。關閉後只使用記憶應用，例如 Mem0。已儲存的記憶會保留。",
@@ -263,12 +269,30 @@ export const messages = {
   "agentSettings.memorySource.openbot": "OpenBot",
   "agentSettings.memorySource.off": "關閉",
   "agentSettings.memorySource.account": "{name} 帳號",
+  "agentSettings.memorySource.server": "{name} 伺服器",
   "agentSettings.memorySource.signedIn": "已登入",
+  "agentSettings.memorySource.connected": "已連線",
   "agentSettings.memorySource.signIn": "登入",
   "agentSettings.memorySource.signingIn": "正在登入",
+  "agentSettings.memorySource.connect": "連線",
+  "agentSettings.memorySource.connecting": "正在連線",
+  "agentSettings.memorySource.cloud": "雲端",
+  "agentSettings.memorySource.localServer": "本機伺服器",
   "agentSettings.memorySource.signInTitle": "為 {agent} 登入 {name}",
   "agentSettings.memorySource.signInDescription":
     "{agent} 會在你的 {name} 帳號中儲存和查詢記憶。每個助手使用自己的登入。OpenBot 已儲存的記憶會保留。",
+  "agentSettings.memorySource.localTitle": "為 {agent} 連線 {name}",
+  "agentSettings.memorySource.localDescription":
+    "{agent} 會在你的 {name} 伺服器中儲存和查詢記憶。OpenBot 已儲存的記憶會保留。",
+  "agentSettings.memorySource.serverAddress": "伺服器地址",
+  "agentSettings.memorySource.apiKey": "API 金鑰（可選）",
+  "agentSettings.memorySource.apiKeyPlaceholder": "如不需要請留空",
+  "agentSettings.memorySource.apiKeySavedPlaceholder": "已儲存 — 留空以保留",
+  "agentSettings.memorySource.removeApiKey": "移除已儲存的 API 金鑰",
+  "agentSettings.memorySource.bank": "記憶庫（可選）",
+  "agentSettings.memorySource.bankPlaceholder": "該助手預設",
+  "agentSettings.memorySource.urlInvalid": "請輸入 http:// 或 https:// 伺服器地址。",
+  "agentSettings.memorySource.bankInvalid": "請輸入更短的記憶庫名稱。",
   "agentSettings.memorySource.readFailed": "無法讀取記憶設定。",
   "agentSettings.browserProfile.label": "瀏覽器設定檔",
   "agentSettings.browserProfile.shared": "共用",

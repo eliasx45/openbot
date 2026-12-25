@@ -7,6 +7,7 @@ import {
   type TranslatedLocale,
   translateFor,
 } from "@openbot/i18n";
+import { clockUsesDayPeriod } from "@openbot/i18n/format";
 import { type UserErrorDetails, userErrorDetails, userErrorMessage } from "@openbot/user-errors";
 import type { JSX } from "@solidjs/web";
 import { createContext, createEffect, createSignal, type ParentProps, useContext } from "solid-js";
@@ -37,7 +38,7 @@ function createTextValue(locale: () => TranslatedLocale, formatLocale: () => str
       currencyUsd: (value, options) => current().currencyUsd(value, options),
       date: (value, options) => current().date(value, options),
       get hour12() {
-        return current().hour12;
+        return clockUsesDayPeriod(formatLocale());
       },
       list: (items) => current().list(items),
       fileSize: (bytes) => current().fileSize(bytes),

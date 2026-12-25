@@ -14,7 +14,7 @@ import { X } from "@/shared/ui/icons";
 import { AwaitingRepliesSection } from "../components/awaiting-replies-section";
 import { type QueuedUpload, useQueuedChat } from "../context/queued-messages-context";
 import { queueRowsWithHeldEdit } from "../model/queue-edit-draft";
-import { queuedMessagePreview } from "../model/queued-message-view";
+import { queuedMessagePreview, queueWait } from "../model/queued-message-view";
 
 function QueuePosition({ label }: { label: string }) {
   return (
@@ -57,6 +57,7 @@ function UploadRow({ pending }: { pending: QueuedUpload }) {
 }
 
 const CHAT_ROUTE = "chat/[agentId]";
+const CHANNEL_ROUTE = "channel/[channelId]";
 
 export function QueuedMessagesScreen() {
   const { t, format } = useText();
@@ -71,6 +72,11 @@ export function QueuedMessagesScreen() {
   const agentId = queue?.agentId;
   const waiting = queue?.waiting ?? [];
   const serverAgents = useMemo(() => agents.filter((agent) => agent.serverId === queue?.serverId), [agents, queue]);
+  const waitingSince = (delivery: QueueDelivery) => {
+    const time = formatUpdatedAt(delivery.createdAt, format);
+    const wait = queue ? queueWait(delivery, queue) : null;
+    return wait ? `${t(wait.label)} · ${time}` : time;
+  };
   const open = (delivery: QueueDelivery) => {
     router.push({ pathname: "/queued-messages/actions", params: { chat, deliveryId: delivery.id } });
   };
@@ -95,6 +101,9 @@ export function QueuedMessagesScreen() {
             : undefined
         }
         onOpenAgent={(teammateId) => sheetStack?.dispatch(StackActions.replace(CHAT_ROUTE, { agentId: teammateId }))}
+        onOpenChannel={(channelId) =>
+          sheetStack?.dispatch(StackActions.replace(CHANNEL_ROUTE, { channelId, serverId: queue?.serverId }))
+        }
       />
       {count > 0 ? (
         <SettingsSection title={t("mobile.chat.queue.waitingTitle")}>
@@ -104,9 +113,7 @@ export function QueuedMessagesScreen() {
               key={item.id}
               leading={<QueuePosition label={String(item.position ?? "–")} />}
               supportingText={
-                item.editing || held?.id === item.id
-                  ? t("mobile.chat.queue.editing")
-                  : formatUpdatedAt(item.createdAt, format)
+                item.editing || held?.id === item.id ? t("mobile.chat.queue.editing") : waitingSince(item)
               }
               onPress={() => open(item)}
             >

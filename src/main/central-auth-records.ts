@@ -1,4 +1,5 @@
 import { type CustomServerPlan, optionalCustomServerPayment } from "@openbot/contracts/custom-server-plans";
+import { decodeFollowUpPreferences } from "@openbot/contracts/follow-up-preferences";
 import { type HostKeyHandover, optionalHostKeyHandovers } from "@openbot/contracts/host-key-handover";
 import { inviteUseCount, isPermanentInvite } from "@openbot/contracts/invite-links";
 import {
@@ -34,6 +35,7 @@ export interface RemoteHostSummary {
   role: "owner" | "admin" | "member";
   memberLimit?: number;
   licenseRaisesMemberLimit?: boolean;
+  planRaisesMemberLimit?: boolean;
   hosted?: boolean;
   restartAvailable?: boolean;
   storageGb?: number;
@@ -104,7 +106,27 @@ export function decodeCentralAuthUser(value: unknown): CentralAuthUser {
     name,
     avatarUrl,
     analyticsEnabled,
+    ...decodeFollowUpPreferences(record.followUpPreferences),
     ...optionalChatColor(record.chatColor),
+  };
+}
+
+export interface AccountAnalyticsSetting {
+  enabled: boolean | null;
+  regionDefault: boolean | null;
+}
+
+function optionalAnswer(value: unknown, label: string): boolean | null {
+  if (value === undefined || value === null) return null;
+  if (!isBoolean(value)) throw new Error(`Invalid account ${label}.`);
+  return value;
+}
+
+export function decodeAccountAnalyticsSetting(value: unknown): AccountAnalyticsSetting {
+  const record = decodeRecord(value, "account analytics setting");
+  return {
+    enabled: optionalAnswer(record.enabled, "analytics answer"),
+    regionDefault: optionalAnswer(record.regionDefault, "analytics region default"),
   };
 }
 
@@ -194,6 +216,7 @@ export function decodeRemoteHosts(value: unknown): RemoteHostSummary[] {
       role: host.role,
       ...(validLimit ? { memberLimit } : {}),
       ...(isBoolean(host.licenseRaisesMemberLimit) ? { licenseRaisesMemberLimit: host.licenseRaisesMemberLimit } : {}),
+      ...(isBoolean(host.planRaisesMemberLimit) ? { planRaisesMemberLimit: host.planRaisesMemberLimit } : {}),
       ...(isBoolean(host.hosted) ? { hosted: host.hosted } : {}),
       ...(isBoolean(host.restartAvailable) ? { restartAvailable: host.restartAvailable } : {}),
       ...(validStorage ? { storageGb } : {}),

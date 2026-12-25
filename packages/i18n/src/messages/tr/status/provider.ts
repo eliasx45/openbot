@@ -13,6 +13,10 @@ export const messages = {
   "status.provider.retryUnreachableAgain": "{provider} sunucusuna bağlanamıyor ve yeniden deniyor.",
   "status.provider.retryServerErrorAgain":
     "{provider} sunucusu meşgul veya bir hata verdi. {provider} yeniden deniyor.",
+  "status.provider.retryNow": "{provider} yeniden deneniyor…",
+  "status.provider.retryEmptyAnswer":
+    "Model {provider} için boş bir yanıt gönderdi. Yeniden deneme {attempt}/{maxAttempts}.",
+  "status.provider.retryEmptyAnswerAgain": "Model {provider} için boş bir yanıt gönderdi. {provider} yeniden deniyor.",
   "status.provider.modelRetryUnreachable":
     "{provider} model sağlayıcısına bağlanamıyor. Yeniden deniyor: deneme {attempt}.",
   "status.provider.modelRetryServerError":
@@ -45,6 +49,10 @@ export const messages = {
     "Claude standart hızda yanıt verdi. Claude Code bu turda hızlı modu kullanamadı.",
   "status.provider.claudeOwnApiKey":
     "Claude Code bir Anthropic API anahtarı kullanacak şekilde ayarlı. Anthropic her isteği Claude planınızdan değil, anahtarın API kredisinden ücretlendirir. Planınızı kullanmak için anahtarı Claude Code ayarlarından veya ortam değişkenlerinden kaldırın, ardından OpenBot'u yeniden başlatın.",
+  "status.provider.claudeCustomApiHost":
+    "Claude Code bu hesabın isteklerini Anthropic'e değil, {host} adresine gönderiyor. Bu adresi Claude Code ayarları veya ortam değişkenleri belirliyor.",
+  "status.provider.codexAccountShared":
+    "Bu {provider} hesabı başka bir satırda da bağlı ({account}), bu yüzden iki satır da aynı plan sınırlarını kullanır. Burada başka bir hesap kullanmak için Bağlantıyı kes'i seçin, tarayıcınızda chatgpt.com oturumunu kapatın, ardından Tekrar oturum aç'ı seçin.",
   "status.provider.accountRemovesAfterTurn":
     "OpenBot, süren turlar bitince bu hesabı kaldırır. Ajanları sonra başka hesapları kullanır.",
 } as const satisfies PartialTranslation<typeof source>;

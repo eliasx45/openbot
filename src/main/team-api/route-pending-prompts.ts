@@ -7,7 +7,7 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import type { TeamApiAgents } from "./dependencies";
 import { HttpError } from "./http-error";
-import { hiddenProviderAgentIds } from "./provider-visibility";
+import { clientHiddenAgentIds } from "./provider-visibility";
 import type { RouteOutcome, TeamApiRequestContext } from "./request-context";
 
 export async function routePendingPrompts(
@@ -19,9 +19,10 @@ export async function routePendingPrompts(
   if (method !== "POST" || url.pathname !== PENDING_PROMPTS_ROUTES.list) return "unmatched";
   if (!capabilities.has(PENDING_PROMPTS_CAPABILITY))
     throw new HttpError(400, sourceText("error.team.pendingPromptsUnsupported"));
+  const listed = agents.listAgents();
+  const hiddenForClient = clientHiddenAgentIds(listed, context.protocol, capabilities);
   const shownAgentIds = new Set(
-    agents
-      .listAgents()
+    listed
       .map((agent) => agent.id)
       .filter((agentId) => !hiddenAgentIds.has(agentId) && agentAccessRank(context.agentLevel(agentId)) > 0),
   );
@@ -30,16 +31,8 @@ export async function routePendingPrompts(
       // Fork (docs/fork/FEATURES.md #107): a channel thread's question follows the channel level alone.
       const channelLevel = context.threadChannelLevel(prompt.threadId);
       if (channelLevel === null) return shownAgentIds.has(prompt.agentId);
-      return channelLevel !== "none" && !hiddenProviderAgent(agents, prompt.agentId, context);
+      return channelLevel !== "none" && !hiddenForClient.has(prompt.agentId);
     }),
   );
   return json(200, { prompts });
-}
-
-function hiddenProviderAgent(
-  agents: Pick<TeamApiAgents, "listAgents">,
-  agentId: string,
-  context: Pick<TeamApiRequestContext, "protocol">,
-): boolean {
-  return hiddenProviderAgentIds(agents.listAgents(), context.protocol).has(agentId);
 }

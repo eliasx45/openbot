@@ -26,14 +26,18 @@ export function chunkMarkdown(text: string, limit: number): string[] {
 }
 
 function hardSplit(line: string, size: number): string[] {
+  if (size <= 1) return line.split("");
   const parts: string[] = [];
-  for (let index = 0; index < line.length; ) {
-    let end = Math.min(index + size, line.length);
-    const before = line.charCodeAt(end - 1);
-    const after = line.charCodeAt(end);
-    if (end - index > 1 && before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) end -= 1;
-    parts.push(line.slice(index, end));
-    index = end;
+  let start = 0;
+  let used = 0;
+  for (const point of line) {
+    if (used + point.length > size) {
+      parts.push(line.slice(start, start + used));
+      start += used;
+      used = 0;
+    }
+    used += point.length;
   }
+  if (used) parts.push(line.slice(start));
   return parts;
 }

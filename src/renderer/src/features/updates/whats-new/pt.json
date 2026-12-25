@@ -1,5 +1,443 @@
 [
   {
+    "version": "0.96.4",
+    "date": "2026-12-25",
+    "notices": [
+      "Atualize o servidor em que você entrou para a versão 0.96.4 para usar os novos recursos e correções do servidor.",
+      "Em um grupo do WhatsApp configurado como “Cada mensagem”, suas próprias mensagens agora também iniciam seus agentes e usam turnos de agente."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Escolha um modelo e um esforço de raciocínio para um tópico. Abra o menu de modelos no tópico. “Igual ao agente” volta ao modelo do agente.",
+          "Receba uma notificação quando o trabalho em um canal parar antes de terminar. Abra o canal e selecione “Continuar” ou passe a tarefa a outro agente.",
+          "Aprove com um clique todas as sugestões de CRM que você vê. Selecione “Aprovar todas” no painel “Sugestões”."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Suas mensagens em um chat agora usam a sua própria cor do chat. Para voltar à cor do agente, defina “Cor do chat” como “Nenhuma”.",
+          "A caixa de mensagem de um agente tem de novo um só botão +. “Anexar arquivos” é o primeiro item do menu dele."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "O OpenBot no Mac não trava mais quando “Ler o texto selecionado em voz alta” lê um texto do próprio OpenBot.",
+          "O OpenBot no Linux não fecha mais quando o ambiente gráfico não consegue abrir a janela de arquivos. Agora ele informa o que instalar.",
+          "As rotinas voltam a rodar quando “Reiniciar agora” percebe que o arquivo de atualização está faltando. Antes, elas ficavam paradas até você reiniciar o OpenBot.",
+          "Uma rotina não para mais no meio do plano e depois aparece como concluída com sucesso. O agente agora continua com as etapas abertas.",
+          "Um Mac com “Manter o computador ativo” ligado continua ativo enquanto o OpenBot reinicia para instalar uma atualização.",
+          "Você pode abrir a mesma página do navegador de um agente em dois dispositivos ao mesmo tempo."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.96.3",
+    "date": "2026-12-24",
+    "notices": [
+      "Atualize o servidor em que você entrou para a versão 0.96.3 para usar os novos recursos e correções do servidor."
+    ],
+    "groups": [
+      {
+        "type": "changed",
+        "items": [
+          "Os arquivos que um agente anexa a uma resposta agora aparecem abaixo do texto. Antes, apareciam acima dele."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "As imagens dos chats, as imagens dos agentes e os logotipos dos servidores voltam a aparecer depois que o OpenBot é iniciado. Antes, elas podiam não aparecer até a janela ser recarregada.",
+          "Uma mensagem enviada no momento em que um agente do Claude termina agora recebe a resposta. Antes, ela podia aparecer como entregue e ficar sem resposta.",
+          "Os agentes podem ler o Calendário da Apple de novo em um Mac com muitos calendários. O macOS pergunta uma vez se o OpenBot pode usar seus calendários: permita o acesso total.",
+          "Os agentes inserem o valor correto nos campos de data, hora e cor dos sites. Antes, um agente podia inserir uma data errada e continuar."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.96.2",
+    "date": "2026-12-24",
+    "notices": [
+      "Atualize o servidor em que você entrou para a versão 0.96.2 para usar os novos recursos e correções do servidor.",
+      "Faça login no Mistral mais uma vez em cada Mac que executa agentes do Mistral. Depois disso, os agentes com acesso “Espaço de trabalho” continuam conectados.",
+      "As pastas de um canal agora se aplicam só nesse canal. Se um agente também precisar dessa pasta nos próprios chats, adicione-a em Configurações do agente › Pastas."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Arquive de uma vez os tópicos antigos de um agente. Abra a lista de tópicos e selecione “Arquivar tópicos concluídos”. “Desfazer” os abre novamente.",
+          "Adicione uma habilidade a cada novo agente automaticamente. No Marketplace, abra uma habilidade, selecione “Adicionar a agentes” e ative “Adicionar também a agentes novos”.",
+          "Defina o idioma do reconhecimento de fala em um servidor em que você entrou. Abra Configurações de servidor › Padrões dos agentes › Reconhecimento de fala."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Chats longos reagem mais rápido quando você digita e quando chega uma mensagem. A primeira abertura depois desta atualização pode demorar alguns segundos a mais.",
+          "Um agente pode abrir páginas no seu próprio Chrome quando você pedir isso no app. A extensão do OpenBot precisa estar conectada e com “Compartilhar abas do navegador” ativado."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Um arquivo que passa do limite de anexos agora aparece como um cartão vermelho na caixa de mensagem. Antes, o OpenBot podia enviar sua mensagem sem o arquivo.",
+          "O botão Parar aparece de imediato quando um agente volta a trabalhar. Antes, isso podia levar até 30 segundos.",
+          "Quando você troca uma chave de API ou senha de um agente, o novo valor fica salvo. Antes, o valor antigo podia voltar.",
+          "Um agente do ChatGPT continua trabalhando depois que o modelo recusa uma imagem.",
+          "O OpenBot mantém suas últimas palavras quando você encerra uma conversa por voz.",
+          "“Recarregar uso” obtém novos números do provedor. Antes, podia mostrar os mesmos números por até 4 minutos.",
+          "No Mac, um comando de um agente pode pedir acesso à câmera. O macOS pergunta só uma vez."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.96.1",
+    "date": "2026-12-24",
+    "notices": [],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Use tópicos em um canal. Selecione “Novo tópico” no menu do canal. Os agentes podem trabalhar em vários tópicos ao mesmo tempo, e cada tópico mantém as próprias mensagens.",
+          "Veja o que seus agentes guardam em suas tabelas. Abra Tabelas em Mais na barra da esquerda para pesquisar, ordenar e filtrar os registros, ou para exportá-los como um arquivo CSV.",
+          "Escolha um modelo para cada rotina de um agente. Abra a rotina e use “Modelo”.",
+          "Inicie uma conversa por voz em um tópico. O botão de voz fica na caixa de mensagem de um tópico depois da primeira mensagem.",
+          "Execute uma etapa de agente de fluxo de trabalho em um tópico próprio. Selecione a etapa e clique em “Executar em um tópico separado”. Depois, você pode escrever ao agente no chat principal enquanto a etapa é executada.",
+          "Exclua os arquivos baixados de um provedor em um servidor em que você entrou para liberar espaço em disco. Desative o provedor em Configurações de servidor › Provedores e selecione “Excluir”."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Chats longos e canais movimentados estão mais rápidos. O OpenBot também usa menos memória.",
+          "O Muse agora se chama Muse Code, o nome que a Meta usa. Ao conectá-lo, o OpenBot mostra qual plano ou chave da Meta você precisa.",
+          "Uma conversa por voz do chat principal termina quando você abre um tópico no lugar dela. Antes, o OpenBot continuava a enviar suas palavras ao chat principal."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "A janela do OpenBot não para e não recarrega mais várias vezes. Isso podia acontecer desde a versão 0.93.0.",
+          "Em um Mac, o OpenBot não para mais de responder quando um agente seleciona uma opção em uma lista de um site.",
+          "Quando uma mensagem não é enviada, o botão X devolve o texto e os arquivos para a caixa de mensagem. Antes, eles eram excluídos.",
+          "Um agente também encontra partes antigas de um chat longo. Antes, ele podia dizer que você nunca tinha falado sobre um assunto.",
+          "Um servidor volta a se conectar cerca de um minuto depois que a internet dele volta. Antes, isso podia levar 10 minutos.",
+          "Em uma chamada de voz ao vivo com o Gemini, você ouve a resposta completa quando o agente termina o trabalho. Antes, você podia ouvir apenas uma resposta inacabada.",
+          "O proprietário pode escolher quem pode controlar o computador de cada servidor. Abra Configurações de servidor › Desktop remoto."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.96.0",
+    "date": "2026-12-24",
+    "notices": [],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Crie seu próprio app ou jogo no App Studio. Diga o que você quer, jogue na hora e compartilhe com um link. O App Studio é experimental.",
+          "Defina um limite por pagamento e por dia para um cartão salvo em Configurações de servidor › Vault. Os agentes então pagam nos sites aprovados sem perguntar, até esses limites.",
+          "Deixe a Proatividade verificar seu calendário. Conecte o Google Calendar ou o Outlook Calendar em Apps e depois ative “Verificar reuniões do calendário” em Configurações › Proatividade › Fontes.",
+          "Escolha quais agentes podem usar o GitHub. Abra Loja › Apps › GitHub › Agentes.",
+          "Limpe dados antigos automaticamente. Ative “Limpeza automática” em Configurações de servidor › Armazenamento. Ela fica desativada até você ativá-la.",
+          "Encerre uma conversa por voz com a sua voz. Diga “tchau” ou “desligar a chamada”."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Um cartão salvo sem limite agora pede sua confirmação antes de cada pagamento. Antes, os agentes podiam usá-lo de novo em um site aprovado sem perguntar.",
+          "Quando você exclui um agente, o OpenBot também apaga o histórico de chat que o Claude, o Pi e o OpenCode guardam para ele.",
+          "O OpenBot inicia mais rápido e tem uma nova animação de abertura. Você pode desativar a animação em Configurações › Aparência.",
+          "Os cartões em um chat têm agora um só design. Um cartão respondido vira uma linha curta com a sua resposta.",
+          "Agentes podem enviar para sites no navegador arquivos maiores que 100 MB, como um vídeo longo."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Em um Mac com pouca memória, as novas mensagens para os agentes agora esperam na fila. Antes, os agentes podiam usar toda a memória até o Mac travar.",
+          "Uma execução de rotina não se perde mais quando o banco de dados do OpenBot está ocupado.",
+          "Um chat do OpenCode não falha mais em todas as mensagens depois que o provedor do modelo recusa uma.",
+          "Um provedor personalizado danificado não esconde mais todos os seus outros provedores personalizados.",
+          "Quando você seleciona “Recusar” em um cartão de aprovação, o agente não recomeça mais sozinho.",
+          "Você pode enviar seus próprios arquivos para um site no navegador de um servidor.",
+          "Um código de login por e-mail agora funciona por 60 minutos. Antes, ele expirava após 10 minutos."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.95.0",
+    "date": "2026-12-22",
+    "notices": [
+      "Atualize o servidor em que você entrou para a versão 0.95.0 para usar os novos recursos e correções do servidor.",
+      "Seus agentes Claude podem parar depois desta atualização se o seu login do Claude expirou e eles usavam sua chave de API salva. Para continuar, abra Configurações de servidor › Provedores › Claude e selecione “Entrar novamente”."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Defina o modelo e o esforço de todos os agentes em uma só página. Abra Configurações de servidor › Padrões dos agentes › Modelo e esforço. “Desfazer” restaura os modelos antigos.",
+          "Configure o OpenBot em um computador novo em um chat rápido. Use seu plano de IA ou um modelo gratuito, escolha suas tarefas e receba três agentes que se encaixam nelas.",
+          "Deixe um agente resolver sozinho os CAPTCHAs de um site. O OpenBot pergunta antes, e você pode desativar isso nas configurações do agente.",
+          "Veja na barra de páginas o quanto o disco do seu servidor está cheio. Clique no disco para abrir Configurações de servidor › Armazenamento.",
+          "Conecte o Paper Cloud na Loja. Você entra pelo navegador e não precisa do Paper Desktop."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Novos agentes Claude usam o Claude Sonnet 5.6. Os agentes que você já tem mantêm o modelo atual.",
+          "O Claude Opus 5.6 e o Claude Sonnet 5.6 começam com o esforço “Médio”. Um agente que já tem um esforço o mantém.",
+          "O OpenBot usa menos CPU quando você não o usa, e cerca de 70 MB a menos de memória."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "O OpenBot não fecha mais logo depois de cada inicialização quando um chat do Codex ou do Claude tem um turno muito grande.",
+          "Um canal volta a abrir mesmo quando o app não consegue ler uma de suas mensagens. Antes, uma mensagem assim também podia parar todos os agentes depois de um reinício.",
+          "Os agentes não usam mais sua chave de API da Anthropic sem aviso quando seu login do Claude expira.",
+          "Um vídeo ou arquivo de áudio em um chat continua tocando enquanto o agente trabalha.",
+          "Uma rotina pausada não inicia mais as execuções que estavam esperando na fila.",
+          "/compact e os seus comandos de habilidades voltam a funcionar nos chats do Claude Code.",
+          "O ditado não perde mais uma gravação quando a transcrição falha. Clique em “Tentar de novo” para usar a mesma gravação.",
+          "A extensão do Chrome mostra o cartão quando um agente pede sua aprovação. Você pode permitir ou negar a solicitação no painel lateral."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.94.1",
+    "date": "2026-12-22",
+    "notices": [],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Pare o trabalho em segundo plano de um agente Claude. Clique em “Parar tarefas em segundo plano” na linha que diz que o agente espera por ele. O agente mantém o chat.",
+          "Veja o progresso e o tempo restante ao exportar um servidor em que você entrou em Configurações de servidor › Transferência.",
+          "Escreva e envie uma mensagem enquanto o modelo de voz é baixado. Você também pode cancelar a entrada de voz."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Os agentes mostram o custo e esperam o seu sim antes de usar seus créditos em um app conectado, como o Higgsfield. Isso não é um limite de gastos.",
+          "O Excalidraw não está mais no catálogo de apps. Agora os agentes desenham diagramas que você vê no chat. Um app Excalidraw já instalado continua nos seus apps.",
+          "Um fluxo de trabalho do Telegram com texto em “O texto contém” agora também começa em um chat direto com o bot."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "A página Agenda não trava mais o app quando um servidor tem muitas execuções de rotinas.",
+          "Os arquivos em um rascunho não somem mais quando a janela é recarregada ou o app é iniciado de novo.",
+          "Um servidor hospedado não reinicia mais sem parar quando os agentes deixam arquivos temporários grandes.",
+          "As transferências e os anexos grandes para um servidor em que você entrou continuam de onde pararam quando a conexão volta.",
+          "Os apps conectados, como Gmail, Google Drive e Linear, agora funcionam em uma rede lenta.",
+          "Um formulário de login, de cartão ou de contato de um agente continua aberto quando você escreve uma nova mensagem.",
+          "As mensagens de um chat não pulam mais quando as mensagens mais antigas são carregadas.",
+          "O OpenBot usa muito menos CPU e GPU quando está ocioso."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.94.0",
+    "date": "2026-12-21",
+    "notices": [
+      "Atualize o servidor em que você entrou para a versão 0.94.0 para usar os novos recursos e correções do servidor."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Use o OpenBot em Bahasa Indonesia. Selecione-o em Configurações › Idioma.",
+          "Um agente pode iniciar um novo chat para outro agente. Ative “O agente inicia novos chats” nas configurações do outro agente."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "As execuções de rotinas em um chat ficaram mais compactas. Cada execução mostra uma linha, e só uma execução com falha mostra o motivo abaixo dela.",
+          "Uma página em um chat não vira mais o fundo com um clique. Clique em “Mais ações” na página e depois em “Usar como fundo”."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "O OpenBot volta a conseguir iniciar mesmo com um histórico de mensagens muito grande. A verificação do banco de dados na inicialização também está bem mais rápida em um disco lento.",
+          "Agendamentos grandes não deixam mais o servidor lento.",
+          "Um chat não fica mais em “Pensando com calma…” depois que o agente termina o trabalho.",
+          "O Claude compacta um chat no tamanho que você define em “Compactar chats em”. Uma variável de ambiente não substitui mais esse tamanho.",
+          "A Utilização agora conta o trabalho dos subagentes do Codex e do Claude.",
+          "A transferência é interrompida e mostra um erro quando o servidor não responde. Antes, a barra de progresso podia ficar no mesmo percentual por até 40 minutos."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.93.0",
+    "date": "2026-12-21",
+    "notices": ["Atualize o servidor em que você entrou para a versão 0.93.0 para usar os novos recursos do servidor."],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Leia o texto selecionado em voz alta. Ative em Configurações › Teclado, selecione um texto em um app e clique no ícone de alto-falante.",
+          "Os agentes podem entrar em uma reunião do Google Meet. Eles respondem a perguntas faladas e salvam a transcrição e um resumo em um tópico da reunião.",
+          "Edite as células de uma planilha do Excel no painel lateral de um chat.",
+          "Defina um horário de término para uma rotina. A rotina para nesse horário ou quando o agente recebe a resposta que espera.",
+          "As memórias dos agentes têm um arquivo. Quando um agente tem memórias demais, ele arquiva a memória menos usada. Você pode restaurá-la em Configurações › Memórias.",
+          "Adicione Outlook Mail e Outlook Calendar pelo Marketplace, e mais de uma conta do OpenCode em Configurações › Provedores."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Você pode conversar no chat enquanto um agente executa rotinas. Cada execução de rotina tem o seu próprio tópico.",
+          "Um tópico sem atividade por 14 dias vai para Arquivados. Você pode restaurá-lo a qualquer momento.",
+          "Agentes com Uso do computador podem usar seus perfis do Chrome com sessão iniciada. Para impedir isso, desative “Usar perfis do navegador com sessão iniciada” em Configurações › Uso do computador.",
+          "O OpenBot atualiza o Kimi CLI 1.x que ele instalou para o Kimi Code 2.x. Seus chats continuam. Talvez seja preciso entrar de novo."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Respostas longas são salvas mais rápido, e o app trava por pouco tempo com menos frequência quando você tem um histórico longo.",
+          "A Biblioteca abre bem mais rápido.",
+          "Parar também encerra os comandos que um turno do Codex interrompido iniciou.",
+          "O app se reconecta com mais confiabilidade quando o serviço de conta está lento ou um token de acesso expira."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.92.0",
+    "date": "2026-12-17",
+    "notices": [
+      "Atualize o servidor em que você entrou para a versão 0.92.0 para usar os novos recursos do servidor.",
+      "Para os agentes gerenciarem postagens de fórum do Discord em um servidor do Discord que você conectou antes, dê ao cargo OpenBot a permissão Gerenciar tópicos."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "O OpenBot pode verificar antes de um prazo que você menciona em um chat principal. Escolha os servidores e os tópicos em Configurações › Proatividade.",
+          "Conecte mais de uma conta do GitHub em Conectores › GitHub. Os agentes usam a conta que tem acesso a cada repositório.",
+          "O e-mail tem Todas as caixas de entrada. Ele mostra os e-mails novos de todas as caixas em uma única lista.",
+          "Um cartão de aprovação de uma ferramenta de app tem “Permitir neste pedido”. Então o agente não pergunta de novo até a resposta terminar.",
+          "Configurações › Aparência tem novas configurações de texto: Espessura do texto, Espaçamento entre letras, Tamanho do texto do chat e Espaçamento entre linhas do chat.",
+          "No macOS, desative “Mostrar o OpenBot no Dock” em Configurações › Como o app se comporta para manter o OpenBot só na barra de menus."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "O e-mail mostra cada destinatário como um chip, e as linhas Cc e Cco sempre aparecem.",
+          "Chats longos, canais grandes e fluxos de trabalho com um histórico longo de execuções abrem e atualizam mais rápido.",
+          "Desconectar em Configurações › Provedores encerra só a sua conta. As outras contas desse provedor continuam funcionando."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "Entre em um servidor MCP de um servidor em que você entrou, a partir de openbot.run/app, sem copiar um endereço.",
+          "Parar encerra um turno de agente que fica “Em atividade” depois que o provedor parou.",
+          "O login do Gemini volta a funcionar no macOS, Linux e Windows.",
+          "Uma conversa de e-mail mostra apenas as respostas reais."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.91.0",
+    "date": "2026-12-16",
+    "notices": [
+      "Atualize o servidor em que você entrou para a versão 0.91.1 ou mais recente para usar os novos recursos do servidor.",
+      "Se você já salvou uma chave privada SSH no Vault, cole-a de novo."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Você pode conectar apps confiáveis e outros servidores do OpenBot em Configurações de servidor › MCP access. Escolha os agentes e as ações de cada chave.",
+          "Execuções de um mesmo gatilho de fluxo de trabalho podem rodar ao mesmo tempo ou esperar em uma fila. O painel Execuções na tela mostra as execuções abertas e os eventos na fila.",
+          "Agentes podem criar widgets para a Tela de Início do app de celular, com texto, ícones, gráficos e uma imagem de fundo.",
+          "Você pode deixar um agente enviar e-mails sem perguntar toda vez. Cada e-mail mostra uma contagem regressiva curta, e “Não enviar” a interrompe.",
+          "Ative as novas tentativas automáticas nas configurações do canal. Quando um agente não responde, o servidor tenta de novo até três vezes.",
+          "O e-mail tem destinatários em Cco, e uma resposta pode ter destinatários em Cc sem “Responder a todos”."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "“O agente inicia novos chats” vem ativado por padrão. Quando um chat fica longo, o agente salva notas e inicia um novo chat.",
+          "Configurações e Configurações de servidor cabem em janelas estreitas.",
+          "Configurações de servidor › Permissões mostra as funções à esquerda e os agentes da função selecionada à direita.",
+          "⌘1 a ⌘9 (Ctrl+1 a Ctrl+9 no Windows e no Linux) agora abre seus primeiros nove agentes. Configurações › Teclado mostra o novo atalho de servidores."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "O OpenBot abre no Windows com o Smart App Control ativado.",
+          "O app não trava mais por segundos seguidos quando agentes executaram uma rotina muitas vezes.",
+          "O Cursor volta a conectar com o Cursor CLI 2026.12.14 e versões posteriores."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.90.0",
+    "date": "2026-12-15",
+    "notices": [
+      "Atualize o servidor em que você entrou para a versão 0.90.0 para usar os novos recursos do servidor.",
+      "Se você conectou o Meta Ads antes, conecte-o de novo."
+    ],
+    "groups": [
+      {
+        "type": "added",
+        "items": [
+          "Os agentes podem trabalhar com o e-mail na página E-mail. Eles encontram, leem, organizam e respondem e-mails, e você pressiona Enviar antes de um e-mail sair.",
+          "Fluxos de trabalho podem começar com um novo e-mail e respondê-lo. O modelo “Responder a novos e-mails” salva cada resposta como rascunho para você revisar.",
+          "Agentes em um servidor em que você entrou podem usar o seu computador. Ative “Compartilhar este computador com os agentes” em Configurações de servidor › Geral.",
+          "Agentes em um servidor em que você entrou também podem usar o Uso do computador no seu computador compartilhado. Eles pedem sua aprovação antes, e “Parar” na barra de menus os interrompe.",
+          "Ative “Verifica por conta própria” nas configurações de um agente. O agente verifica quatro vezes por dia o que precisa de você e só escreve quando encontra algo.",
+          "Em uma conversa por voz, o OpenBot pode enviar sua gravação para um modelo que entende áudio. Ative “Enviar a voz como áudio” para o provedor em Configurações de servidor › Provedores."
+        ]
+      },
+      {
+        "type": "changed",
+        "items": [
+          "Os agentes mantêm o trabalho em segundo plano nos próprios tópicos. A resposta de um tópico aparece no chat principal de imediato.",
+          "Um chat e cada aba de tópico mantêm o seu ponto de leitura quando você vai para outro chat e volta.",
+          "Um agente do Codex com login da OpenAI prepara o resumo de um chat longo enquanto trabalha, então você não espera mais por “Compactando o contexto”.",
+          "Um agente pode usar o Uso do computador em um tópico de tarefa e em um chat ramificado, como faz no próprio chat.",
+          "Você pode reduzir a janela principal até 380 px de largura. Abaixo de 721 px, ela mostra a lista de agentes ou o chat."
+        ]
+      },
+      {
+        "type": "fixed",
+        "items": [
+          "O Uso do computador deixa suas janelas onde estão, e o cursor do agente se move de modo mais natural.",
+          "Uma resposta aparece de forma fluida em um chat longo no cliente web.",
+          "No Windows, o app não trava mais por alguns segundos a cada poucos minutos quando você tem muitas contas do Gemini."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.89.0",
     "date": "2026-12-13",
     "notices": ["Atualize o servidor em que você entrou para a versão 0.89.0 para usar os novos recursos do servidor."],

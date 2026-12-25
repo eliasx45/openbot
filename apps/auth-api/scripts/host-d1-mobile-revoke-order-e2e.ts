@@ -425,6 +425,7 @@ function deletion(state: World): AccountDeletion {
       endUserSessions: () => Effect.void,
     }),
     closeAccount: (userId, at) => repo.closeAccount(userId, at),
+    removeTemplates: () => Effect.succeed({ finished: true }),
     removeAvatar: () => Effect.void,
     profileChanged: () => Effect.void,
   });
@@ -434,8 +435,19 @@ function user(state: World) {
   return decodeUser(state.main.prepare("SELECT deleted_at, deletion_scheduled_at FROM users WHERE id = 'user'").get());
 }
 
+function companyUsers(state: World): number {
+  return count(state.host, "SELECT COUNT(*) AS count FROM company_sign_in_users WHERE user_id = 'user'");
+}
+
 async function closeAccountRetry() {
   const state = await world(true);
+  state.host.exec(`
+    INSERT INTO company_sign_in_connections(host_id, issuer, client_id, client_secret_ciphertext, updated_by_user_id,
+      tested_at, created_at, updated_at)
+    VALUES ('host', 'https://company.example.test', 'client', 'sealed', 'user', 1, 1, 1);
+    INSERT INTO company_sign_in_users(host_id, user_id, updated_at) VALUES ('host', 'user', 1);
+  `);
+  const companyBefore = companyUsers(state);
   const jobs = deletion(state);
   const restore = failing(state.main, "fail_close", "UPDATE OF deleted_at ON users");
   const first = await Effect.runPromise(jobs.tick(NOW));
@@ -460,6 +472,11 @@ async function closeAccountRetry() {
       count(state.main, "SELECT COUNT(*) AS count FROM auth_sessions WHERE revoked_at IS NULL") === 0 &&
       link(state).revoked_at === afterFailure.link.revoked_at,
     { early, retry, afterRetry },
+  );
+  check(
+    "closeAccount deletes the company sign-in row of the account on HOST_DB",
+    companyBefore === 1 && companyUsers(state) === 0,
+    { before: companyBefore, after: companyUsers(state) },
   );
 }
 

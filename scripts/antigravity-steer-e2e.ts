@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentClient } from "../src/backend/agent-client";
@@ -16,6 +17,7 @@ const TEST_ANSWER = "The tests passed: 7 of 7.";
 const QUIET_LIMIT_PASSED_MS = 31 * 60_000;
 const HOLD_POLL_TIMEOUT_MS = 90_000;
 const OWN_CHAT = { wakeAfterCommands: true };
+const runtimeDirectory = resolve(import.meta.dirname, "../resources/agent-runtime");
 
 interface LogEntry {
   event: string;
@@ -51,6 +53,7 @@ interface Report {
   steered?: Finished & { turnId: string; prompts: LogEntry[]; cancelSent: boolean };
   twice?: Finished & { prompts: LogEntry[] };
   answerBeforeSteer?: { status: string | null; items: CompletedItem[] };
+  codeBeforeSteer?: Record<string, { status: string | null; items: CompletedItem[] }>;
   beforeAnswer?: Finished & { events: string[] };
   wrongTurn?: { refused: string; prompts: number };
   afterTurn?: { refused: string; prompts: number };
@@ -61,6 +64,7 @@ interface Report {
   reloadNote?: { afterIdleStop: boolean; secondPrompt: boolean; heldSession: boolean };
   commandWake?: { agentReplies: CommandWake; silentAgent: CommandWake; chained: CommandWake };
   quietCommand?: { endedReleased: boolean; runningHeld: boolean };
+  commandProgress?: { waitMs: number; events: string[]; oldCliUnchanged: boolean };
   failure?: string;
 }
 
@@ -78,9 +82,9 @@ async function open(
   const log = join(root, name, "agent.jsonl");
   await installFakeAgent(executable, agent, { FAKE_LOG: log, ...env });
   const client = requireProviderDriver("antigravity").createClient(
-    { executable, version: "1.5.4", source: "managed" },
+    { executable, version: env.FAKE_VERSION ?? "1.5.4", source: "managed" },
     10_000,
-    NO_PROVIDER_CREDENTIALS,
+    { ...NO_PROVIDER_CREDENTIALS, agentRuntimeDirectory: runtimeDirectory },
   );
   clients.push(client);
   return { client, log };
@@ -99,6 +103,22 @@ const prompts = async (log: string) => (await readJsonl<LogEntry>(log)).filter((
 interface RunningTurn {
   id: string;
   done: Promise<Finished>;
+}
+
+function collectCompletedItems(client: AgentClient, thread: string): { items: CompletedItem[]; stop: () => void } {
+  const items: CompletedItem[] = [];
+  const collect = (notification: AppServerNotification) => {
+    if (notification.method !== "item/completed" || getString(notification.params, "threadId") !== thread) return;
+    const item = getRecord(notification.params, "item");
+    items.push({
+      id: getString(item, "id"),
+      type: getString(item, "type"),
+      phase: getString(item, "phase"),
+      text: getString(item, "text"),
+    });
+  };
+  client.on("notification", collect);
+  return { items, stop: () => client.off("notification", collect) };
 }
 
 async function startTurn(
@@ -147,7 +167,13 @@ async function startTurn(
   return { id, done };
 }
 
-function steer(client: AgentClient, thread: string, turnId: string, text: string): Promise<string | null> {
+function steer(
+  client: AgentClient,
+  thread: string,
+  turnId: string,
+  text: string,
+  steerDuringCommand = false,
+): Promise<string | null> {
   return runCauseEffect(
     client.request(
       "turn/steer",
@@ -155,6 +181,7 @@ function steer(client: AgentClient, thread: string, turnId: string, text: string
         threadId: thread,
         expectedTurnId: turnId,
         clientUserMessageId: `delivery-${text}`,
+        steerDuringCommand,
         input: [{ type: "text", text, text_elements: [] }],
       },
       (value) => getString(value, "turnId"),
@@ -208,7 +235,72 @@ async function refusal(operation: Promise<string | null>): Promise<string> {
   return outcome;
 }
 
+async function checkCommandProgress() {
+  const release = join(root, "finish-command");
+  const { client, log } = await open("command-progress", {
+    FAKE_VERSION: "1.6.0",
+    FAKE_REPORT_HOOKS: "1",
+    FAKE_COMMAND_RELEASE: release,
+  });
+  client.start();
+  const thread = await startThread(client, { cwd: root });
+  const hooks = join(runtimeDirectory, "antigravity", process.platform === "win32" ? "windows" : "posix");
+  const entry = (await readJsonl<LogEntry>(log)).find((item) => item.event === "hook" && item.sessionId === thread);
+  assert.equal(entry?.text, `--add-dir=${hooks}`);
+  const cwd = join(hooks, ".agents");
+  const config = JSON.parse(await readFile(join(cwd, "hooks.json"), "utf8"));
+  const rule = config["openbot-command-wait"].PreToolUse[0];
+  assert.equal(rule.matcher, "^run_command$");
+  const cmd = rule.hooks[0].command;
+  const args = { CommandLine: "sleep 25", WaitMsBeforeAsync: 10000, IsDaemon: false };
+  const options = {
+    cwd,
+    input: JSON.stringify({ toolCall: { name: "run_command", args } }),
+    encoding: "utf8" as const,
+  };
+  const result =
+    process.platform === "win32"
+      ? execFileSync("cmd.exe", ["/d", "/s", "/c", cmd], options)
+      : execFileSync("/bin/sh", ["-c", cmd], options);
+  const change = JSON.parse(result);
+  assert.deepEqual(change, { decision: "allow", overwrite: { WaitMsBeforeAsync: 1000 } });
+  const events: string[] = [];
+  client.on("notification", ({ method, params }) => {
+    if (method !== "item/completed" || getString(params, "threadId") !== thread) return;
+    const item = getRecord(params, "item");
+    if (getString(item, "toolKind") === "execute") events.push("command ended");
+    if (getString(item, "phase") === "final_answer") events.push(getString(item, "text") ?? "");
+  });
+  const turn = await startTurn(client, thread, log, "parallel work", OWN_CHAT);
+  assert.equal(await steer(client, thread, turn.id, "report both", true), turn.id);
+  const waitForEvents = async (count: number) => {
+    const deadline = Date.now() + 5000;
+    while (events.length < count && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+  };
+  await waitForEvents(2);
+  assert.match((await prompts(log)).at(-1)?.text ?? "", /2 commands were still running when this message arrived\./u);
+  assert.deepEqual(events, ["Both commands are running.", "command ended"]);
+  assert.equal(await steer(client, thread, turn.id, "report command", true), turn.id);
+  await waitForEvents(3);
+  assert.deepEqual(events, ["Both commands are running.", "command ended", "Still running."]);
+  const prompt = (await prompts(log)).at(-1)?.text ?? "";
+  assert.match(prompt, /A command was still running when this message arrived\./u);
+  assert.ok(prompt.endsWith("report command"));
+  await writeFile(release, "");
+  assert.equal((await turn.done).status, "completed");
+  assert.deepEqual(events, ["Both commands are running.", "command ended", "Still running.", "command ended", "Done."]);
+  const old = await open("command-old", { FAKE_REPORT_HOOKS: "1" });
+  old.client.start();
+  const oldThread = await startThread(old.client, { cwd: root });
+  const oldHook = (await readJsonl<LogEntry>(old.log)).find(
+    (item) => item.event === "hook" && item.sessionId === oldThread,
+  );
+  assert.equal(oldHook?.text, "");
+  report.commandProgress = { waitMs: change.overwrite.WaitMsBeforeAsync, events, oldCliUnchanged: true };
+}
+
 try {
+  await checkCommandProgress();
   const firstUpdateRelease = join(root, "native-release", "first-update");
   const afterSteerRelease = join(root, "native-release", "after-steer");
   await mkdir(join(root, "native-release"), { recursive: true });
@@ -270,23 +362,12 @@ try {
   );
   report.twice = { ...twice, prompts: twicePrompts };
 
-  const completedItems: CompletedItem[] = [];
-  const collectItems = (notification: AppServerNotification) => {
-    if (notification.method !== "item/completed" || getString(notification.params, "threadId") !== thread) return;
-    const item = getRecord(notification.params, "item");
-    completedItems.push({
-      id: getString(item, "id"),
-      type: getString(item, "type"),
-      phase: getString(item, "phase"),
-      text: getString(item, "text"),
-    });
-  };
-  client.on("notification", collectItems);
+  const { items: completedItems, stop: stopCollecting } = collectCompletedItems(client, thread);
   const explainTurn = await startTurn(client, thread, log, "explain");
   assert.equal(await steer(client, thread, explainTurn.id, "use the other branch"), explainTurn.id);
   await writeFile(afterSteerRelease, "");
   const explained = await explainTurn.done;
-  client.off("notification", collectItems);
+  stopCollecting();
   report.answerBeforeSteer = { status: explained.status, items: completedItems };
   assert.equal(explained.status, "completed");
   const answers = completedItems.filter((item) => item.type === "agentMessage" && item.phase !== "commentary");
@@ -303,6 +384,30 @@ try {
     completedItems.every((item) => item.text !== EXPLANATION || item.phase === "final_answer"),
     "The answer before a steer must not also show as a step note.",
   );
+
+  report.codeBeforeSteer = {};
+  for (const prompt of ["code", "code on an old CLI", "code with ids", "code during a command"]) {
+    const duringCommand = prompt === "code during a command";
+    const { items, stop } = collectCompletedItems(client, thread);
+    const codeTurn = await startTurn(client, thread, log, prompt);
+    assert.equal(await steer(client, thread, codeTurn.id, "explain it", duringCommand), codeTurn.id);
+    const coded = await codeTurn.done;
+    stop();
+    report.codeBeforeSteer[prompt] = { status: coded.status, items };
+    assert.equal(coded.status, "completed");
+    assert.deepEqual(
+      items.filter((item) => item.type === "agentMessage").map(({ phase, text }) => ({ phase, text })),
+      [
+        {
+          phase: "final_answer",
+          text: "Here is the code:\n\n```python\ndef a():\n    return 1\n```\n\nThat is the code.",
+        },
+        { phase: "final_answer", text: "steered: explain it" },
+        ...(duringCommand ? [{ phase: "final_answer", text: "Done." }] : []),
+      ],
+      `The reply that streams on after a steer must stay whole (${prompt}).`,
+    );
+  }
 
   const slow = await startTurn(client, thread, log, "slow start");
   const beforeSlow = await readJsonl<LogEntry>(log);

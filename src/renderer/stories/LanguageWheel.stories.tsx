@@ -1,10 +1,11 @@
 import type { TranslatedLocale } from "@openbot/i18n";
 import { resolveLocale } from "@openbot/i18n";
 import { LanguageWheel } from "@openbot/ui/features/account/LanguageWheel";
-import { TextProvider } from "@openbot/ui/text";
 import { createSignal, untrack } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
+import { SignInScene } from "../src/features/onboarding/SignInScene";
+import { StaticI18nProvider } from "../src/i18n-context";
 
 interface WheelArgs {
   systemLocale: string;
@@ -16,15 +17,15 @@ function LiveWheel(props: WheelArgs) {
     untrack(() => resolveLocale("system", props.systemLocale)),
   );
   return (
-    <TextProvider locale={language()}>
+    <StaticI18nProvider locale={language()}>
       <LanguageWheel
-        variant="production"
+        scene={() => <SignInScene />}
         systemLocale={props.systemLocale}
         language={language()}
         onChange={setLanguage}
         onContinue={props.onContinue}
       />
-    </TextProvider>
+    </StaticI18nProvider>
   );
 }
 

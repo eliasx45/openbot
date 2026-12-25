@@ -68,7 +68,7 @@ export const routineScheduleZodSchema = z
   .describe("Routine schedule. Weekdays use 0 for Sunday through 6 for Saturday; clock values use HH:mm local time.");
 
 export const ROUTINE_INSTRUCTION_RULE =
-  "Each run starts a new session that sees only the newest chat messages, so write an instruction that a reader with no chat can follow. Name the service and the tool to use, such as openbot_browser for a website with the site and its signed-in tab, or the MCP tool or teammate. Also name the account, the steps, what to report and where, and when to report nothing. Do not write 'as before' or refer to the chat.";
+  "All runs share one session, which grows and can restart, so write for a reader with no chat. Name the service and tool, such as openbot_browser with the site and its signed-in tab, or an MCP tool or teammate, the account, steps, what to report and where, and when to report nothing. Do not write 'as before' or cite the chat. A run cannot create routines or later reminders: create them now, or tell the user.";
 
 export const routineInstructionZodSchema = z
   .string()
@@ -97,10 +97,10 @@ export const routineMissedPolicyUpdateZodSchema = z
 
 export const routineRunPlaceZodSchema = z
   .enum(ROUTINE_RUN_PLACES)
-  .describe("chat (default) or the routine's own thread. Use thread only when the user asks.");
+  .describe("Reports go to chat by default. Use thread only if the user wants reports there.");
 
 const ROUTINE_CHECK_SCRIPT_RULE =
-  'Executable in your workspace scripts folder. It runs before each scheduled run; a last output line {"wakeAgent": false} skips the turn. Own routines only.';
+  'Executable in workspace scripts (Windows: .exe .cmd .bat .ps1). Before scheduled runs; last line {"wakeAgent": false} skips the turn. Own routines only.';
 
 const routineCheckScriptNameZodSchema = z
   .string()

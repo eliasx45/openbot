@@ -1,4 +1,5 @@
 const SENTENCE_END = /[.!?…。！？]$/u;
+const DOTTED_TOKEN_REST = /^[*_~`[]*(?:\p{N}|[A-Za-z]|\p{L}\p{M}*[*_~`\]]*\.|\.?$)/u;
 
 export function speechTextFromMarkdown(markdown: string): string {
   const lines = markdown
@@ -24,4 +25,14 @@ export function speechTextFromMarkdown(markdown: string): string {
     sentences.push(SENTENCE_END.test(line) || /[:;,]$/u.test(line) ? line : `${line}.`);
   }
   return sentences.join(" ");
+}
+
+export function joinDottedTokens(sentences: Iterable<string>): string[] {
+  const joined: string[] = [];
+  for (const sentence of sentences) {
+    const previous = joined.at(-1);
+    if (previous?.endsWith(".") && DOTTED_TOKEN_REST.test(sentence)) joined[joined.length - 1] = previous + sentence;
+    else joined.push(sentence);
+  }
+  return joined;
 }

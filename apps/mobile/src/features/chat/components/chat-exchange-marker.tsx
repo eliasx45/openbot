@@ -27,7 +27,7 @@ import {
   ExpandChevron,
   useActivityColors,
 } from "./chat-activity-line";
-import { useKeptOpen } from "./use-kept-open";
+import { ChatFoldItem, ChatFoldPanel, useChatFold } from "./chat-fold";
 
 type RoutingMarker = Extract<ChatMessage, { kind: "channel-routing" }>;
 
@@ -76,7 +76,7 @@ export function ChatExchangeMarker({
 }: MarkerContext & { message: ExchangeMarker | RoutingMarker }) {
   const { t } = useText();
   const colors = useActivityColors();
-  const [open, setOpen] = useKeptOpen(`marker:${message.id}`, false);
+  const { open, toggle } = useChatFold(`marker:${message.id}`, false);
   const routing = message.kind === "channel-routing";
   const label = routing
     ? message.event.action === "assigned"
@@ -118,22 +118,21 @@ export function ChatExchangeMarker({
         nameIcon={<AgentStack agents={participants.map(({ agent }) => agent)} />}
         accessibilityLabel={`${label}, ${agentCount}`}
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((value) => !value)}
+        onPress={toggle}
         trailing={<ExpandChevron open={open} />}
       />
-      {open ? (
-        <View className="ps-5">
-          {participants.map(({ key, agent, name }) => (
+      <ChatFoldPanel open={open} className="ps-5">
+        {participants.map(({ key, agent, name }, index) => (
+          <ChatFoldItem key={key} index={index}>
             <AgentLine
-              key={key}
               agent={agent}
               linked={routing}
               icon={agent ? <AgentThumbnail agent={agent} /> : icon}
               name={name}
             />
-          ))}
-        </View>
-      ) : null}
+          </ChatFoldItem>
+        ))}
+      </ChatFoldPanel>
     </View>
   );
 }
@@ -148,7 +147,7 @@ export function ChatHandoffMarker({
 }: MarkerContext & { message: HandoffMarker; color: ColorValue | undefined }) {
   const { t } = useText();
   const colors = useActivityColors();
-  const [open, setOpen] = useKeptOpen(`handoff:${message.id}`, false);
+  const { open, toggle } = useChatFold(`handoff:${message.id}`, false);
   const sender = agentsById.get(message.senderAgentId);
   const recipient = agentsById.get(message.recipientAgentId);
   const unknown = t("mobile.chat.exchange.unknownAgent");
@@ -169,7 +168,7 @@ export function ChatHandoffMarker({
           name: recipientName,
         })}
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((value) => !value)}
+        onPress={toggle}
         trailing={<ExpandChevron open={open} />}
       />
       {open ? (
@@ -190,7 +189,7 @@ export function ChatHandoffMarker({
 export function ChatExchangeGroup({ group, agents, agentsById }: MarkerContext & { group: ExchangeGroup }) {
   const { t } = useText();
   const colors = useActivityColors();
-  const [open, setOpen] = useKeptOpen(`group:${group.id}`, false);
+  const { open, toggle } = useChatFold(`group:${group.id}`, false);
   const { agents: participants, label: agentsLabel } = exchangeParticipants(group.exchanges, agentsById, t);
   const count = group.exchanges.length;
   const label = t("mobile.chat.exchange.group", { count });
@@ -206,16 +205,16 @@ export function ChatExchangeGroup({ group, agents, agentsById }: MarkerContext &
           agents: agentsLabel,
         })}
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((value) => !value)}
+        onPress={toggle}
         trailing={<ExpandChevron open={open} />}
       />
-      {open ? (
-        <View className="ps-5">
-          {group.exchanges.map((item) => (
-            <ChatExchangeMarker key={item.id} message={item} agents={agents} agentsById={agentsById} />
-          ))}
-        </View>
-      ) : null}
+      <ChatFoldPanel open={open} className="ps-5">
+        {group.exchanges.map((item, index) => (
+          <ChatFoldItem key={item.id} index={index}>
+            <ChatExchangeMarker message={item} agents={agents} agentsById={agentsById} />
+          </ChatFoldItem>
+        ))}
+      </ChatFoldPanel>
     </View>
   );
 }

@@ -3,9 +3,9 @@ import type { messages as source } from "../../en/error/skill";
 
 export const messages = {
   "error.skill.symlinks": "В пакетах навыков не может быть символических ссылок.",
-  "error.skill.expandedTooLarge": "Распакованный навык должен занимать меньше 10 МБ.",
+  "error.skill.expandedTooLarge": "Распакованный навык должен занимать меньше {limit} МБ.",
   "error.skill.irregularEntry": "В пакетах навыков могут быть только обычные файлы и папки.",
-  "error.skill.packageTooLarge": "Пакет навыка должен занимать меньше 10 МБ.",
+  "error.skill.packageTooLarge": "Пакет навыка должен занимать меньше {limit} МБ.",
   "error.skill.missingSkillFile": "В корне пакета навыка должен быть файл SKILL.md.",
   "error.skill.frontmatterMissing": "SKILL.md должен начинаться с YAML-заголовка.",
   "error.skill.metadataInvalid": "Метаданные SKILL.md недопустимы.",
@@ -29,8 +29,12 @@ export const messages = {
   "error.skill.replaceModified": "В этом навыке есть локальные изменения. Чтобы продолжить, подтвердите замену.",
   "error.skill.removeModified": "В этом навыке есть локальные изменения. Подтвердите удаление, чтобы удалить их.",
   "error.skill.notFound": "Такого навыка нет.",
+  "error.skill.folderSkillToggle":
+    "OpenBot не устанавливал этот навык, поэтому не может его включить или отключить. Измените или удалите его здесь: {location}.",
   "error.skill.disableModified":
     "В этом навыке есть локальные изменения. Прежде чем отключать его, сохраните или согласуйте обе копии у провайдеров.",
+  "error.skill.disableDifferentChanges":
+    "Этот навык изменён двумя разными способами. Попросите агента оставить только одну версию, затем снова отключите навык.",
   "error.skill.disableNeedsRepair": "Прежде чем отключить этот навык, его нужно восстановить.",
   "error.skill.enableNeedsRepair": "Прежде чем включить этот навык, его нужно восстановить.",
   "error.skill.providerFolderOccupied":
@@ -38,6 +42,7 @@ export const messages = {
   "error.skill.chooseLocalAgent": "Сперва выберите локального агента.",
   "error.skill.localLibraryUnavailable": "Локальная библиотека навыков недоступна.",
   "error.skill.lockInvalid": "Запись об установленном навыке недопустима. Она оставлена без изменений.",
+  "error.skill.recordDamaged": "Запись об установке этого навыка повреждена. Восстановите навык или удалите его.",
   "error.skill.installPathSymlink": "В путях установки навыков не может быть символических ссылок.",
   "error.skill.duplicateSlug": 'Два навыка называются "{slug}". Переименуйте один из них, прежде чем публиковать.',
   "error.skill.publishNeedsRepair": "У {name} есть локальные изменения, или его нужно восстановить перед публикацией.",
@@ -46,6 +51,8 @@ export const messages = {
   "error.skill.tooManySkills": "У агента может быть не больше {limit} навыков.",
   "error.skill.ownSkillExists":
     "У этого агента уже есть собственный навык с именем {slug}. Попросите агента переименовать или удалить этот навык, а затем снова добавьте этот навык.",
+  "error.skill.ownCopyOlder":
+    "Собственный навык {slug} этого агента — более старая ревизия этого навыка. Замените его файлы этой ревизией, а затем снова добавьте навык.",
   "error.skill.managedSlug": "OpenBot даёт каждому агенту свой навык {slug}. Дайте этому навыку другое имя.",
   "error.skill.templateMarkdownTooLarge": "{name}: SKILL.md больше 64 КБ. Сократите его перед публикацией.",
   "error.skill.localNoRevisions": "Опубликованных ревизий у локального навыка нет.",

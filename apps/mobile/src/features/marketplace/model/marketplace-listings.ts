@@ -1,11 +1,13 @@
 import {
   type AvatarHue,
+  type LibrarySkill,
   type MarketplaceAgentSummary,
   type MarketplaceSkillSummary,
   type McpServerConfig,
   SKILL_CATEGORIES,
   type SkillCategory,
 } from "@openbot/contracts/ipc";
+import { OUTLOOK_CALENDAR_SLUG, OUTLOOK_MAIL_SLUG } from "@openbot/contracts/outlook-mcp";
 import type { MobileTextKey, MobileTranslate } from "@openbot/i18n/mobile";
 import type { MobileConnectorId } from "@/features/servers/model/connectors";
 import { mcpServerDetail } from "@/features/servers/model/mcp-server-draft";
@@ -36,7 +38,8 @@ export type MarketplaceListing =
       avatarHue: AvatarHue | null;
       agent: MarketplaceAgentSummary;
     })
-  | (ListingBase & { kind: "skill"; installs: number; skill: MarketplaceSkillSummary })
+  | (ListingBase & { kind: "skill"; source: "catalog"; installs: number; skill: MarketplaceSkillSummary })
+  | (ListingBase & { kind: "skill"; source: "library"; installs: 0 })
   | (ListingBase & { kind: "app"; source: "plugin"; plugin: MobilePlugin })
   | (ListingBase & { kind: "app"; source: "connector"; connector: MobileConnectorId; connected: boolean })
   | (ListingBase & { kind: "app"; source: "custom"; server: McpServerConfig });
@@ -59,9 +62,25 @@ export function agentListing(apiUrl: string, agent: MarketplaceAgentSummary): Ma
   };
 }
 
+export function librarySkillListing(skill: LibrarySkill): MarketplaceListing {
+  return {
+    kind: "skill",
+    source: "library",
+    id: skill.id,
+    name: skill.name,
+    description: skill.description,
+    category: null,
+    creatorName: "",
+    imageUrl: null,
+    featured: false,
+    installs: 0,
+  };
+}
+
 export function skillListing(apiUrl: string, skill: MarketplaceSkillSummary): MarketplaceListing {
   return {
     kind: "skill",
+    source: "catalog",
     id: skill.id,
     name: skill.name,
     description: skill.description,
@@ -83,7 +102,10 @@ export function appListings(apiUrl: string, plugins: readonly MobilePlugin[]): M
       description: plugin.tagline,
       category: plugin.category,
       creatorName: plugin.creatorName,
-      imageUrl: plugin.apps[0] ? pluginIconUrl(apiUrl, plugin.slug, plugin.apps[0].id) : null,
+      imageUrl:
+        plugin.apps[0] && plugin.slug !== OUTLOOK_MAIL_SLUG && plugin.slug !== OUTLOOK_CALENDAR_SLUG
+          ? pluginIconUrl(apiUrl, plugin.slug, plugin.apps[0].id)
+          : null,
       featured: plugin.featured,
       source: "plugin",
       plugin,

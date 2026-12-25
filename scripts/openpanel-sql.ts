@@ -1,6 +1,8 @@
-import { execFile, spawn } from "node:child_process";
-import { connect, createServer } from "node:net";
-import { dirname } from "node:path";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createServer } from "node:net";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { text as readText } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -32,6 +34,12 @@ const SSH_HOST = process.env.OPENPANEL_SSH_HOST || "sui-alexandria";
 const CONTAINER = "self-hosting-op-ch-1";
 const CLICKHOUSE_HTTP_PORT = 8123;
 const TUNNEL_TIMEOUT_MS = 15_000;
+const SSH_KEEP_OPEN_SECONDS = 600;
+const SSH_CONTROL_PATH = join(
+  homedir(),
+  ".ssh",
+  `openbot-op-${createHash("sha256").update(SSH_HOST).digest("hex").slice(0, 8)}`,
+);
 
 const GROUP_KEYS = new Set([
   "platform",
@@ -125,7 +133,7 @@ export type QueryResult = ReturnType<typeof decodeResult>;
 
 export interface Connection {
   readonly url: string;
-  readonly close: () => void;
+  readonly close: () => Promise<void>;
 }
 
 const execFileAsync = promisify(execFile);
@@ -143,72 +151,50 @@ async function freePort(): Promise<number> {
   });
 }
 
-function canConnect(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = connect(port, "127.0.0.1");
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once("error", () => resolve(false));
-  });
+async function ssh(args: readonly string[]): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync(
+      "ssh",
+      ["-o", "BatchMode=yes", "-o", `ControlPath=${SSH_CONTROL_PATH}`, ...args],
+      { timeout: TUNNEL_TIMEOUT_MS },
+    );
+    return stdout.trim();
+  } catch (error) {
+    const stderr = error instanceof Error && "stderr" in error ? String(error.stderr).trim() : "";
+    throw new Error(`The SSH connection to ${SSH_HOST} failed. ${redactText(stderr)}`);
+  }
 }
 
 async function openTunnel(): Promise<Connection> {
-  const { stdout } = await execFileAsync(
-    "ssh",
-    [
-      "-o",
-      "BatchMode=yes",
-      SSH_HOST,
-      `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' ${CONTAINER}`,
-    ],
-    { timeout: TUNNEL_TIMEOUT_MS },
-  );
-  const containerIp = stdout.trim();
+  const containerIp = await ssh([
+    "-o",
+    "ControlMaster=auto",
+    "-o",
+    `ControlPersist=${SSH_KEEP_OPEN_SECONDS}`,
+    "-o",
+    "ServerAliveInterval=5",
+    "-o",
+    "ServerAliveCountMax=2",
+    SSH_HOST,
+    `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' ${CONTAINER}`,
+  ]);
   if (!/^\d{1,3}(\.\d{1,3}){3}$/u.test(containerIp)) {
     throw new Error(`Cannot find the IP address of ${CONTAINER} on ${SSH_HOST}.`);
   }
   const port = await freePort();
-  const tunnel = spawn(
-    "ssh",
-    [
-      "-N",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "ExitOnForwardFailure=yes",
-      "-L",
-      `127.0.0.1:${port}:${containerIp}:${CLICKHOUSE_HTTP_PORT}`,
-      SSH_HOST,
-    ],
-    { stdio: ["ignore", "ignore", "pipe"] },
-  );
-  let stderr = "";
-  tunnel.stderr.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString();
-  });
-  let exited = false;
-  tunnel.once("exit", () => {
-    exited = true;
-  });
-  const close = () => {
-    if (!exited) tunnel.kill();
+  const forward = ["-L", `127.0.0.1:${port}:${containerIp}:${CLICKHOUSE_HTTP_PORT}`, SSH_HOST];
+  await ssh(["-O", "forward", ...forward]);
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    close: async () => {
+      await ssh(["-O", "cancel", ...forward]).catch(() => {});
+    },
   };
-  const deadline = Date.now() + TUNNEL_TIMEOUT_MS;
-  while (!(await canConnect(port))) {
-    if (exited || Date.now() > deadline) {
-      close();
-      throw new Error(`The SSH tunnel to ${SSH_HOST} did not open. ${redactText(stderr.trim())}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return { url: `http://127.0.0.1:${port}/`, close };
 }
 
 export async function connectClickHouse(): Promise<Connection> {
   const existing = process.env.OPENPANEL_CLICKHOUSE_URL;
-  return existing ? { url: existing, close: () => {} } : openTunnel();
+  return existing ? { url: existing, close: async () => {} } : openTunnel();
 }
 
 export interface QueryRequest {
@@ -441,7 +427,7 @@ async function main(): Promise<void> {
       printTable(result, hidden);
     }
   } finally {
-    connection.close();
+    await connection.close();
   }
 }
 

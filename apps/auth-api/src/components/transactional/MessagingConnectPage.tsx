@@ -137,6 +137,11 @@ export function MessagingConnectView(props: {
   const fallback = createOpenAppFallback();
   const titleId = () => `${props.provider}-connect-title`;
   const actionsId = () => `${props.provider}-connect-open`;
+  const copy = () =>
+    kind() === null && props.openUrl
+      ? { link: props.openUrl, label: props.text.copyLink, copied: props.text.copied }
+      : undefined;
+  const fallbackText = () => (copy() ? props.text.openAppFallbackCopy : props.text.openAppFallback);
 
   return (
     <TransactionalPage titleId={titleId()} lang={props.lang}>
@@ -192,7 +197,7 @@ export function MessagingConnectView(props: {
           </>
         )}
       </Show>
-      <OpenAppFallbackDialog fallback={fallback} text={props.text.openAppFallback} />
+      <OpenAppFallbackDialog fallback={fallback} text={fallbackText()} copy={copy()} />
     </TransactionalPage>
   );
 }

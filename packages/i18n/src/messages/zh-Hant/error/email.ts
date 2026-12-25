@@ -8,11 +8,18 @@ export const messages = {
   "error.email.auth": "郵件伺服器不接受此使用者名稱和密碼。",
   "error.email.appPassword":
     "此供應商需要應用專用密碼，而不是你的普通密碼。請在帳戶設定中建立應用專用密碼，並在這裡使用。",
+  "error.email.appPasswordRefused":
+    "供應商不接受此使用者名稱或應用專用密碼。請檢查這兩項：普通密碼無法使用，而且「伺服器設定」中的使用者名稱可能與你的電子郵件地址不同。",
   "error.email.oauthOnly": "此供應商只接受自己的登入方式，不接受密碼。OpenBot 暫時無法連線它。",
   "error.email.network": "OpenBot 無法連線到郵件伺服器。請檢查伺服器名稱、埠和網路連線。",
   "error.email.tls": "郵件伺服器沒有提供有效的安全連線。請檢查伺服器名稱和安全設定。",
   "error.email.timeout": "郵件伺服器沒有及時響應。請重試。",
   "error.email.server": "郵件伺服器拒絕了請求。請稍後重試。",
+  "error.email.senderRefused": "郵件伺服器不允許此電子郵件從這個地址傳送。請選擇其他發件人地址。",
+  "error.email.recipientRefused": "郵件伺服器拒絕了一個收件人。請檢查收件人、抄送和密送地址。",
+  "error.email.messageRefused": "郵件伺服器拒絕了這封郵件，沒有傳送。請修改郵件，或詢問你的郵件供應商原因。",
+  "error.email.busy": "郵件伺服器現在無法接收這封郵件，因此沒有傳送。請稍後重試。",
+  "error.email.maybeSent": "郵件伺服器沒有確認這封郵件，因此它可能已經發送。再次傳送前，請先詢問收件人。",
   "error.email.keywords": "此郵件伺服器無法在郵件上儲存標籤。",
   "error.email.duplicate": "此項已存在。",
   "error.email.limit": "此伺服器已達到電子郵件數量上限。請先移除一個電子郵件，再新增另一個。",

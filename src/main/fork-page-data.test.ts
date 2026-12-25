@@ -286,7 +286,11 @@ describe("reading the shared tables", () => {
       "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 600) INSERT INTO many SELECT n FROM c",
     );
     file.close();
-    const tables = new AgentTables({ sharedRoot, supervisor: new AgentDatabaseSupervisor({ spawnHost: stdioHost }) });
+    const tables = new AgentTables({
+      sharedRoot,
+      agentExists: (agentId) => agentId === "agent-1",
+      supervisor: new AgentDatabaseSupervisor({ spawnHost: stdioHost }),
+    });
     try {
       const { data } = world({
         query: (sql, params) => Effect.runPromise(tables.query(sql, params)),

@@ -48,30 +48,54 @@ export interface PickerModelGroup {
   models: PickerModel[];
 }
 
-const KNOWN_PROVIDER_LABELS: Record<string, string> = {
-  chatgpt: "ChatGPT",
-  deepseek: "DeepSeek",
-  devin: "Devin",
-  gemini: "Gemini",
-  github: "GitHub",
-  "github-copilot": "GitHub Copilot",
-  openai: "OpenAI",
-};
+const SERVICE_NAMES = new Map([
+  ["ai", "AI"],
+  ["chatgpt", "ChatGPT"],
+  ["cn", "CN"],
+  ["gemini", "Gemini"],
+  ["github", "GitHub"],
+  ["github-copilot", agentProviderName("copilot")],
+  ["huggingface", "Hugging Face"],
+  ["minimax", "MiniMax"],
+  ["moonshotai", "Moonshot AI"],
+  ["nvidia", "NVIDIA"],
+  ["openai", "OpenAI"],
+  ["opencode", "OpenCode"],
+  ["xai", "xAI"],
+  ["zai", "Z.ai"],
+]);
 
 function providerLabel(id: string): string {
-  const lower = id.toLowerCase();
-  const known = KNOWN_PROVIDER_LABELS[lower];
-  if (known) return known;
-  if (isAgentProvider(lower)) return agentProviderName(lower);
-  return id
-    .replace(/[-_\s]+(.)?/g, (_match, letter: string) => (letter ? ` ${letter.toUpperCase()}` : ""))
-    .replace(/^./, (letter) => letter.toUpperCase());
+  const key = id.toLowerCase();
+  if (isAgentProvider(key)) return agentProviderName(key);
+  const title = SERVICE_NAMES.get(key);
+  if (title) return title;
+  const words = id.split(/[-_\s]+/);
+  if (words.at(-1) === "") words.pop();
+  return words
+    .map((word) => SERVICE_NAMES.get(word.toLowerCase()) ?? word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
 
-function groupLabel(service: string): string {
-  const separator = service.lastIndexOf("/");
-  if (separator < 0) return service;
-  return `${service.slice(0, separator)} · ${providerLabel(service.slice(separator + 1))}`;
+function modelGroupName(model: PickerModel) {
+  const { service, provider } = model;
+  if (provider !== "acp" || !service.includes("/")) return service;
+  const path = service.split("/");
+  const label = providerLabel(path.pop() ?? "");
+  return `${path.join("/")} · ${label}`;
+}
+
+function modelDisplayParts(model: ClientAgentModelOption) {
+  const parts = splitServiceName(model.provider, model.name);
+  if (model.provider !== "acp") return parts;
+  const route = model.id.split("/", 3);
+  const provider = route.length === 3 ? route[1] : undefined;
+  const nameParts = parts.name.split("/");
+  if (nameParts.length > 1 && (!provider || provider === nameParts[0])) nameParts.shift();
+  return {
+    service: provider ? [parts.service, provider].join("/") : parts.service,
+    name: nameParts.join("/"),
+  };
 }
 
 function openRouterLab(id: string): string {
@@ -143,16 +167,7 @@ export function pickerModels(
           variants: [],
         };
       }
-      let { service, name } = splitServiceName(model.provider, model.name);
-      if (model.provider === "acp") {
-        const idSeparator = model.id.indexOf("/");
-        const innerId = idSeparator < 0 ? "" : model.id.slice(idSeparator + 1);
-        const providerEnd = innerId.indexOf("/");
-        const provider = providerEnd < 0 ? "" : innerId.slice(0, providerEnd);
-        if (provider) service = `${service}/${provider}`;
-        const inner = name.indexOf("/");
-        if (inner >= 0 && (!provider || name.slice(0, inner) === provider)) name = name.slice(inner + 1);
-      }
+      let { service, name } = modelDisplayParts(model);
       let piEndpointModel = false;
       if (model.provider === "pi") {
         const separator = model.id.indexOf("/");
@@ -160,6 +175,8 @@ export function pickerModels(
         if (endpoint) {
           service = endpoint;
           piEndpointModel = true;
+        } else if (separator > 0) {
+          service = providerLabel(model.id.slice(0, separator));
         }
       }
       if (model.provider === "openrouter") {
@@ -174,7 +191,8 @@ export function pickerModels(
           name = name.slice(provider + 3);
         }
       }
-      name = name.replace(/^[\s:–—-]+/, "") || model.id;
+      const firstCharacter = name.search(/[^\s:–—-]/);
+      name = firstCharacter < 0 ? model.id : name.slice(firstCharacter);
       return {
         id: model.id,
         provider: model.provider,
@@ -214,10 +232,9 @@ export function groupPickerModels(models: PickerModel[], search: string): Picker
   const tiers = new Map<string, number>();
   for (const model of models) {
     if (!`${model.service} ${model.name}`.toLowerCase().includes(query)) continue;
-    const name = model.provider === "acp" ? groupLabel(model.service) : model.service;
-    const group = groups.get(model.service) ?? { name, models: [] };
-    group.models.push(model);
-    groups.set(model.service, group);
+    const group = groups.get(model.service);
+    if (group) group.models.push(model);
+    else groups.set(model.service, { name: modelGroupName(model), models: [model] });
     tiers.set(model.service, Math.min(tiers.get(model.service) ?? modelTier(model), modelTier(model)));
   }
   for (const group of groups.values()) group.models.sort((left, right) => modelTier(left) - modelTier(right));

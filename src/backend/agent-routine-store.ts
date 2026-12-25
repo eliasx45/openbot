@@ -1,10 +1,21 @@
-import type {
-  CreateRoutineInput,
-  Routine,
-  RoutineRun,
-  RoutineRunStatus,
-  UpdateRoutineInput,
+import {
+  type CreateRoutineInput,
+  latestTurnAnswer,
+  type Routine,
+  type RoutineRun,
+  type RoutineRunStatus,
+  type UpdateRoutineInput,
 } from "@openbot/contracts/ipc";
+import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { readCommandResults } from "./database/database-core";
+import {
+  databaseRow,
+  databaseRows,
+  optionalNumberColumn,
+  requiredNumberColumn,
+  requiredStringColumn,
+} from "./database/database-rows";
+import { cachedStatement } from "./database/statement-cache";
 import type { OpenBotDatabase } from "./openbot-database";
 import {
   type DueRoutine,
@@ -18,6 +29,34 @@ import {
   type WebhookReceiveResult,
 } from "./routine-store";
 import { ROUTINE_TABLES } from "./routine-tables";
+import { latestWebhookReceipt } from "./webhook-route-store";
+
+function quietRunKey(runId: string): string {
+  return `routine:quiet-run:${runId}`;
+}
+
+function runWaitsKey(runId: string): string {
+  return `routine:run-waits:${runId}`;
+}
+
+export interface LinkedRoutineStep {
+  agentId: string;
+  status: string;
+  error: string | null;
+}
+
+export interface RunWaits {
+  missed: readonly string[];
+  woken: readonly string[];
+}
+
+function waitIds(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter(isString) : [];
+}
+
+function nextAgentReportKey(agentId: string, turnId: string): string {
+  return `routine:next-agent-report:${agentId}:${turnId}`;
+}
 
 const HIDDEN_AGENT_ROUTINE_PAUSE_COMMAND_ID = "routine:hidden-agent-pause:v1";
 
@@ -29,12 +68,54 @@ export interface DueRoutineTrigger {
 }
 
 export class AgentRoutineStore extends RoutineStore {
+  readonly #legacyChat = new Map<string, { sequence: number; legacyChat: boolean }>();
+
   constructor(database: OpenBotDatabase) {
     super(database, ROUTINE_TABLES.agent);
   }
 
   list(agentId: string): Routine[] {
     return this.listRoutines(agentId).map(toRoutine);
+  }
+
+  mainChatRoutineIds(agentId: string, routineId?: string): ReadonlySet<string> {
+    const rows = databaseRows(
+      cachedStatement(
+        this.database.connection,
+        `SELECT routine_id, last_event_sequence FROM projection_agent_routines
+         WHERE agent_id = ? AND run_in = 'chat' AND (? IS NULL OR routine_id = ?)`,
+      ).all(agentId, routineId ?? null, routineId ?? null),
+    );
+    const ids = new Set<string>();
+    for (const row of rows) {
+      const id = requiredStringColumn(row, "routine_id");
+      if (this.#isLegacyChat(id, requiredNumberColumn(row, "last_event_sequence"))) ids.add(id);
+    }
+    return ids;
+  }
+
+  #isLegacyChat(routineId: string, sequence: number): boolean {
+    const known = this.#legacyChat.get(routineId);
+    if (known?.sequence === sequence) return known.legacyChat;
+    const readFrom = known && known.sequence < sequence ? known.sequence : -1;
+    const row = databaseRow(
+      cachedStatement(
+        this.database.connection,
+        `SELECT json_extract(payload_json, '$.legacyChat') AS legacy_chat FROM orchestration_events
+         WHERE aggregate_type = 'agent-routine' AND aggregate_id = ? AND sequence > ?
+           AND event_type IN ('routine.created', 'routine.updated')
+           AND json_type(payload_json, '$.legacyChat') IS NOT NULL
+         ORDER BY sequence DESC LIMIT 1`,
+      ).get(routineId, readFrom),
+    );
+    const earlier = readFrom >= 0 && known?.legacyChat === true;
+    const legacyChat = row ? optionalNumberColumn(row, "legacy_chat") === 1 : earlier;
+    if (!this.database.connection.isTransaction) this.#legacyChat.set(routineId, { sequence, legacyChat });
+    return legacyChat;
+  }
+
+  lastWebhookEvent(routineId: string) {
+    return latestWebhookReceipt(this.database.connection, "agent", routineId);
   }
 
   get(agentId: string, routineId: string): Routine | null {
@@ -45,6 +126,7 @@ export class AgentRoutineStore extends RoutineStore {
   duplicate(sourceAgentId: string, targetAgentId: string, now = new Date()): Map<string, Routine> {
     const duplicated = new Map<string, Routine>();
     for (const routine of this.list(sourceAgentId)) {
+      const endOpen = routine.endsAt !== undefined && !routine.ended && Date.parse(routine.endsAt) > now.getTime();
       duplicated.set(
         routine.id,
         this.create(
@@ -52,13 +134,14 @@ export class AgentRoutineStore extends RoutineStore {
             agentId: targetAgentId,
             name: routine.name,
             instruction: routine.instruction,
-            active: routine.active,
+            active: routine.active && (routine.endsAt === undefined || endOpen),
             timezone: routine.timezone,
             schedule: routine.trigger.schedule,
             ...(routine.limitPolicy ? { limitPolicy: routine.limitPolicy } : {}),
             ...(routine.missedPolicy ? { missedPolicy: routine.missedPolicy } : {}),
             ...(routine.runIn ? { runIn: routine.runIn } : {}),
             ...(routine.checkScript ? { checkScript: routine.checkScript } : {}),
+            ...(routine.endsAt && endOpen ? { endsAt: routine.endsAt } : {}),
           },
           now,
         ),
@@ -67,12 +150,12 @@ export class AgentRoutineStore extends RoutineStore {
     return duplicated;
   }
 
-  create(input: CreateRoutineInput, now = new Date()): Routine {
+  create(input: CreateRoutineInput & { legacyChat?: boolean }, now = new Date()): Routine {
     const { agentId, ...fields } = input;
     return toRoutine(this.createRoutine(agentId, fields, now));
   }
 
-  update(input: UpdateRoutineInput, now = new Date()): Routine {
+  update(input: UpdateRoutineInput & { legacyChat?: boolean }, now = new Date()): Routine {
     const { agentId, ...fields } = input;
     return toRoutine(this.updateRoutine(agentId, fields, now));
   }
@@ -109,7 +192,109 @@ export class AgentRoutineStore extends RoutineStore {
   }
 
   listRuns(agentId: string, routineId: string, limit = 50, withSkipped = false): RoutineRun[] {
-    return this.listRunRows(agentId, routineId, limit, withSkipped).map(toRun);
+    const runs = this.listRunRows(agentId, routineId, limit, withSkipped).map(toRun);
+    const quiet = readCommandResults(
+      this.database.connection,
+      runs.flatMap((run) => (run.status === "succeeded" ? [quietRunKey(run.id)] : [])),
+    );
+    return runs.map((run) => (quiet.get(quietRunKey(run.id)) === true ? { ...run, quiet: true } : run));
+  }
+
+  linkedSteps(runs: readonly RoutineRun[]): ReadonlyMap<string, LinkedRoutineStep[]> {
+    const steps = new Map<string, LinkedRoutineStep[]>();
+    const ended = runs.filter((run) => run.status === "succeeded");
+    if (ended.length === 0) return steps;
+    const rows = cachedStatement(
+      this.database.connection,
+      `SELECT step.run_id, step.agent_id, step.status, step.error FROM routine_flow_steps AS step
+       JOIN projection_routine_runs AS run ON run.run_id = step.run_id
+       WHERE step.run_id IN (SELECT value FROM json_each(?))
+         AND step.agent_id <> run.agent_id AND step.status <> 'skipped'
+       ORDER BY step.created_at, step.step_id`,
+    ).all(JSON.stringify(ended.map((run) => run.id)));
+    for (const row of databaseRows(rows)) {
+      const runId = requiredStringColumn(row, "run_id");
+      const step = {
+        agentId: requiredStringColumn(row, "agent_id"),
+        status: requiredStringColumn(row, "status"),
+        error: isString(row.error) ? row.error : null,
+      };
+      steps.set(runId, [...(steps.get(runId) ?? []), step]);
+    }
+    return steps;
+  }
+
+  rememberQuietRun(run: RoutineRun): void {
+    this.database.dispatch(
+      quietRunKey(run.id),
+      [
+        {
+          aggregateType: this.tables.runAggregate,
+          aggregateId: run.routineId,
+          eventType: "routine.quiet-run",
+          payload: { runId: run.id },
+        },
+      ],
+      () => true,
+    );
+  }
+
+  runWaits(runId: string): RunWaits {
+    const saved = this.database.commandResult(runWaitsKey(runId));
+    return isDynamicRecord(saved)
+      ? { missed: waitIds(saved.missed), woken: waitIds(saved.woken) }
+      : { missed: [], woken: [] };
+  }
+
+  saveRunWaits(run: RoutineRun, waits: RunWaits): void {
+    const key = runWaitsKey(run.id);
+    this.database.deleteEventsAndReceipt(key);
+    this.database.dispatch(
+      key,
+      [
+        {
+          aggregateType: this.tables.runAggregate,
+          aggregateId: run.routineId,
+          eventType: "routine.run-waits",
+          payload: { runId: run.id },
+        },
+      ],
+      () => ({ missed: [...waits.missed], woken: [...waits.woken] }),
+    );
+  }
+
+  hasNextAgent(run: RoutineRun, agentId: string): boolean {
+    return (
+      cachedStatement(
+        this.database.connection,
+        `SELECT 1 FROM routine_flow_links
+         WHERE routine_id = ? AND from_agent_id = ? AND created_at <= ? LIMIT 1`,
+      ).get(run.routineId, agentId, run.createdAt) !== undefined
+    );
+  }
+
+  rememberNextAgentReport(run: RoutineRun, agentId: string, turnId: string, report: string): void {
+    const key = nextAgentReportKey(agentId, turnId);
+    this.database.deleteEventsAndReceipt(key);
+    this.database.dispatch(
+      key,
+      [
+        {
+          aggregateType: this.tables.runAggregate,
+          aggregateId: run.routineId,
+          eventType: "routine.next-agent-report",
+          payload: { runId: run.id, turnId },
+        },
+      ],
+      () => report,
+    );
+  }
+
+  answerToHandOn(agentId: string, turnId: string): string | null {
+    const shown = latestTurnAnswer(this.database.readTurnAssistantMessages(agentId, turnId), turnId);
+    if (shown) return shown.text;
+    const report = this.database.commandResult(nextAgentReportKey(agentId, turnId));
+    return isString(report) ? report : null;
   }
 
   pendingRuns(): RoutineRun[] {
@@ -118,6 +303,14 @@ export class AgentRoutineStore extends RoutineStore {
 
   activeRuns(agentId: string, routineId: string): RoutineRun[] {
     return this.activeRunRows(agentId, routineId).map(toRun);
+  }
+
+  openRuns(agentId: string): RoutineRun[] {
+    return this.openRunRows(agentId).map(toRun);
+  }
+
+  openRunDeliveryIds(agentId: string): ReadonlySet<string> {
+    return new Set(this.openRunRows(agentId).flatMap((run) => (run.handleId ? [run.handleId] : [])));
   }
 
   due(now = new Date(), excludedAgentIds: ReadonlySet<string> = new Set()): DueRoutineTrigger[] {
@@ -152,8 +345,32 @@ export class AgentRoutineStore extends RoutineStore {
     return toRun(this.attachHandleRow(runId, deliveryId));
   }
 
-  updateRunStatus(runId: string, status: RoutineRunStatus, error: string | null = null): RoutineRun {
-    return toRun(this.updateRunRow(runId, status, error));
+  nextProviderFailureCount(run: RoutineRun): number {
+    if (run.kind !== "scheduled" || run.source || run.missed) return 0;
+    const routine = this.get(run.agentId, run.routineId);
+    if (!routine?.active || routine.trigger.id !== run.triggerId || run.createdAt < routine.updatedAt) return 0;
+    const previous = databaseRow(
+      this.database.connection
+        .prepare(
+          `SELECT json_extract(event.payload_json, '$.providerFailures') AS failures
+         FROM projection_routine_runs AS prior
+         LEFT JOIN orchestration_events AS event ON event.sequence = prior.last_event_sequence
+         WHERE prior.routine_id = ? AND prior.agent_id = ? AND prior.missed_count IS NULL
+           AND prior.created_at >= ? AND (prior.created_at, prior.run_id) < (?, ?)
+         ORDER BY prior.created_at DESC, prior.run_id DESC LIMIT 1`,
+        )
+        .get(run.routineId, run.agentId, routine.updatedAt, run.createdAt, run.id),
+    );
+    return typeof previous?.failures === "number" ? previous.failures + 1 : 1;
+  }
+
+  updateRunStatus(
+    runId: string,
+    status: RoutineRunStatus,
+    error: string | null = null,
+    providerFailures = 0,
+  ): RoutineRun {
+    return toRun(this.updateRunRow(runId, status, error, providerFailures));
   }
 
   skippedBefore(run: RoutineRun): SkippedRunRows {

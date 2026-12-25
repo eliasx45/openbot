@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { EXPECTED_SCHEMA_FINGERPRINT } from "@muse-code/sdk";
 import { sourceText } from "@openbot/i18n/source";
-import type { AgentClient } from "../src/backend/agent-client";
+import { type AgentClient, MuseSessionInUseError } from "../src/backend/agent-client";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import { MuseAgentClient } from "../src/backend/muse-client";
 import { getRecord, getString } from "../src/backend/protocol";
 import { runTurn, startThread, stopClients } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/muse-chat-drop-e2e");
+
+const EXIT_DELAY_MS = 1_500;
 
 const fixture = `#!${process.execPath}
 const fs = require("node:fs");
@@ -27,7 +30,12 @@ const lateApproval = (sessionId, approvalId) => ({
     { choiceId: "deny", decision: "denied", scope: "once", label: "Deny" }],
   subject: { kind: "mcpTool" },
 });
-readline.createInterface({ input: process.stdin }).on("line", (line) => {
+const lockOf = (id) => path.join(process.env.HOME, id + ".lock");
+const holderOf = (id) => { try { return Number(fs.readFileSync(lockOf(id), "utf8")); } catch { return 0; } };
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const lines = readline.createInterface({ input: process.stdin });
+lines.on("close", () => setTimeout(() => process.exit(0), ${EXIT_DELAY_MS}));
+lines.on("line", (line) => {
   const message = JSON.parse(line);
   const p = message.params || {};
   const result = (value) => send({ id: message.id, result: value });
@@ -45,6 +53,13 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     else if (!fs.existsSync(file)) {
       return send({ id: message.id, error: { code: -32602, message: "saved session required" } });
     }
+    const holder = holderOf(p.sessionId);
+    if (holder && holder !== process.pid && alive(holder)) {
+      return send({ id: message.id, error: { code: -32010, message: "session " + p.sessionId + " is already in use",
+        data: { kind: "sessionInUse", retryable: false, sessionId: p.sessionId } } });
+    }
+    fs.writeFileSync(lockOf(p.sessionId), String(process.pid));
+    fs.appendFileSync(path.join(process.env.HOME, "opened.jsonl"), JSON.stringify(p.sessionId) + "\\n");
     return result({ session: { sessionId: p.sessionId } });
   }
   if (message.method === "session/read") {
@@ -130,6 +145,7 @@ interface Report {
   approvalRequests: number;
   approvalDecisions: string[];
   runningAfterDrop: boolean | null;
+  heldChatError: string | null;
 }
 
 const root = await mkdtemp(join(tmpdir(), "openbot-muse-chat-drop-e2e-"));
@@ -142,8 +158,10 @@ const report: Report = {
   approvalRequests: 0,
   approvalDecisions: [],
   runningAfterDrop: null,
+  heldChatError: null,
 };
 const clients: AgentClient[] = [];
+const holders: ChildProcess[] = [];
 
 try {
   const executable = join(root, "fixture.cjs");
@@ -153,16 +171,20 @@ try {
   await mkdir(home);
   await writeFile(executable, fixture);
   await chmod(executable, 0o700);
-  const client = new MuseAgentClient(
-    { executable, version: "fixture" },
-    {
-      apiKey: () => null,
-      requestTimeoutMs: 8_000,
-      env: { HOME: home, TMPDIR: root, FIXTURE_FINGERPRINT: EXPECTED_SCHEMA_FINGERPRINT },
-    },
-  );
-  clients.push(client);
-  client.start();
+  const startClient = (requestTimeoutMs: number) => {
+    const started = new MuseAgentClient(
+      { executable, version: "fixture" },
+      {
+        apiKey: () => null,
+        requestTimeoutMs,
+        env: { HOME: home, TMPDIR: root, FIXTURE_FINGERPRINT: EXPECTED_SCHEMA_FINGERPRINT },
+      },
+    );
+    clients.push(started);
+    started.start();
+    return started;
+  };
+  const client = startClient(8_000);
   client.on("exit", () => {
     report.clientExits += 1;
   });
@@ -242,8 +264,81 @@ try {
   assert.equal(report.approvalDecisions.length, 1, "OpenBot decides the approval once.");
   assert.equal(report.archived.length, archivedBefore, "The chat stays loaded.");
   assert.equal(report.clientExits, 0, "The Muse client never exits.");
+
+  const resume = (owner: MuseAgentClient, threadId: string) =>
+    runCauseEffect(owner.request("thread/resume", { threadId, ...params }, (value) => value));
+  const answers = async (owner: MuseAgentClient, threadId: string, text: string) =>
+    assert.equal((await runTurn(owner, threadId, { text, timeoutMs: 15_000 })).status, "completed", text);
+  const opens = async (threadId: string) =>
+    (await readFile(join(home, "opened.jsonl"), "utf8")).split(JSON.stringify(threadId)).length - 1;
+  await runCauseEffect(client.releaseThread(first));
+  const opensBefore = await opens(first);
+  await Promise.all([resume(client, first), resume(client, first)]);
+  assert.equal(await opens(first), opensBefore + 1, "Two resumes at the same time open the chat once.");
+  await answers(client, first, "The chat answers after two resumes at the same time.");
+
+  const replacement = startClient(30_000);
+  const abandoned = startClient(8_000);
+  const opensBeforeStop = await opens(first);
+  const stopping = runCauseEffect(client.stop());
+  const abandonedResume = resume(abandoned, first).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  await runCauseEffect(abandoned.stop());
+  await resume(replacement, first);
+  assert.ok((await abandonedResume) instanceof Error, "A resume that waits when its client stops fails.");
+  assert.equal(await opens(first), opensBeforeStop + 1, "A stopped client does not open the chat.");
+  await answers(replacement, first, "A new client resumes a chat that a stopping client still holds.");
+  await stopping;
+
+  const moved = startClient(30_000);
+  const unloaded: (string | null)[] = [];
+  replacement.on("notification", (notification) => {
+    if (notification.method === "thread/archived") unloaded.push(getString(notification.params, "threadId"));
+  });
+  await resume(moved, first);
+  assert.deepEqual(unloaded, [first], "The earlier client tells OpenBot that it no longer holds the chat.");
+  await answers(moved, first, "A chat moves to another client while its earlier client keeps running.");
+  assert.equal(replacement.running, true, "The earlier client keeps running.");
+  await runCauseEffect(moved.releaseThread(first));
+  await resume(replacement, first);
+
+  const busy = await startThread(moved, params);
+  const approval = new Promise<string | number>((settle) => {
+    moved.once("request", (request) => settle(request.id));
+  });
+  const busyTurn = runTurn(moved, busy, { text: "late-approval", timeoutMs: 40_000 });
+  const approvalId = await approval;
+
+  await runCauseEffect(replacement.releaseThread(first));
+  const holdChat = async (threadId: string, seconds: number) => {
+    const holder = spawn("sleep", [String(seconds)], { stdio: "ignore" });
+    holders.push(holder);
+    await writeFile(join(home, `${threadId}.lock`), String(holder.pid));
+  };
+  await Promise.all([holdChat(first, 3), holdChat(second, 120)]);
+  const [, busyRefusal, refused] = await Promise.all([
+    resume(replacement, first),
+    resume(replacement, busy).then(
+      () => null,
+      (error: unknown) => error,
+    ),
+    resume(replacement, second).then(
+      () => null,
+      (error: unknown) => error,
+    ),
+  ]);
+  await answers(replacement, first, "The chat answers after another process lets it go.");
+  assert.ok(busyRefusal instanceof MuseSessionInUseError, "A chat with a running turn does not move.");
+  moved.respond(approvalId, { decision: "accept" });
+  assert.equal((await busyTurn).status, "completed", "The running turn is not cut.");
+  assert.ok(refused instanceof MuseSessionInUseError, "A chat that another process keeps gives a typed error.");
+  report.heldChatError = refused.message;
+  assert.equal(report.heldChatError, sourceText("error.provider.museSessionInUse"), "The user reads plain text.");
   report.passed = true;
 } finally {
+  for (const holder of holders) holder.kill();
   await stopClients(clients);
   await rm(root, { recursive: true, force: true });
   await mkdir(OUT, { recursive: true });

@@ -20,14 +20,21 @@ import {
 } from "@openbot/contracts/account-live";
 import { decodeRemoteSessionTicket, type RemoteSessionTicket } from "@openbot/contracts/remote-control-plane";
 
+export { accountRetryAfterMs as liveRetryAfterMs } from "./account-retry-after";
+
 export const ACCOUNT_LIVE_PING_INTERVAL_MS = 45_000;
 export const ACCOUNT_LIVE_PONG_LIMIT_MS = 15_000;
+const OPEN_LIMIT_MS = 60_000;
+const INITIAL_STATE_LIMIT_MS = 20_000;
 export const ACCOUNT_LIVE_RETRY_MIN_MS = 2_000;
 export const ACCOUNT_LIVE_RETRY_MAX_MS = 60 * 60_000;
 export const ACCOUNT_LIVE_RETRY_LIMIT = 12;
 export const ACCOUNT_LIVE_RECONNECT_SPREAD_MS = 30_000;
 export const ACCOUNT_LIVE_REPLACED_RETRY_MS = 10 * 60_000;
 export const ACCOUNT_LIVE_WAKE_AFTER_MS = 30_000;
+const RESUME_GAP_MIN_MS = 2_000;
+const RESUME_GAP_MAX_MS = 60_000;
+const AWAY_MIN_MS = 10_000;
 export const ACCOUNT_LIVE_CHECK_INTERVAL_MS = 60 * 60_000;
 export const ACCOUNT_LIVE_TICKET_LIMIT_MS = 3_000;
 export const ACCOUNT_LIVE_TICKETS_IN_FLIGHT = 8;
@@ -40,7 +47,8 @@ export interface AccountLiveSocket {
   onopen: (() => void) | null;
   onmessage: ((event: { readonly data: unknown }) => void) | null;
   onclose: ((event: { readonly code: number }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((retryAfterMs?: number) => void) | null;
+  expireBearer?: (() => void) | null;
   send(text: string): void;
   close(code?: number): void;
 }
@@ -123,12 +131,18 @@ export function startAccountLiveClient(options: AccountLiveClientOptions): Accou
   let everLive = false;
   let version: number | null = null;
   let failures = 0;
+  let closesBeforePong = 0;
   let exhausted = false;
   let retryTimer: Timer | null = null;
   let retryAt = 0;
+  let backoffUntil = 0;
+  let retryNotBefore = 0;
+  let initialStateTimer: Timer | null = null;
   let pingTimer: Timer | null = null;
   let pongTimer: Timer | null = null;
   let lastAttemptAt = 0;
+  let suspendedAt = 0;
+  let resumeGapMs = 0;
   let features: ReadonlySet<AccountLiveFeature> = new Set();
   let requestSequence = 0;
   const pendingTickets = new Map<string, Pending<RemoteSessionTicket>>();
@@ -194,6 +208,7 @@ export function startAccountLiveClient(options: AccountLiveClientOptions): Accou
   };
 
   const retryOrStop = (delayMs: number) => {
+    backoffUntil = Date.now() + delayMs;
     if (failures < ACCOUNT_LIVE_RETRY_LIMIT) {
       scheduleRetry(delayMs);
       return;
@@ -210,9 +225,23 @@ export function startAccountLiveClient(options: AccountLiveClientOptions): Accou
     connect();
   };
 
-  function drop(current: AccountLiveSocket, code: number) {
+  const nextResumeGap = (): number => {
+    const openedForMs = suspendedAt - lastAttemptAt;
+    if (openedForMs >= RESUME_GAP_MAX_MS) return 0;
+    return Math.min(RESUME_GAP_MAX_MS, Math.max(RESUME_GAP_MIN_MS, resumeGapMs * 2));
+  };
+
+  const resumeWait = (): number => {
+    const now = Date.now();
+    const sinceAttempt = Math.max(0, now - lastAttemptAt);
+    return Math.max(failures > 0 ? backoffUntil - now : 0, resumeGapMs - sinceAttempt);
+  };
+
+  function drop(current: AccountLiveSocket, code: number, retryAfterMs = 0) {
     if (socket !== current) return;
     socket = null;
+    clearTimer(initialStateTimer);
+    initialStateTimer = null;
     clearHeartbeat();
     current.onopen = null;
     current.onmessage = null;
@@ -227,26 +256,45 @@ export function startAccountLiveClient(options: AccountLiveClientOptions): Accou
     settleAllPending(pendingHosts);
     setLive(false);
     if (stopped || suspended) return;
-    if (wasLive && code !== ACCOUNT_LIVE_REPLACED_CLOSE_CODE) {
-      failures = 1;
-      scheduleRetry(ACCOUNT_LIVE_RETRY_MIN_MS + Math.round(Math.random() * ACCOUNT_LIVE_RECONNECT_SPREAD_MS));
-      return;
+    const replaced = code === ACCOUNT_LIVE_REPLACED_CLOSE_CODE;
+    if (wasLive) {
+      closesBeforePong = replaced ? 0 : closesBeforePong + 1;
+      failures = Math.max(1, closesBeforePong);
+    } else {
+      failures += 1;
     }
-    failures = wasLive ? 1 : failures + 1;
-    retryOrStop(retryDelay(code));
+    const spread =
+      wasLive && !replaced
+        ? ACCOUNT_LIVE_RETRY_MIN_MS + Math.round(Math.random() * ACCOUNT_LIVE_RECONNECT_SPREAD_MS)
+        : 0;
+    const delay = Math.min(ACCOUNT_LIVE_RETRY_MAX_MS, retryAfterMs + Math.max(spread, retryDelay(code)));
+    retryNotBefore = Date.now() + (replaced ? delay : retryAfterMs);
+    retryOrStop(delay);
   }
+
+  const expire = (current: AccountLiveSocket) => {
+    current.expireBearer?.();
+    drop(current, 1006);
+  };
 
   const received = (current: AccountLiveSocket, data: unknown) => {
     if (socket !== current) return;
-    schedulePing(current);
-    if (data === ACCOUNT_LIVE_PONG) return;
+    if (data === ACCOUNT_LIVE_PONG) {
+      if (pongTimer !== null) {
+        if (live) closesBeforePong = 0;
+        schedulePing(current);
+      }
+      return;
+    }
     const reply = decodeAccountLiveTicketReply(data);
     if (reply) {
+      if (reply.type === "ticket-error" && reply.status === 401 && pendingTickets.has(reply.id)) return expire(current);
       settlePending(pendingTickets, reply.id, reply.type === "ticket" ? sessionTicket(reply) : null);
       return;
     }
     const hosts = decodeAccountLiveHostsReply(data);
     if (hosts) {
+      if (hosts.type === "hosts-error" && hosts.status === 401 && pendingHosts.has(hosts.id)) return expire(current);
       settlePending(
         pendingHosts,
         hosts.id,
@@ -266,6 +314,8 @@ export function startAccountLiveClient(options: AccountLiveClientOptions): Accou
     const message = decodeAccountLiveMessage(data);
     if (!message) return;
     if (message.type === "state") {
+      clearTimer(initialStateTimer);
+      initialStateTimer = null;
       const previous = version;
       version = message.version;
       features = new Set(message.features);
@@ -298,10 +348,16 @@ export function startAccountLiveClient(options: AccountLiveClientOptions): Accou
     }
     const current = next;
     socket = current;
-    current.onopen = () => schedulePing(current);
+    initialStateTimer = setTimeout(() => drop(current, 1006), OPEN_LIMIT_MS);
+    current.onopen = () => {
+      if (socket !== current) return;
+      clearTimer(initialStateTimer);
+      initialStateTimer = setTimeout(() => drop(current, 1006), INITIAL_STATE_LIMIT_MS);
+      schedulePing(current);
+    };
     current.onmessage = (event) => received(current, event.data);
     current.onclose = (event) => drop(current, event.code);
-    current.onerror = () => drop(current, 1006);
+    current.onerror = (retryAfterMs) => drop(current, 1006, retryAfterMs);
   }
 
   connect();
@@ -340,6 +396,7 @@ export function startAccountLiveClient(options: AccountLiveClientOptions): Accou
       }
       if (retryTimer === null) return;
       const at = Date.now();
+      if (at < retryNotBefore) return;
       if (retryAt - at < ACCOUNT_LIVE_WAKE_AFTER_MS || at - lastAttemptAt < ACCOUNT_LIVE_WAKE_AFTER_MS) return;
       clearTimer(retryTimer);
       retryTimer = null;
@@ -348,20 +405,24 @@ export function startAccountLiveClient(options: AccountLiveClientOptions): Accou
     suspend() {
       if (stopped || suspended) return;
       suspended = true;
+      suspendedAt = Date.now();
       clearTimer(retryTimer);
       retryTimer = null;
       const current = socket;
-      if (current) drop(current, 1000);
+      if (!current) return;
+      resumeGapMs = nextResumeGap();
+      drop(current, 1000);
     },
     resume() {
       if (stopped || !suspended) return;
       suspended = false;
+      if (Date.now() - suspendedAt >= AWAY_MIN_MS) resumeGapMs = 0;
       if (exhausted) {
         retryAfterLimit();
         return;
       }
-      const wait = retryAt - Date.now();
-      if (failures > 0 && wait > 0) scheduleRetry(wait);
+      const wait = resumeWait();
+      if (wait > 0) scheduleRetry(wait);
       else connect();
     },
     stop() {

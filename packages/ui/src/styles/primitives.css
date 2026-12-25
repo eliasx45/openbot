@@ -501,11 +501,26 @@
 }
 
 :where(.ui-checkbox) {
+  --ui-checkbox-fill: var(--openbot-surface-light);
+  --ui-checkbox-mark: var(--openbot-text-on-light);
   position: relative;
   display: inline-flex;
   width: var(--openbot-icon-md);
   height: var(--openbot-icon-md);
   flex: 0 0 auto;
+}
+
+:where(.ui-checkbox:has(:disabled)) {
+  opacity: 0.42;
+}
+
+.ui-checkbox[data-tint-mark] {
+  --ui-checkbox-fill: var(--ui-checkbox-tint);
+  --ui-checkbox-mark: var(--openbot-logo-eye);
+}
+
+.ui-checkbox[data-tint-mark="light"] {
+  --ui-checkbox-mark: var(--openbot-text-on-accent);
 }
 
 .ui-checkbox-input {
@@ -519,21 +534,28 @@
 }
 
 .ui-checkbox-visual {
+  position: relative;
   display: inline-flex;
   width: 100%;
   height: 100%;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--openbot-border-strong);
+  border: 1.5px solid var(--openbot-text-muted);
   border-radius: var(--openbot-radius-xs);
-  background: var(--openbot-bg-control);
-  color: transparent;
+  background: transparent;
+  color: var(--ui-checkbox-mark);
 }
 
-.ui-checkbox-input:checked + .ui-checkbox-visual {
-  border-color: var(--openbot-accent);
-  background: var(--openbot-accent);
-  color: var(--openbot-text-primary);
+.ui-checkbox-input:is(:checked, :indeterminate) + .ui-checkbox-visual {
+  border-color: var(--ui-checkbox-fill);
+  background: var(--ui-checkbox-fill);
+}
+
+.ui-checkbox-input:indeterminate + .ui-checkbox-visual::before {
+  position: absolute;
+  width: 50%;
+  border-top: 2px solid;
+  content: "";
 }
 
 .ui-checkbox-input:focus-visible + .ui-checkbox-visual {
@@ -541,9 +563,48 @@
   outline-offset: 2px;
 }
 
+.ui-checkbox-input:hover:enabled:not(:checked, :indeterminate) + .ui-checkbox-visual {
+  border-color: var(--openbot-text-primary);
+}
+
 .ui-checkbox-visual svg {
   width: var(--openbot-icon-xs);
   height: var(--openbot-icon-xs);
+  stroke-width: 2.75;
+}
+
+.ui-checkbox-visual path {
+  opacity: 0;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.ui-checkbox-input:checked:not(:indeterminate) + .ui-checkbox-visual path {
+  opacity: 1;
+  stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-checkbox-visual {
+    transition:
+      background-color var(--openbot-duration-fast) ease-out,
+      border-color var(--openbot-duration-fast) ease-out,
+      scale var(--openbot-duration-normal) var(--openbot-ease-out);
+  }
+
+  .ui-checkbox-input:active:enabled + .ui-checkbox-visual {
+    scale: 0.9;
+  }
+
+  .ui-checkbox-visual path {
+    transition: opacity var(--openbot-duration-fast) ease-out;
+  }
+
+  .ui-checkbox-input:checked + .ui-checkbox-visual path {
+    transition:
+      opacity var(--openbot-duration-fast) ease-out,
+      stroke-dashoffset var(--openbot-duration-slow) var(--openbot-ease-out);
+  }
 }
 
 :where(.ui-input, .ui-textarea, .ui-native-select) {
@@ -585,18 +646,13 @@
 }
 
 :where(.ui-textarea)::-webkit-resizer {
-  background-color: var(--openbot-bg-control);
-  background-image: linear-gradient(
-    135deg,
-    transparent 46%,
-    var(--openbot-text-muted) 46% 50%,
-    transparent 50% 62%,
-    var(--openbot-text-muted) 62% 66%,
-    transparent 66%
-  );
-  background-repeat: no-repeat;
-  background-position: 100% 100%;
-  background-size: 50% 50%;
+  --grip-color: var(--openbot-text-muted);
+
+  background:
+    linear-gradient(135deg, transparent 46%, var(--grip-color) 46% 50%, transparent 50%) right bottom / 50% 50%
+    no-repeat,
+    linear-gradient(135deg, transparent 62%, var(--grip-color) 62% 66%, transparent 66%) right bottom / 50% 50%
+    no-repeat var(--openbot-bg-control);
 }
 
 .ui-textarea-resizable {
@@ -758,7 +814,7 @@ html.ui-textarea-resizing {
 
 .ui-select-content {
   z-index: var(--openbot-layer-popover);
-  max-height: 320px;
+  max-height: min(320px, calc(100dvh - 16px), var(--kb-popper-content-available-height, 320px));
   min-width: 144px;
   overflow: hidden auto;
   border: 0;
@@ -766,10 +822,7 @@ html.ui-textarea-resizing {
   background: var(--ui-popover-frost-bg);
   -webkit-backdrop-filter: var(--ui-popover-frost-filter);
   backdrop-filter: var(--ui-popover-frost-filter);
-  box-shadow:
-    0 4px 6px -1px var(--openbot-shadow-popover-ambient),
-    0 2px 4px -2px var(--openbot-shadow-popover-ambient),
-    0 0 0 1px var(--ui-menu-edge);
+  box-shadow: 0 0 0 1px var(--ui-menu-edge);
   color: var(--openbot-text-primary);
   transform-origin: var(--kb-select-content-transform-origin);
   animation: ui-select-content-in var(--motion-in-fast) var(--motion-ease-enter) both;
@@ -1037,6 +1090,12 @@ html.ui-textarea-resizing {
   min-width: 0;
   display: grid;
   gap: var(--openbot-space-0-5);
+}
+
+.ui-switch-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--openbot-space-1);
 }
 
 .ui-switch-label {
@@ -1653,7 +1712,6 @@ html.ui-textarea-resizing {
 
 .ui-progress-fill[data-indeterminate] {
   width: 35%;
-  animation: ui-progress-travel 1.4s var(--openbot-ease-in-out) infinite;
   transition: none;
 }
 
@@ -1667,8 +1725,14 @@ html.ui-textarea-resizing {
   }
 }
 
-.ui-progress-fill[data-indeterminate]:dir(rtl) {
-  animation-name: ui-progress-travel-rtl;
+@media (prefers-reduced-motion: no-preference) {
+  .ui-progress-fill[data-indeterminate] {
+    animation: ui-progress-travel 1.4s var(--openbot-ease-in-out) infinite;
+  }
+
+  .ui-progress-fill[data-indeterminate]:dir(rtl) {
+    animation-name: ui-progress-travel-rtl;
+  }
 }
 
 @keyframes ui-progress-travel-rtl {
@@ -1995,6 +2059,10 @@ html.ui-textarea-resizing {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ui-progress-fill[data-indeterminate] {
+    margin-inline: auto;
+  }
+
   .ui-progress-fill,
   .ui-radial-progress-indicator {
     animation: none;
@@ -2329,6 +2397,7 @@ html.ui-textarea-resizing {
     [class~="openbot-icon-chevrons-right"],
     [class~="openbot-icon-arrow-left"],
     [class~="openbot-icon-arrow-right"],
+    [class~="openbot-icon-arrow-left-to-line"],
     [class~="openbot-icon-arrow-right-to-line"],
     [class~="openbot-icon-panel-left"],
     [class~="openbot-icon-panel-right"],
@@ -2744,7 +2813,9 @@ html.ui-textarea-resizing {
   overflow: hidden;
   border: 1px solid transparent;
   border-radius: var(--openbot-radius-bubble);
-  padding: 8px 12px;
+  --ui-bubble-padding-block: 8px;
+  --ui-bubble-padding-inline: 12px;
+  padding: var(--ui-bubble-padding-block) var(--ui-bubble-padding-inline);
   font-size: var(--openbot-text-lg);
   line-height: 1.625;
   overflow-wrap: anywhere;

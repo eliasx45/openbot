@@ -12,6 +12,9 @@ export const messages = defineMessages("dashboard", {
   "dashboard.card.chartUnavailable": "The chart cannot be shown.",
   "dashboard.card.autoUpdate": "Updates automatically",
   "dashboard.card.autoUpdateFailed": "The last automatic update failed",
+  "dashboard.table.previous": "Previous page",
+  "dashboard.table.next": "Next page",
+  "dashboard.table.range": "{first}–{last} of {total}",
   "dashboard.stat.up": "Up",
   "dashboard.stat.down": "Down",
   "dashboard.stat.flat": "No change",
@@ -113,9 +116,10 @@ export const messages = defineMessages("dashboard", {
   "dashboard.doc.prompt.ask": "About the Dashboard page “{title}” (page ID {id}): {request}",
   "dashboard.doc.prompt.comments":
     "Change the Dashboard page “{title}” (page ID {id}) as these comments say:\n\n{comments}",
-  "dashboard.doc.prompt.comment": "In this part:\n\n{block}\n\nComment: {comment}",
-  "dashboard.doc.prompt.commentQuote": "In this part:\n\n{block}\n\nAbout this text: “{quote}”\n\nComment: {comment}",
-  "dashboard.doc.prompt.choice": "In this part:\n\n{block}\n\nChoice: {choice} (action {action})",
+  "dashboard.doc.prompt.part": "In this part:\n\n{block}\n\n{notes}",
+  "dashboard.doc.prompt.comment": "Comment: {comment}",
+  "dashboard.doc.prompt.commentQuote": "About this text: “{quote}”\n\nComment: {comment}",
+  "dashboard.doc.prompt.choice": "Choice: {choice} (action {action})",
   "dashboard.doc.prompt.notes":
     "On the Dashboard page “{title}” (page ID {id}), do what these choices and comments say. Then write the page again to show the result:\n\n{notes}",
   "dashboard.doc.prompt.request": "About the whole page: {request}",

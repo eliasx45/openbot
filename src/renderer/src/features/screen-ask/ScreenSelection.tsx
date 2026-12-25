@@ -17,6 +17,8 @@ interface Drag {
 
 const MIN_SIDE = 6;
 const GRAB = 10;
+const CORNER_INSET = 6;
+const OUTLINE = 3;
 const NAME_OFFSET = 18;
 const EDGE_GAP = 6;
 
@@ -55,20 +57,35 @@ function ScreenAgentCursor(props: { agent: AgentDockAgent; at: ScreenPoint; view
   );
 }
 
+function covers(rect: ScreenAskRect, point: ScreenPoint): boolean {
+  const dx = point.x - rect.x;
+  const dy = point.y - rect.y;
+  return dx >= 0 && dy >= 0 && dx <= rect.width && dy <= rect.height;
+}
+
 function handle(rect: ScreenAskRect | null, point: ScreenPoint) {
   if (!rect) return null;
   const dx = point.x - rect.x;
   const dy = point.y - rect.y;
-  if (dx < -GRAB || dy < -GRAB || dx > rect.width + GRAB || dy > rect.height + GRAB) return null;
   const x = dx < rect.width / 2 ? 0 : rect.width;
   const y = dy < rect.height / 2 ? 0 : rect.height;
-  if (Math.abs(dx - x) <= GRAB && Math.abs(dy - y) <= GRAB) {
+  const insetX = x === 0 ? dx : rect.width - dx;
+  const insetY = y === 0 ? dy : rect.height - dy;
+  if (insetX < -GRAB || insetY < -GRAB) return null;
+  const edge = Math.min(GRAB, Math.floor(Math.min(rect.width, rect.height) / 4));
+  const corner = covers(rect, point) ? Math.max(edge, CORNER_INSET) : GRAB;
+  if (insetX <= corner && insetY <= corner) {
     return {
       cursor: (x === 0) === (y === 0) ? "nwse-resize" : "nesw-resize",
       anchor: { x: rect.x + rect.width - x, y: rect.y + rect.height - y },
     };
   }
-  return dx >= 0 && dy >= 0 && dx <= rect.width && dy <= rect.height ? { cursor: "move", anchor: null } : null;
+  const inset = Math.min(insetX, insetY);
+  return inset >= -OUTLINE && inset <= edge ? { cursor: "move", anchor: null } : null;
+}
+
+function keepsSelection(rect: ScreenAskRect | null, point: ScreenPoint): rect is ScreenAskRect {
+  return rect !== null && (handle(rect, point) !== null || covers(rect, point));
 }
 
 function clamp(value: number, max: number): number {
@@ -171,7 +188,8 @@ export function ScreenSelection(props: {
 
   function finish(event: PointerEvent) {
     if (!drag || drag.id !== event.pointerId) return;
-    const rect = update(event) ?? (handle(drag.original, drag.start) ? drag.original : props.targets(drag.start));
+    const rect =
+      update(event) ?? (keepsSelection(drag.original, drag.start) ? drag.original : props.targets(drag.start));
     setPointer(pointOf(event));
     cancel();
     if (rect && rect.width >= MIN_SIDE && rect.height >= MIN_SIDE) props.onSelect(rect);

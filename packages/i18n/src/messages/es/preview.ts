@@ -7,7 +7,7 @@ export const messages = {
   "preview.panel.copy": "Copiar el texto del archivo",
   "preview.panel.openExternally": "Abrir archivo externamente",
   "preview.panel.download": "Descargar archivo",
-  "preview.panel.reveal": "Mostrar archivo en Finder",
+  "preview.panel.reveal": "Mostrar archivo en la carpeta",
   "preview.panel.transfer.title": "Descargando del servidor",
   "preview.panel.transfer.speed": "{size}/s",
   "preview.panel.transfer.timeLeft": "quedan {time}",
@@ -33,6 +33,9 @@ export const messages = {
   "preview.spreadsheet.tooLarge":
     "Esta hoja de cálculo es demasiado grande para la vista previa. Abre o descarga el archivo para verla completa.",
   "preview.spreadsheet.truncated": "Vista previa limitada a las primeras {rows} filas y {columns} columnas.",
+  "preview.spreadsheet.editCell": "Editar celda {cell}",
+  "preview.spreadsheet.readCellFailed": "No se pudo leer esta celda.",
+  "preview.spreadsheet.saveCellFailed": "No se pudo guardar esta celda.",
   "preview.document.readFailed": "No se pudo leer este documento.",
   "preview.document.empty": "Este documento no tiene texto que mostrar.",
   "preview.document.truncated": "Vista previa limitada a la primera parte del documento.",

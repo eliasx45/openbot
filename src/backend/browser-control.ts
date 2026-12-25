@@ -6,6 +6,7 @@ export function controlSessionId(threadId: string, turnId: string): string {
 }
 
 export function browserControlAction(call: BrowserToolCall): BrowserControlAction {
+  if (call.tool === "fill_fields" || call.tool === "type" || call.tool === "upload_files") return "type";
   switch (call.tool) {
     case "open":
       return "open";
@@ -28,9 +29,6 @@ export function browserControlAction(call: BrowserToolCall): BrowserControlActio
       return "open";
     case "click":
       return "click";
-    case "type":
-    case "fill_fields":
-      return "type";
     case "press":
       return "key";
     case "hover":
@@ -43,8 +41,6 @@ export function browserControlAction(call: BrowserToolCall): BrowserControlActio
       return "click";
     case "drag":
       return "click";
-    case "upload_files":
-      return "type";
     case "wait_for":
       return "snapshot";
     case "download":

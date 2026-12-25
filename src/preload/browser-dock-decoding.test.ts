@@ -169,6 +169,21 @@ describe("browser dock decoding", () => {
     }
   });
 
+  it("accepts the state of a secure answer and rejects others", () => {
+    for (const state of ["sent", "failed"]) {
+      const action = { type: "secret-answer", requestId: "req-1", state };
+      expect(decodeBrowserDockAction(action)).toEqual(action);
+    }
+    const invalid = [
+      { type: "secret-answer", requestId: "req-1" },
+      { type: "secret-answer", requestId: "", state: "sent" },
+      { type: "secret-answer", requestId: "req-1", state: "123456" },
+    ];
+    for (const action of invalid) {
+      expect(() => decodeBrowserDockAction(action)).toThrow("Invalid browser dock action.");
+    }
+  });
+
   it("accepts only a boolean for the overlay state", () => {
     expect(decodeBrowserDockShown(true)).toBe(true);
     expect(decodeBrowserDockShown(false)).toBe(false);

@@ -1,3 +1,4 @@
+import { Toaster } from "@openbot/ui";
 import { setMermaidRenderHost } from "@openbot/ui/features/conversation/mermaid-diagram";
 import { installHiddenVideoPause } from "@openbot/ui/hidden-video-pause";
 import { installPointerFocusGuard } from "@openbot/ui/pointer-focus";
@@ -9,12 +10,19 @@ import { App } from "./App";
 import { startActionSounds } from "./action-sounds";
 import { syncAppearance } from "./appearance-choice";
 import "./dev-worktree";
+import { GameWindow } from "./features/game-studio/GameWindow";
 import { registerPlannerItemCards } from "./features/planner/planner-item-cards";
 import { readSavedAppWindowId, SavedAppWindow } from "./features/saved-apps/fork-saved-app-window";
 import { createRemoteChatContent, RemoteChatContentProvider } from "./features/servers/remote-chat-content";
 import { WindowBackdropBubbles } from "./features/window/backdrop-bubbles";
-import { readChatWindowTarget, readDashboardWindowTarget, readEmailWindowTarget } from "./features/window/chat-window";
+import {
+  readChatWindowTarget,
+  readDashboardWindowTarget,
+  readEmailWindowTarget,
+  readGameWindowTarget,
+} from "./features/window/chat-window";
 import { syncGlassContrast } from "./fork-glass-contrast";
+import { I18nProvider } from "./i18n-context";
 import { syncWindowButtonsScale } from "./interface-size";
 import { syncLogoColor } from "./logo-color";
 import { startRendererTiming } from "./renderer-timing";
@@ -45,13 +53,14 @@ syncWindowButtonsScale();
 startActionSounds();
 startRendererTiming();
 
+const gameWindow = readGameWindowTarget(window.location.search);
 // Fork (docs/fork/FEATURES.md #123): a saved app's own window shows only the app.
 const savedAppWindowId = readSavedAppWindowId(window.location.search);
 const chatWindow = readChatWindowTarget(window.location.search);
 const emailWindow = readEmailWindowTarget(window.location.search);
 const dashboardWindow = readDashboardWindowTarget(window.location.search);
 // Fork (docs/fork/FEATURES.md #164): the main window's first chat goes first; work it does not need waits.
-if (!savedAppWindowId && !chatWindow && !emailWindow && !dashboardWindow) markStartupPending();
+if (!gameWindow && !savedAppWindowId && !chatWindow && !emailWindow && !dashboardWindow) markStartupPending();
 
 installWindowFailureReports();
 
@@ -59,7 +68,12 @@ render(
   () => (
     <WindowBoundary>
       <RemoteChatContentProvider value={createRemoteChatContent(window.openbot.hostAdmin)}>
-        {savedAppWindowId ? (
+        {gameWindow ? (
+          <I18nProvider waitForLanguage>
+            <GameWindow target={gameWindow} />
+            <Toaster />
+          </I18nProvider>
+        ) : savedAppWindowId ? (
           <SavedAppWindow id={savedAppWindowId} />
         ) : (
           <WindowBackdropBubbles>

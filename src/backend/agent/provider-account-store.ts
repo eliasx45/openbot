@@ -26,6 +26,7 @@ export interface StoredProviderAccount {
   id: string;
   provider: AccountProvider;
   label: string | null;
+  refusedSignIn?: string;
 }
 
 const ACCOUNT_ID = /^a[0-9a-f]{16}$/u;
@@ -37,7 +38,12 @@ const Label = Schema.NullOr(LabelText);
 const ProviderAccountsFile = Schema.Struct({
   version: Schema.Literal(1),
   accounts: Schema.Array(
-    Schema.Struct({ id: Schema.String.check(Schema.isPattern(ACCOUNT_ID)), provider: Provider, label: Label }),
+    Schema.Struct({
+      id: Schema.String.check(Schema.isPattern(ACCOUNT_ID)),
+      provider: Provider,
+      label: Label,
+      refusedSignIn: Schema.optionalKey(Schema.String),
+    }),
   ),
   defaultLabels: Schema.Record(Schema.String, LabelText),
   pools: Schema.optionalKey(
@@ -219,6 +225,40 @@ export class ProviderAccountStore {
         },
         result: undefined,
       });
+    });
+  }).bind(this);
+
+  readonly setRefusedSignIn = Effect.fn("ProviderAccountStore.setRefusedSignIn")(function* (
+    this: ProviderAccountStore,
+    account: StoredProviderAccount,
+    reason: string | null,
+  ) {
+    return yield* this.#change((file) =>
+      Effect.succeed({
+        file: {
+          ...file,
+          accounts: file.accounts.map((candidate) => {
+            if (candidate.id !== account.id) return candidate;
+            const { refusedSignIn: _previous, ...rest } = candidate;
+            return reason ? { ...rest, refusedSignIn: reason } : rest;
+          }),
+        },
+        result: undefined,
+      }),
+    );
+  }).bind(this);
+
+  readonly emptyHome = Effect.fn("ProviderAccountStore.emptyHome")(function* (
+    this: ProviderAccountStore,
+    account: StoredProviderAccount,
+  ) {
+    const home = this.home(account);
+    yield* Effect.tryPromise({
+      try: async () => {
+        await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        await mkdir(home, { recursive: true, mode: 0o700 });
+      },
+      catch: (cause) => new ProviderAccountStoreFailed({ cause }),
     });
   }).bind(this);
 

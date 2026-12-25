@@ -6,31 +6,41 @@ import { type Client, ClientSideConnection, ndJsonStream } from "@agentclientpro
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { Deferred, Effect } from "effect";
-import { AgentProcessExitError, type DiagnosticOrigin } from "./agent-client";
+import { retryRefusedRequestsTyped } from "./acp-typed-retry";
+import { AgentProcessExitError, type DiagnosticOrigin, ProviderExitedBeforeStartError } from "./agent-client";
 import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "./cli";
 import { LineTooLongError, limitLineLength, PROVIDER_LINE_LIMIT_BYTES } from "./jsonl";
 import type { SpawnTarget } from "./process-confinement";
 import { type ProcessLaunch, type StreamedProcess, stopUnspawned } from "./process-launch";
+import { type ProviderClientOperationError, providerFailure, providerSync } from "./provider-client-effects";
 import {
-  type ProviderClientOperationError,
-  providerCall,
-  providerFailure,
-  providerSync,
-} from "./provider-client-effects";
-import { endProcessGroupOnExit, keepProcessGroupOnExit, PROVIDER_PROCESS_GROUP } from "./provider-process-group";
+  endProcessGroupOnExit,
+  keepProcessGroupOnExit,
+  PROVIDER_PROCESS_GROUP,
+  withParentDeathSignal,
+} from "./provider-process-group";
 import { registerProviderProcess } from "./provider-processes";
 import { type ProviderTempOptions, spawnWithProviderTemp } from "./provider-temp";
 import { createDiagnosticStream } from "./stderr-diagnostics";
+import {
+  reportsWindowsFileBlock,
+  type WindowsBlockedStartError,
+  windowsBlockedStart,
+  withWindowsBlockNamed,
+} from "./windows-file-block";
 import { endProcessTree } from "./windows-process-tree";
 
 const EXIT_REPORT_WAIT_MS = 2_000;
-const CRASH_LINE = /^(?:F\d{4} \d\d:\d\d:\d\d|FATAL ERROR:|Fatal Python error:|\*\*\* SIG[A-Z]+ .*received)/u;
+const CRASH_LINE =
+  /^(?:F\d{4} \d\d:\d\d:\d\d|FATAL ERROR:|Fatal Python error:|\*\*\* SIG[A-Z]+ .*received|panic: |fatal error: )/u;
 const logger = createOpenBotLogger("acp-connection");
 const execFileAsync = promisify(execFile);
 interface ProcessEnd {
   ending: string;
   detail: string | null;
+  windowsBlock?: WindowsBlockedStartError | null;
 }
+export type AcpFailureContext = "beforePrompt" | "serverLost" | "request";
 export interface AcpConnectionOptions {
   provider: string;
   cli: AgentCliInfo;
@@ -41,9 +51,11 @@ export interface AcpConnectionOptions {
   causeLine?: ((message: string) => boolean) | undefined;
   privateTemp?: Omit<ProviderTempOptions, "provider"> | undefined;
   launchProcess?: ProcessLaunch | undefined;
+  namesWindowsBlock?: boolean;
   label(): string;
   redact(text: string): string;
   consume?: ((message: unknown) => boolean) | undefined;
+  retriesRefusedRequestsTyped?: boolean | undefined;
   diagnostic(message: string, origin: DiagnosticOrigin): void;
   exit(error: Error): void;
   client(): Client;
@@ -54,19 +66,24 @@ export class AcpConnection {
   #connection: ClientSideConnection | null = null;
   #ended: Deferred.Deferred<ProcessEnd> | null = null;
   #stopping = false;
+  #startedAt = 0;
   #lastOutputAt = 0;
   #lastStdoutAt = 0;
   readonly #stoppedProcesses = new WeakSet<StreamedProcess>();
+  readonly #unexpectedExits = new WeakSet<Deferred.Deferred<ProcessEnd>>();
+  #exited: Deferred.Deferred<void> | null = null;
   constructor(private readonly options: AcpConnectionOptions) {}
   get running(): boolean {
     return this.#process !== null && this.#process.exitCode === null && !this.#stopping;
   }
+  get pid(): number | null {
+    return this.#process?.pid ?? null;
+  }
+  get startedAt(): number {
+    return this.#startedAt;
+  }
   get ended(): Deferred.Deferred<ProcessEnd> | null {
     return this.#ended;
-  }
-  /** Fork (docs/fork/FEATURES.md #131): the running process's id, to read its tree's CPU time. */
-  get pid(): number | undefined {
-    return this.#process?.pid;
   }
   /** Fork (docs/fork/FEATURES.md #131): the process's background jobs outlive its end (`keepProcessGroupOnExit`). */
   keepJobsOnExit(): void {
@@ -87,11 +104,17 @@ export class AcpConnection {
   }
   start(): void {
     if (this.running) return;
+    if (this.options.namesWindowsBlock) withWindowsBlockNamed(this.options.label(), () => this.#startProcess());
+    else this.#startProcess();
+  }
+
+  #startProcess(): void {
     this.#stopping = false;
     const direct = cliSpawnTarget(this.options.cli.executable, this.options.argv);
     const target = this.options.confine ? this.options.confine(direct) : direct;
     const privateTemp = this.options.privateTemp;
     const launchProcess = this.options.launchProcess;
+    const spawnedAt = Date.now();
     const child = spawnWithProviderTemp(
       privateTemp && { ...privateTemp, provider: this.options.label() },
       (tempEnv): StreamedProcess => {
@@ -109,7 +132,8 @@ export class AcpConnection {
             env,
             windowsVerbatimArguments: target.windowsVerbatimArguments,
           });
-        const spawned = spawn(target.command, target.args, {
+        const launch = withParentDeathSignal(target.command, target.args, { env });
+        const spawned = spawn(launch.command, launch.args, {
           stdio: ["pipe", "pipe", "pipe"],
           env,
           windowsVerbatimArguments: target.windowsVerbatimArguments,
@@ -121,11 +145,14 @@ export class AcpConnection {
       },
     );
     this.#process = child;
+    this.#startedAt = spawnedAt;
     this.#lastOutputAt = Date.now();
     const wrote = () => {
       this.#lastOutputAt = Date.now();
     };
+    let answered = false;
     child.stdout.on("data", () => {
+      answered = true;
       wrote();
       this.#lastStdoutAt = this.#lastOutputAt;
     });
@@ -154,13 +181,14 @@ export class AcpConnection {
         return error;
       }),
     );
-    const lines = ndJsonStream(
+    const wire = ndJsonStream(
       // biome-ignore lint/nursery/noUnsafeTypeAssertion: Node and DOM declare the same Web Stream ABI with incompatible generic variance.
       Writable.toWeb(child.stdin) as unknown as WritableStream<Uint8Array>,
       // biome-ignore lint/nursery/noUnsafeTypeAssertion: Node and DOM declare the same Web Stream ABI with incompatible generic variance.
       Readable.toWeb(stdout) as unknown as ReadableStream<Uint8Array>,
       { maxMessageBytes: PROVIDER_LINE_LIMIT_BYTES },
     );
+    const lines = this.options.retriesRefusedRequestsTyped ? retryRefusedRequestsTyped(wire) : wire;
     const consume = this.options.consume;
     const stream = consume
       ? {
@@ -181,12 +209,14 @@ export class AcpConnection {
     });
     let lastDiagnostic: string | null = null;
     let crashDiagnostic: string | null = null;
+    let blockDiagnostic: string | null = null;
     let causeDiagnostic: string | null = null;
     const diagnostics = createDiagnosticStream({
       redact: (text) => this.options.redact(text),
       emit: (message) => {
         lastDiagnostic = message;
         if (crashDiagnostic === null && CRASH_LINE.test(message)) crashDiagnostic = message;
+        if (blockDiagnostic === null && !answered && reportsWindowsFileBlock(message)) blockDiagnostic = message;
         if (causeDiagnostic === null && this.options.causeLine?.(message)) causeDiagnostic = message;
         this.options.diagnostic(message, { duringStop: this.#stoppedProcesses.has(child), stderr: true });
       },
@@ -194,6 +224,8 @@ export class AcpConnection {
     child.stderr.on("data", (chunk: Buffer) => diagnostics.push(chunk.toString("utf8")));
     const ended = Deferred.makeUnsafe<ProcessEnd>();
     this.#ended = ended;
+    const exited = Deferred.makeUnsafe<void>();
+    this.#exited = exited;
     child.once("close", (code, signal) => {
       logger.info("An ACP agent process ended.", { ...logFields(), code, signal, durationMs: elapsedMs() });
       diagnostics.flush();
@@ -201,20 +233,26 @@ export class AcpConnection {
         ended,
         Effect.succeed({
           ending: signal ? `signal ${signal}` : `exit code ${code ?? "unknown"}`,
-          detail: crashDiagnostic ?? causeDiagnostic ?? lastDiagnostic,
+          detail: crashDiagnostic ?? blockDiagnostic ?? causeDiagnostic ?? lastDiagnostic,
         }),
       );
     });
     child.once("error", (error) =>
       Deferred.doneUnsafe(
         ended,
-        Effect.succeed({ ending: "it could not start", detail: this.options.redact(error.message) }),
+        Effect.succeed({
+          ending: "it could not start",
+          detail: this.options.redact(error.message),
+          windowsBlock: this.options.namesWindowsBlock ? windowsBlockedStart(this.options.label(), error) : null,
+        }),
       ),
     );
     child.once("error", (error) => this.#fail(error, child));
     child.once("exit", (code, signal) => {
+      if (this.#process === child && !this.#stopping) this.#unexpectedExits.add(ended);
       const suffix = signal ? `signal ${signal}` : `code ${code ?? "unknown"}`;
       this.#fail(new Error(`ACP process exited with ${suffix}.`), child);
+      Deferred.doneUnsafe(exited, Effect.void);
     });
   }
 
@@ -264,28 +302,42 @@ export class AcpConnection {
     this: AcpConnection,
     error: unknown,
     ended: Deferred.Deferred<ProcessEnd> | null,
-    serverLost = false,
+    context: AcpFailureContext,
   ): Effect.fn.Return<unknown, ProviderClientOperationError> {
-    if (!ended || this.#stopping || (!serverLost && !isClosedConnection(error)))
-      return yield* providerSync(() => error);
-    const ending = yield* Deferred.await(ended).pipe(
-      Effect.timeoutOrElse({ duration: EXIT_REPORT_WAIT_MS, orElse: () => Effect.succeed(null) }),
-    );
-    if (ending === null) return yield* providerSync(() => error);
-    return yield* providerCall(
-      () =>
-        new AgentProcessExitError(
-          `${this.options.label()} stopped before it answered (${ending.ending}).`,
-          ending.detail,
-          {
-            cause: error,
-          },
-        ),
+    if (!ended || (context !== "serverLost" && !isClosedConnection(error))) return yield* providerSync(() => error);
+    const ending = this.#stopping
+      ? null
+      : yield* Deferred.await(ended).pipe(
+          Effect.timeoutOrElse({ duration: EXIT_REPORT_WAIT_MS, orElse: () => Effect.succeed(null) }),
+        );
+    return yield* providerSync(() => {
+      if (ending?.windowsBlock) return ending.windowsBlock;
+      const exit = ending
+        ? new AgentProcessExitError(
+            `${this.options.label()} stopped before it answered (${ending.ending}).`,
+            ending.detail,
+            { cause: error },
+          )
+        : null;
+      if (context === "beforePrompt" && this.#unexpectedExits.has(ended))
+        return new ProviderExitedBeforeStartError(this.options.label(), exit);
+      return exit ?? error;
+    });
+  });
+
+  readonly awaitExitAfterClose = Effect.fn("AcpConnection.awaitExitAfterClose")(function* (
+    this: AcpConnection,
+    error: unknown,
+  ): Effect.fn.Return<void> {
+    if (!this.#exited || !isClosedConnection(error)) return;
+    yield* Deferred.await(this.#exited).pipe(
+      Effect.timeoutOrElse({ duration: EXIT_REPORT_WAIT_MS, orElse: () => Effect.void }),
     );
   });
 
-  explainClose(error: unknown): unknown {
-    if (!this.#ended || this.#stopping || !isClosedConnection(error)) return error;
+  explainClose(error: unknown, providerLost: boolean): unknown {
+    if (!this.#ended || !isClosedConnection(error)) return error;
+    if (this.#stopping && !providerLost) return error;
     return new AgentProcessExitError(
       sourceText("error.provider.acpProcessStopped", { provider: this.options.label() }),
       null,

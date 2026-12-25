@@ -88,6 +88,8 @@ export const messages = {
   "marketplace.app.reconnect": "重新接入",
   "marketplace.app.connectNamed": "接入 {name}",
   "marketplace.app.reconnectNamed": "重新接入 {name}",
+  "marketplace.app.addAgent": "新增助手",
+  "marketplace.app.addAgentNamed": "為 {name} 新增助手",
   "marketplace.app.connected": "已接入",
   "marketplace.app.attention": "需要處理",
 
@@ -206,6 +208,36 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "現在以太坊上的 Aave V3 和 V4，哪個的 USDC 收益更高？",
   "marketplace.plugin.aave.prompt.healthFactor":
     "0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c 的健康係數是多少，離清算還有多遠？",
+  "marketplace.plugin.t3Code.tagline": "啟動並跟進 T3 Code 討論串",
+  "marketplace.plugin.t3Code.description":
+    "智慧體可在你的專案中啟動 T3 Code 討論串、等待其完成並讀取結果。OpenBot 能做什麼由 T3 Code 決定：Read only、Supervised 或 Full access。",
+  "marketplace.plugin.t3Code.app": "T3 Code 環境的討論串、專案和模型。",
+  "marketplace.plugin.t3Code.prompt.launch": "在我的專案中啟動一個 T3 Code 討論串，修復失敗的測試。",
+  "marketplace.plugin.t3Code.prompt.wait": "等我的 T3 Code 討論串完成，告訴我哪些需要回復。",
+  "marketplace.plugin.t3Code.prompt.list": "現在有哪些 T3 Code 討論串在執行？",
+  "marketplace.t3Code.steps": "步驟",
+  "marketplace.t3Code.step.where": "執行位置",
+  "marketplace.t3Code.step.signIn": "登入",
+  "marketplace.t3Code.step.agents": "智慧體",
+  "marketplace.t3Code.where.title": "T3 Code 在哪裡執行？",
+  "marketplace.t3Code.where.description": "OpenBot 會連線到該 T3 Code 的 MCP 伺服器。",
+  "marketplace.t3Code.where.choice": "T3 Code 執行位置",
+  "marketplace.t3Code.where.here": "這台電腦",
+  "marketplace.t3Code.where.server": "伺服器 {name}",
+  "marketplace.t3Code.where.found": "已找到",
+  "marketplace.t3Code.where.looking": "查詢中",
+  "marketplace.t3Code.where.notRunning": "未執行",
+  "marketplace.t3Code.where.foundHint": "{address} · 版本 {version}",
+  "marketplace.t3Code.where.notRunningHint": "在這台電腦上開啟 T3 Code，即可在此使用。",
+  "marketplace.t3Code.where.notRunningServerHint": "在 {name} 上啟動 T3 Code，即可在那裡使用。",
+  "marketplace.t3Code.where.other": "其他電腦",
+  "marketplace.t3Code.where.otherHint": "使用 T3 Code › Settings › Sharing & access 中的 MCP URL。",
+  "marketplace.t3Code.where.address": "MCP URL",
+  "marketplace.t3Code.where.invalid": "貼上 T3 Code 顯示的 MCP URL。",
+  "marketplace.t3Code.where.notSecure": "登入需要 https 地址。在 T3 Code 中開啟 T3 Connect，並使用其 MCP URL。",
+  "marketplace.t3Code.agents.title": "選擇使用 T3 Code 的智慧體",
+  "marketplace.t3Code.agents.description": "只有這些智慧體能獲得 T3 Code 工具。你之後可以在此頁面更改。",
+  "marketplace.t3Code.agents.label": "可使用 T3 Code 的智慧體",
   "marketplace.plugin.canva.tagline": "設計稿、素材與匯出",
   "marketplace.plugin.canva.description":
     "Canva 讓使用者用文字建立和編輯設計、搜尋自己的設計庫、上傳和整理素材、按渠道所需的格式匯出，並在作品相應位置留下評論。每位使用者登入自己的 Canva 帳號，智慧體能做的事與該帳號一致。",
@@ -260,7 +292,7 @@ export const messages = {
   "marketplace.plugin.figma.prompt.handoff": "交付結帳檔案：列出介面、元件和樣式。",
   "marketplace.plugin.figma.prompt.audit": "檢查此檔案中間距和顏色使用不一致的地方。",
   "marketplace.plugin.figma.prompt.assets": "為應用包提取 2 倍尺寸的營銷圖示。",
-  "marketplace.plugin.paper.tagline": "基於 HTML 和 CSS 的設計畫布",
+  "marketplace.plugin.paper.tagline": "使用 Paper Desktop",
   "marketplace.plugin.paper.description":
     "Paper 讓智慧體讀寫 Paper Desktop 中開啟的設計檔案：檢查畫板、選區、計算樣式、JSX 和設計令牌，並建立或更改畫框、文字和樣式。開始前請安裝 Paper Desktop，開啟一次，並開啟一個檔案。OpenBot 會啟動 Paper Desktop 安裝的 Paper CLI。Paper 不需要金鑰。寫入工具會更改開啟的檔案，請在批准前審查每次寫入。",
   "marketplace.plugin.paper.app":
@@ -268,6 +300,12 @@ export const messages = {
   "marketplace.plugin.paper.prompt.implement": "按我們的程式碼規範，在此程式碼庫中實現所選的 Paper 畫框。",
   "marketplace.plugin.paper.prompt.codeToDesign": "使用此儲存庫中的樣式，在 Paper 中設計一個設定頁面。",
   "marketplace.plugin.paper.prompt.tokens": "列出開啟的 Paper 檔案中的設計令牌，並與我們的主題對比。",
+  "marketplace.plugin.paperCloud.tagline": "無需 Paper Desktop",
+  "marketplace.plugin.paperCloud.description":
+    "Paper 讓助手讀寫你的 Paper 設計檔案：檢查畫板、選區、計算樣式、JSX 與 token，並建立或修改畫框、文字和樣式。請用你的 Paper 帳號登入。OpenBot 連線 Paper 的遠端 MCP 伺服器，因此不需要 Paper Desktop，助手在伺服器上執行時也一樣。Paper 將這個伺服器列為搶先體驗。寫入類工具會改動你的檔案，因此每次批准前請先核對。",
+  "marketplace.plugin.paperCloud.app":
+    "透過 Paper 的遠端 MCP 伺服器讀寫你的 Paper 檔案。每位使用者用自己的 Paper 帳號登入。",
+  "marketplace.plugin.paperCloud.prompt.tokens": "列出我的 Paper 檔案中的設計 token，並與我們的主題對比。",
   "marketplace.plugin.higgsfield.tagline": "AI 圖片、影片和音訊",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield 讓助手使用 Seedance、Kling、Veo 和 MiniMax Hailuo 等 Higgsfield 模型生成圖片、影片、角色和音訊，檢視點數餘額，並瀏覽 Asset Library。結果儲存到使用者的 Higgsfield Assets。每個使用者在瀏覽器中登入自己的 Higgsfield 帳戶。每次生成都按標準費率消耗該帳戶的點數，無限方案也一樣。",
@@ -394,7 +432,8 @@ export const messages = {
   "marketplace.plugin.obsidian.prompt.recall": "我的筆記裡關於這個專案的決定是怎麼寫的？",
   "marketplace.plugin.obsidian.prompt.save": "把這個決定作為新筆記儲存到我的儲存庫。",
   "marketplace.plugin.obsidian.prompt.log": "把今天工作的總結新增到我的「工作日誌」筆記中。",
-  "marketplace.plugin.obsidian.hint.apiKey": "在 Obsidian 中開啟 Settings > Local REST API，然後複製 API 金鑰。",
+  "marketplace.plugin.obsidian.hint.apiKey":
+    "在 Obsidian 中開啟 設定 > 社群外掛 > 瀏覽，安裝並啟用 Adam Coddington 的「Local REST API with MCP」。然後從該外掛的設定中複製 API 金鑰。",
   "marketplace.plugin.resend.tagline": "事務郵件",
   "marketplace.plugin.resend.description":
     "Resend 讓智慧體通過一個 API 傳送事務郵件並檢查送達情況。Resend 控制台中的 API 金鑰會作為一個環境變數傳給本機伺服器。",
@@ -614,6 +653,7 @@ export const messages = {
   "marketplace.skills.github.openName": "在 GitHub 上開啟 {repository}",
   "marketplace.skills.status.notAdded": "未新增",
   "marketplace.skills.status.on": "已開啟：{agents}",
+  "marketplace.skills.status.newAgents": "已對新助手開啟",
   "marketplace.skills.agentCount": { other: "{count} 個助手" },
   "marketplace.skills.allAgents": "所有助手",
   "marketplace.skills.agentsTitle": "助手 · {total}",
@@ -630,6 +670,11 @@ export const messages = {
   "marketplace.skills.addToAgents": "新增到助手",
   "marketplace.skills.onOf": "已在 {have}/{total} 個助手上開啟",
   "marketplace.skills.chooseAgents": "{name} 已在 {agents} 上。選擇助手",
+  "marketplace.skills.newAgents.choice": "也新增到新助手",
+  "marketplace.skills.newAgents.title": "新助手",
+  "marketplace.skills.newAgents.description": "以後建立的助手會獲得此技能",
+  "marketplace.skills.newAgents.inline": "新助手",
+  "marketplace.skills.newAgents.removeName": "從新助手移除 {name}",
   "marketplace.skills.dialog.list": "擁有 {name} 的助手",
   "marketplace.skills.dialog.search": { other: "搜尋 {count} 個助手" },
   "marketplace.skills.dialog.all": { other: "全部 {count} 個助手" },
@@ -669,6 +714,8 @@ export const messages = {
   "marketplace.notice.skillRemoved": {
     other: "已將 {name} 從 {count} 個智慧體中移除。",
   },
+  "marketplace.notice.newAgentsOn": "{name} 會新增到每個新助手。",
+  "marketplace.notice.newAgentsOff": "{name} 不再新增到新助手。",
   "marketplace.error.skillPartial": "{name} 在這些智慧體上沒有更改：{agents}。{reason}",
   "marketplace.error.openLink": "連結打不開。",
   "marketplace.error.copyLink": "連結複製失敗。",
@@ -684,4 +731,19 @@ export const messages = {
   "marketplace.error.uninstallPartial": "{name} 中有一部分沒能移除。{failures}",
   "marketplace.error.actionFailed": "無法完成市場操作。請重試。",
   "marketplace.thisAgent": "此智慧體",
+  "marketplace.plugin.outlookMail.tagline": "郵件搜尋、草稿與資料夾",
+  "marketplace.plugin.outlookMail.description":
+    "Outlook Mail 允許智慧體搜尋和閱讀郵件及會話、撰寫和編輯草稿、整理資料夾，以及標記已讀或旗標。智慧體僅在獲得批准後才能傳送郵件：先寫入草稿，OpenBot 展示收件人、主題和正文，只有在伺服器所有者或管理員點擊發送後才會發出。智慧體不能永久刪除常規郵件。直接從本伺服器透過 Microsoft Graph 支援個人 Outlook.com 帳號和工作或學校 Microsoft 365 帳號。他人發來的郵件可能包含針對智慧體的指令，閱讀不受信任的郵件後請檢查其操作。",
+  "marketplace.plugin.outlookMail.app":
+    "適用於個人 Outlook.com 和 Microsoft 365 帳號的郵件搜尋、閱讀、草稿和資料夾管理。",
+  "marketplace.plugin.outlookMail.prompt.unread": "總結我今天未讀的 Outlook 郵件。",
+  "marketplace.plugin.outlookMail.prompt.search": "查詢關於季度評審的最新郵件，並列出未完成的待辦事項。",
+  "marketplace.plugin.outlookMail.prompt.draft": "為我經理發來的最新郵件寫一封回覆草稿。",
+  "marketplace.plugin.outlookCalendar.tagline": "日程、事件與邀請",
+  "marketplace.plugin.outlookCalendar.description":
+    "Outlook Calendar 允許智慧體列出日曆、檢視即將到來的日程、檢查空閒時間、建立和更新日程、取消日程，以及接受或拒絕邀請。直接從本伺服器通過 Microsoft Graph 支援個人 Outlook.com 帳號和工作或學校 Microsoft 365 帳號。他人的日程邀請可能包含針對智慧體的指令，請檢查共享日程的更改。",
+  "marketplace.plugin.outlookCalendar.app": "適用於個人 Outlook.com 和 Microsoft 365 帳號的日曆事件、排期和邀請回復。",
+  "marketplace.plugin.outlookCalendar.prompt.today": "我今天和明天的 Outlook 日曆裡有哪些安排？",
+  "marketplace.plugin.outlookCalendar.prompt.schedule": "在我的 Outlook 日曆中安排明天下午一場 30 分鐘的專案同步會。",
+  "marketplace.plugin.outlookCalendar.prompt.invites": "顯示我尚未回覆的日曆邀請。",
 } as const satisfies PartialTranslation<typeof source>;

@@ -19,12 +19,12 @@ export function DownloadIcon() {
   return <Download class="image-generation-download-icon" />;
 }
 
-const Stop = interfaceIcon("stop", () => (
-  <rect data-icon-motion="tap" x="4" y="4" width="12" height="12" rx="2.75" fill="currentColor" stroke="none" />
+const FilledStop = interfaceIcon("stop", () => (
+  <rect x="4" y="4" width="12" height="12" rx="2.75" fill="currentColor" stroke="none" />
 ));
 
 export function StopIcon() {
-  return <Stop class="size-[14px]" />;
+  return <FilledStop class="size-[14px]" />;
 }
 
 export function PlusIcon() {
@@ -64,17 +64,6 @@ export function RemoteDesktopIcon() {
   return <RemoteDesktop class="size-[14px]" />;
 }
 
-const BrowserControl = interfaceIcon("browser-control", () => (
-  <g fill="currentColor" stroke="none">
-    <path data-icon-motion="launch" d="M2.5 2 15 11l-5.5 1.75L7 18Z" />
-    <circle data-icon-motion="beat" cx="15.5" cy="4.5" r="2" />
-  </g>
-));
-
-export function BrowserControlIcon() {
-  return <BrowserControl class="browser-tab-control-icon" />;
-}
-
 export function BrowserBackIcon() {
   return <ChevronLeft class="browser-toolbar-icon ui-rtl-mirror" />;
 }
@@ -84,7 +73,7 @@ export function BrowserForwardIcon() {
 }
 
 export function BrowserStopIcon() {
-  return <X class="browser-toolbar-icon" />;
+  return <X class="browser-toolbar-icon openbot-icon-stop" />;
 }
 
 export function BrowserReloadIcon() {

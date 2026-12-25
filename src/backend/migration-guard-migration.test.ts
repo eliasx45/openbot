@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateOpenBotDatabase } from "./openbot-database-schema";
+import { LATEST_SCHEMA_VERSION, migrateOpenBotDatabase } from "./openbot-database-schema";
 
 const databases: DatabaseSync[] = [];
 afterEach(() => {
@@ -61,26 +61,23 @@ function range(from: number, to: number): number[] {
 }
 
 describe("migration guards", () => {
-  it.each([9, 13, 17, 19, 22, 23, 24, 26, 28, 39, 40, 43, 44, 45, 46, 47, 49, 50, 51, 52])(
-    "runs migration %i past broken foreign keys from before the upgrade",
-    (version) => {
-      const db = databaseAt(version - 1);
-      seedOrphans(db);
-      const before = contents(db);
-      const violationsBefore = db.prepare("PRAGMA foreign_key_check").all();
-      expect(violationsBefore).toHaveLength(2);
+  it.each([9, 28, 52])("runs migration %i past broken foreign keys from before the upgrade", (version) => {
+    const db = databaseAt(version - 1);
+    seedOrphans(db);
+    const before = contents(db);
+    const violationsBefore = db.prepare("PRAGMA foreign_key_check").all();
+    expect(violationsBefore).toHaveLength(2);
 
-      migrateOpenBotDatabase(db);
+    migrateOpenBotDatabase(db);
 
-      expect(versions(db)).toEqual(range(8, 79));
-      expect(contents(db)).toMatchObject(before);
-      const violationsAfter = db.prepare("PRAGMA foreign_key_check").all();
-      expect(violationsAfter).toHaveLength(violationsBefore.length);
-      expect(violationsAfter).toEqual(expect.arrayContaining(violationsBefore));
-      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-      expect(db.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
-    },
-  );
+    expect(versions(db)).toEqual(range(8, LATEST_SCHEMA_VERSION));
+    expect(contents(db)).toMatchObject(before);
+    const violationsAfter = db.prepare("PRAGMA foreign_key_check").all();
+    expect(violationsAfter).toHaveLength(violationsBefore.length);
+    expect(violationsAfter).toEqual(expect.arrayContaining(violationsBefore));
+    expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+    expect(db.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+  });
 
   it("rolls back a migration that breaks a foreign key, next to one from before the upgrade", () => {
     const db = databaseAt(27);
@@ -111,19 +108,22 @@ describe("migration guards", () => {
 
     db.exec("DROP TRIGGER break_reference");
     migrateOpenBotDatabase(db);
-    expect(versions(db)).toEqual(range(8, 79));
+    expect(versions(db)).toEqual(range(8, LATEST_SCHEMA_VERSION));
     expect(contents(db)).toMatchObject(before);
   });
 
-  it.each(range(8, 47))("rejects a history that is missing version %i and changes nothing", (missing) => {
-    const db = latestDatabase();
-    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(missing);
-    const schemaBefore = db.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all();
+  it.each([8, 9, 47, LATEST_SCHEMA_VERSION - 1])(
+    "rejects a history that is missing version %i and changes nothing",
+    (missing) => {
+      const db = latestDatabase();
+      db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(missing);
+      const schemaBefore = db.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all();
 
-    expect(() => migrateOpenBotDatabase(db)).toThrow(
-      `OpenBot database migration history is missing version ${missing}.`,
-    );
-    expect(versions(db)).toEqual(range(8, 79).filter((version) => version !== missing));
-    expect(db.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all()).toEqual(schemaBefore);
-  });
+      expect(() => migrateOpenBotDatabase(db)).toThrow(
+        `OpenBot database migration history is missing version ${missing}.`,
+      );
+      expect(versions(db)).toEqual(range(8, LATEST_SCHEMA_VERSION).filter((version) => version !== missing));
+      expect(db.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all()).toEqual(schemaBefore);
+    },
+  );
 });

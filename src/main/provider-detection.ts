@@ -9,10 +9,11 @@ import type {
 import {
   customProviderEndpointKey,
   DEFAULT_MODEL_SERVERS,
+  detectedModelServerKey,
   isNewCustomProviderId,
   sameCustomProviderOrigin,
 } from "@openbot/contracts/ipc";
-import { Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Scope } from "effect";
+import { Clock, Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Result, Scope } from "effect";
 import { scanAcpAgents } from "../backend/acp-agent-scan";
 import type { CustomProviderConfig } from "../backend/opencode-config";
 import { ModelServerProbe, type ProbeError } from "./model-server-probe";
@@ -54,6 +55,13 @@ function suggestServerId(base: string, taken: ReadonlySet<string>): string {
   }
 }
 
+function versionedAddress(baseUrl: string): string | null {
+  const url = URL.parse(baseUrl.trim());
+  if (url?.pathname.replace(/\/+$/, "") !== "") return null;
+  url.pathname = "/v1";
+  return url.toString();
+}
+
 function scanTargets(addresses: readonly string[]): KnownServer[] {
   const targets: KnownServer[] = [];
   const keys = new Set<string>();
@@ -92,44 +100,95 @@ class ProviderDiscovery extends Context.Service<
       ProviderDiscovery,
       Effect.gen(function* () {
         const scope = yield* Scope.Scope;
-        let modelScan: Fiber.Fiber<DetectedModelServer[]> | null = null;
+        let modelScan: { inputs: string; fiber: Fiber.Fiber<DetectedModelServer[]> } | null = null;
         let agentScan: Fiber.Fiber<DetectedAcpAgent[]> | null = null;
         const modelProbe = yield* ModelServerProbe;
         const injectedProbe = dependencies.probe;
         const injectedScanAgents = dependencies.scanAgents;
         const probe = injectedProbe ?? modelProbe.probe;
+        const probeAddress = Effect.fn("ProviderDiscovery.probeAddress")(function* (
+          target: Parameters<typeof probe>[0],
+          timeoutMs: number,
+          keepAddress: boolean,
+        ) {
+          const versioned = keepAddress ? null : versionedAddress(target.baseUrl);
+          if (!versioned) return { baseUrl: target.baseUrl, models: yield* probe(target, timeoutMs) };
+          const versionedTarget = { ...target, baseUrl: versioned };
+          const deadline = (yield* Clock.currentTimeMillis) + timeoutMs;
+          const probeVersioned = Effect.gen(function* () {
+            const models = yield* probe(versionedTarget, timeoutMs);
+            const left = deadline - (yield* Clock.currentTimeMillis);
+            const [chatAsTyped, chatAtVersion] = yield* Effect.all(
+              [modelProbe.chatRoute(target, left), modelProbe.chatRoute(versionedTarget, left)],
+              { concurrency: 2 },
+            );
+            return { models, chatAsTyped, chatAtVersion };
+          });
+          const [typed, prefixed] = yield* Effect.all(
+            [Effect.result(probe(target, timeoutMs)), Effect.result(probeVersioned)],
+            { concurrency: 2 },
+          );
+          if (Result.isSuccess(prefixed)) {
+            const { models, chatAsTyped, chatAtVersion } = prefixed.success;
+            const onlyVersionChats = chatAsTyped === "missing" && chatAtVersion !== "missing";
+            const onlyVersionLists = Result.isFailure(typed) && chatAtVersion === "answers";
+            if (onlyVersionChats || onlyVersionLists) return { baseUrl: versioned, models };
+          }
+          if (Result.isSuccess(typed)) return { baseUrl: target.baseUrl, models: typed.success };
+          const clearerFailure = typed.failure._tag === "ModelListNotFound" && Result.isFailure(prefixed);
+          return yield* Effect.fail(clearerFailure ? prefixed.failure : typed.failure);
+        });
+        const modelScanInputs = () =>
+          JSON.stringify([
+            dependencies.settings.get(),
+            dependencies.customProviders.configs().map((config) => config.baseUrl),
+          ]);
         const scan = Effect.fn("ProviderDiscovery.scanModelServers")(function* () {
-          if (modelScan) return yield* Fiber.join(modelScan);
+          const inputs = modelScanInputs();
+          if (modelScan?.inputs === inputs) return yield* Fiber.join(modelScan.fiber);
           const fiber = yield* Effect.forkIn(
             Effect.gen(function* () {
               const current = dependencies.settings.get();
               if (!current.enabled) return [];
               const targets = scanTargets(current.addresses);
+              const saved = dependencies.customProviders.configs();
+              const savedKeys = new Set(saved.map((config) => customProviderEndpointKey(config.baseUrl)));
+              const hidden = new Set(current.hiddenIds);
+              const keepAddress = (baseUrl: string) =>
+                savedKeys.has(customProviderEndpointKey(baseUrl)) || hidden.has(detectedModelServerKey(baseUrl));
               const results = yield* Effect.forEach(
                 targets,
                 (target) =>
-                  probe({ baseUrl: target.baseUrl, apiKey: null, headers: [] }, SCAN_TIMEOUT_MS).pipe(
-                    Effect.map((models) => ({ target, models })),
+                  probeAddress(
+                    { baseUrl: target.baseUrl, apiKey: null, headers: [] },
+                    SCAN_TIMEOUT_MS,
+                    keepAddress(target.baseUrl),
+                  ).pipe(
+                    Effect.map((server) => ({ target, server })),
                     Effect.catch(() => Effect.succeed(null)),
                   ),
                 { concurrency: "unbounded" },
               );
-              const taken = new Set(dependencies.customProviders.configs().map((config) => config.id));
+              const taken = new Set(saved.map((config) => config.id));
+              const foundKeys = new Set<string>();
               const found: DetectedModelServer[] = [];
               for (const result of results) {
                 if (!result) continue;
+                const key = customProviderEndpointKey(result.server.baseUrl) ?? result.server.baseUrl;
+                if (foundKeys.has(key)) continue;
+                foundKeys.add(key);
                 const id = suggestServerId(result.target.id, taken);
                 taken.add(id);
-                found.push({ id, name: result.target.name, baseUrl: result.target.baseUrl, models: result.models });
+                found.push({ id, name: result.target.name, ...result.server });
               }
               return found;
             }),
             scope,
             { startImmediately: true },
           );
-          modelScan = fiber;
+          modelScan = { inputs, fiber };
           fiber.addObserver(() => {
-            if (modelScan === fiber) modelScan = null;
+            if (modelScan?.fiber === fiber) modelScan = null;
           });
           return yield* Fiber.join(fiber);
         });
@@ -168,15 +227,16 @@ class ProviderDiscovery extends Context.Service<
           }
           headers = headers.filter((header) => header.value);
           const request = yield* Effect.forkIn(
-            probe({ baseUrl: input.baseUrl, apiKey, headers }, DISCOVER_TIMEOUT_MS),
+            probeAddress({ baseUrl: input.baseUrl, apiKey, headers }, DISCOVER_TIMEOUT_MS, !input.readsBaseUrl),
             scope,
             { startImmediately: true },
           );
-          const models = yield* Fiber.join(request);
+          const { baseUrl, models } = yield* Fiber.join(request);
           const catalog = dependencies.catalog;
-          if (!catalog) return { models };
+          if (!catalog) return { baseUrl, models };
           const lookup = yield* catalog.lookup();
           return {
+            baseUrl,
             models: models.map((model) =>
               model.contextWindow === undefined ? { ...model, ...lookup.limits(model.id) } : model,
             ),

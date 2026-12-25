@@ -1,6 +1,8 @@
 import {
   type CloudSpeechModelId,
+  type CodexLiveModel,
   type CodexLiveVoice,
+  isCodexLiveModel,
   isCodexLiveVoice,
   isSpeechSpeed,
   isSpeechVoice,
@@ -22,6 +24,7 @@ export type RecognitionEngine =
   | "whisper-turbo"
   | "parakeet-ultra"
   | "zipformer-thai"
+  | "lomasub-open"
   | "sense-voice"
   | "groq"
   | "elevenlabs"
@@ -35,6 +38,7 @@ const RECOGNITION_ENGINES: readonly RecognitionEngine[] = [
   "whisper-turbo",
   "parakeet-ultra",
   "zipformer-thai",
+  "lomasub-open",
   "sense-voice",
   "groq",
   "elevenlabs",
@@ -79,6 +83,7 @@ interface VoiceSettings {
   preferredLanguages: string[] | null;
   gptLive: boolean;
   gptLiveVoice: CodexLiveVoice | null;
+  gptLiveModel: CodexLiveModel | null;
 }
 
 const DEFAULT_SETTINGS: VoiceSettings = {
@@ -96,6 +101,7 @@ const DEFAULT_SETTINGS: VoiceSettings = {
   preferredLanguages: null,
   gptLive: false,
   gptLiveVoice: null,
+  gptLiveModel: null,
 };
 
 const SETTINGS_KEY = "openbot.mobile.voice-settings.v1";
@@ -148,6 +154,7 @@ function decodeSettings(raw: string | null): VoiceSettings {
     preferredLanguages: decodeLanguages(value.preferredLanguages),
     gptLive: value.gptLive === true,
     gptLiveVoice: isCodexLiveVoice(value.gptLiveVoice) ? value.gptLiveVoice : null,
+    gptLiveModel: isCodexLiveModel(value.gptLiveModel) ? value.gptLiveModel : null,
   };
 }
 
@@ -186,6 +193,7 @@ export async function saveVoiceSettings(change: Partial<VoiceSettings>): Promise
     preferredLanguages,
     gptLive,
     gptLiveVoice,
+    gptLiveModel,
   } = {
     ...useVoiceSettings.getState(),
     ...change,
@@ -205,6 +213,7 @@ export async function saveVoiceSettings(change: Partial<VoiceSettings>): Promise
     preferredLanguages,
     gptLive,
     gptLiveVoice,
+    gptLiveModel,
   };
   useVoiceSettings.setState(settings);
   await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(settings));

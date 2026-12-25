@@ -64,22 +64,20 @@ export function createAttachmentToken(
   token.setAttribute("tabindex", "0");
   token.setAttribute("aria-label", t("composer.token.attachment", { name: attachment.name }));
   token.setAttribute("aria-describedby", actions.tooltipId);
-  if (attachment.kind === "image" && attachment.previewUrl) {
-    const preview = document.createElement("img");
-    preview.className = "composer-file-reference-image";
-    preview.src = attachment.previewUrl;
-    preview.alt = "";
-    preview.draggable = false;
-    token.append(preview);
-  } else appendAttachmentReferenceVisual(token, attachment.name);
-  const name = document.createElement("span");
-  name.className = "inline-file-reference-name";
-  name.textContent = attachment.name;
-  token.append(name);
-  const size = document.createElement("span");
-  size.className = "composer-file-reference-size";
-  size.textContent = format.fileSize(attachment.size);
-  token.append(size);
+  const thumbnail = attachment.kind === "image" ? attachment.previewUrl : null;
+  if (thumbnail) {
+    const image = new Image();
+    Object.assign(image, { className: "composer-file-reference-image", alt: "", draggable: false, src: thumbnail });
+    token.append(image);
+  } else {
+    appendAttachmentReferenceVisual(token, attachment.name);
+  }
+  const label = (className: string, textContent: string) =>
+    Object.assign(document.createElement("span"), { className, textContent });
+  token.append(
+    label("inline-file-reference-name", attachment.name),
+    label("composer-file-reference-size", format.fileSize(attachment.size)),
+  );
   const showTooltip = () => actions.showTooltip(token, attachment.name);
   const hideTooltip = () => actions.hideTooltip(token);
   token.addEventListener("pointerenter", showTooltip);

@@ -1,15 +1,16 @@
 import { agentProviderDescriptor, isKnownAgentProvider } from "@openbot/contracts/agent-providers";
 import { DEFAULT_AGENT_ACCESS } from "@openbot/contracts/ipc";
 import { ConfirmDialog } from "@openbot/ui";
-import { sidePanelCoversChat } from "@openbot/ui/components/SettingsPanel";
 import { AgentFolderDropOverlay, createAgentFolders } from "@openbot/ui/features/conversation/AgentFolders";
+import { CardAgent } from "@openbot/ui/features/conversation/CardAgent";
 import { MessageSelectionActions } from "@openbot/ui/features/conversation/SelectionActions";
 import { SideThreadsStrip } from "@openbot/ui/features/conversation/threads/SideThreadsStrip";
 import { CoveredVoiceRecording } from "@openbot/ui/features/conversation/VoiceRecordingMorph";
 import { VideoReviewContext } from "@openbot/ui/features/conversation/video-review/video-review-context";
 import { useText } from "@openbot/ui/text";
 import { Portal } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, Show } from "solid-js";
+import { actionToast } from "../../action-toast";
 import { deviceQuoteShortcut } from "../../send-shortcut-preference";
 import { agentFolderCalls } from "./agent-folders-port";
 import { ConversationComposer } from "./ConversationComposer";
@@ -19,6 +20,7 @@ import { ConversationThread } from "./ConversationThread";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { ConversationViewScopeContext, createConversationViewScope } from "./conversation-scope";
 import type { ConversationProps } from "./conversation-types";
+import { splitDroppedItems } from "./dropped-files";
 import { lowerSplitShare, sideSplitShare } from "./side-split-layout";
 import { conversationOwnerId } from "./stores/composer-store";
 
@@ -38,14 +40,14 @@ export function ConversationView(props: ConversationProps) {
     sidePanelOpen,
     sideDock,
     sideSplits,
-    handleChatSearchShortcut,
     sendMessageSelection,
     queueSelectionNote,
     quoteSelection,
-    conversationPanelElement,
+    narrowSidePanel,
+    fixedSidePanelWidth,
+    shownSidePanelWidth,
     setConversationPanelElement,
     setDropActive,
-    sidePanelWidth,
     toggleSidePanel,
     focusComposer,
     submitting,
@@ -85,15 +87,6 @@ export function ConversationView(props: ConversationProps) {
     if (state === "closing") return previous ?? false;
     return state !== "closed" && scopeSidePanelMaximized();
   });
-  const [conversationWidth, setConversationWidth] = createSignal(0);
-  onSettled(() => {
-    const element = conversationPanelElement();
-    if (!element) return;
-    const observer = new ResizeObserver(() => setConversationWidth(element.clientWidth));
-    observer.observe(element);
-    return () => observer.disconnect();
-  });
-  const narrowSidePanel = () => sidePanelDocked() && sidePanelCoversChat(conversationWidth());
   const sidePanelOverlays = () => narrowSidePanel() && !sidePanelMaximized();
   const closeOverlaidSidePanel = () => {
     toggleSidePanel();
@@ -132,7 +125,6 @@ export function ConversationView(props: ConversationProps) {
           element.addEventListener("drop", () => setTimeout(() => setDropActive(false)), { capture: true });
         }}
         aria-label={t("conversation.view.label")}
-        onKeyDown={handleChatSearchShortcut}
         class={[
           "conversation-panel",
           {
@@ -141,6 +133,7 @@ export function ConversationView(props: ConversationProps) {
             "side-panel-docked": sidePanelDocked(),
             "side-panel-maximized": sidePanelMaximized(),
             "side-panel-narrow": narrowSidePanel(),
+            "side-panel-fixed-width": fixedSidePanelWidth(),
             "side-panel-overlay": sidePanelOverlays(),
             "side-panel-split": sideSplitsShown(),
           },
@@ -148,7 +141,7 @@ export function ConversationView(props: ConversationProps) {
         data-side-dock={sideDock.state()}
         data-side-toggle={sidePanelToggleState()}
         onAnimationEnd={sideDock.onAnimationEnd}
-        style={`--settings-panel-width: ${sidePanelWidth()}px; --browser-panel-width: ${sidePanelWidth()}px; --side-panel-width: ${sidePanelWidth()}px${sideSplitStyle()}`}
+        style={`--settings-panel-width: ${shownSidePanelWidth()}px; --browser-panel-width: ${shownSidePanelWidth()}px; --side-panel-width: ${shownSidePanelWidth()}px${sideSplitStyle()}`}
         onDragEnter={(event) => {
           if (!props.globalOverlayOpen && event.dataTransfer?.types.includes("Files")) setDropActive(true);
         }}
@@ -160,7 +153,10 @@ export function ConversationView(props: ConversationProps) {
         }}
         onDrop={(event) => {
           event.preventDefault();
-          if (props.runtime?.importFiles) void props.runtime.importFiles([...(event.dataTransfer?.files ?? [])]);
+          const { files, folderNames } = splitDroppedItems(event.dataTransfer);
+          if (folderNames.length > 0)
+            actionToast.warning(t("composer.error.folderNotAttached", { name: folderNames.join(", ") }));
+          if (props.runtime?.importFiles) void props.runtime.importFiles(files);
         }}
       >
         <MessageSelectionActions
@@ -203,19 +199,21 @@ export function ConversationView(props: ConversationProps) {
           )}
         </Show>
 
-        {/* Fork (docs/fork/FEATURES.md, "video-comments"): full-screen chat videos add frame comments to the pile. */}
-        <VideoReviewContext value={scope.videoReview}>
-          <Show when={props.channel?.feed?.shown() && props.channel.feed} fallback={<ConversationTimeline />}>
-            {(feed) => {
-              const FeedView = feed().View;
-              return <FeedView />;
-            }}
+        <CardAgent agent={props.agent}>
+          {/* Fork (docs/fork/FEATURES.md, "video-comments"): full-screen chat videos add frame comments to the pile. */}
+          <VideoReviewContext value={scope.videoReview}>
+            <Show when={props.channel?.feed?.shown() && props.channel.feed} fallback={<ConversationTimeline />}>
+              {(feed) => {
+                const FeedView = feed().View;
+                return <FeedView />;
+              }}
+            </Show>
+          </VideoReviewContext>
+          <ConversationComposer />
+          <Show when={sideThreadOpen()}>
+            <ConversationThread />
           </Show>
-        </VideoReviewContext>
-        <ConversationComposer />
-        <Show when={sideThreadOpen()}>
-          <ConversationThread />
-        </Show>
+        </CardAgent>
 
         <Show when={sidePanelOverlays()}>
           <div class="side-panel-scrim" aria-hidden="true" onClick={closeOverlaidSidePanel} />

@@ -7,7 +7,7 @@ export const messages = {
   "preview.panel.copy": "Bestandstekst kopiëren",
   "preview.panel.openExternally": "Bestand extern openen",
   "preview.panel.download": "Bestand downloaden",
-  "preview.panel.reveal": "Toon bestand in Finder",
+  "preview.panel.reveal": "Toon bestand in map",
   "preview.panel.transfer.title": "Downloaden van server",
   "preview.panel.transfer.speed": "{size}/s",
   "preview.panel.transfer.timeLeft": "nog {time}",
@@ -32,6 +32,9 @@ export const messages = {
   "preview.spreadsheet.tooLarge":
     "Deze spreadsheet is te groot voor een voorvertoning. Open of download het bestand om alles te zien.",
   "preview.spreadsheet.truncated": "Voorvertoning beperkt tot de eerste {rows} rijen en {columns} kolommen.",
+  "preview.spreadsheet.editCell": "Cel {cell} bewerken",
+  "preview.spreadsheet.readCellFailed": "Kan deze cel niet lezen.",
+  "preview.spreadsheet.saveCellFailed": "Kan deze cel niet opslaan.",
   "preview.document.readFailed": "Dit document kan niet worden gelezen.",
   "preview.document.empty": "Dit document bevat geen tekst om te tonen.",
   "preview.document.truncated": "Voorvertoning beperkt tot het eerste deel van het document.",

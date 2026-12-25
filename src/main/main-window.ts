@@ -9,6 +9,7 @@ import {
   type EmailWindowTarget,
   type HostStatus,
   IPC_ENDPOINTS,
+  isFilePreviewPageUrl,
   LOCAL_SERVER_ID,
   type MacPermissionId,
   type QuitGuard,
@@ -44,23 +45,33 @@ import {
   isSelectAllShortcut,
   isToggleDevToolsShortcut,
 } from "../backend/browser-shortcuts";
-import { allowPinchZoom } from "../backend/pinch-zoom";
+import { allowPinchZoom, resetPinchZoom } from "../backend/pinch-zoom";
+import { keepOnlyCopiedPicture } from "./chat-image-clipboard";
 import type { HighlightDisplay } from "./computer-use-highlight-window";
 import type { PermissionGuide } from "./computer-use-permission-help-window";
 import { shouldShowDevelopmentWindow } from "./development-profile";
 import { dynamicIslandNotchSizeForDisplay } from "./dynamic-island-window";
+import { filePreviewPages } from "./file-preview-pages";
 import { forwardChatScrollLog } from "./fork-chat-scroll-log";
 import { readSavedAppWindowSize, type SavedApps, writeSavedAppWindowSize } from "./fork-saved-apps";
 import { type InterfaceSizeService, type InterfaceSizeStep, interfaceSizeShortcut } from "./interface-size-service";
 import { withLocalHostSummary } from "./ipc/team-handlers";
+import { noFilePickerIsOpen } from "./linux-file-picker-portal";
 import { keepOverlayOnAllHyprlandWorkspaces } from "./linux-hyprland-overlay";
-import { desktopLayoutZoomFactor, onTilingLinuxDesktop, windowMinimumSize } from "./linux-tiling-desktop";
+import {
+  desktopLayoutZoomFactor,
+  NARROWEST_LAYOUT_WIDTH,
+  onTilingLinuxDesktop,
+  windowMinimumSize,
+} from "./linux-tiling-desktop";
 import { usesX11Windows } from "./linux-wayland-output";
+import { isMacDockHidden, keepDockWhileWindowShows, showMacDock } from "./mac-dock";
 import {
   hidePanelFromWindowSwitchers,
   keepPanelStationary,
   keepPanelThroughAppHide,
   preventPanelActivation,
+  showPanelWithoutAnimation,
 } from "./mac-panel-activation";
 import { frontSystemSettingsWindow, type SettingsWindow } from "./mac-system-settings-window";
 import {
@@ -73,6 +84,7 @@ import {
 import { createQuitShortcut, isQuitGuarded, type QuitShortcut } from "./quit-shortcut";
 import type { RemoteServerManager } from "./remote-server-manager";
 import type { RemoteWorkflowError } from "./remote-service-effects";
+import type { RendererEntryHold } from "./renderer-entry-hold";
 import { guardRenderer } from "./renderer-guard";
 import { sendToRenderer } from "./renderer-ipc";
 import { isTrustedRendererUrl } from "./trusted-renderer";
@@ -128,6 +140,8 @@ const CHAT_EDIT_ACTIONS = {
   { label: AppTextKey; accelerator: string | undefined; run: (contents: WebContents) => void }
 >;
 
+const MAIN_WINDOW_MINIMUM_SIZE = { minWidth: NARROWEST_LAYOUT_WIDTH, minHeight: 480 } as const;
+
 export interface MainWindowHolder {
   current: BrowserWindow | null;
   load: Promise<BrowserWindow> | null;
@@ -161,6 +175,18 @@ export interface MainWindowContext {
   onHiddenWhileWorking: (hidden: boolean) => void;
 }
 
+interface AgentWindow {
+  target: ChatWindowTarget;
+  window: BrowserWindow;
+}
+
+export class BlockedWindowError extends Error {}
+
+interface EarlyRendererLoad {
+  loaded: Promise<void>;
+  release: () => void;
+}
+
 export interface MainWindowController {
   getMainWindow: () => BrowserWindow | null;
   getChatWindows: () => BrowserWindow[];
@@ -172,11 +198,17 @@ export interface MainWindowController {
   /** Fork (docs/fork/FEATURES.md #123): a saved app in a window of its own, one window per app. */
   openSavedAppWindow: (id: string) => void;
   savedAppWindowId: (window: BrowserWindow) => string | null;
+  gameWindowTargets: () => ChatWindowTarget[];
+  isGameWindow: (contents: WebContents) => boolean;
+  openGameWindow: (target: ChatWindowTarget) => void;
+  closeGameWindow: (target: ChatWindowTarget) => Promise<void>;
+  toggleGameFullScreen: (contents: WebContents) => void;
   openEmailWindow: (target: EmailWindowTarget) => void;
   openDashboardWindow: (target: DashboardWindowTarget) => void;
   openMainWindow: () => BrowserWindow;
   ensureMainWindow: () => Promise<BrowserWindow>;
   loadRenderer: (window: BrowserWindow) => Promise<void>;
+  loadRendererEarly: (window: BrowserWindow, entryHold: RendererEntryHold) => EarlyRendererLoad;
   restoreMainWindowBounds: () => Effect.Effect<void>;
   flushMainWindowBounds: () => Effect.Effect<void, RemoteWorkflowError>;
   handleQuitShortcut: (window: BrowserWindow, input: Input) => boolean;
@@ -226,6 +258,7 @@ export function createMainWindowController({
   let firstLoadPending = false;
   let firstLoadRendererExits: boolean[] = [];
   let firstRendererStopped = false;
+  let earlyEntryHold: RendererEntryHold | null = null;
   let rendererStoppedDialogOpen = false;
   let closeConfirmationOpen = false;
   let closeConfirmed = false;
@@ -318,6 +351,16 @@ export function createMainWindowController({
     window.setFullScreen(false);
   }
 
+  function applyMainWindowMinimumSize(window: BrowserWindow): void {
+    const interfaceSize = getServices()?.interfaceSize;
+    if (!interfaceSize || window.isDestroyed()) return;
+    const { minWidth, minHeight } = windowMinimumSize(MAIN_WINDOW_MINIMUM_SIZE);
+    window.setMinimumSize(
+      Math.ceil(minWidth * interfaceSize.zoomFactor),
+      Math.ceil(minHeight * interfaceSize.zoomFactor),
+    );
+  }
+
   function applyMainWindowZoom(window: BrowserWindow): void {
     const interfaceSize = getServices()?.interfaceSize;
     if (!interfaceSize || window.isDestroyed()) return;
@@ -327,7 +370,7 @@ export function createMainWindowController({
 
   function createWindow(): BrowserWindow {
     const cursor = screen.getCursorScreenPoint();
-    const minimumSize = windowMinimumSize({ minWidth: 960, minHeight: 640 });
+    const minimumSize = windowMinimumSize(MAIN_WINDOW_MINIMUM_SIZE);
     const bounds = resolveMainWindowBounds(
       currentMainWindowBounds(),
       screen.getAllDisplays().map((display) => display.workArea),
@@ -361,7 +404,9 @@ export function createMainWindowController({
     hideMenuBar(window);
     followWindowGlass(window, MAIN_WINDOW_DARK_BACKGROUND);
 
-    window.once("ready-to-show", () => {
+    window.once("ready-to-show", async () => {
+      await earlyEntryHold?.released;
+      if (window.isDestroyed()) return;
       performance.mark("openbot:window-ready");
       if (startWindowsShow(developmentRemoteRole, developmentTestClientEnabled)) {
         if (backgroundWindows) window.showInactive();
@@ -389,9 +434,11 @@ export function createMainWindowController({
     });
     window.on("show", () => onHiddenWhileWorking(false));
     onMainWindowCreated(window);
+    keepDockWhileWindowShows(window);
     window.on("closed", () => {
       if (holder.current === window) holder.current = null;
       for (const chat of chatWindows.values()) chat.window.close();
+      for (const game of gameWindows.values()) game.window.close();
       for (const email of emailWindows.values()) email.close();
       for (const dashboard of dashboardWindows.values()) dashboard.close();
     });
@@ -403,9 +450,11 @@ export function createMainWindowController({
 
     if (onTilingLinuxDesktop) window.webContents.setZoomMode("isolated");
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    window.webContents.on("did-navigate", onRendererLoadStarted);
-    window.webContents.on("did-navigate", () => applyMainWindowZoom(window));
-    window.webContents.on("render-process-gone", onRendererGone);
+    window.webContents.on("did-navigate", () => {
+      onRendererLoadStarted();
+      applyMainWindowZoom(window);
+      applyMainWindowMinimumSize(window);
+    });
     window.webContents.once("destroyed", onRendererGone);
     guardRenderer({
       name: "main window",
@@ -416,6 +465,7 @@ export function createMainWindowController({
     // Fork (docs/fork/FEATURES.md #109): the chat's notes on why it scrolled go into the main log.
     forwardChatScrollLog(window.webContents);
     window.webContents.on("render-process-gone", (_event, details) => {
+      onRendererGone();
       logger.warn("The main window renderer stopped.", { reason: details.reason, exitCode: details.exitCode });
       if (firstLoadPending) firstLoadRendererExits.push(isBlockedSandboxedRenderer(details));
       const now = Date.now();
@@ -430,6 +480,7 @@ export function createMainWindowController({
       reloadStoppedRenderer(window);
     });
     attachAppInput(window, getServices, getTranslate, { closesBrowserTabs: true, quitShortcut });
+    if (process.platform === "darwin") followNavigationSwipes(window);
     allowPinchZoom(window.webContents);
     followWindowButtonSide(window, getLayoutDirection);
     window.webContents.on("will-navigate", (event, targetUrl) => {
@@ -455,16 +506,34 @@ export function createMainWindowController({
     return window;
   }
 
-  const chatWindows = new Map<string, { target: ChatWindowTarget; window: BrowserWindow }>();
+  const chatWindows = new Map<string, AgentWindow>();
+  const gameWindows = new Map<string, AgentWindow>();
 
   function chatWindowTargets(): ChatWindowTarget[] {
     return [...chatWindows.values()].map(({ target }) => target);
   }
 
   function announceChatWindows(): void {
-    const targets = chatWindowTargets();
-    sendToRenderer(holder.current, IPC_ENDPOINTS.app.chatWindows, targets);
+    sendToRenderer(holder.current, IPC_ENDPOINTS.app.chatWindows, chatWindowTargets());
+    followWindowServers();
+  }
+
+  function gameWindowTargets(): ChatWindowTarget[] {
+    return [...gameWindows.values()].map(({ target }) => target);
+  }
+
+  function announceGameWindows(): void {
+    sendToRenderer(holder.current, IPC_ENDPOINTS.gameStudio.windowTargets, gameWindowTargets());
+    followWindowServers();
+  }
+
+  function followWindowServers(): void {
+    const targets = [...chatWindowTargets(), ...gameWindowTargets()];
     getServices()?.remoteServers.setChatWindowServers(new Set(targets.map((target) => target.serverId)));
+  }
+
+  function gameWindowOf(contents: WebContents): BrowserWindow | undefined {
+    return gameWindowList().find((window) => window.webContents === contents);
   }
 
   const emailWindows = new Map<string, BrowserWindow>();
@@ -480,11 +549,15 @@ export function createMainWindowController({
   }
 
   function secondaryWindowList(): BrowserWindow[] {
-    return [...chatWindowList(), ...emailWindowList(), ...dashboardWindowList()];
+    return [...chatWindowList(), ...gameWindowList(), ...emailWindowList(), ...dashboardWindowList()];
   }
 
   function chatWindowList(): BrowserWindow[] {
     return [...chatWindows.values()].map((chat) => chat.window).filter((window) => !window.isDestroyed());
+  }
+
+  function gameWindowList(): BrowserWindow[] {
+    return [...gameWindows.values()].map((game) => game.window).filter((window) => !window.isDestroyed());
   }
 
   function focusExistingWindow(window: BrowserWindow | undefined): boolean {
@@ -527,6 +600,10 @@ export function createMainWindowController({
     window.once("ready-to-show", () => window.show());
     window.on("closed", options.onClosed);
     forwardChatScrollLog(window.webContents); // Fork: chat scroll log
+    keepDockWhileWindowShows(window);
+    window.webContents.on("render-process-gone", () => {
+      if (!window.isDestroyed()) window.destroy();
+    });
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event, targetUrl) => {
       if (!isTrustedRendererUrl(targetUrl)) event.preventDefault();
@@ -680,6 +757,46 @@ export function createMainWindowController({
     loadSecondaryWindow(window, query, "chat window");
   }
 
+  function openGameWindow(target: ChatWindowTarget): void {
+    const key = chatWindowKey(target);
+    if (focusExistingWindow(gameWindows.get(key)?.window)) return;
+    const previewPages = new Set<string>();
+    const window = createSecondaryWindow({
+      width: 1100,
+      height: 720,
+      minWidth: 380,
+      minHeight: 320,
+      onClosed: () => {
+        for (const page of previewPages) filePreviewPages.release(page);
+        if (gameWindows.get(key)?.window === window) gameWindows.delete(key);
+        announceGameWindows();
+      },
+    });
+    window.webContents.on("did-frame-navigate", (_event, url, _code, _status, isMainFrame) => {
+      if (isMainFrame || !URL.canParse(url)) return;
+      const page = new URL(url);
+      page.search = "";
+      page.hash = "";
+      if (isFilePreviewPageUrl(page.href)) previewPages.add(page.href);
+    });
+    window.webContents.on("will-prevent-unload", (event) => event.preventDefault());
+    window.on("enter-full-screen", () => sendToRenderer(window, IPC_ENDPOINTS.gameStudio.fullScreen, true));
+    window.on("leave-full-screen", () => sendToRenderer(window, IPC_ENDPOINTS.gameStudio.fullScreen, false));
+    gameWindows.set(key, { target: { serverId: target.serverId, agentId: target.agentId }, window });
+    announceGameWindows();
+    const query = { window: "game", server: target.serverId, agent: target.agentId };
+    loadSecondaryWindow(window, query, "Could not load the game window");
+  }
+
+  function closeGameWindow(target: ChatWindowTarget): Promise<void> {
+    const window = gameWindows.get(chatWindowKey(target))?.window;
+    if (!window || window.isDestroyed()) return Promise.resolve();
+    return new Promise((resolve) => {
+      window.once("closed", () => resolve());
+      window.close();
+    });
+  }
+
   function openEmailWindow(target: EmailWindowTarget): void {
     const key = target.serverId;
     if (focusExistingWindow(emailWindows.get(key))) return;
@@ -737,7 +854,7 @@ export function createMainWindowController({
               "The main window did not load, because its renderer was blocked at each start.",
               toLogValue(error),
             );
-            throw new Error(sourceText("error.app.windowBlockedBySecuritySoftware"), { cause: error });
+            throw new BlockedWindowError(sourceText("error.app.windowBlockedBySecuritySoftware"), { cause: error });
           }
           logger.warn(
             `The main window did not load (attempt ${attempt} of ${FIRST_LOAD_ATTEMPTS}). Loading it again.`,
@@ -748,6 +865,22 @@ export function createMainWindowController({
     } finally {
       firstLoadPending = false;
     }
+  }
+
+  function loadRendererEarly(window: BrowserWindow, entryHold: RendererEntryHold): EarlyRendererLoad {
+    earlyEntryHold = entryHold;
+    const loaded = loadRenderer(window);
+    loaded.catch(() => undefined);
+    return {
+      loaded,
+      release: () => {
+        if (!window.isDestroyed()) {
+          applyMainWindowZoom(window);
+          applyMainWindowMinimumSize(window);
+        }
+        entryHold.release();
+      },
+    };
   }
 
   function loadRendererOnce(window: BrowserWindow, options: { restarted?: boolean } = {}): Promise<void> {
@@ -790,27 +923,49 @@ export function createMainWindowController({
     getChatWindows: chatWindowList,
     getSecondaryWindows: secondaryWindowList,
     applyInterfaceSize: (zoomFactor: number) => {
-      if (holder.current) applyMainWindowZoom(holder.current);
+      if (holder.current) {
+        applyMainWindowZoom(holder.current);
+        applyMainWindowMinimumSize(holder.current);
+      }
       for (const window of secondaryWindowList()) window.webContents.setZoomFactor(zoomFactor);
       for (const shown of savedAppWindows.values()) // Fork (docs/fork/FEATURES.md #123)
         if (!shown.isDestroyed()) shown.webContents.setZoomFactor(zoomFactor);
     },
     chatWindowTarget: (window: BrowserWindow) =>
-      [...chatWindows.values()].find((chat) => chat.window === window)?.target ?? null,
+      [...chatWindows.values(), ...gameWindows.values()].find((entry) => entry.window === window)?.target ?? null,
     chatWindowTargets,
     openChatWindow,
     openSavedAppWindow,
     savedAppWindowId: (window: BrowserWindow) =>
       [...savedAppWindows.entries()].find(([, shown]) => shown === window)?.[0] ?? null,
+    gameWindowTargets,
+    isGameWindow: (contents) => gameWindowOf(contents) !== undefined,
+    openGameWindow,
+    closeGameWindow,
+    toggleGameFullScreen: (contents) => {
+      const window = gameWindowOf(contents);
+      window?.setFullScreen(!window.isFullScreen());
+    },
     openEmailWindow,
     openDashboardWindow,
     openMainWindow,
     ensureMainWindow,
     loadRenderer,
+    loadRendererEarly,
     restoreMainWindowBounds,
     flushMainWindowBounds,
     handleQuitShortcut: (window, input) => quitShortcut?.handleInput(window, input) ?? false,
   };
+}
+
+function followNavigationSwipes(window: BrowserWindow): void {
+  window.on("swipe", (_event, swipe) => {
+    const direction = swipe === "left" ? "back" : swipe === "right" ? "forward" : null;
+    if (!direction) return;
+    const focused = webContents.getFocusedWebContents();
+    if (focused && focused !== window.webContents) return;
+    sendToRenderer(window, IPC_ENDPOINTS.app.navigationSwipe, direction);
+  });
 }
 
 function attachAppInput(
@@ -836,6 +991,7 @@ function attachAppInput(
     const sizeKeyInMenu = !input.shift && input.key !== "+";
     if (!(frameFocused && sizeKeyInMenu) && sizeStep && interfaceSize) {
       event.preventDefault();
+      if (sizeStep === "default") resetPinchZoom(window.webContents);
       Effect.runFork(interfaceSize.step(sizeStep));
       return;
     }
@@ -911,7 +1067,9 @@ function attachAppInput(
           return {
             label: t("menu.copyImage"),
             click: () => {
-              if (!window.isDestroyed()) window.webContents.copyImageAt(params.x, params.y);
+              if (window.isDestroyed()) return;
+              window.webContents.copyImageAt(params.x, params.y);
+              void Effect.runPromise(keepOnlyCopiedPicture(window.webContents.session, params.srcURL));
             },
           };
         if (item.kind === "spelling")
@@ -939,7 +1097,7 @@ function x11AboveAppsWindowType(): "splash" | "dock" {
   return process.env.HYPRLAND_INSTANCE_SIGNATURE ? "splash" : "dock";
 }
 
-export function createDynamicIslandWindow(bounds: Rectangle, _display: Display): BrowserWindow {
+export function createDynamicIslandWindow(bounds: Rectangle, translate: AppTranslate): BrowserWindow {
   const x11 = process.platform === "linux";
   const window = new BrowserWindow({
     ...bounds,
@@ -970,7 +1128,11 @@ export function createDynamicIslandWindow(bounds: Rectangle, _display: Display):
   });
   preventPanelActivation(window);
   hidePanelFromWindowSwitchers(window);
-  keepOverlayOnAllHyprlandWorkspaces(window, process.env);
+  keepOverlayOnAllHyprlandWorkspaces(
+    window,
+    process.env,
+    `${app.name} — ${translate("settings.tab.dynamicIsland.title")}`,
+  );
   window.webContents.setZoomMode("isolated");
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, targetUrl) => {
@@ -979,7 +1141,8 @@ export function createDynamicIslandWindow(bounds: Rectangle, _display: Display):
   return window;
 }
 
-function createAgentPanel(bounds: Rectangle, selection: boolean): BrowserWindow {
+function createAgentPanel(bounds: Rectangle, kind: "dock" | "screen" | "speech", label: string): BrowserWindow {
+  const selection = kind === "screen";
   const x11 = process.platform === "linux";
   const window = new BrowserWindow({
     ...bounds,
@@ -987,11 +1150,12 @@ function createAgentPanel(bounds: Rectangle, selection: boolean): BrowserWindow 
     transparent: true,
     frame: false,
     alwaysOnTop: true,
-    focusable: selection || x11,
+    focusable: selection || (x11 && kind === "dock"),
+    acceptFirstMouse: kind === "speech",
     enableLargerThanScreen: selection,
     hiddenInMissionControl: true,
     resizable: false,
-    movable: false,
+    movable: kind === "speech",
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -1011,11 +1175,11 @@ function createAgentPanel(bounds: Rectangle, selection: boolean): BrowserWindow 
   preventPanelActivation(window);
   hidePanelFromWindowSwitchers(window);
   keepPanelThroughAppHide(window);
-  keepOverlayOnAllHyprlandWorkspaces(window, process.env);
+  keepOverlayOnAllHyprlandWorkspaces(window, process.env, `${app.name} — ${label}`);
   window.webContents.setZoomMode("isolated");
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, targetUrl) => {
-    if (selection || !isTrustedRendererUrl(targetUrl)) event.preventDefault();
+    if (kind !== "dock" || !isTrustedRendererUrl(targetUrl)) event.preventDefault();
   });
   return window;
 }
@@ -1076,15 +1240,26 @@ export function loadLauncherRenderer(window: BrowserWindow): Promise<void> {
   return window.loadURL(url.toString());
 }
 
-export function createAgentDockWindow(bounds: Rectangle): BrowserWindow {
-  return createAgentPanel(bounds, false);
+export function createAgentDockWindow(bounds: Rectangle, translate: AppTranslate): BrowserWindow {
+  return createAgentPanel(bounds, "dock", translate("settings.tab.agentDock.title"));
 }
 
-export function createScreenAskWindow(bounds: Rectangle): BrowserWindow {
-  const window = createAgentPanel(bounds, true);
+export function createSelectionSpeechWindow(bounds: Rectangle, translate: AppTranslate): BrowserWindow {
+  const window = createAgentPanel(bounds, "speech", translate("chat.actions.readAloud"));
+  window.setAlwaysOnTop(true, process.platform === "darwin" ? "floating" : "normal");
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  keepPanelStationary(window);
+  showPanelWithoutAnimation(window);
+  window.webContents.setZoomFactor(1);
+  return window;
+}
+
+export function createScreenAskWindow(bounds: Rectangle, translate: AppTranslate): BrowserWindow {
+  const window = createAgentPanel(bounds, "screen", translate("agent.screenAsk.title"));
   window.setAlwaysOnTop(true, process.platform === "darwin" ? "screen-saver" : "normal");
   window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   keepPanelStationary(window);
+  showPanelWithoutAnimation(window);
   window.setBounds(bounds, false);
   window.webContents.setZoomFactor(1);
   return window;
@@ -1106,7 +1281,7 @@ export function createComputerUseHighlightWindow(bounds: Rectangle): BrowserWind
     hasShadow: false,
     skipTaskbar: true,
     acceptFirstMouse: false,
-    type: "panel",
+    type: process.platform === "linux" ? "notification" : "panel",
     backgroundColor: "#00000000",
     webPreferences: {
       preload: join(__dirname, "../preload/index.cjs"),
@@ -1413,7 +1588,36 @@ export function hideWindowsForQuit(): void {
 export function showMainWindow(window: BrowserWindow): void {
   cancelFullScreenHide(window);
   if (windowsKeptHidden) return;
-  presentMainWindow(window, process.platform, () => app.show(), process.platform === "linux" && !usesX11Windows());
+  const waylandWindows = process.platform === "linux" && !usesX11Windows();
+  if (!isMacDockHidden()) {
+    presentMainWindow(window, process.platform, () => app.show(), waylandWindows);
+    return;
+  }
+  void showMacDock().then(() => {
+    if (windowsKeptHidden || window.isDestroyed()) return;
+    presentMainWindow(window, process.platform, () => app.show(), waylandWindows);
+    app.focus({ steal: true });
+  });
+}
+
+function shownWithoutFocus(window: BrowserWindow): boolean {
+  return !window.isMinimized() && window.isVisible() && !window.isFocused() && window.isEnabled();
+}
+
+export async function bringBackMainWindow(window: BrowserWindow): Promise<void> {
+  const wayland = process.platform === "linux" && !usesX11Windows();
+  const maybeMinimizedByDesktop = wayland && !onTilingLinuxDesktop && shownWithoutFocus(window);
+  showMainWindow(window);
+  if (!maybeMinimizedByDesktop || !(await Effect.runPromise(noFilePickerIsOpen()))) return;
+  if (windowsKeptHidden || window.isDestroyed() || !shownWithoutFocus(window)) return;
+  window.hide();
+  showMainWindow(window);
+}
+
+export function loadSelectionSpeechRenderer(window: BrowserWindow): Promise<void> {
+  const url = helperRendererUrl(process.env.ELECTRON_RENDERER_URL);
+  url.searchParams.set("surface", "selection-speech");
+  return window.loadURL(url.toString());
 }
 
 export function loadScreenAskRenderer(window: BrowserWindow): Promise<void> {
@@ -1453,6 +1657,7 @@ function closeFocusedDevTools(): void {
 
 function zoomFocusedContents(interfaceSize: InterfaceSizeService, step: InterfaceSizeStep): void {
   const focused = webContents.getFocusedWebContents();
+  if (focused && step === "default") resetPinchZoom(focused);
   if (!focused || focused.session === session.defaultSession) {
     Effect.runFork(interfaceSize.step(step));
     return;

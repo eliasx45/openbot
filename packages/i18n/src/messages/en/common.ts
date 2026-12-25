@@ -1,6 +1,15 @@
 import { defineMessages } from "../../message";
 
 export const messages = defineMessages("common", {
+  "common.statusMessages.title": "Status messages",
+  "common.statusMessages.working": "Working",
+  "common.statusMessages.queued": "Waiting",
+  "common.statusMessages.busy": "Queue full",
+  "common.statusMessages.delegated": "Assigned to a teammate",
+  "common.statusMessages.stopped": "Stopped",
+  "common.statusMessages.failed": "Failed",
+  "common.statusMessages.noAnswer": "No written answer",
+  "common.statusMessages.hint": "Leave a field empty to use the default message.",
   "common.cancel": "Cancel",
   "common.save": "Save",
   "common.close": "Close",
@@ -9,6 +18,9 @@ export const messages = defineMessages("common", {
   "common.edit": "Edit",
   "common.rename": "Rename",
   "common.retry": "Retry",
+  "common.refresh": "Refresh",
+  "common.refreshed": "Refreshed",
+  "common.refreshFailed": "Refresh failed",
   "common.copy": "Copy",
   "common.copied": "Copied",
   "common.done": "Done",

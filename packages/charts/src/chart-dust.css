@@ -1,0 +1,18 @@
+.openbot-chart-arrival {
+  position: relative;
+  min-width: 0;
+}
+
+.openbot-chart-arrival[data-waiting] .openbot-chart-plot svg {
+  opacity: 0;
+}
+
+.openbot-chart-dust-glow,
+.openbot-chart-dust-sharp {
+  position: absolute;
+  pointer-events: none;
+}
+
+.openbot-chart-dust-glow {
+  filter: blur(9px);
+}

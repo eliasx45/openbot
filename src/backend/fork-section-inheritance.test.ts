@@ -284,7 +284,7 @@ describe("section defaults in the prompt", () => {
       },
       false,
     );
-    const first = turns.take("thread");
+    const first = turns.take("thread", {});
     const sectionBlock = first.findIndex((block) => block.startsWith("<openbot_section_defaults>"));
     const agentBlock = first.findIndex((block) => block.startsWith("<openbot_agent_instructions>"));
     expect(sectionBlock).toBeGreaterThanOrEqual(0);
@@ -292,15 +292,15 @@ describe("section defaults in the prompt", () => {
     expect(first[sectionBlock]).toContain("Always deliver ProRes.");
     expect(first[sectionBlock]).toContain("client-voice: Voice. (/tmp/client-voice/SKILL.md");
     expect(first[sectionBlock]).toContain("win on a conflict");
-    expect(turns.take("thread")).toEqual([]);
+    expect(turns.take("thread", {})).toEqual([]);
 
     turns.set("thread", { sectionTeammates: null, sectionDefaults: contextFixture("Deliver H.264.") }, true);
-    expect(turns.take("thread").join("\n")).toContain("Deliver H.264.");
+    expect(turns.take("thread", {}).join("\n")).toContain("Deliver H.264.");
     turns.set("thread", { sectionTeammates: null, sectionDefaults: null }, true);
-    expect(turns.take("thread").join("\n")).toContain("Earlier section defaults no longer apply.");
-    expect(turns.take("thread")).toEqual([]);
+    expect(turns.take("thread", {}).join("\n")).toContain("Earlier section defaults no longer apply.");
+    expect(turns.take("thread", {})).toEqual([]);
     turns.set("other", { sectionTeammates: null, sectionDefaults: null }, true);
-    expect(turns.take("other").some((block) => block.startsWith("<openbot_section_defaults>"))).toBe(false);
+    expect(turns.take("other", {}).some((block) => block.startsWith("<openbot_section_defaults>"))).toBe(false);
   });
 
   it("puts the pointer, or the inline section text before <agent_instructions>, in the developer instructions", () => {
@@ -508,6 +508,7 @@ describe("section tools", () => {
           sidebar,
           () => new Set(),
           () => new Set(),
+          null,
         ),
       ),
     );

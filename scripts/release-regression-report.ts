@@ -19,16 +19,21 @@ const NEW_INSTALL_LOOKBACK_DAYS = 60;
 const MIN_COMPUTERS = 30;
 const MIN_SAMPLES = 20;
 const MIN_TURNS_FOR_SHARE = 200;
-const MIN_TURNS_FOR_RATE = 1_000;
+const MIN_TURNS_FOR_ERRORS = 1_000;
 const MIN_ERRORS = 5;
 const MIN_ERROR_COMPUTERS = 3;
 const MAX_ERROR_ROWS = 5;
+const LOOP_EVENT_SHARE = 0.5;
+const LOOP_EVENTS_PER_TURN = 0.0005;
+const BASELINE_DAYS = 3;
+const MAX_RELEASES = 20;
+const DAY_MS = 86_400_000;
 const EARLY_DAYS = 2;
 const RELATIVE_LIMIT = 0.2;
 const WATCH_LIMIT = 0.1;
 const RED_Z = 3.09;
 const YELLOW_Z = 1.645;
-const OUTSIDE_CAUSES = [
+export const OUTSIDE_CAUSES = [
   "rate_limit",
   "usage_limit",
   "billing",
@@ -45,9 +50,9 @@ const DISCORD_EMBEDS = 10;
 const DISCORD_DESCRIPTION = 4096;
 const DISCORD_TIMEOUT_MS = 30_000;
 
-type Unit = "ms" | "mb" | "share" | "per1k";
+type Unit = "ms" | "mb" | "share";
 type Status = "red" | "yellow" | "green" | "waiting";
-type Section = "turns" | "startup" | "failures" | "errors" | "updates" | "resources";
+type Section = "turns" | "startup" | "failures" | "errors" | "loops" | "updates" | "resources";
 
 const STATUS_EMOJI: Record<Status, string> = { red: "🔴", yellow: "🟡", green: "🟢", waiting: "⚪" };
 const STATUS_COLOR: Record<Status, number> = { red: 0xed4245, yellow: 0xfee75c, green: 0x57f287, waiting: 0x99aab5 };
@@ -59,18 +64,24 @@ interface Row {
   readonly group: string;
   readonly unit: Unit;
   readonly previous: number | null;
+  readonly predecessor: number | null;
   readonly next: number | null;
   readonly previousN: number;
   readonly nextN: number;
+  readonly note: string;
   readonly z: number | null;
   readonly status: Status;
   readonly regression: boolean;
   readonly judged: boolean;
 }
 
+type BaselineRule = "days as newest" | "most computers";
+
 interface Report {
   readonly generatedAt: string;
   readonly previous: string;
+  readonly baselineRule: BaselineRule;
+  readonly predecessor: string | null;
   readonly next: string;
   readonly nextFirstSeen: string;
   readonly early: boolean;
@@ -94,6 +105,23 @@ interface Limit {
   readonly z: number;
 }
 
+interface Release {
+  readonly version: string;
+  readonly computers: number;
+  readonly firstSeen: string;
+}
+
+interface Compared {
+  readonly previous: string;
+  readonly predecessor: string | null;
+  readonly next: string;
+}
+
+interface Releases {
+  readonly versions: readonly string[];
+  readonly since: string;
+}
+
 const environment = "properties['environment'] = 'production'";
 const window = `created_at >= now() - INTERVAL ${WINDOW_DAYS} DAY`;
 const number = (key: string) => `toFloat64OrNull(properties['${key}'])`;
@@ -102,21 +130,34 @@ function versionList(versions: readonly string[]): string {
   return versions.map((version) => `'${version}'`).join(", ");
 }
 
+const inReleases = ({ versions, since }: Releases) =>
+  `${window} AND created_at >= toDateTime('${since}')
+  AND properties['app_version'] IN (${versionList(versions)})`;
+
 const versionsSql = `SELECT
-  properties['app_version'] AS version,
-  uniqExact(profile_id) AS computers,
-  toString(min(created_at)) AS first_seen
-FROM events
-WHERE name = 'system_turn_completed' AND ${environment} AND ${window}
-  AND match(properties['app_version'], '^[0-9]+[.][0-9]+[.][0-9]+$')
+  version,
+  count() AS computers,
+  uniqExact(device) AS devices,
+  toString(arraySort(groupArray(first_start))[${MIN_COMPUTERS}]) AS first_seen
+FROM (
+  SELECT
+    properties['app_version'] AS version,
+    profile_id,
+    any(device_id) AS device,
+    min(created_at) AS first_start
+  FROM events
+  WHERE name = 'system_startup' AND ${environment} AND ${window}
+    AND match(properties['app_version'], '^[0-9]+[.][0-9]+[.][0-9]+$')
+  GROUP BY version, profile_id
+)
 GROUP BY version
-HAVING computers >= ${MIN_COMPUTERS}
+HAVING computers >= ${MIN_COMPUTERS} AND devices >= ${MIN_COMPUTERS}
 ORDER BY arrayMap(part -> toUInt32(part), splitByChar('.', version)) DESC
-LIMIT 2`;
+LIMIT ${MAX_RELEASES}`;
 
 const completed = "properties['status'] = 'completed'";
 
-const turnSql = (versions: readonly string[]) => `SELECT
+const turnSql = (releases: Releases) => `SELECT
   properties['app_version'] AS version,
   properties['platform'] AS platform,
   countIf(${completed}) AS n,
@@ -125,8 +166,7 @@ const turnSql = (versions: readonly string[]) => `SELECT
   countIf(${completed} AND isNotNull(${number("first_output_ms")})) AS first_output_n,
   quantileExactIf(0.5)(${number("first_output_ms")}, ${completed}) AS first_output_p50
 FROM events
-WHERE name = 'system_turn_completed' AND ${environment} AND ${window}
-  AND properties['app_version'] IN (${versionList(versions)})
+WHERE name = 'system_turn_completed' AND ${environment} AND ${inReleases(releases)}
 GROUP BY version, platform`;
 
 const earlierComputersSql = `SELECT DISTINCT profile_id FROM events
@@ -134,21 +174,20 @@ const earlierComputersSql = `SELECT DISTINCT profile_id FROM events
     AND created_at >= now() - INTERVAL ${WINDOW_DAYS + NEW_INSTALL_LOOKBACK_DAYS} DAY
     AND created_at < now() - INTERVAL ${WINDOW_DAYS} DAY`;
 
-const startupSql = (versions: readonly string[]) => `SELECT
+const startupSql = (releases: Releases) => `SELECT
   properties['app_version'] AS version,
   properties['platform'] AS platform,
   count(${number("workspace_ready_ms")}) AS n,
   quantileExact(0.5)(${number("workspace_ready_ms")}) AS startup_p50,
   quantileExact(0.95)(${number("workspace_ready_ms")}) AS startup_p95
 FROM events
-WHERE name = 'system_startup' AND ${environment} AND ${window}
-  AND properties['app_version'] IN (${versionList(versions)})
+WHERE name = 'system_startup' AND ${environment} AND ${inReleases(releases)}
   AND properties['start_kind'] NOT IN ('updated', 'unknown')
   AND properties['host_kind'] != 'server'
   AND profile_id IN (${earlierComputersSql})
 GROUP BY version, platform`;
 
-const failureSql = (versions: readonly string[]) => `SELECT
+const failureSql = (releases: Releases) => `SELECT
   properties['app_version'] AS version,
   properties['provider'] AS provider,
   countIf(properties['status'] IN ('completed', 'failed')) AS n,
@@ -157,49 +196,65 @@ const failureSql = (versions: readonly string[]) => `SELECT
   countIf(properties['status'] = 'failed'
     AND properties['cause_code'] NOT IN (${versionList(OUTSIDE_CAUSES)})) / n AS own_failed_share
 FROM events
-WHERE name = 'system_turn_completed' AND ${environment} AND ${window}
-  AND properties['app_version'] IN (${versionList(versions)})
+WHERE name = 'system_turn_completed' AND ${environment} AND ${inReleases(releases)}
 GROUP BY version, provider`;
 
-const errorCodeSql = (versions: readonly string[]) => `SELECT
+const errorCountsSql = (perComputer: string) => `SELECT
+  version,
+  code,
+  sum(events) AS errors,
+  count() AS computers,
+  sum(days) AS computer_days,
+  max(events) / errors AS top_computer_share
+FROM (${perComputer})
+GROUP BY version, code`;
+
+const errorCodeSql = (releases: Releases) =>
+  errorCountsSql(`SELECT
   properties['app_version'] AS version,
   properties['failure_code'] AS code,
-  count() AS errors,
-  uniqExact(profile_id) AS computers
+  count() AS events,
+  uniqExact(toDate(created_at)) AS days
 FROM events
-WHERE name = 'system_operation_failed' AND ${environment} AND ${window}
-  AND properties['app_version'] IN (${versionList(versions)})
+WHERE name = 'system_operation_failed' AND ${environment} AND ${inReleases(releases)}
   AND properties['severity'] = 'error' AND properties['failure_code'] != ''
-GROUP BY version, code`;
+GROUP BY version, code, profile_id`);
 
-const causeSql = (versions: readonly string[]) => `SELECT
+const causeSql = (releases: Releases) =>
+  errorCountsSql(`SELECT
   properties['app_version'] AS version,
   properties['cause_code'] AS code,
-  count() AS errors,
-  uniqExact(profile_id) AS computers
+  count() AS events,
+  uniqExact(toDate(created_at)) AS days
 FROM events
-WHERE name = 'system_turn_completed' AND ${environment} AND ${window}
-  AND properties['app_version'] IN (${versionList(versions)})
+WHERE name = 'system_turn_completed' AND ${environment} AND ${inReleases(releases)}
   AND properties['status'] = 'failed' AND properties['cause_code'] != ''
-GROUP BY version, code`;
+GROUP BY version, code, profile_id`);
 
-const updateSql = (
-  pair: { previous: string; next: string },
-  previousFirstSeen: string,
-  nextFirstSeen: string,
-) => `SELECT
-  if(created_at >= toDateTime('${nextFirstSeen}'), '${pair.next}', '${pair.previous}') AS version,
+const activeSql = (releases: Releases) => `SELECT
+  properties['app_version'] AS version,
+  uniqExact(profile_id, toDate(created_at)) AS computer_days
+FROM events
+WHERE name IN ('system_startup', 'system_turn_completed', 'system_operation_failed')
+  AND ${environment} AND ${inReleases(releases)}
+GROUP BY version`;
+
+const updateSql = (releases: Releases, history: readonly Release[]) => `SELECT
+  multiIf(${history
+    .map((release) => `created_at >= toDateTime('${release.firstSeen.slice(0, 19)}'), '${release.version}'`)
+    .join(", ")}, '') AS version,
   properties['platform'] AS platform,
   uniqExact(profile_id) AS n,
   uniqExactIf(profile_id, properties['result'] = 'failed') / n AS update_failed_share
 FROM events
 WHERE name = 'update_action' AND ${environment} AND ${window}
-  AND created_at >= toDateTime('${previousFirstSeen}')
+  AND created_at >= toDateTime('${releases.since}')
+  AND version IN (${versionList(releases.versions)})
   AND properties['action'] IN ('download', 'install')
   AND properties['app_version'] != version
 GROUP BY version, platform`;
 
-const resourceSql = (versions: readonly string[]) => `SELECT
+const resourceSql = (releases: Releases) => `SELECT
   properties['app_version'] AS version,
   properties['platform'] AS platform,
   count() AS n,
@@ -210,8 +265,7 @@ const resourceSql = (versions: readonly string[]) => `SELECT
   avg(toFloat64OrZero(properties['renderer_gone_count']) > 0) AS renderer_crash_share,
   avg(toFloat64OrZero(properties['child_gone_count']) > 1000) AS crash_loop_share
 FROM events
-WHERE name = 'system_resources' AND ${environment} AND ${window}
-  AND properties['app_version'] IN (${versionList(versions)})
+WHERE name = 'system_resources' AND ${environment} AND ${inReleases(releases)}
 GROUP BY version, platform`;
 
 const TURN_METRICS: readonly MetricSpec[] = [
@@ -248,8 +302,8 @@ const RESOURCE_METRICS: readonly MetricSpec[] = [
   { metric: "crash loop (computer-days)", column: "crash_loop_share", unit: "share", floor: 0.01, minN: MIN_SAMPLES },
 ];
 const ERROR_LIMITS: readonly [Limit, Limit] = [
-  { relative: 0.5, floor: 1, z: RED_Z },
-  { relative: 0.2, floor: 0.5, z: YELLOW_Z },
+  { relative: 0.5, floor: 0.001, z: RED_Z },
+  { relative: 0.2, floor: 0.0005, z: YELLOW_Z },
 ];
 
 type ResultRow = QueryResult["data"][number];
@@ -265,12 +319,6 @@ function shareZ(previous: number, previousN: number, next: number, nextN: number
   const error = Math.sqrt(pooled * (1 - pooled) * (1 / previousN + 1 / nextN));
   if (error === 0) return next > previous ? Number.POSITIVE_INFINITY : 0;
   return (next - previous) / error;
-}
-
-function rateZ(previousCount: number, previousTurns: number, nextCount: number, nextTurns: number): number {
-  const error = Math.sqrt(previousCount / previousTurns ** 2 + nextCount / nextTurns ** 2);
-  if (error === 0) return 0;
-  return (nextCount / nextTurns - previousCount / previousTurns) / error;
 }
 
 function defaultLimits(floor: number): readonly [Limit, Limit] {
@@ -304,7 +352,7 @@ function compare(
   section: Section,
   result: QueryResult,
   groupColumn: string,
-  versions: { previous: string; next: string },
+  versions: Compared,
   specs: readonly MetricSpec[],
   judged = true,
 ): Row[] {
@@ -314,6 +362,7 @@ function compare(
   return groups.flatMap((group) => {
     const before = find(versions.previous, group);
     const after = find(versions.next, group);
+    const between = versions.predecessor === null ? undefined : find(versions.predecessor, group);
     return specs.flatMap((spec) => {
       const nColumn = spec.nColumn ?? "n";
       const previousN = value(before, nColumn) ?? 0;
@@ -325,7 +374,20 @@ function compare(
         spec.unit === "share" && previous !== null && next !== null ? shareZ(previous, previousN, next, nextN) : null;
       return [
         makeRow(
-          { section, metric: spec.metric, group, unit: spec.unit, previous, next, previousN, nextN, z, judged },
+          {
+            section,
+            metric: spec.metric,
+            group,
+            unit: spec.unit,
+            previous,
+            predecessor: (value(between, nColumn) ?? 0) < spec.minN ? null : value(between, spec.column),
+            next,
+            previousN,
+            nextN,
+            note: "",
+            z,
+            judged,
+          },
           defaultLimits(spec.floor),
         ),
       ];
@@ -337,7 +399,7 @@ function sendsCause(result: QueryResult, version: string): boolean {
   return result.data.some((row) => row.version === version && (value(row, "with_cause") ?? 0) > 0);
 }
 
-function failureRows(result: QueryResult, versions: { previous: string; next: string }): Row[] {
+function failureRows(result: QueryResult, versions: Compared): Row[] {
   const specs: MetricSpec[] = [
     { metric: "failed turns", column: "failed_share", unit: "share", floor: 0.02, minN: MIN_TURNS_FOR_SHARE },
   ];
@@ -359,50 +421,108 @@ function turnTotal(failures: QueryResult, version: string): number {
     .reduce((total, row) => total + (value(row, "n") ?? 0), 0);
 }
 
-function errorRows(
-  results: readonly { readonly metric: string; readonly result: QueryResult }[],
-  versions: { previous: string; next: string },
-  turns: { previous: number; next: number },
-): Row[] {
-  return results
-    .flatMap(({ metric, result }) => {
-      const codes = [...new Set(result.data.map((row) => String(row.code)))];
-      const count = (version: string, code: string, column = "errors") =>
-        value(
-          result.data.find((row) => row.version === version && String(row.code) === code),
-          column,
-        ) ?? 0;
-      return codes
-        .filter((code) => count(versions.next, code, "computers") >= MIN_ERROR_COMPUTERS)
+interface ErrorCounts {
+  readonly metric: string;
+  readonly result: QueryResult;
+}
+
+function errorCodes({ result }: ErrorCounts, version: string): string[] {
+  return result.data.filter((row) => row.version === version).map((row) => String(row.code));
+}
+
+function errorValue({ result }: ErrorCounts, version: string | null, code: string, column: string): number {
+  return (
+    value(
+      result.data.find((row) => row.version === version && String(row.code) === code),
+      column,
+    ) ?? 0
+  );
+}
+
+function eventsNote(counts: ErrorCounts, versions: Compared, code: string): string {
+  const events = (version: string) => errorValue(counts, version, code, "errors").toLocaleString("en-US");
+  return `${events(versions.previous)} → ${events(versions.next)} events`;
+}
+
+function errorRows(all: readonly ErrorCounts[], versions: Compared, active: ReadonlyMap<string, number>): Row[] {
+  const previousN = active.get(versions.previous) ?? 0;
+  const nextN = active.get(versions.next) ?? 0;
+  if (previousN === 0 || nextN === 0) return [];
+  return all
+    .flatMap((counts) =>
+      errorCodes(counts, versions.next)
+        .filter(
+          (code) =>
+            errorValue(counts, versions.next, code, "errors") >= MIN_ERRORS &&
+            errorValue(counts, versions.next, code, "computers") >= MIN_ERROR_COMPUTERS,
+        )
         .map((code) => {
-          const previousN = count(versions.previous, code);
-          const nextN = count(versions.next, code);
+          const share = (version: string, days: number) => errorValue(counts, version, code, "computer_days") / days;
+          const previous = share(versions.previous, previousN);
+          const next = share(versions.next, nextN);
+          const between = versions.predecessor;
+          const betweenN = between === null ? 0 : (active.get(between) ?? 0);
           return makeRow(
             {
               section: "errors",
-              metric,
+              metric: counts.metric,
               group: code,
-              unit: "per1k",
-              previous: (previousN / turns.previous) * 1000,
-              next: (nextN / turns.next) * 1000,
+              unit: "share",
+              previous,
+              predecessor: between === null || betweenN === 0 ? null : share(between, betweenN),
+              next,
               previousN,
               nextN,
-              z: rateZ(previousN, turns.previous, nextN, turns.next),
+              note: eventsNote(counts, versions, code),
+              z: shareZ(previous, previousN, next, nextN),
               judged: true,
             },
             ERROR_LIMITS,
           );
-        });
-    })
-    .filter((row) => row.nextN >= MIN_ERRORS && (row.status === "red" || row.status === "yellow"))
+        }),
+    )
+    .filter((row) => row.status === "red" || row.status === "yellow")
     .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || (b.z ?? 0) - (a.z ?? 0));
+}
+
+function loopRows(all: readonly ErrorCounts[], versions: Compared, nextTurns: number): Row[] {
+  return all
+    .flatMap((counts) =>
+      errorCodes(counts, versions.next).map((code): Row => {
+        const topShare = (version: string | null) => {
+          const errors = errorValue(counts, version, code, "errors");
+          return errors === 0 ? null : errorValue(counts, version, code, "top_computer_share");
+        };
+        return {
+          section: "loops",
+          metric: `one computer, ${counts.metric}`,
+          group: code,
+          unit: "share",
+          previous: topShare(versions.previous),
+          predecessor: topShare(versions.predecessor),
+          next: topShare(versions.next),
+          previousN: errorValue(counts, versions.previous, code, "errors"),
+          nextN: errorValue(counts, versions.next, code, "errors"),
+          note: eventsNote(counts, versions, code),
+          z: null,
+          status: "yellow",
+          regression: false,
+          judged: true,
+        };
+      }),
+    )
+    .filter(
+      (row) =>
+        (row.next ?? 0) > LOOP_EVENT_SHARE && row.nextN >= Math.max(MIN_ERRORS, nextTurns * LOOP_EVENTS_PER_TURN),
+    )
+    .sort((a, b) => b.nextN - a.nextN)
+    .slice(0, MAX_ERROR_ROWS);
 }
 
 function format(unit: Unit, amount: number | null): string {
   if (amount === null) return "-";
-  if (unit === "share") return `${(amount * 100).toFixed(1)}%`;
+  if (unit === "share") return `${(amount * 100).toFixed(amount < 0.01 ? 2 : 1)}%`;
   if (unit === "mb") return `${Math.round(amount)} MB`;
-  if (unit === "per1k") return amount.toFixed(amount >= 10 ? 0 : 2);
   return amount >= 10_000 ? `${(amount / 1000).toFixed(1)} s` : `${Math.round(amount)} ms`;
 }
 
@@ -410,7 +530,7 @@ function change(row: Row): string {
   if (row.previous === null || row.next === null) return "-";
   if (row.unit === "share") {
     const points = (row.next - row.previous) * 100;
-    return `${points > 0 ? "+" : ""}${points.toFixed(1)} pp`;
+    return `${points > 0 ? "+" : ""}${points.toFixed(Math.abs(points) < 1 ? 2 : 1)} pp`;
   }
   if (row.previous === 0) return row.next > 0 ? "new" : "-";
   const percent = ((row.next - row.previous) / row.previous) * 100;
@@ -418,15 +538,27 @@ function change(row: Row): string {
 }
 
 function table(report: Report): string[] {
-  const header = ["", "metric", "group", report.previous, report.next, "change", "n"];
+  const header = [
+    "",
+    "metric",
+    "group",
+    report.previous,
+    ...(report.predecessor === null ? [] : [`(${report.predecessor})`]),
+    report.next,
+    "change",
+    "n",
+    "events",
+  ];
   const rows = report.rows.map((row) => [
     { red: "!", yellow: "?", green: "", waiting: "~" }[row.status],
     row.metric,
     row.group,
     format(row.unit, row.previous),
+    ...(report.predecessor === null ? [] : [`(${format(row.unit, row.predecessor)})`]),
     format(row.unit, row.next),
     change(row),
     `${row.previousN}/${row.nextN}`,
+    row.note.replace(" events", ""),
   ]);
   const widths = header.map((name, index) => Math.max(name.length, ...rows.map((row) => row[index]?.length ?? 0)));
   const line = (cells: readonly string[]) =>
@@ -443,9 +575,19 @@ function verdict(report: Report): string {
   return `Regression: ${names.join(", ")}`;
 }
 
+const BASELINE_REASON: Record<BaselineRule, (next: string) => string> = {
+  "days as newest": (next) => `is the newest release before ${next} with ${BASELINE_DAYS} days as the newest release`,
+  "most computers": (next) =>
+    `has the most computers of the releases before ${next}, because none of them was the newest release for ${BASELINE_DAYS} days`,
+};
+
 function summary(report: Report): string {
   const early = report.early ? `, early sample: first seen ${report.nextFirstSeen.slice(0, 10)}` : "";
-  return `Release regression check: ${report.next} against ${report.previous} (last ${WINDOW_DAYS} days, production${early})
+  const predecessor =
+    report.predecessor === null
+      ? ""
+      : `\n${report.previous} ${BASELINE_REASON[report.baselineRule](report.next)}. (${report.predecessor}) is the release directly before, for information only.`;
+  return `Release regression check: ${report.next} against ${report.previous} (last ${WINDOW_DAYS} days, production${early})${predecessor}
 ${verdict(report)}. "!" regression, "?" to watch, "~" not judged yet.`;
 }
 
@@ -476,7 +618,9 @@ function sectionColor(rows: readonly Row[]): number {
 
 function statusLine(row: Row, label: string): string {
   const values = `${format(row.unit, row.previous)} → ${format(row.unit, row.next)}`;
-  return `${STATUS_EMOJI[row.status]} ${label} · ${values} (${change(row)})`;
+  const predecessor = row.predecessor === null ? "" : ` [${format(row.unit, row.predecessor)}]`;
+  const note = row.note === "" ? "" : ` · ${row.note}`;
+  return `${STATUS_EMOJI[row.status]} ${label} · ${values} (${change(row)})${predecessor}${note}`;
 }
 
 const RESOURCE_LABELS: Record<string, string> = {
@@ -488,10 +632,8 @@ const RESOURCE_LABELS: Record<string, string> = {
   "crash loop (computer-days)": "Crash loops",
 };
 
-const ERROR_SOURCES: Record<string, string> = {
-  "error code": "",
-  "turn failure cause": " (failed turns)",
-};
+const ERROR_CODE = "error code";
+const TURN_FAILURE_CAUSE = "turn failure cause";
 
 function sections(report: Report): Embed[] {
   const embeds: Embed[] = [];
@@ -506,6 +648,7 @@ function sections(report: Report): Embed[] {
   };
   const of = (section: Section) => report.rows.filter((row) => row.section === section);
   const group = (row: Row) => `**${escapeMarkdown(row.group)}**`;
+  const errorLabel = (row: Row) => `${group(row)}${row.metric.endsWith(TURN_FAILURE_CAUSE) ? " (failed turns)" : ""}`;
   const turns = of("turns");
   add(
     "Turn time",
@@ -533,15 +676,22 @@ function sections(report: Report): Embed[] {
     const errors = of("errors");
     const more = report.risenErrorCodes - errors.length;
     add(
-      "Errors per 1,000 turns",
+      "Computers with an error",
       errors.length > 0
-        ? errors.map((row) => statusLine(row, `${group(row)}${ERROR_SOURCES[row.metric] ?? ""}`))
+        ? errors.map((row) => statusLine(row, errorLabel(row)))
         : [`${STATUS_EMOJI.green} No error code rose.`],
       errors,
-      `${more > 0 ? `${more} more codes rose. ` : ""}Error events of each code per 1,000 turns; a code needs ${MIN_ERRORS} events on ${MIN_ERROR_COMPUTERS} computers in ${report.next}.`,
+      `${more > 0 ? `${more} more codes rose. ` : ""}Computer-days with each code, as a share of all computer-days. Event counts have no colour. A code needs ${MIN_ERRORS} events on ${MIN_ERROR_COMPUTERS} computers in ${report.next}.`,
       errors.length > 0 ? undefined : STATUS_COLOR.green,
     );
   }
+  const loops = of("loops");
+  add(
+    "One computer, many errors",
+    loops.map((row) => statusLine(row, errorLabel(row))),
+    loops,
+    `One computer sent more than ${LOOP_EVENT_SHARE * 100}% of the events of the code in ${report.next}. The values are the share of that computer.`,
+  );
   const updates = of("updates");
   add(
     "Updates",
@@ -558,7 +708,7 @@ function sections(report: Report): Embed[] {
       rows.map((row) => statusLine(row, RESOURCE_LABELS[row.metric] ?? row.metric)),
       rows,
       report.early
-        ? `${computerDays}. ⚪ The daily summary comes a day late, so it mostly describes ${report.previous}.`
+        ? `${computerDays}. ⚪ The daily summary comes a day late, so it mostly describes ${report.predecessor ?? report.previous}.`
         : computerDays,
     );
   }
@@ -599,12 +749,14 @@ function headline(report: Report): Embed {
     .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status))
     .map((row) => statusLine(row, `${row.metric} · **${escapeMarkdown(row.group)}**`));
   const early = report.early ? ` Early sample: first seen ${report.nextFirstSeen.slice(0, 10)}.` : "";
+  const predecessor =
+    report.predecessor === null ? "" : ` · in brackets: ${report.predecessor}, the release directly before`;
   return {
     title: `${STATUS_EMOJI[overall(report.rows)]} Release ${report.next} against ${report.previous}`,
     description: fitDescription([tally || `${STATUS_EMOJI.waiting} No metric has enough data.`, ...flagged]),
     color: sectionColor(report.rows),
     footer: {
-      text: `Production, last ${WINDOW_DAYS} days.${early} 🔴 ${RELATIVE_LIMIT * 100}% worse and over the floor · 🟡 ${WATCH_LIMIT * 100}% worse and over half the floor · shares and error rates also need a significant rise · ⚪ not judged yet`,
+      text: `Production, last ${WINDOW_DAYS} days.${early} 🔴 ${RELATIVE_LIMIT * 100}% worse and over the floor · 🟡 ${WATCH_LIMIT * 100}% worse and over half the floor · shares also need a significant rise · ⚪ not judged yet${predecessor}`,
     },
     timestamp: report.generatedAt,
   };
@@ -653,59 +805,87 @@ async function sendDiscord(message: { readonly content?: string; readonly embeds
 
 const NO_PAIR = `Fewer than two releases have ${MIN_COMPUTERS} computers in the last ${WINDOW_DAYS} days; nothing to compare.`;
 
+function readRelease(row: ResultRow): Release {
+  const version = String(row.version);
+  const firstSeen = String(row.first_seen);
+  if (!VERSION.test(version)) throw new Error("ClickHouse returned an unknown version format.");
+  if (!DATE_TIME.test(firstSeen)) {
+    throw new Error("ClickHouse returned an unknown date format for the first event of a release.");
+  }
+  return { version, computers: value(row, "computers") ?? 0, firstSeen };
+}
+
+function utcTime(dateTime: string): number {
+  return Date.parse(`${dateTime.replace(" ", "T")}Z`);
+}
+
+function pickBaseline(newestFirst: readonly Release[]): { release: Release; rule: BaselineRule } | null {
+  const [, ...older] = newestFirst;
+  const daysAsNewest = (index: number) => {
+    const follower = newestFirst[index];
+    const release = older[index];
+    return follower && release ? (utcTime(follower.firstSeen) - utcTime(release.firstSeen)) / DAY_MS : 0;
+  };
+  const established = older.find((_, index) => daysAsNewest(index) >= BASELINE_DAYS);
+  if (established) return { release: established, rule: "days as newest" };
+  const [mostUsed] = older.toSorted((a, b) => b.computers - a.computers);
+  return mostUsed ? { release: mostUsed, rule: "most computers" } : null;
+}
+
 async function buildReport(connection: Connection): Promise<Report | null> {
   const { user, password } = await credentials();
   const query = (sql: string) => runQuery(connection, { user, password, sql, showIdentifiers: false });
-  const versions = await query(versionsSql);
-  const [newest, before] = versions.data;
-  const next = String(newest?.version ?? "");
-  const previous = String(before?.version ?? "");
-  if (!VERSION.test(next) || !VERSION.test(previous)) return null;
-  const nextFirstSeen = String(newest?.first_seen ?? "");
-  const previousFirstSeen = String(before?.first_seen ?? "");
-  if (!DATE_TIME.test(nextFirstSeen) || !DATE_TIME.test(previousFirstSeen)) {
-    throw new Error("ClickHouse returned an unknown date format for the first event of a release.");
-  }
-  const pair = { previous, next };
-  const both = [previous, next];
+  const history = (await query(versionsSql)).data.map(readRelease);
+  const [newest, before] = history;
+  const baseline = pickBaseline(history);
+  if (!newest || !before || !baseline) return null;
+  const next = newest.version;
+  const previous = baseline.release.version;
+  const nextFirstSeen = newest.firstSeen;
+  const predecessor = before.version === previous ? null : before.version;
+  const pair: Compared = { previous, predecessor, next };
+  const both: Releases = {
+    versions: [previous, ...(predecessor === null ? [] : [predecessor]), next],
+    since: baseline.release.firstSeen.slice(0, 19),
+  };
   const turns = await query(turnSql(both));
   const startup = await query(startupSql(both));
   const failures = await query(failureSql(both));
-  const errorCodes = await query(errorCodeSql(both));
+  const codes = await query(errorCodeSql(both));
   const causes = sendsCause(failures, previous) && sendsCause(failures, next) ? await query(causeSql(both)) : null;
-  const updates = await query(updateSql(pair, previousFirstSeen.slice(0, 19), nextFirstSeen.slice(0, 19)));
+  const updates = await query(updateSql(both, history));
   const resources = await query(resourceSql(both));
-  const firstSeenTime = Date.parse(`${nextFirstSeen.replace(" ", "T")}Z`);
-  const early = Date.now() - firstSeenTime < EARLY_DAYS * 86_400_000;
+  const active = new Map(
+    (await query(activeSql(both))).data.map((row) => [String(row.version), value(row, "computer_days") ?? 0]),
+  );
+  const early = Date.now() - utcTime(nextFirstSeen) < EARLY_DAYS * DAY_MS;
   const turnTotals = { previous: turnTotal(failures, previous), next: turnTotal(failures, next) };
-  const ratesJudged = turnTotals.previous >= MIN_TURNS_FOR_RATE && turnTotals.next >= MIN_TURNS_FOR_RATE;
-  const risenErrors = ratesJudged
-    ? errorRows(
-        [
-          { metric: "error code", result: errorCodes },
-          ...(causes ? [{ metric: "turn failure cause", result: causes }] : []),
-        ],
-        pair,
-        turnTotals,
-      )
-    : [];
+  const errorsJudged = turnTotals.previous >= MIN_TURNS_FOR_ERRORS && turnTotals.next >= MIN_TURNS_FOR_ERRORS;
+  const errorCounts: ErrorCounts[] = [
+    { metric: ERROR_CODE, result: codes },
+    ...(causes ? [{ metric: TURN_FAILURE_CAUSE, result: causes }] : []),
+  ];
+  const risenErrors = errorsJudged ? errorRows(errorCounts, pair, active) : [];
   const rows = [
     ...compare("turns", turns, "platform", pair, TURN_METRICS),
     ...compare("startup", startup, "platform", pair, STARTUP_METRICS),
     ...failureRows(failures, pair),
     ...risenErrors.slice(0, MAX_ERROR_ROWS),
+    ...(errorsJudged ? loopRows(errorCounts, pair, turnTotals.next) : []),
     ...compare("updates", updates, "platform", pair, UPDATE_METRICS),
     ...compare("resources", resources, "platform", pair, RESOURCE_METRICS, !early),
   ];
   return {
     generatedAt: new Date(Date.now()).toISOString(),
     previous,
+    baselineRule: baseline.rule,
+    predecessor,
     next,
     nextFirstSeen,
     early,
     rows,
     regressions: rows.filter((row) => row.regression),
-    risenErrorCodes: ratesJudged ? risenErrors.length : null,
+    risenErrorCodes: errorsJudged ? risenErrors.length : null,
   };
 }
 
@@ -767,7 +947,7 @@ async function main(): Promise<void> {
     try {
       report = await buildReport(connection);
     } finally {
-      connection.close();
+      await connection.close();
     }
     if (!report) {
       process.stdout.write(`${NO_PAIR}\n`);

@@ -8,6 +8,14 @@ const CODEX_MESSAGE_ITEM_ID = /^msg_[0-9a-f]+$/u;
 
 const CLAUDE_ASIDE_ITEM_ID = /:narration:\d+:aside$/u;
 
+const CLAUDE_ENDED_REPLY_ITEM_ID = /:narration:reply:narration:\d+$/u;
+
+export const CLAUDE_JOINED_REPLY_SEPARATOR = "\n\n";
+
+export function claudeEndedReplyItemId(turnId: string, index: number): string {
+  return `${turnId}:narration:reply:narration:${index}`;
+}
+
 export function isNarrationItemId(id: string | undefined, provider: AgentProviderRef | undefined): boolean {
   if (id === undefined) return false;
   if (NARRATION_ITEM_ID.test(id)) return true;
@@ -20,6 +28,43 @@ export function isNarrationItemId(id: string | undefined, provider: AgentProvide
 // the fork shows every narration item, as before #21390.
 export function isProgressBubbleItemId(id: string | undefined, provider: AgentProviderRef | undefined): boolean {
   return isNarrationItemId(id, provider);
+}
+
+const ACP_TEXT_BEFORE_STEP_ITEM_ID = /:assistant:\d+$/u;
+const TURN_ANSWER_ITEM_ID = /:assistant$/u;
+
+export function isAcpNoteItemId(id: string | undefined, provider: AgentProviderRef | undefined): boolean {
+  if (id === undefined || provider === undefined || provider === "claude") return false;
+  return ACP_TEXT_BEFORE_STEP_ITEM_ID.test(id) || TURN_ANSWER_ITEM_ID.test(id);
+}
+
+const CLAUDE_ASIDE_NOTE_PARTS = /^(.*):narration:(\d+):aside$/u;
+
+const CLAUDE_NOTE_PARTS = /^(.*):narration:(\d+)$/u;
+
+export function claudeAsideNotesWithLaterNote(ids: Iterable<string | undefined>): ReadonlySet<string> {
+  const lastNote = new Map<string, number>();
+  const asides: { id: string; turn: string; index: number }[] = [];
+  for (const id of ids) {
+    if (id === undefined) continue;
+    const aside = CLAUDE_ASIDE_NOTE_PARTS.exec(id);
+    if (aside) {
+      asides.push({ id, turn: aside[1] ?? "", index: Number(aside[2]) });
+      continue;
+    }
+    const note = CLAUDE_NOTE_PARTS.exec(id);
+    if (note) lastNote.set(note[1] ?? "", Math.max(lastNote.get(note[1] ?? "") ?? -1, Number(note[2])));
+  }
+  return new Set(asides.filter((aside) => (lastNote.get(aside.turn) ?? -1) > aside.index).map((aside) => aside.id));
+}
+
+export function isChatProgressItemId(
+  id: string | undefined,
+  provider: AgentProviderRef | undefined,
+  asidesWithLaterNote: ReadonlySet<string>,
+): boolean {
+  if (isProgressBubbleItemId(id, provider)) return true;
+  return provider === "claude" && id !== undefined && asidesWithLaterNote.has(id);
 }
 
 const CONTENT_CHARACTER = /[\p{L}\p{N}]/gu;
@@ -66,7 +111,9 @@ function visualBlocks(text: string): string[] {
 }
 
 export function liftsVisualBlock(item: NarrationItem, shown: ReadonlySet<string>): boolean {
-  if (item.streaming || !item.text.includes("```")) return false;
+  if (item.streaming) return false;
+  if (CLAUDE_ENDED_REPLY_ITEM_ID.test(item.id)) return true;
+  if (!item.text.includes("```")) return false;
   if (![NARRATION_ITEM_ID, CODEX_MESSAGE_ITEM_ID, CLAUDE_ASIDE_ITEM_ID].some((pattern) => pattern.test(item.id)))
     return false;
   const known = [...shown];

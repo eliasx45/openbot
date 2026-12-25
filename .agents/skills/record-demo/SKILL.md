@@ -12,7 +12,7 @@ test or CI.
 ## Before you start
 
 - Read `AGENTS.md` and the `smoke` skill. Use its rules for the dev
-  stack: `env -u ELECTRON_RUN_AS_NODE`, `bun run dev:status` first, reuse
+  stack: `bun run dev:status` first, `bun run dev:wait` after a start, reuse
   this worktree's stack, no `--shared`, never drive another worktree's app.
 - When the change has no visible result, say so and stop.
 - Recording needs the ffmpeg build of the installed Playwright. When

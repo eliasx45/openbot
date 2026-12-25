@@ -4,7 +4,12 @@ import { onScopedAgentEvent } from "../../agent-event-hub";
 export interface DashboardPort {
   storage: Pick<
     OpenBotDesktopApi["storage"],
-    "getDashboard" | "changeDashboard" | "listDashboardPages" | "getDashboardPage" | "changeDashboardPages"
+    | "getDashboard"
+    | "changeDashboard"
+    | "refreshDashboardCard"
+    | "listDashboardPages"
+    | "getDashboardPage"
+    | "changeDashboardPages"
   >;
   onDashboardChanged: (serverId: string, listener: (cards: number | null) => void) => () => void;
   onDashboardPagesChanged: (serverId: string, listener: () => void) => () => void;

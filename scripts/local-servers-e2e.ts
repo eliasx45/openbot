@@ -276,12 +276,6 @@ try {
     return { previousPid: previous, newPid: next.pid };
   });
 
-  report.steps.push({
-    name: "Memory of each child",
-    passed: true,
-    detail: created.map(({ server, entryId }) => ({ serverId: server.id, ...childOf(entryId) })),
-  });
-
   await step(`A server past ${LOCAL_SERVER_LIMIT} is refused`, async () => {
     const existing = (await servers(page)).filter((server) => server.thisComputer).length;
     for (let index = existing; index < LOCAL_SERVER_LIMIT; index += 1) {

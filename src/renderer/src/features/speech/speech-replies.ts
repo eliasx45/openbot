@@ -4,17 +4,22 @@ import {
   type ChannelMessage,
   type ChannelTask,
   type ConversationMessage,
+  type ConversationPageAnchor,
   isAgentAnswer,
+  isSpeechLanguage,
   latestTurnAnswer,
+  type QueueDelivery,
+  type QueueDeliveryStatus,
   type SpeechLanguage,
   type SpeechVoice,
 } from "@openbot/contracts/ipc";
-import { speechLanguageOf } from "@openbot/contracts/speech-language";
+import { speechLanguageOf, writtenInNorwegian } from "@openbot/contracts/speech-language";
 import { speechTextFromMarkdown } from "@openbot/contracts/speech-text";
+import type { VoiceCallEnding } from "@openbot/contracts/voice-call-ending";
 import { toast } from "@openbot/ui";
 import { currentText } from "@openbot/ui/text";
 import { desktopAnalytics } from "../../analytics";
-import { followSpeechModel, localSpeechReady, speechModelFindsLanguage } from "./speech-model";
+import { followSpeechModel, localSpeechReady, speechModelFindsLanguage, speechModelMessage } from "./speech-model";
 import {
   loadRecording,
   pauseSpeech,
@@ -32,13 +37,16 @@ import {
   speechReading,
   stopSpeech,
   type UpcomingReading,
+  untilSpeechStopsPlaying,
   type VoiceRecordingSummary,
 } from "./speech-playback";
 import { speechPort } from "./speech-port";
 import { loadSpeechSpeed } from "./speech-speed";
+import { showReplyKeyNotice, voiceKeyMissing } from "./voice-key-notice";
 import { voiceServer, voiceServerLoaded } from "./voice-server";
 
 const DICTATION_LIFETIME_MS = 10 * 60_000;
+const LATE_CARD_ANSWER_START_MS = 60_000;
 const ANSWER_LOOKUP_LIMIT = 50;
 
 export interface ChannelReplyView {
@@ -46,7 +54,18 @@ export interface ChannelReplyView {
   tasks: readonly ChannelTask[];
 }
 
+export interface ThreadReplyView {
+  messages: readonly ConversationMessage[];
+  activeTurnId: string | null;
+  queuedMessageIds: readonly string[];
+  idle: boolean;
+}
+
 const WORKING_TASK_STATES: ReadonlySet<ChannelTask["state"]> = new Set(["queued", "running", "waiting"]);
+
+const STOPPED_DELIVERY_STATUSES: ReadonlySet<QueueDeliveryStatus> = new Set(["cancelled", "failed", "interrupted"]);
+
+const ENDED_DELIVERY_STATUSES: ReadonlySet<QueueDeliveryStatus> = new Set(["completed", ...STOPPED_DELIVERY_STATUSES]);
 
 export type DictatedReplyEnd = "finished" | "failed";
 
@@ -58,14 +77,36 @@ interface DictatedMessage {
   dictatedAt: number;
   language: SpeechLanguage;
   turnId: string | undefined;
+  startedTurnId: string | undefined;
   sending: boolean;
   messageId: string | undefined;
-  deliveryTurns: Map<string, string>;
+  deliveries: readonly QueueDelivery[];
+  deliveryTurnId: string | undefined;
   continuedTurnId: string | undefined;
+  continuedTurnIds: readonly string[];
+  queued: boolean;
   prepared: UpcomingReading | undefined;
   always: boolean;
   progressUpdate: ((message: ConversationMessage) => boolean) | undefined;
   channel: boolean;
+  answersLateCard?: true;
+  spokenCardAnswer?: true;
+}
+
+interface AnswerFollow {
+  message: DictatedMessage;
+  completedTurnIds: string[];
+  readTurnIds: Set<string>;
+}
+
+interface VoiceTurns {
+  message: DictatedMessage;
+  ended: Map<string, boolean>;
+}
+
+interface LateCardAnswer {
+  answeredAt: number;
+  cardTurnId: string;
 }
 
 type SpeechTrigger = "voice_conversation" | "progress_update" | "dictation" | "read_aloud";
@@ -73,20 +114,30 @@ type SpeechTrigger = "voice_conversation" | "progress_update" | "dictation" | "r
 export type { SpeechAgent };
 
 function agentKey(agent: SpeechAgent): string {
-  return `${agent.serverId}\n${agent.agentId}`;
+  return `${agent.serverId}\n${agent.agentId}\n${agent.taskId ?? ""}`;
 }
 
 const dictated = new Map<string, DictatedMessage>();
 const followed = new Map<string, DictatedMessage>();
+const answerFollows = new Map<string, AnswerFollow>();
+const voiceTurns = new Map<string, VoiceTurns>();
+const lateCardAnswers = new Map<string, LateCardAnswer>();
 let spoken: SpeechAgent | undefined;
 const loading = new Set<SpeechAgent>();
+const replying = new Set<SpeechAgent>();
 const replyStartListeners = new Set<(agent: SpeechAgent) => void>();
 const replyEndListeners = new Set<(agent: SpeechAgent, end: DictatedReplyEnd) => void>();
 const drops = new Map<string, number>();
 let readings: Promise<void> = Promise.resolve();
 let readingsGeneration = 0;
-const waitingReadings: UpcomingReading[] = [];
+const queuedReplies: QueuedReply[] = [];
 const readUpdates = new Map<string, { turnId: string; ids: Set<string> }>();
+
+interface QueuedReply {
+  source: SpeechSource;
+  input: UpcomingReading | undefined;
+  drop: () => void;
+}
 
 type AgentSpeechVoiceLookup = (serverId: string, agentId: string) => SpeechVoice | undefined;
 
@@ -125,25 +176,47 @@ function readAfterReadings(
       prepared.voice === waiting.voice
     )
       waiting.first = prepared.first;
-    waitingReadings.push(waiting);
-    if (waitingReadings.length === 1) setUpcomingReading(waiting);
   }
-  return afterReadings(() => {
-    const index = waiting ? waitingReadings.indexOf(waiting) : -1;
-    if (index >= 0) waitingReadings.splice(index, 1);
+  const queued: QueuedReply = { source, input: waiting, drop: () => undefined };
+  const dropped = new Promise<void>((resolve) => {
+    queued.drop = resolve;
+  });
+  queuedReplies.push(queued);
+  followNextQueuedReply();
+  return afterReadings(async () => {
+    await Promise.race([untilSpeechStopsPlaying(), dropped]);
+    const index = queuedReplies.indexOf(queued);
+    if (index < 0) return;
+    queuedReplies.splice(index, 1);
     const read = speak(markdown, source, fallback, trigger, waiting);
-    setUpcomingReading(waitingReadings[0]);
+    followNextQueuedReply();
     return read;
   });
 }
 
-function forgetWaitingReadings(): void {
-  waitingReadings.length = 0;
-  setUpcomingReading(undefined);
+function followNextQueuedReply(): void {
+  setUpcomingReading(queuedReplies.find((reply) => reply.input)?.input);
+}
+
+function dropQueuedReplies(replies: readonly QueuedReply[]): void {
+  for (const reply of replies) {
+    queuedReplies.splice(queuedReplies.indexOf(reply), 1);
+    reply.drop();
+  }
+  followNextQueuedReply();
 }
 
 function isSpoken(agent: SpeechAgent): boolean {
-  return spoken?.serverId === agent.serverId && spoken.agentId === agent.agentId;
+  return spoken !== undefined && agentKey(spoken) === agentKey(agent);
+}
+
+function stopRepliesOf(agent: SpeechAgent): void {
+  const key = agentKey(agent);
+  dropQueuedReplies(queuedReplies.filter((reply) => agentKey(reply.source) === key));
+  if (!isSpoken(agent)) return;
+  for (const item of loading) if (agentKey(item) === key) loading.delete(item);
+  spoken = undefined;
+  stopSpeech();
 }
 
 export function noteDictatedMessage(
@@ -157,14 +230,20 @@ export function noteDictatedMessage(
 ): void {
   const key = agentKey(agent);
   followed.delete(key);
+  answerFollows.delete(key);
+  lateCardAnswers.delete(key);
   dictated.set(key, {
     dictatedAt: Date.now(),
     language: speechLanguageOf(transcript, "en") ?? "en",
     turnId: undefined,
+    startedTurnId: undefined,
     sending: false,
     messageId: undefined,
-    deliveryTurns: new Map(),
+    deliveries: [],
+    deliveryTurnId: undefined,
     continuedTurnId: undefined,
+    continuedTurnIds: [],
+    queued: false,
     prepared: undefined,
     always: options?.always ?? false,
     progressUpdate: options?.progressUpdate,
@@ -189,7 +268,7 @@ export function claimDictatedSend(agent: SpeechAgent): ((messageId: string) => v
   if (message.channel) endChannelReplyAfterLifetime(agent, message);
   return (messageId) => {
     message.messageId = messageId;
-    takeDeliveryTurn(message);
+    if (dictated.get(agentKey(agent)) === message) followDelivery(agent, message);
   };
 }
 
@@ -231,13 +310,74 @@ export function followDictatedChannelReply(channel: SpeechAgent, view: ChannelRe
   else endAfterReadings(channel, task.state === "failed" ? "failed" : "finished");
 }
 
-function takeDeliveryTurn(message: DictatedMessage): void {
-  if (!message.turnId && message.messageId) message.turnId = message.deliveryTurns.get(message.messageId);
+export function followDictatedThreadReply(thread: SpeechAgent, view: ThreadReplyView): void {
+  const key = agentKey(thread);
+  const message = dictated.get(key);
+  if (!message?.messageId) return;
+  const index = view.messages.findIndex((entry) => entry.id === message.messageId);
+  const sent = view.messages[index];
+  if (!sent) {
+    if (view.queuedMessageIds.includes(message.messageId)) message.queued = true;
+    else if (message.queued && view.idle) {
+      dictated.delete(key);
+      endAfterReadings(thread);
+    }
+    return;
+  }
+  const turnId = sent.turnId;
+  message.queued = false;
+  message.turnId = turnId;
+  prepareReplyAndReadUpdates(view.messages, thread);
+  const status = sent.delivery?.status;
+  if (!status || !ENDED_DELIVERY_STATUSES.has(status) || (turnId && view.activeTurnId === turnId)) return;
+  dictated.delete(key);
+  if (status !== "completed" || !turnId) {
+    endAfterReadings(thread, turnReplyEnd(status));
+    return;
+  }
+  const later = view.messages.slice(index + 1);
+  const next = later.findIndex((entry) => entry.author === "user" && entry.turnId !== turnId);
+  const answer = later.slice(0, next < 0 ? undefined : next).findLast(isAgentAnswer);
+  void readReply(thread, turnId, message, async () => answer);
+}
+
+function deliveryOf(message: DictatedMessage): QueueDelivery | undefined {
+  return message.deliveries.find((delivery) => delivery.id === message.messageId);
+}
+
+function followDelivery(agent: SpeechAgent, message: DictatedMessage): void {
+  const delivery = deliveryOf(message);
+  if (!delivery && !message.queued) return;
+  const status = delivery?.status ?? "cancelled";
+  message.queued = status === "queued";
+  if (delivery?.turnId) {
+    message.deliveryTurnId = delivery.turnId;
+    if (delivery.turnId === message.startedTurnId) message.turnId = delivery.turnId;
+  }
+  if (message.turnId && message.turnId === message.deliveryTurnId) return;
+  const stopped = STOPPED_DELIVERY_STATUSES.has(status);
+  if (!stopped && !message.queued) return;
+  message.turnId = undefined;
+  message.prepared = undefined;
+  if (!stopped) return;
+  dictated.delete(agentKey(agent));
+  endAfterReadings(agent, turnReplyEnd(status));
+}
+
+function waitsForTurn(message: DictatedMessage, turnId: string): boolean {
+  const delivery = deliveryOf(message);
+  const answeredElsewhere =
+    delivery?.status === "completed" && delivery.turnId !== turnId && delivery.turnId !== message.continuedTurnId;
+  if (answeredElsewhere) return false;
+  if (message.spokenCardAnswer && !message.continuedTurnId)
+    return Date.now() - message.dictatedAt <= LATE_CARD_ANSWER_START_MS;
+  return message.always || Date.now() - message.dictatedAt <= DICTATION_LIFETIME_MS;
 }
 
 export function forgetDictatedMessage(agent: SpeechAgent): void {
   const key = agentKey(agent);
-  if (!dictated.get(key)?.turnId) dictated.delete(key);
+  const message = dictated.get(key);
+  if (!message?.turnId && !message?.spokenCardAnswer) dictated.delete(key);
 }
 
 export function dropDictatedReply(agent: SpeechAgent): void {
@@ -246,19 +386,33 @@ export function dropDictatedReply(agent: SpeechAgent): void {
   releaseSpeech(agent, false);
   dictated.delete(key);
   followed.delete(key);
+  answerFollows.delete(key);
+  lateCardAnswers.delete(key);
   for (const item of loading) if (agentKey(item) === key) loading.delete(item);
-  if (isSpoken(agent)) stopSpokenReply();
+  stopRepliesOf(agent);
+}
+
+export function forgetVoiceTurns(agent: SpeechAgent): void {
+  voiceTurns.delete(agentKey(agent));
+}
+
+function noteVoiceTurn(key: string, message: DictatedMessage, turnId: string): void {
+  if (!message.always || message.channel) return;
+  const turns = voiceTurns.get(key) ?? { message, ended: new Map<string, boolean>() };
+  turns.message = message;
+  turns.ended.set(turnId, false);
+  voiceTurns.set(key, turns);
 }
 
 function skipWaitingReadings(): void {
   readingsGeneration += 1;
-  forgetWaitingReadings();
+  dropQueuedReplies([...queuedReplies]);
 }
 
 export function stopSpokenReply(): void {
-  readingsGeneration += 1;
-  forgetWaitingReadings();
+  skipWaitingReadings();
   loading.clear();
+  for (const agent of spoken ? [...replying, spoken] : replying) answerFollows.delete(agentKey(agent));
   spoken = undefined;
   stopSpeech();
 }
@@ -299,17 +453,15 @@ export function readDictatedReplies(
     return;
   }
   if (event.type === "queue-changed") {
-    const message = dictated.get(agentKey({ serverId, agentId: event.snapshot.agentId }));
-    if (!message || message.turnId) return;
-    for (const delivery of event.snapshot.deliveries)
-      if (
-        delivery.turnId &&
-        delivery.turnId !== message.continuedTurnId &&
-        delivery.status === "running" &&
-        delivery.sender.kind === "user"
-      )
-        message.deliveryTurns.set(delivery.messageId, delivery.turnId);
-    takeDeliveryTurn(message);
+    const agent = { serverId, agentId: event.snapshot.agentId };
+    const message = dictated.get(agentKey(agent));
+    if (!message) return;
+    message.deliveries = event.snapshot.deliveries;
+    followDelivery(agent, message);
+    return;
+  }
+  if (event.type === "browser-takeover-requested") {
+    forgetReopenedCardAnswer({ serverId, agentId: event.request.agentId }, event.request.turnId);
     return;
   }
   if (event.type !== "turn-started" && event.type !== "turn-completed") return;
@@ -318,40 +470,167 @@ export function readDictatedReplies(
   if (event.type === "turn-started") {
     if (isMainThread(event.agentId, event.threadId)) {
       if (event.origin === "unknown") followTurn(key, event.turnId);
-      else if (event.origin === "user") followed.delete(key);
+      else if (event.origin === "user") followLateCardAnswer(key, event.turnId);
     }
     if (event.origin === "routine" || event.origin === "agent" || event.origin === "unknown") return;
-    if (isSpoken(agent) && isMainThread(event.agentId, event.threadId)) stopSpokenReply();
+    if (isMainThread(event.agentId, event.threadId)) stopRepliesOf(agent);
     const message = dictated.get(key);
     if (!message || message.turnId) return;
-    if (Date.now() - message.dictatedAt > DICTATION_LIFETIME_MS) {
+    if (waitsForTurn(message, event.turnId)) {
+      message.startedTurnId = event.turnId;
+      message.turnId = event.turnId;
+      noteVoiceTurn(key, message, event.turnId);
+    } else {
       dictated.delete(key);
       replyEnded(agent);
-    } else message.turnId = event.turnId;
+    }
     return;
   }
+  const turns = voiceTurns.get(key);
+  if (turns?.ended.has(event.turnId)) turns.ended.set(event.turnId, true);
   if (readFollowedTurn(agent, event)) return;
   const message = dictated.get(key);
-  if (!message || message.turnId !== event.turnId) return;
-  if (event.status === "completed" && event.continues) {
+  if (!message || message.turnId !== event.turnId) {
+    if (isMainThread(event.agentId, event.threadId)) readAnsweringTurn(agent, event);
+    return;
+  }
+  if (event.continues && (event.status === "completed" || message.spokenCardAnswer)) {
     message.continuedTurnId = event.turnId;
+    message.continuedTurnIds = [...message.continuedTurnIds, event.turnId];
     message.turnId = undefined;
+    message.startedTurnId = undefined;
     message.prepared = undefined;
-    message.deliveryTurns.clear();
     return;
   }
   dictated.delete(key);
-  if (event.status === "completed" && message.always && !message.channel)
-    followed.set(key, { ...message, turnId: undefined, prepared: undefined });
+  if (event.status === "completed" && !message.channel) {
+    const next = { ...message, turnId: undefined, prepared: undefined };
+    if (message.always) followed.set(key, next);
+    else
+      answerFollows.set(key, {
+        message: next,
+        completedTurnIds: [...message.continuedTurnIds, event.turnId],
+        readTurnIds: new Set([event.turnId]),
+      });
+  }
   if (event.status === "completed" && !event.quiet) void readReply(agent, event.turnId, message);
   else endAfterReadings(agent, turnReplyEnd(event.status));
+}
+
+function readAnsweringTurn(agent: SpeechAgent, event: AgentTurnCompletedEvent): void {
+  const key = agentKey(agent);
+  const follow = answerFollows.get(key);
+  if (!follow) return;
+  follow.completedTurnIds.push(event.turnId);
+  if (event.status !== "completed" || !event.answersUser || event.quiet || event.continues) return;
+  if (Date.now() - follow.message.dictatedAt > DICTATION_LIFETIME_MS) {
+    answerFollows.delete(key);
+    return;
+  }
+  if (follow.readTurnIds.has(event.turnId)) return;
+  follow.readTurnIds.add(event.turnId);
+  for (const listener of replyStartListeners) listener(agent);
+  void readReply(agent, event.turnId, follow.message, () => loadLateAnswer(agent, event.turnId, follow));
+}
+
+async function loadLateAnswer(
+  agent: SpeechAgent,
+  answerTurnId: string,
+  { message, completedTurnIds }: AnswerFollow,
+): Promise<ConversationMessage | undefined> {
+  const [latest, { deliveries }] = await Promise.all([
+    loadMessages(agent),
+    speechPort().agent.listQueue(agent.agentId, agent.serverId),
+  ]);
+  const dictation = deliveries.find(({ id }) => id === message.messageId);
+  const newerUserTurn = deliveries.some(
+    ({ sender, turnId }) =>
+      sender.kind === "user" && turnId && turnId !== dictation?.turnId && completedTurnIds.includes(turnId),
+  );
+  if (!dictation || newerUserTurn) return undefined;
+  let messages = latest;
+  const chain = new Set([answerTurnId]);
+  for (const partId of chain) {
+    const index = completedTurnIds.indexOf(partId);
+    const laterIds = index < 0 ? [partId] : completedTurnIds.slice(index);
+    const lastPartId = laterIds.find((id) => deliveries.some(({ turnId }) => turnId === id));
+    for (const { id, turnId, sender, replyToMessageId } of deliveries) {
+      if (!lastPartId || turnId !== lastPartId) continue;
+      if (id === dictation.id) return latestTurnAnswer(latest, answerTurnId);
+      if (sender.kind !== "agent" || !replyToMessageId) continue;
+      const messageId = `outbox-${replyToMessageId}`;
+      if (!messages.some((sent) => sent.id === messageId))
+        messages = [...messages, ...(await loadMessages(agent, { type: "around", messageId }))];
+      const requestTurnId = messages.find((sent) => sent.id === messageId)?.turnId;
+      if (requestTurnId) chain.add(requestTurnId);
+    }
+  }
+  return undefined;
 }
 
 function followTurn(key: string, turnId: string): void {
   const message = followed.get(key);
   if (!message || message.turnId) return;
   if (Date.now() - message.dictatedAt > DICTATION_LIFETIME_MS) followed.delete(key);
-  else message.turnId = turnId;
+  else {
+    message.turnId = turnId;
+    noteVoiceTurn(key, message, turnId);
+  }
+}
+
+function followLateCardAnswer(key: string, turnId: string): void {
+  const answer = lateCardAnswers.get(key);
+  const turns = voiceTurns.get(key);
+  followed.delete(key);
+  lateCardAnswers.delete(key);
+  if (!answer || !turns || Date.now() - answer.answeredAt > LATE_CARD_ANSWER_START_MS) return;
+  const message: DictatedMessage = {
+    ...turns.message,
+    dictatedAt: Date.now(),
+    prepared: undefined,
+    turnId,
+    answersLateCard: true,
+  };
+  followed.set(key, message);
+  noteVoiceTurn(key, message, turnId);
+}
+
+function forgetReopenedCardAnswer(agent: SpeechAgent, cardTurnId: string): void {
+  const key = agentKey(agent);
+  if (lateCardAnswers.get(key)?.cardTurnId === cardTurnId) lateCardAnswers.delete(key);
+}
+
+export function noteLateCardAnswer(agent: SpeechAgent, cardTurnId: string): () => void {
+  const key = agentKey(agent);
+  if (!voiceTurns.get(key)?.ended.get(cardTurnId) || followed.get(key)?.turnId) return () => {};
+  const message = dictated.get(key);
+  if (message) return waitForSpokenCardAnswer(agent, message);
+  const answer = { answeredAt: Date.now(), cardTurnId };
+  lateCardAnswers.set(key, answer);
+  return () => {
+    if (lateCardAnswers.get(key) === answer) lateCardAnswers.delete(key);
+  };
+}
+
+function waitForSpokenCardAnswer(agent: SpeechAgent, message: DictatedMessage): () => void {
+  if (!message.always || message.sending || message.turnId) return () => {};
+  const key = agentKey(agent);
+  message.spokenCardAnswer = true;
+  return () => {
+    if (dictated.get(key) !== message || message.turnId) return;
+    dictated.delete(key);
+    endAfterReadings(agent);
+  };
+}
+
+export async function answerLateCard<T>(agent: SpeechAgent, cardTurnId: string, answer: () => Promise<T>): Promise<T> {
+  const forget = noteLateCardAnswer(agent, cardTurnId);
+  try {
+    return await answer();
+  } catch (error) {
+    forget();
+    throw error;
+  }
 }
 
 function readFollowedTurn(agent: SpeechAgent, event: AgentTurnCompletedEvent): boolean {
@@ -359,6 +638,10 @@ function readFollowedTurn(agent: SpeechAgent, event: AgentTurnCompletedEvent): b
   const message = followed.get(key);
   if (!message?.turnId || message.turnId !== event.turnId) return false;
   message.turnId = undefined;
+  if (event.continues && message.answersLateCard) {
+    lateCardAnswers.set(key, { answeredAt: Date.now(), cardTurnId: event.turnId });
+    return true;
+  }
   if (event.status === "failed") {
     followed.delete(key);
     for (const listener of replyStartListeners) listener(agent);
@@ -411,20 +694,36 @@ function prepareReplyAndReadUpdates(messages: readonly ConversationMessage[], ag
   }
 }
 
-async function readReply(agent: SpeechAgent, turnId: string, message: DictatedMessage): Promise<void> {
-  const port = speechPort();
+async function loadMessages(
+  agent: SpeechAgent,
+  anchor: ConversationPageAnchor = { type: "latest" },
+): Promise<readonly ConversationMessage[]> {
+  const page = await speechPort().agent.readConversationPage(
+    { agentId: agent.agentId, anchor, limit: ANSWER_LOOKUP_LIMIT },
+    agent.serverId,
+  );
+  return page.messages;
+}
+
+async function loadTurnAnswer(agent: SpeechAgent, turnId: string): Promise<ConversationMessage | undefined> {
+  return latestTurnAnswer(await loadMessages(agent), turnId);
+}
+
+async function readReply(
+  agent: SpeechAgent,
+  turnId: string,
+  message: DictatedMessage,
+  loadAnswer = () => loadTurnAnswer(agent, turnId),
+): Promise<void> {
   const own = { ...agent };
   const ended = replyEndedUnlessDropped(agent);
   loading.add(own);
+  replying.add(own);
   try {
-    if (!message.always && !(await port.voice.getSpeechSettings()).readReplies) return;
-    const page = await port.agent.readConversationPage(
-      { agentId: agent.agentId, anchor: { type: "latest" }, limit: ANSWER_LOOKUP_LIMIT },
-      agent.serverId,
-    );
+    if (!message.always && !(await speechPort().voice.getSpeechSettings()).readReplies) return;
+    const answer = await loadAnswer();
     if (!loading.has(own)) return;
     loading.delete(own);
-    const answer = latestTurnAnswer(page.messages, turnId);
     const read = readUpdates.get(agentKey(agent));
     const heard = answer !== undefined && read?.turnId === turnId && read.ids.has(answer.id);
     await readAfterReadings(
@@ -444,6 +743,7 @@ async function readReply(agent: SpeechAgent, turnId: string, message: DictatedMe
     reportReadFailure(error);
   } finally {
     loading.delete(own);
+    replying.delete(own);
     ended();
   }
 }
@@ -480,6 +780,13 @@ export function toggleReadAloud(source: SpeechSource & { messageId: string }, ma
   }
   skipWaitingReadings();
   void speak(markdown, source, "en", "read_aloud");
+}
+
+export async function sayGoodbye(agent: SpeechAgent, ending: VoiceCallEnding): Promise<void> {
+  const source = { ...agent, messageId: null };
+  const language = isSpeechLanguage(ending.language) ? ending.language : "en";
+  if (!speechInput(ending.goodbye, language, agentSpeechVoice(source))) return;
+  await speak(ending.goodbye, source, language, "voice_conversation");
 }
 
 function pauseOrResumeSpeech(messageId: string): boolean {
@@ -537,10 +844,16 @@ function speechInput(markdown: string, fallback: SpeechLanguage, voice?: SpeechV
   if (!text) return undefined;
   const spoken = voice ? { voice } : {};
   const language = speechLanguageOf(text, fallback);
+  if (language === "da" && cloudSpeechFindsLanguage() && writtenInNorwegian(text))
+    return { text, language: null, ...spoken };
   if (language) return { text, language, ...spoken };
   if (voiceServer()?.routes.speech) return { text, language: fallback, ...spoken };
   if (speechModelFindsLanguage()) return { text, language: null, ...spoken };
   return undefined;
+}
+
+function cloudSpeechFindsLanguage(): boolean {
+  return !voiceServer()?.routes.speech && speechModelFindsLanguage();
 }
 
 async function speak(
@@ -550,14 +863,14 @@ async function speak(
   trigger: SpeechTrigger,
   prepared?: UpcomingReading,
 ): Promise<void> {
-  const own = { serverId: source.serverId, agentId: source.agentId };
+  const own = { serverId: source.serverId, agentId: source.agentId, taskId: source.taskId };
   const analytics = desktopAnalytics.scope();
   try {
     if (voiceServer() === undefined) {
       spoken = own;
       const generation = readingsGeneration;
       await voiceServerLoaded();
-      if (generation !== readingsGeneration) return;
+      if (generation !== readingsGeneration || spoken !== own) return;
     }
     const input = speechInput(markdown, fallback, agentSpeechVoice(source));
     if (!input) {
@@ -583,6 +896,11 @@ async function speak(
 }
 
 export function reportSpeechVoiceMissing(openVoiceSettings: (() => void) | undefined): void {
+  const reason = speechModelMessage();
+  if (voiceKeyMissing(reason)) {
+    showReplyKeyNotice(reason);
+    return;
+  }
   const { t } = currentText();
   toast.info(t("chat.actions.readAloudVoiceMissing"), {
     id: "speech-voice-missing",
@@ -598,6 +916,10 @@ function reportUnreadableLanguage(): void {
 }
 
 function reportReadFailure(error: unknown): void {
+  if (voiceKeyMissing(error)) {
+    showReplyKeyNotice(error);
+    return;
+  }
   const { t, errorMessage } = currentText();
   toast.error(errorMessage(error, t("composer.voice.readFailed")), {
     report: { operation: "voice", source: "system", cause_code: "unknown" },

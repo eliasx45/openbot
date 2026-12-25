@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useCSSVariable } from "uniwind";
 import { ServerLoadFailedView } from "@/features/servers/components/server-load-failed-view";
 import { ServerUnavailablePage } from "@/features/servers/components/server-unavailable-page";
+import { ServerVoiceLanguageSection } from "@/features/servers/components/server-voice-language-section";
 import { serverVoiceModels, useServerVoiceModel } from "@/features/servers/model/use-server-voice-model";
 import {
   SettingsContent,
@@ -22,7 +23,7 @@ export function ServerVoiceModelScreen() {
   const { t, format, errorMessage } = useText();
   const accent = String(useCSSVariable("--openbot-accent"));
   const { serverId } = useLocalSearchParams<{ serverId: string }>();
-  const { available, query, change } = useServerVoiceModel(serverId);
+  const { available, query, change, setLanguage } = useServerVoiceModel(serverId);
   const [pending, setPending] = useState(false);
   const { failure, fail, clear } = useSaveFailure();
   const snapshot = query.data;
@@ -49,17 +50,19 @@ export function ServerVoiceModelScreen() {
   const selected = models.find((model) => model.id === snapshot.modelId);
   const status = (model: LocalVoiceModelInfo) => snapshot.models.find((entry) => entry.modelId === model.id);
 
-  function run(next: HostVoiceModelChange) {
+  function save(request: () => Promise<unknown>) {
     if (pending) return;
     void haptics.selection();
     setPending(true);
     clear();
-    change(next)
+    request()
       .catch((cause: unknown) => {
         fail(cause, errorMessage(cause, t("mobile.server.settings.voiceModelSaveFailed")));
       })
       .finally(() => setPending(false));
   }
+
+  const run = (next: HostVoiceModelChange) => save(() => change(next));
 
   const detail = (model: LocalVoiceModelInfo) => {
     const current = status(model);
@@ -116,6 +119,11 @@ export function ServerVoiceModelScreen() {
           </SettingsRow>
         </SettingsSection>
       ) : null}
+      <ServerVoiceLanguageSection
+        snapshot={snapshot}
+        disabled={pending}
+        onChoose={(language) => save(() => setLanguage({ language }))}
+      />
       <SaveError failure={failure} className="px-4" />
     </SettingsContent>
   );

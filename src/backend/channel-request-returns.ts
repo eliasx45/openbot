@@ -1,15 +1,17 @@
-import type { ChannelMessage, ChannelTask, ChannelTaskState } from "@openbot/contracts/ipc";
+import type { ChannelMessage, ChannelTask, ChannelTaskState, QueueChannelRequest } from "@openbot/contracts/ipc";
 import { Cause, Effect } from "effect";
 import { isTaskAnswer } from "./channel-history";
 import {
+  type ChannelHandoffRequest,
   type ChannelService,
+  channelHandoffRequest,
   channelHandoffSenderAgentId,
   channelHandoffSenderTaskId,
   channelResultId,
+  joinedChannelRequest,
 } from "./channel-service";
-import type { MailboxStore } from "./mailbox-store";
+import { CHANNEL_RETURN_KEY_PREFIX, type MailboxStore } from "./mailbox-store";
 
-const RETURN_KEY_PREFIX = "channel-request-result:";
 const RECENT_MESSAGES = 400;
 const ERROR_CHARACTERS = 2_000;
 const ANSWER_CHARACTERS = 90_000;
@@ -26,8 +28,9 @@ export interface ChannelRequestReturnHooks {
 interface PendingReturn {
   key: string;
   task: ChannelTask;
-  request: ChannelMessage;
+  handoff: ChannelHandoffRequest;
   requesterId: string;
+  joined?: ChannelMessage;
 }
 
 export class ChannelRequestReturns {
@@ -36,6 +39,7 @@ export class ChannelRequestReturns {
   readonly #hooks: ChannelRequestReturnHooks;
   readonly #handled = new Set<string>();
   readonly #noted = new Set<string>();
+  readonly #requesters = new Map<string, ReadonlySet<string>>();
   #restored = false;
 
   constructor(channels: ChannelService, mailbox: MailboxStore, hooks: ChannelRequestReturnHooks) {
@@ -45,12 +49,14 @@ export class ChannelRequestReturns {
   }
 
   restore(): void {
-    for (const channelId of this.#channels.store.ids())
+    for (const channelId of this.#channels.store.ids()) {
       for (const task of this.#channels.store.tasks(channelId))
         if (returned(task)) {
           this.#handled.add(returnKey(task));
           this.#noted.add(task.id);
         }
+      this.requesterIds(channelId);
+    }
     this.#restored = true;
   }
 
@@ -58,7 +64,7 @@ export class ChannelRequestReturns {
     return this.#channels.store.ids().some((channelId) =>
       this.#channels.store.tasksInStates(channelId, OPEN_STATES).some((task) => {
         if (task.parentTaskId !== null) return false;
-        const request = this.#handoffRequest(channelId, task);
+        const request = this.#handoff(channelId, task)?.request ?? null;
         return (
           request !== null &&
           channelHandoffSenderAgentId(request) === agentId &&
@@ -67,6 +73,42 @@ export class ChannelRequestReturns {
         );
       }),
     );
+  }
+
+  openRequests(agentId: string): QueueChannelRequest[] {
+    const requests = new Map<string, QueueChannelRequest>();
+    for (const [channelId, requesters] of this.#requesters) {
+      if (!requesters.has(agentId) || !this.#channels.store.exists(channelId)) continue;
+      for (const task of this.#channels.store.tasksInStates(channelId, OPEN_STATES)) {
+        const request = task.parentTaskId === null ? this.#handoff(channelId, task)?.request : null;
+        if (!request || channelHandoffSenderAgentId(request) !== agentId) continue;
+        const row = requests.get(request.id) ?? {
+          id: request.id,
+          channelId,
+          channelName: this.#channels.store.channelName(channelId),
+          taskId: this.#returnTaskId(request),
+          agentIds: [],
+          state: "asked",
+        };
+        if (task.ownerAgentId && !row.agentIds.includes(task.ownerAgentId)) row.agentIds.push(task.ownerAgentId);
+        if (task.state !== "queued") row.state = "working";
+        requests.set(request.id, row);
+      }
+    }
+    return [...requests.values()];
+  }
+
+  requesterIds(channelId: string): string[] {
+    const requesters = new Set<string>();
+    for (const task of this.#channels.store.tasksInStates(channelId, OPEN_STATES)) {
+      const request = task.parentTaskId === null ? this.#handoff(channelId, task)?.request : null;
+      const requesterId = request ? channelHandoffSenderAgentId(request) : null;
+      if (requesterId) requesters.add(requesterId);
+    }
+    const shown = [...new Set([...(this.#requesters.get(channelId) ?? []), ...requesters])];
+    if (requesters.size) this.#requesters.set(channelId, requesters);
+    else this.#requesters.delete(channelId);
+    return shown;
   }
 
   #returnTaskId(request: ChannelMessage): string | null {
@@ -84,7 +126,7 @@ export class ChannelRequestReturns {
     const channel = this.#channels.store.get(channelId);
     const recent = this.#channels.store.messages(channelId, Number.MAX_SAFE_INTEGER, RECENT_MESSAGES);
     for (const item of pending)
-      yield* this.#send(item, channelId, channel.name, channel.leadAgentId, recent).pipe(
+      yield* this.#send(item, channelId, this.#channels.store.channelName(channelId), channel.leadAgentId, recent).pipe(
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.failCause(cause)
@@ -105,25 +147,35 @@ export class ChannelRequestReturns {
       if (task.state === "paused" && this.#noted.has(task.id)) return [];
       this.#noted.add(task.id);
       const routed = this.#channels.store.message(channelId, task.requestMessageId);
-      if (routed && movedToOpenTask(task, routed)) return [];
-      const request = this.#handoffRequest(channelId, task);
-      const requesterId = request ? channelHandoffSenderAgentId(request) : null;
-      if (!request || !requesterId) return [];
-      return [{ key, task, request, requesterId }];
+      if (routed && movedToOpenTask(task, routed)) {
+        const joined = joinedChannelRequest(this.#channels.store, channelId, routed)?.request;
+        const senderId = channelHandoffSenderAgentId(routed);
+        const handoff = { latest: routed, request: routed, sinceRevision: 0 };
+        return joined && senderId ? [{ key, task, handoff, requesterId: senderId, joined }] : [];
+      }
+      const handoff = this.#handoff(channelId, task);
+      const requesterId = handoff ? channelHandoffSenderAgentId(handoff.request) : null;
+      if (!handoff || !requesterId) return [];
+      if (task.state === "failed" && this.#failureReturnedBefore(task, handoff)) return [];
+      return [{ key, task, handoff, requesterId }];
     });
   }
 
-  #handoffRequest(channelId: string, task: ChannelTask): ChannelMessage | null {
-    for (const id of new Set([task.requestMessageId, ...task.sourceMessageIds.toReversed()])) {
-      const message = this.#channels.store.message(channelId, id);
-      if (message && channelHandoffSenderAgentId(message)) return message;
+  #handoff(channelId: string, task: ChannelTask): ChannelHandoffRequest | null {
+    return channelHandoffRequest(this.#channels.store, channelId, task, (agentId) => this.#hooks.agentExists(agentId));
+  }
+
+  #failureReturnedBefore(task: ChannelTask, { request, sinceRevision }: ChannelHandoffRequest): boolean {
+    for (let revision = sinceRevision; revision < task.revision; revision += 1) {
+      const earlier = this.#mailbox.deliveryForKey(returnKey({ ...task, revision }));
+      if (earlier?.delivery.replyToMessageId === request.id) return true;
     }
-    return null;
+    return false;
   }
 
   readonly #send = Effect.fn("ChannelRequestReturns.send")(function* (
     this: ChannelRequestReturns,
-    { key, task, request, requesterId }: PendingReturn,
+    { key, task, handoff, requesterId, joined }: PendingReturn,
     channelId: string,
     channelName: string,
     leadAgentId: string | null,
@@ -131,15 +183,15 @@ export class ChannelRequestReturns {
   ) {
     const senderAgentId = task.ownerAgentId ?? leadAgentId;
     if (!senderAgentId || !this.#hooks.agentExists(senderAgentId) || !this.#hooks.agentExists(requesterId)) return;
-    const answer = task.state === "completed" ? this.#answer(channelId, task, request, recent) : null;
+    const answer = task.state === "completed" ? this.#answer(channelId, task, handoff.latest, recent) : null;
     const sourcePaths = answer ? yield* this.#attachmentPaths(answer) : [];
-    const taskId = this.#returnTaskId(request);
+    const taskId = this.#returnTaskId(handoff.request);
     const receipt = yield* this.#mailbox.enqueue({
       sender: { kind: "agent", agentId: senderAgentId },
       recipientAgentIds: [requesterId],
-      text: returnText(task, channelId, channelName, answer),
+      text: joined ? joinedText(joined, channelId, channelName) : returnText(task, channelId, channelName, answer),
       sourcePaths,
-      replyToMessageId: request.id,
+      replyToMessageId: handoff.request.id,
       ...(taskId ? { taskId } : {}),
       expectsReply: false,
       idempotencyKey: key,
@@ -188,28 +240,50 @@ function movedToOpenTask(task: ChannelTask, request: ChannelMessage): boolean {
 }
 
 function returnKey(task: ChannelTask): string {
-  return `${RETURN_KEY_PREFIX}${task.id}:${task.revision}:${task.state}`;
+  return `${CHANNEL_RETURN_KEY_PREFIX}${task.id}:${task.revision}:${task.state}`;
+}
+
+function returnOrigin(channelId: string, channelName: string): string {
+  return `Channel: ${channelName} (${channelId}). This answers your openbot.send_to_channel request.`;
+}
+
+function joinedText(joined: ChannelMessage, channelId: string, channelName: string): string {
+  return [
+    returnOrigin(channelId, channelName),
+    "Status: joined to other work",
+    `Result: OpenBot note, not written by this member: the channel added your request to the open work that ${joined.author.name} asked for. The result of that work goes to ${joined.author.name}, not here.`,
+    "Next: Do not wait for a result and do not send the request again. The result also shows in the channel.",
+  ].join("\n");
 }
 
 function returnText(task: ChannelTask, channelId: string, channelName: string, answer: ChannelMessage | null): string {
-  const origin = `Channel: ${channelName} (${channelId}). This answers your openbot.send_to_channel request.`;
+  const origin = returnOrigin(channelId, channelName);
   if (task.state === "completed")
     return [
       origin,
       answer?.message.text.trim().slice(0, ANSWER_CHARACTERS) || "The member finished without a written result.",
     ].join("\n");
   const reason = (task.error ?? "").trim().slice(0, ERROR_CHARACTERS);
+  const continueNext =
+    "Next: Do not send the request again. A person can continue the task in the channel, and its result then comes back here.";
   if (task.state === "paused")
     return [
       origin,
       "Status: paused",
       `Result: OpenBot note, not written by this member: the channel task stopped before it finished. ${reason}`.trim(),
-      "Next: Do not send the request again. A person can continue the task in the channel, and its result then comes back here.",
+      continueNext,
+    ].join("\n");
+  if (task.state === "failed")
+    return [
+      origin,
+      "Status: blocked",
+      `Result: OpenBot note, not written by this member: the channel task failed before it finished. ${reason}`.trim(),
+      continueNext,
     ].join("\n");
   return [
     origin,
     "Status: blocked",
-    `Result: OpenBot note, not written by this member: the channel task ${task.state === "failed" ? "failed" : "was cancelled"} before it finished. ${reason}`.trim(),
+    `Result: OpenBot note, not written by this member: the channel task was cancelled before it finished. ${reason}`.trim(),
     "Unblock: Read the channel, then send the request again if you still need the result.",
   ].join("\n");
 }

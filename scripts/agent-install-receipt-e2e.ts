@@ -12,7 +12,6 @@ import type {
 import { Effect, Exit, Schema } from "effect";
 import { type AgentMarketplaceFailure, AgentMarketplaceService } from "../src/main/agent-marketplace-service";
 import { CentralAuthOperationError } from "../src/main/central-auth-effects";
-import { CentralAuthManager } from "../src/main/central-auth-manager";
 import { SkillMarketplaceFailure } from "../src/main/skill-marketplace-service";
 
 type AgentMarketplaceDependencies = ConstructorParameters<typeof AgentMarketplaceService>;
@@ -162,33 +161,39 @@ async function scenario(
   let phase = "service setup";
   let receiptAttempts = 0;
   const listing = options.keptRoutine ? pausedDetail : detail;
-  class ReceiptAuth extends CentralAuthManager {
-    override requestAuthorized<T>(
-      path: string,
-      init: RequestInit,
-      decode: (value: unknown) => T,
-    ): Effect.Effect<T, CentralAuthOperationError> {
-      return Effect.gen(function* () {
-        if (init.method === "GET") {
-          assert.equal(path, `/v1/marketplace/agents/${detail.id}/listing`);
-          return decode(listing);
-        }
-        assert.equal(init.method, "POST");
-        assert.equal(path, `/v1/marketplace/agents/${detail.id}/install`);
-        receiptAttempts += 1;
-        assert.ok(typeof init.body === "string", "Receipt body must be a string.");
-        const { receiptId } = decodeReceipt(init.body);
-        const saved = [...agents.values()].filter((agent) => agent.marketplaceSource?.listingId === detail.id);
-        assert.equal(saved.length, 1);
-        assertSaved({ agents, routines }, saved[0]?.id ?? "");
-        if (options.receiptDefect) return yield* Effect.die(new Error("Test receipt defect."));
-        if (options.receiptInterrupt) return yield* Effect.interrupt;
-        receipts.push(receiptId);
-        if (options.receiptFailure) return yield* Effect.fail(new CentralAuthOperationError({ cause: "test-receipt" }));
-        return decode({ installed: true });
-      });
-    }
+  const resource = `/v1/marketplace/agents/${detail.id}`;
+  function acceptReceipt(body: RequestInit["body"]): Effect.Effect<{ installed: true }, CentralAuthOperationError> {
+    receiptAttempts += 1;
+    assert.ok(typeof body === "string", "Receipt body must be a string.");
+    const receipt = decodeReceipt(body);
+    const installed = [...agents.values()].filter(
+      ({ marketplaceSource }) => marketplaceSource?.listingId === detail.id,
+    );
+    assert.equal(installed.length, 1);
+    const [agent] = installed;
+    assert.ok(agent);
+    assertSaved({ agents, routines }, agent.id);
+    if (options.receiptDefect) return Effect.die(new Error("Test receipt defect."));
+    if (options.receiptInterrupt) return Effect.interrupt;
+    receipts.push(receipt.receiptId);
+    if (options.receiptFailure) return Effect.fail(new CentralAuthOperationError({ cause: "test-receipt" }));
+    return Effect.succeed({ installed: true });
   }
+  const auth: AgentMarketplaceDependencies[0] = {
+    resolveApiUrl: (path) => new URL(path, "https://example.invalid").href,
+    downloadAuthorized: () => Effect.die(new Error("The agent listing has no downloadable avatar.")),
+    requestAuthorized(path, request, parse) {
+      return Effect.suspend(() => {
+        if (request.method === "GET") {
+          assert.equal(path, `${resource}/listing`);
+          return Effect.succeed(parse(listing));
+        }
+        assert.equal(request.method, "POST");
+        assert.equal(path, `${resource}/install`);
+        return Effect.map(acceptReceipt(request.body), parse);
+      });
+    },
+  };
   const agentStore: AgentStore = {
     listAgents: () => [...agents.values()],
     listRoutines: (agentId) =>
@@ -203,7 +208,6 @@ async function scenario(
           createdAt: "2026-10-01T00:00:00.000Z",
           updatedAt: editedRoutineIds.has(id) ? "2026-10-02T00:00:00.000Z" : "2026-10-01T00:00:00.000Z",
         })),
-    resolveAvatar: () => null,
     createAgentProfile: (profile) =>
       Effect.sync(() => {
         const agent = summary(randomUUID(), workspace, profile);
@@ -257,7 +261,6 @@ async function scenario(
       Effect.succeed(
         options.modifiedSkills ? [changed(detail.skills[0]?.skillId ?? ""), changed(DROPPED_SKILL_ID)] : [],
       ),
-    listPublishable: () => Effect.succeed([]),
     installVersion: ({ skillId, versionId }) =>
       options.skillFailure
         ? Effect.fail(new SkillMarketplaceFailure({ cause: "test-skill" }))
@@ -265,13 +268,6 @@ async function scenario(
     uninstall: ({ skillId }) => Effect.sync(() => void skillUninstalls.push(skillId)),
   };
   try {
-    const auth = new ReceiptAuth({
-      apiUrl: "https://example.invalid",
-      storagePath: join(workspace, "auth.json"),
-      canPersist: () => false,
-      encrypt: (value) => Buffer.from(value),
-      decrypt: (value) => value.toString("utf8"),
-    });
     const service = new AgentMarketplaceService(auth, agentStore, skillStore);
     const input: InstallMarketplaceAgentInput = { listingId: detail.id, timezone, receiptId: randomUUID() };
     if (options.update) {

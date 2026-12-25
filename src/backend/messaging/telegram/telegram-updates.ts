@@ -10,6 +10,9 @@ export const TELEGRAM_CALLBACK_PREFIXES = { accept: "a:", decline: "d:", stop: "
 
 export const TELEGRAM_DIRECT_THREAD = "dm";
 
+const GENERAL_TOPIC_ID = 1;
+const GENERAL_THREAD = "t0";
+
 const START_COMMAND = /^\/start(?:@[A-Za-z0-9_]{1,64})?(?:\s+(\S+))?\s*$/u;
 
 export type TelegramUpdateEvent =
@@ -224,7 +227,8 @@ export function telegramPlacement(target: MessageTarget): {
   message_thread_id?: number;
   reply_parameters?: TelegramReplyParameters;
 } {
-  const [threadKey = "", replyTo = ""] = (target.replyThreadId ?? "").split(":");
+  const [, replyTo = ""] = (target.replyThreadId ?? "").split(":");
+  const threadKey = telegramThreadKey(target);
   const topic = threadKey.startsWith("t") ? Number(threadKey.slice(1)) : 0;
   const replyId = /^[0-9]+$/u.test(replyTo) ? Number(replyTo) : /^[0-9]+$/u.test(threadKey) ? Number(threadKey) : 0;
   return {
@@ -236,7 +240,8 @@ export function telegramPlacement(target: MessageTarget): {
 }
 
 export function telegramThreadKey(target: MessageTarget): string {
-  return (target.replyThreadId ?? TELEGRAM_DIRECT_THREAD).split(":")[0] ?? TELEGRAM_DIRECT_THREAD;
+  const threadKey = (target.replyThreadId ?? TELEGRAM_DIRECT_THREAD).split(":")[0] ?? TELEGRAM_DIRECT_THREAD;
+  return threadKey === `t${GENERAL_TOPIC_ID}` ? GENERAL_THREAD : threadKey;
 }
 
 function withoutMention(
@@ -257,18 +262,18 @@ function withoutMention(
     else if (entity.type === "bot_command" && handle !== null && part.endsWith(handle))
       cuts.push({ offset: offset + length - handle.length, length: handle.length });
   }
-  let result = text;
-  for (const { offset, length } of cuts.sort((left, right) => right.offset - left.offset))
-    result = result.slice(0, offset) + result.slice(offset + length);
-  return { text: result.trim(), mentioned: cuts.length > 0 };
+  if (!cuts.length) return { text: text.trim(), mentioned: false };
+  cuts.sort((a, b) => b.offset - a.offset);
+  const stripped = cuts.reduce((body, cut) => body.slice(0, cut.offset) + body.slice(cut.offset + cut.length), text);
+  return { text: stripped.trim(), mentioned: true };
 }
 
 function inboundFiles(message: DynamicRecord): InboundFile[] {
-  const files: InboundFile[] = [];
+  const files = new Map<string, InboundFile>();
   const add = (value: unknown, fallbackName: string, fallbackType: string) => {
     if (!isDynamicRecord(value) || !isString(value.file_id)) return;
-    if (files.some((file) => file.id === value.file_id)) return;
-    files.push({
+    if (files.has(value.file_id)) return;
+    files.set(value.file_id, {
       id: value.file_id,
       name: isString(value.file_name) && value.file_name ? value.file_name : fallbackName,
       mimeType: isString(value.mime_type) ? value.mime_type : fallbackType,
@@ -285,7 +290,7 @@ function inboundFiles(message: DynamicRecord): InboundFile[] {
   add(message.voice, "voice.ogg", "audio/ogg");
   add(message.animation, "animation.mp4", "video/mp4");
   add(message.video_note, "video-note.mp4", "video/mp4");
-  return files;
+  return [...files.values()];
 }
 
 function fileNames(files: readonly InboundFile[]): string {

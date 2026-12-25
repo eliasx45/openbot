@@ -1,3 +1,4 @@
+import { isAgentBackupModelChoice } from "../ipc-agent-model-choice";
 import { type AgentTasksSnapshot, isAgentTasksSnapshot } from "../ipc-agent-tasks";
 import { type ConversationSnapshot, isConversationSnapshot } from "../ipc-conversations";
 import { copyJsonValue } from "../json-value";
@@ -15,6 +16,7 @@ import {
   oneOf,
   string,
 } from "./admin-wire";
+import { modelChoiceWire } from "./agent-backup-models-v1";
 import { withExchangeExpectsReply } from "./conversation-exchange-v7";
 import { withConversationPlans } from "./conversation-plan-v4";
 import { withConversationSenders } from "./conversation-sender-v5";
@@ -56,7 +58,7 @@ const queuedMessages: AdminDecoder = (input) => {
   if (!Array.isArray(input)) throw new Error("Invalid agent task queue.");
   return input.slice(0, 1_000).map(queuedMessage);
 };
-export const agentTaskCodec = fields(
+const agentTaskFields = fields(
   {
     id: identifier,
     agentId: identifier,
@@ -76,8 +78,20 @@ export const agentTaskCodec = fields(
     updatedAt: time,
     closedAt: nullable(time),
   },
-  { naming: boolean },
+  {
+    naming: boolean,
+    liveMeeting: boolean,
+    startedByAgentId: identifier,
+    continuedAnswerId: identifier,
+    model: modelChoiceWire,
+  },
 );
+export const agentTaskCodec: AdminDecoder = (input) => {
+  const task = agentTaskFields(input);
+  if (!isDynamicRecord(task) || task.model === undefined || isAgentBackupModelChoice(task.model)) return task;
+  const { model: _unknownModel, ...rest } = task;
+  return rest;
+};
 const snapshot = fields({ agentId: identifier, tasks: list(agentTaskCodec, 50), limit: taskLimit });
 const conversation: AdminDecoder = (input) => {
   if (!isDynamicRecord(input)) throw new Error("Invalid agent task conversation.");

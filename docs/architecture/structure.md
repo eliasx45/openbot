@@ -138,15 +138,22 @@ SolidJS, provider, Cloudflare, and application code; and the account server to d
   for themselves, outside `openbot.db` and outside the migration runner. One file gives the agents
   one namespace and lets them join across each other's tables. Every agent can read and write every
   table; the `openbot_metadata` table records the agent that created each one, and that owner is the
-  only agent allowed to drop or alter it. SQLite's own authorizer refuses the other cases, so the
-  rule does not depend on reading the model's SQL. The agents own these schemas, so nothing copies
-  or migrates them before a release, and a table stays when the agent that made it is deleted. The
-  user deletes one from agent settings, which is the only way to remove a table whose owner is gone.
+  only agent allowed to drop or alter it, or to add or remove its triggers and indexes, while that agent
+  exists. No agent can create a view, because SQLite does not tell the authorizer which tables a new view
+  reads; any agent can drop a view that an older version let it make. SQLite's own authorizer refuses the
+  other cases, so the rule does not depend on reading the model's SQL. It refuses
+  each `PRAGMA` that an agent writes, but lets SQLite run its own `quick_check` of the table while the owner adds
+  a column with a `CHECK`. The agents own these schemas, so nothing copies
+  or migrates them before a release, and a table stays when the agent that made it is deleted. Then
+  `list_tables` shows `ownerDeleted`, and any agent can drop or alter the table when the user asks. The
+  user can delete any table from agent settings. Two profiles on one computer share this file, but each
+  has its own `openbot.db`. So an owner counts as deleted only when it is not in the agent store and has
+  no folder in `~/OpenBot/Agents` or `~/OpenBot/Bots`, because deleting an agent removes its folder.
   OpenBot's own schema of the file (the `openbot_metadata` table) has a version in `PRAGMA
   user_version`. A file without one is version 1. The host refuses a file with a newer version, and
   changes nothing in it.
   The guidance the agents read ships as the managed skill `resources/managed-skills/openbot-data`,
-  beside site hosting and the skill creator, so the always-on prompt only names the tools.
+  beside site hosting, chart creation and the skill creator. The prompt names the data tools.
   The database host counts the UTF-8 bytes of the JSON before it adds a row. The tool masks secrets
   and checks the size again. This does not change the stored values. `query_data` returns
   complete rows, up to 500 rows and 32,000 bytes per page, including its paging instructions.

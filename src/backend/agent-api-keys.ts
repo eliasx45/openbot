@@ -7,7 +7,7 @@ import { createOpenBotLogger, type LogValue, registerSecretValue, toLogValue } f
 import { Effect, Result, Schema, Semaphore } from "effect";
 import { writeFileAtomically } from "./atomic-json-file";
 import { isMissingFileError } from "./file-errors";
-import type { VaultAgent, VaultItems } from "./vault-items";
+import type { VaultAgent, VaultEnteredAgentKey, VaultItems } from "./vault-items";
 
 const AGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
@@ -41,6 +41,11 @@ const skipSync = (step: string) => (failure: AgentApiKeyFailed) =>
       step,
       error: apiKeyFailureLog(failure),
     }),
+  );
+
+const skipOldKeys = (failure: AgentApiKeyFailed) =>
+  Effect.sync(() =>
+    logger.warn("An old copy of a changed API key could not be deleted", { error: apiKeyFailureLog(failure) }),
   );
 
 export type AgentApiKeyVault = Pick<
@@ -79,17 +84,40 @@ export class AgentApiKeys {
             copies,
             [...copies].filter((copy) => copy !== name),
           );
-          yield* writeFileAtomically(path, value, { createDirectory: true }).pipe(Effect.mapError(failed));
+          yield* writeFileAtomically(path, keyFileText(value), { createDirectory: true }).pipe(Effect.mapError(failed));
         }),
       );
       return { name, path } satisfies SavedApiKey;
     }
-    yield* vault.saveApiKey({ name, key: value }, agent, true).pipe(Effect.mapError(failed));
-    yield* this.#files.withPermit(this.#removeOldKey(agent.id, name));
+    yield* this.#files.withPermit(
+      vault
+        .saveApiKey({ name, key: value }, agent, true)
+        .pipe(Effect.mapError(failed), Effect.andThen(this.#removeOldKey(agent.id, name))),
+    );
     const keys = yield* this.list(agent.id);
     const saved = keys.find((key) => key.name === name && key.source === undefined);
     return saved ?? (yield* failed());
   });
+
+  guardVaultChange<E>(change: Effect.Effect<VaultEnteredAgentKey | null, E>): Effect.Effect<void, E> {
+    return this.#files.withPermit(
+      Effect.gen({ self: this }, function* () {
+        const agents = yield* Effect.tryPromise({ try: () => folderNames(this.#root), catch: failed }).pipe(
+          Effect.map((names) => names.filter((id) => AGENT_ID_PATTERN.test(id))),
+          Effect.catch((failure) => skipOldKeys(failure).pipe(Effect.as<string[]>([]))),
+        );
+        const before = agents.map((agentId) => ({ agentId, keys: this.#ownVaultKeys(agentId) }));
+        const entered = yield* change;
+        for (const { agentId, keys } of before) {
+          const after = this.#ownVaultKeys(agentId);
+          const changed = [...new Set([...keys.keys(), ...after.keys()])].filter(
+            (name) => keys.get(name) !== after.get(name) || (entered?.agentId === agentId && entered.name === name),
+          );
+          for (const name of changed) yield* this.#removeOldKey(agentId, name).pipe(Effect.catch(skipOldKeys));
+        }
+      }),
+    );
+  }
 
   readonly has = Effect.fn("AgentApiKeys.has")(function* (this: AgentApiKeys, agentId: string, name: string) {
     if (!AGENT_ID_PATTERN.test(agentId) || !API_KEY_NAME_PATTERN.test(name)) return false;
@@ -103,12 +131,12 @@ export class AgentApiKeys {
       Effect.gen({ self: this }, function* () {
         yield* this.#moveIntoVault(agentId).pipe(Effect.catch(skipSync("move")));
         const own = yield* this.#plainKeys(agentId);
+        yield* this.#writeShared().pipe(Effect.ignore);
         const vault = yield* this.#writeAgent(folder, agentId).pipe(
           Effect.catch((failure) =>
             skipSync("vault copies")(failure).pipe(Effect.andThen(this.#readableVaultKeys(folder, agentId))),
           ),
         );
-        yield* this.#writeShared().pipe(Effect.ignore);
         yield* this.#linkOwnKeys(agentId);
         const shown = vault.filter((key) => !own.some((entry) => entry.name === key.name));
         return [...own, ...shown].sort((a, b) => a.name.localeCompare(b.name));
@@ -177,6 +205,14 @@ export class AgentApiKeys {
     return this.#vault?.ready() ? this.#vault : null;
   }
 
+  #ownVaultKeys(agentId: string): ReadonlyMap<string, string> {
+    return new Map(
+      (this.#readyVault()?.apiKeys(agentId) ?? [])
+        .filter((key) => key.own && API_KEY_NAME_PATTERN.test(key.name))
+        .map((key) => [key.name, key.value]),
+    );
+  }
+
   #moveIntoVault(agentId: string): Effect.Effect<void, AgentApiKeyFailed> {
     return Effect.gen({ self: this }, function* () {
       const vault = this.#readyVault();
@@ -221,24 +257,31 @@ export class AgentApiKeys {
     return Effect.gen({ self: this }, function* () {
       const keys = (this.#readyVault()?.apiKeys(agentId) ?? []).filter(({ name }) => API_KEY_NAME_PATTERN.test(name));
       yield* removeKeyFiles(folder, new Map(keys.map(({ name, value }) => [name, value])));
-      const written: SavedApiKey[] = [];
-      for (const { name, value, own } of keys) {
-        const path = join(folder, name);
-        yield* writeIfChanged(path, value);
-        written.push({ name, path, ...(own ? {} : { source: "vault" as const }) });
-      }
-      return written;
+      yield* writeEach(keys.map(({ name, value }) => [join(folder, name), value] as const));
+      return keys.map(
+        ({ name, own }): SavedApiKey => ({
+          name,
+          path: join(folder, name),
+          ...(own ? {} : { source: "vault" as const }),
+        }),
+      );
     });
   }
 
   #readableVaultKeys(folder: string, agentId: string): Effect.Effect<SavedApiKey[]> {
-    const keys = (this.#readyVault()?.apiKeys(agentId) ?? []).filter(({ name }) => API_KEY_NAME_PATTERN.test(name));
+    const vault = this.#readyVault();
+    const keys = (vault?.apiKeys(agentId) ?? []).filter(({ name }) => API_KEY_NAME_PATTERN.test(name));
+    const shared = new Map((vault?.sharedApiKeys() ?? []).map(({ name, value }) => [name, value]));
+    const sharedFolder = join(this.#root, VAULT_FOLDER);
     return Effect.promise(async () => {
       const readable: SavedApiKey[] = [];
       for (const { name, value, own } of keys) {
-        const path = join(folder, name);
-        if ((await readFile(path, "utf8").catch(() => null)) === value)
+        const sharedCopy = !own && shared.get(name) === value ? [join(sharedFolder, name)] : [];
+        for (const path of [join(folder, name), ...sharedCopy]) {
+          if ((await readFile(path, "utf8").catch(() => null)) !== keyFileText(value)) continue;
           readable.push({ name, path, ...(own ? {} : { source: "vault" as const }) });
+          break;
+        }
       }
       return readable;
     });
@@ -253,7 +296,7 @@ export class AgentApiKeys {
           .map(({ name, value }) => [name, value]),
       );
       yield* removeKeyFiles(folder, keys);
-      for (const [name, value] of keys) yield* writeIfChanged(join(folder, name), value);
+      yield* writeEach([...keys].map(([name, value]) => [join(folder, name), value] as const));
     });
   }
 
@@ -263,11 +306,7 @@ export class AgentApiKeys {
       const folder = join(this.#root, agentId);
       const entries = yield* Effect.tryPromise({ try: () => readdir(folder, { withFileTypes: true }), catch: failed });
       const vault = this.#readyVault();
-      const own = new Map(
-        (vault?.apiKeys(agentId) ?? [])
-          .filter((key) => key.own && API_KEY_NAME_PATTERN.test(key.name))
-          .map((key) => [key.name, key.value]),
-      );
+      const own = this.#ownVaultKeys(agentId);
       const copies = yield* readWrittenKeys(folder);
       const kept = new Set<string>();
       for (const name of copies) {
@@ -427,13 +466,40 @@ function replaceWithLink(link: LinkFile, path: string, target: string): Effect.E
   );
 }
 
+const LINE_BREAK = /\r\n|\r|\n/u;
+
+function keyFileText(value: string): string {
+  if (!LINE_BREAK.test(value)) return value;
+  const lines = value.split(LINE_BREAK).map((line) => line.trimEnd());
+  return `${lines.join("\n").trim()}\n`;
+}
+
 function writeIfChanged(path: string, value: string): Effect.Effect<void, AgentApiKeyFailed> {
+  const text = keyFileText(value);
   return Effect.promise(() => readFile(path, "utf8").catch(() => null)).pipe(
     Effect.flatMap((saved) =>
-      saved === value
+      saved === text
         ? Effect.void
-        : writeFileAtomically(path, value, { createDirectory: true }).pipe(Effect.mapError(failed)),
+        : writeFileAtomically(path, text, { createDirectory: true }).pipe(Effect.mapError(failed)),
     ),
+  );
+}
+
+function writeEach(files: ReadonlyArray<readonly [string, string]>): Effect.Effect<void, AgentApiKeyFailed> {
+  return Effect.forEach(files, ([path, value]) =>
+    writeIfChanged(path, value).pipe(
+      Effect.tapError((failure) =>
+        Effect.sync(() =>
+          logger.warn("A copy of a saved API key could not be written", { error: apiKeyFailureLog(failure) }),
+        ),
+      ),
+      Effect.result,
+    ),
+  ).pipe(
+    Effect.flatMap((results) => {
+      const firstFailure = results.find(Result.isFailure);
+      return firstFailure ? Effect.fail(firstFailure.failure) : Effect.void;
+    }),
   );
 }
 

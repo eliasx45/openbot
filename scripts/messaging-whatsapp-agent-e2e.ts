@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -99,7 +99,7 @@ const SentMessage = Schema.Struct({
   to: Schema.String,
   type: Schema.String,
   text: Schema.optional(Schema.Struct({ body: Schema.String })),
-  image: Schema.optional(Schema.Struct({ id: Schema.String })),
+  image: Schema.optional(Schema.Struct({ id: Schema.String, caption: Schema.optional(Schema.String) })),
 });
 type SentMessage = typeof SentMessage.Type;
 const decodeSent = Schema.decodeUnknownSync(SentMessage);
@@ -127,12 +127,20 @@ class FakeAgentPlatform {
   readonly polls: Array<{ offset: string | null; at: number }> = [];
   readonly contentAuth: string[] = [];
   token = TOKEN;
+  refuseUploads: number | null = null;
+  refuseMedia = false;
+  mediaGate: Promise<void> | null = null;
   #nextOffset = 1_000;
   #waiters = new Set<() => void>();
   #pollId = 0;
   readonly extraTokens = new Set<string>();
   #media = 0;
-  readonly server = Bun.serve({ port: 0, idleTimeout: 60, fetch: (request) => this.#fetch(request) });
+  readonly server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 60,
+    fetch: (request) => this.#fetch(request),
+  });
 
   get origin(): string {
     return `http://127.0.0.1:${this.server.port}`;
@@ -166,6 +174,7 @@ class FakeAgentPlatform {
     if (url.pathname.startsWith("/content/")) {
       this.contentAuth.push(request.headers.get("authorization") ?? "");
       if (request.headers.get("authorization") !== `Bearer ${this.token}`) return error(401, 190);
+      await this.mediaGate;
       const media = this.media.get(url.pathname.slice("/content/".length));
       return media
         ? new Response(Buffer.from(media.bytes), { headers: { "content-type": media.mimeType } })
@@ -180,6 +189,7 @@ class FakeAgentPlatform {
       const body = decodeSent(await request.json());
       if (body.to !== OWNER) return error(403, 131_005);
       if (body.text && body.text.body.length > WHATSAPP_AGENT_LIMITS.text) return error(400, 100);
+      if (this.refuseMedia && body.type !== "text") return error(400, 131_053);
       this.sent.push(body);
       const id = `wamid.out-${this.sent.length}`;
       return Response.json({
@@ -193,6 +203,7 @@ class FakeAgentPlatform {
       return Response.json({ success: true });
     }
     if (url.pathname === "/agent/v1/media" && request.method === "POST") {
+      if (this.refuseUploads !== null) return error(this.refuseUploads, 131_053);
       const form = await request.formData();
       const file = form.get("file");
       if (!(file instanceof Blob) || form.get("messaging_product") !== "whatsapp") return error(400, 131_009);
@@ -511,6 +522,7 @@ try {
       assert.ok(prompt.includes("Message from the OpenBot user"), "The prompt does not say the user wrote it.");
       assert.ok(prompt.includes("WhatsApp agent"), "The prompt does not name the WhatsApp agent chat.");
       assert.ok(!prompt.includes("This person is not the OpenBot user"), "The prompt treats the owner as a stranger.");
+      assert.ok(!prompt.includes("OpenBot cannot confirm"), "The prompt doubts the owner in their own chat (#38442).");
       const saved = credentials.get(connectionId(agents));
       assert.equal(saved?.whatsappAgentOwnerId, OWNER, "The owner id is not saved for later posts.");
       return { agentId: link.agentId, offset: saved?.whatsappAgentOffset };
@@ -542,6 +554,66 @@ try {
       const mediaId = image.image?.id ?? "";
       assert.deepEqual(Buffer.from(platform.media.get(mediaId)?.bytes ?? []), PNG, "The uploaded bytes changed.");
       return { mediaId, messages: platform.sent.slice(sent).map((entry) => entry.type) };
+    });
+
+    await step("files: a workflow output keeps its text when WhatsApp refuses the picture (#16983)", async () => {
+      const path = join(root, "menu.png");
+      writeFileSync(path, PNG);
+      const results: Record<string, string[]> = {};
+      const deliver = async (label: string) => {
+        const from = platform.sent.length;
+        const answer = await runCauseEffect(
+          agents.messaging.deliver(connectionId(agents), OWNER, `Menu: ${label}`, [
+            { name: "menu.png", path, mimeType: "image/png" },
+          ]),
+        );
+        results[label] = platform.sent.slice(from).map((entry) => entry.type);
+        return { answer, sent: platform.sent.slice(from) };
+      };
+      try {
+        for (const status of [400, 503]) {
+          platform.refuseUploads = status;
+          const { answer, sent } = await deliver(`upload ${status}`);
+          assert.ok("posted" in answer, JSON.stringify(answer));
+          assert.deepEqual(answer.skippedFiles, ["menu.png"]);
+          assert.deepEqual(
+            sent.map((entry) => entry.text?.body),
+            [`Menu: upload ${status}`],
+          );
+        }
+        platform.refuseUploads = null;
+        platform.refuseMedia = true;
+        const refused = await deliver("message 400");
+        assert.ok("posted" in refused.answer, JSON.stringify(refused.answer));
+        assert.deepEqual(refused.answer.skippedFiles, ["menu.png"]);
+        assert.deepEqual(
+          refused.sent.map((entry) => entry.text?.body),
+          ["Menu: message 400"],
+        );
+      } finally {
+        platform.refuseUploads = null;
+        platform.refuseMedia = false;
+      }
+      const accepted = await deliver("accepted");
+      assert.deepEqual(
+        accepted.sent.map((entry) => entry.image?.caption),
+        ["Menu: accepted"],
+      );
+      return results;
+    });
+
+    await step("files: a file over the WhatsApp limit refuses the post before any part is sent", async () => {
+      const path = join(root, "archive.zip");
+      writeFileSync(path, "");
+      truncateSync(path, WHATSAPP_AGENT_LIMITS.fileBytes + 1);
+      const sent = platform.sent.length;
+      const result = await post(agents, muse, { place: OWNER, text: "Here is the archive", files: [path] }, [
+        { name: "archive.zip", path, mimeType: "application/zip" },
+      ]);
+      assert.equal(result.success, false, result.text);
+      assert.match(result.text, /archive\.zip: It is larger than 16 MB, the limit for one file/);
+      assert.equal(platform.sent.length, sent, "A part of the post was sent.");
+      return { error: result.text };
     });
 
     await step("inbound file: a voice note is downloaded with the key and given to the agent", async () => {
@@ -680,6 +752,80 @@ try {
       await runCauseEffect(messaging.connectWhatsAppAgent({ token: ROTATED, agentId: muse, replaceWorkspaceId: null }));
       assert.equal(messaging.whatsappAgentOverview().connections.length, 1, "The same key made a second row.");
       return { rows: rows.length };
+    });
+  });
+
+  await step("other agent: the same key with another agent sends the next message to it (#30283)", async () => {
+    await boot(async ({ agents, messaging, mailbox }) => {
+      clearQueue(agents, mailbox);
+      const id = connectionId(agents);
+      const before = agents.messaging.store.linkByKey(id, OWNER, "dm");
+      assert.equal(before?.agentId, muse, "The chat was not with the first agent.");
+      const nova = await runCauseEffect(
+        agents.createAgentProfile({ name: "Nova", description: "Answers next.", avatarSeed: "nova", avatarHue: null }),
+      );
+      await runCauseEffect(
+        messaging.connectWhatsAppAgent({ token: ROTATED, agentId: nova.id, replaceWorkspaceId: null }),
+      );
+      await until(() => connected(messaging), "connected with the other agent");
+      assert.equal(connectionId(agents), id, "The same key made a new row.");
+      platform.text("wamid.after-other-agent", "Who answers now?");
+      await until(() => received(agents, "wamid.after-other-agent"), "the message after the agent change");
+      const after = agents.messaging.store.linkByKey(id, OWNER, "dm");
+      assert.equal(after?.agentId, nova.id, "The message still went to the earlier agent.");
+      assert.notEqual(after?.threadId, before?.threadId, "The other agent got the earlier agent's conversation.");
+      const kept = before ? agents.messaging.store.link(before.linkId) : null;
+      assert.equal(kept?.agentId, muse, "The earlier agent lost its conversation.");
+      assert.equal(kept?.threadId, before?.threadId);
+      clearQueue(agents, mailbox);
+      await runCauseEffect(
+        messaging.connectWhatsAppAgent({ token: ROTATED, agentId: nova.id, replaceWorkspaceId: null }),
+      );
+      await until(() => connected(messaging), "connected again with the same agent");
+      platform.text("wamid.same-agent-again", "Still you?");
+      await until(() => received(agents, "wamid.same-agent-again"), "the message after the same agent again");
+      assert.equal(
+        agents.messaging.store.linkByKey(id, OWNER, "dm")?.linkId,
+        after?.linkId,
+        "Connecting again with the same agent started a new conversation.",
+      );
+      clearQueue(agents, mailbox);
+      return { earlier: before?.threadId, next: after?.threadId };
+    });
+  });
+
+  await step("other agent during a download: the message goes to the agent that was selected meanwhile", async () => {
+    await boot(async ({ agents, messaging, mailbox }) => {
+      await until(() => connected(messaging), "connected before the download");
+      clearQueue(agents, mailbox);
+      const id = connectionId(agents);
+      const before = agents.messaging.store.linkByKey(id, OWNER, "dm");
+      assert.ok(before && before.agentId !== muse, "The chat was not with the other agent.");
+      const gate = Promise.withResolvers<void>();
+      platform.mediaGate = gate.promise;
+      const downloads = platform.contentAuth.length;
+      platform.receive({
+        from: OWNER,
+        id: "wamid.voice-during-change",
+        timestamp: String(Math.floor(Date.now() / 1_000)),
+        type: "audio",
+        audio: {
+          id: platform.addMedia(Buffer.from("OggS-slow-voice"), "audio/ogg"),
+          mime_type: "audio/ogg; codecs=opus",
+          sha256: "x",
+          voice: true,
+        },
+      });
+      await until(() => platform.contentAuth.length > downloads, "the start of the download");
+      await runCauseEffect(messaging.connectWhatsAppAgent({ token: ROTATED, agentId: muse, replaceWorkspaceId: null }));
+      gate.resolve();
+      platform.mediaGate = null;
+      await until(() => received(agents, "wamid.voice-during-change"), "the voice note after the agent change");
+      const after = agents.messaging.store.linkByKey(id, OWNER, "dm");
+      assert.equal(after?.agentId, muse, "The download put the earlier agent back on the chat.");
+      assert.equal(agents.messaging.store.link(before.linkId)?.agentId, before.agentId);
+      clearQueue(agents, mailbox);
+      return { earlier: before.agentId, next: after?.agentId };
     });
   });
 

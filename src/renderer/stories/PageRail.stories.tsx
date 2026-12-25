@@ -1,7 +1,7 @@
 import type { CreditsState } from "@openbot/contracts/credits";
 import type { MachineMetrics } from "@openbot/contracts/ipc";
 import { accountUsageProviderRows } from "@openbot/ui/features/account/account-usage-view";
-import { creditsRailWallet } from "@openbot/ui/features/credits/credits-store";
+import { createRailCreditMove, creditsRailMenu } from "@openbot/ui/features/credits/credits-store";
 import { RailMoveCreditsDialog } from "@openbot/ui/features/credits/MoveCreditsDialog";
 import { ServerMenu } from "@openbot/ui/features/servers/ServerMenu";
 import { HelpMenu } from "@openbot/ui/features/updates/HelpMenu";
@@ -15,7 +15,7 @@ import {
   type PageRailProps,
 } from "@openbot/ui/features/window/PageRail";
 import { useText } from "@openbot/ui/text";
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import { createMockCredits } from "../src/preview/mock-credits";
@@ -225,6 +225,19 @@ const lowCredits: MediaCreditsRailRow[] = [
   { key: "higgsfield", provider: "higgsfield", name: "Higgsfield", available: 0, quota: null },
 ];
 
+const creditTeam = [{ kind: "remote", id: "team", active: true }] as const;
+
+function previewWallet(balance: number, name?: string) {
+  const state: CreditsState = {
+    available: true,
+    currency: "eur",
+    currencies: ["eur"],
+    balance: name ? 0 : balance,
+    servers: name ? [{ serverId: "team", name, role: "owner", balance }] : [],
+  };
+  return creditsRailMenu({ state, onRefresh: fn() }, creditTeam);
+}
+
 function RailPreview(props: {
   updateReady?: boolean;
   logo?: PageRailProps["logo"];
@@ -232,18 +245,25 @@ function RailPreview(props: {
   usageRows?: PageRailProps["usageRows"];
   mediaCredits?: readonly MediaCreditsRailRow[];
   creditBalance?: number | undefined;
+  creditWallet?: PageRailProps["creditWallet"];
   creditAgents?: boolean;
   creditAsk?: boolean;
   creditMove?: boolean;
   creditWalletName?: string | undefined;
-  onCreditMove?: () => void;
+  onCreditMove?: PageRailProps["onCreditMove"];
   hiddenItems?: readonly PageRailHideableItem[];
   crm?: boolean;
+  email?: boolean;
+  emailNotice?: boolean;
   serverLoad?: ServerLoad;
 }) {
   const { t } = useText();
   const [current, setCurrent] = createSignal<PageRailPage | null>("agents");
-  const [pinned, setPinned] = createSignal<readonly PageRailPinnablePage[]>(props.crm ? ["usage", "crm"] : ["usage"]);
+  const [pinned, setPinned] = createSignal<readonly PageRailPinnablePage[]>([
+    "usage",
+    ...(props.crm ? (["crm"] as const) : []),
+    ...(props.email ? (["email"] as const) : []),
+  ]);
   const [creditAgents, setCreditAgents] = createSignal(props.creditAgents);
   const [creditAsk, setCreditAsk] = createSignal(props.creditAsk);
   const [hidden, setHidden] = createSignal<readonly PageRailHideableItem[]>(props.hiddenItems ?? []);
@@ -252,12 +272,21 @@ function RailPreview(props: {
     if (!props.crm) return undefined;
     return () => setCurrent("crm");
   }
+  function emailAction(): (() => void) | undefined {
+    if (!props.email) return undefined;
+    return () => setCurrent("email");
+  }
   function crmConnectorsAction(): (() => void) | undefined {
     if (!props.crm) return undefined;
     return () => setCurrent("crm");
   }
+  const wallet = createMemo(
+    () =>
+      props.creditWallet ??
+      (props.creditBalance === undefined ? null : previewWallet(props.creditBalance, props.creditWalletName)),
+  );
   function creditsAction(): (() => void) | undefined {
-    if (props.creditBalance === undefined) return undefined;
+    if (!wallet()) return undefined;
     return () => setCurrent("credits");
   }
   return (
@@ -279,7 +308,13 @@ function RailPreview(props: {
           customAgentUsage={props.customAgentUsage}
           serverResources={
             props.serverLoad
-              ? { title: "Hetzner VPS", metrics: serverMetrics(props.serverLoad), onOpenChange: fn() }
+              ? {
+                  title: "Hetzner VPS",
+                  metrics: serverMetrics(props.serverLoad),
+                  hostedPlan: false,
+                  onOpenChange: fn(),
+                  onOpenStorage: fn(),
+                }
               : undefined
           }
           mediaCredits={props.mediaCredits}
@@ -289,13 +324,14 @@ function RailPreview(props: {
           onUsage={() => setCurrent("usage")}
           onCrm={crmAction()}
           onCrmConnectors={crmConnectorsAction()}
+          onEmail={emailAction()}
+          emailNotice={props.emailNotice}
           onCredits={creditsAction()}
-          creditBalance={props.creditBalance}
+          creditWallet={wallet()}
           creditAgents={creditAgents()}
           onCreditAgentsChange={creditAgents() === undefined ? undefined : setCreditAgents}
           creditAsk={creditAsk()}
           onCreditAskChange={creditAsk() === undefined ? undefined : setCreditAsk}
-          creditWalletName={props.creditWalletName}
           onCreditMove={props.onCreditMove ?? (props.creditMove ? fn() : undefined)}
           hiddenItems={hidden()}
           onHiddenChange={(item, hide) =>
@@ -343,25 +379,21 @@ function CreditMovePreview(props: { personal: number; server: number }) {
     servers: [{ serverId: "team", name: "OpenBot team", role: "owner", balance: props.server }],
   });
   const [state, setState] = createSignal<CreditsState | null>(null);
-  const [moving, setMoving] = createSignal(false);
   void calls.getState().then(setState);
-  const wallet = () => creditsRailWallet(state(), { kind: "remote", id: "team" }, null);
+  const wallet = createMemo(() => creditsRailMenu({ state: state(), onRefresh: fn() }, creditTeam));
+  const creditMove = createRailCreditMove(wallet);
   return (
     <>
-      <RailPreview
-        creditBalance={wallet()?.balance}
-        creditWalletName={wallet()?.name ?? undefined}
-        creditAgents
-        creditAsk
-        onCreditMove={() => setMoving(true)}
-      />
-      <Show when={moving() ? wallet()?.movable : null}>
-        {(server) => (
+      <RailPreview creditWallet={wallet()} creditAgents creditAsk onCreditMove={creditMove.open} />
+      <Show when={creditMove.current()}>
+        {(move) => (
           <RailMoveCreditsDialog
             calls={() => calls}
-            server={server()}
+            credits={move().credits}
+            server={move().server}
+            direction={move().direction}
             onChange={setState}
-            onClose={() => setMoving(false)}
+            onClose={creditMove.close}
           />
         )}
       </Show>
@@ -382,6 +414,10 @@ export const Default: Story = {};
 
 export const SettingsNotice: Story = {
   args: { updateReady: true },
+};
+
+export const EmailNotice: Story = {
+  args: { email: true, emailNotice: true },
 };
 
 export const CustomAgentUsage: Story = {

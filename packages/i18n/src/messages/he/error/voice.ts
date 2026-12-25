@@ -15,6 +15,8 @@ export const messages = {
   "error.voice.modelUnavailable": "מודל הקול אינו זמין.",
   "error.voice.transcriptionTimedOut": "תמלול הקול חרג מהזמן המותר.",
   "error.voice.prepareRequired": "תמלול קול מקומי אינו זמין. יש להריץ `bun run voice:prepare` ולהפעיל מחדש את OpenBot.",
+  "error.voice.runtimeLoadFailed":
+    "לא ניתן היה להפעיל תמלול קול מקומי. יש לעדכן את OpenBot, או לבחור מודל הכתבה בענן או שרת קול בהגדרות ← קול.",
   "error.voice.transcriptionFailed": "OpenBot לא הצליח לתמלל את ההקלטה הזו.",
   "error.voice.notUnderstood":
     "OpenBot לא הצליח להבין את ההקלטה הזו. יש לדבר שוב או לבדוק את השפה ואת מודל זיהוי הדיבור בהגדרות ← קול.",
@@ -35,7 +37,8 @@ export const messages = {
   "error.voice.speech.failed": "OpenBot לא הצליח להקריא את התשובה.",
   "error.voice.speech.providerRefused": "{provider} סירבה ליצור את השמע: {reason}",
   "error.voice.recordingNotKept": "OpenBot לא הצליח לשמור את הקלטת הקול.",
-  "error.voice.live.timedOut": "הקול החי של Codex לא התחיל בזמן. יש לנסות שוב.",
+  "error.voice.live.timedOut":
+    "הקול החי של Codex לא התחיל בזמן. יש לבדוק את החיבור לאינטרנט ולנסות שוב, או לכבות את הקול החי בהגדרות כדי לדבר בקול.",
   "error.voice.live.failed": "הקול החי נעצר: {reason}",
   "error.voice.live.disconnected": "הקול החי התנתק.",
   "error.voice.live.connectionLost": "הקול החי איבד את החיבור. בטלו את השתקת המיקרופון כדי להפעיל אותו שוב.",
@@ -67,4 +70,7 @@ export const messages = {
   "error.voice.server.tooLarge": "התשובה מ-{host} גדולה מדי.",
   "error.voice.server.modelUnsupported":
     "{host} לא יכול לתמלל עם {model}. יש לבחור מודל הכתבה אחר לשרת הקול בהגדרות ← קול.",
+  "error.voice.server.speechModelUnsupported":
+    "{host} לא יכול להקריא תשובות עם {model}. יש לבחור מודל אחר לתשובות מוקראות לשרת הקול בהגדרות ← קול.",
+  "error.voice.server.noModels": "{host} לא מציג מודלים להכתבה או לתשובות מוקראות. יש לבדוק את הכתובת.",
 } as const satisfies PartialTranslation<typeof source>;

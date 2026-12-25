@@ -49,7 +49,7 @@ export const messages = {
   "browser.recording.label": "浏览器录制进行中",
   "browser.recording.badge": "REC",
   "browser.diagnosticErrors": {
-    "other": "浏览器诊断错误：{count} 个",
+    other: "浏览器诊断错误：{count} 个",
   },
   "browser.pip.open": "启用浏览器画中画",
   "browser.pip.window": "浏览器的画中画",
@@ -75,6 +75,10 @@ export const messages = {
   "browser.liveView.dialog.page": "此页面显示",
   "browser.liveView.dialog.waiting": "页面正在等待你的回答。",
   "browser.liveView.dialog.ok": "确定",
+  "browser.liveView.files.site": "上传到 {site}",
+  "browser.liveView.files.page": "上传到此页面",
+  "browser.liveView.files.choose": "从这台电脑选择…",
+  "browser.liveView.files.failed": "无法将文件添加到此页面。请重试。",
   "browser.previews.label": "浏览器的预览",
   "browser.previews.resize": "调整右侧面板大小",
   "browser.previews.empty": "暂无浏览器标签页",
@@ -107,9 +111,11 @@ export const messages = {
   "browser.secret.takeOver": "接手",
   "browser.secret.failed": "无法完成该请求。请检查网络连接后重试。",
   "browser.secret.ended": "此登录请求已结束。请让助手再试一次。",
-  "browser.secret.vaultSkip.agentScript": "由于助手在此网站上运行了脚本，OpenBot 没有使用你保存的登录信息。如需使用，请关闭此网站的其他标签页，然后让助手重新加载页面后再试一次。",
+  "browser.secret.vaultSkip.agentScript":
+    "由于助手在此网站上运行了脚本，OpenBot 没有使用你保存的登录信息。如需使用，请关闭此网站的其他标签页，然后让助手重新加载页面后再试一次。",
   "browser.secret.vaultSkip.fieldKind": "由于助手在页面上选择了错误的字段，OpenBot 没有使用你保存的登录信息。",
-  "browser.secret.vaultSkip.loginChoice": "由于助手没有选择此网站已保存的任何一个登录信息，OpenBot 没有使用已保存的登录信息。请告诉助手要使用哪个账户。",
+  "browser.secret.vaultSkip.loginChoice":
+    "由于助手没有选择此网站已保存的任何一个登录信息，OpenBot 没有使用已保存的登录信息。请告诉助手要使用哪个账户。",
   "browser.secret.vaultSkip.noPassword": "由于你保存的登录信息中没有此网站的密码，OpenBot 没有使用它。",
   "browser.secret.vaultSkip.noAuthenticatorKey": "由于你保存的登录信息中没有身份验证器密钥，OpenBot 没有使用它。",
   "browser.secret.vaultSkip.vaultUnreadable": "由于无法读取你的密码管理器，OpenBot 没有使用已保存的登录信息。",
@@ -126,7 +132,8 @@ export const messages = {
   "browser.teach.recording": "{name} 正在录制你的步骤",
   "browser.teach.stop": "停止并保存录制",
   "browser.teach.discard": "放弃录制",
-  "browser.teach.message": "我在浏览器中向你演示了一项任务。请从录制内容学习这项任务，并将其保存为技能。然后用几句简单的话告诉我你学到了什么。",
+  "browser.teach.message":
+    "我在浏览器中向你演示了一项任务。请从录制内容学习这项任务，并将其保存为技能。然后用几句简单的话告诉我你学到了什么。",
   "browser.teach.steps": "录制内容不含输入的文字：请向我询问我输入的每个值。",
   "browser.teach.step.page": "{number}. 打开 {page}",
   "browser.teach.step.pageTitled": "{number}. 打开 {page}（“{title}”）",
@@ -154,6 +161,12 @@ export const messages = {
   "browser.dock.held.sending": "请等待上一条消息发送完成，然后再次发送。",
   "browser.tab.newRight": "在右边新开标签页",
   "browser.tab.duplicate": "复制标签页",
+  "browser.siteData.action": "清除网站数据",
+  "browser.siteData.title": "要清除 {site} 的数据吗？",
+  "browser.siteData.description":
+    "这会在此浏览器配置文件中退出 {site}，并删除它的 Cookie 和已保存的数据。其他网站保持登录。{site} 已打开的页面会重新加载。",
+  "browser.siteData.confirm": "清除数据",
+  "browser.siteData.failed": "OpenBot 无法清除网站数据。",
   "browser.tab.moveLeft": "向左移动标签页",
   "browser.tab.moveRight": "向右移动标签页",
   "browser.tab.close": "关闭此标签页",
@@ -162,11 +175,11 @@ export const messages = {
   "browser.tab.closeOthers": "关闭其余标签页",
   "browser.tab.reopenClosed": "恢复刚关闭的标签页",
   "browser.tabs.more": {
-    "other": "另有 {count} 个标签页",
+    other: "另有 {count} 个标签页",
   },
   "browser.tabs.showHidden": "查看隐藏的标签页",
   "browser.tabs.switcher": {
-    "other": "{title}，共 {count} 个标签页",
+    other: "{title}，共 {count} 个标签页",
   },
   "browser.address.suggestions": "搜索建议",
   "browser.address.switchToTab": "转到标签页",
@@ -174,10 +187,12 @@ export const messages = {
   "browser.pageActions": "页面相关操作",
   "browser.signIn.local": "在此电脑上登录",
   "browser.signIn.title": "登录到 {site}",
-  "browser.signIn.description": "某些网站会拒绝来自服务器的登录。请在这台电脑上登录，OpenBot 会把 {site} 的登录状态发送到 {server}。之后，{server} 上的所有助手和成员都可以在浏览器中使用它。",
+  "browser.signIn.description":
+    "某些网站会拒绝来自服务器的登录。请在这台电脑上登录，OpenBot 会把 {site} 的登录状态发送到 {server}。之后，{server} 上的所有助手和成员都可以在浏览器中使用它。",
   "browser.signIn.windowOpen": "请在打开的窗口中登录，并完成所有步骤，例如验证码。然后选择“完成”。",
   "browser.signIn.windowClosed": "登录窗口已关闭。选择“完成”发送登录状态，或重新打开该窗口。",
   "browser.signIn.reopen": "调出登录窗口",
+  "browser.signIn.restart": "重新开始",
   "browser.signIn.sending": "发送到 {server} 中…",
   "browser.signIn.sent": "已将 {site} 的登录状态发送到 {server}",
   "browser.signIn.notFound": "OpenBot 未找到 {site} 的登录状态。请在窗口中登录，然后选择“完成”。",
@@ -195,10 +210,10 @@ export const messages = {
   "browser.profiles.create": "新增",
   "browser.profiles.usage": "{agents} · {tabs}",
   "browser.profiles.agents": {
-    "other": "共 {count} 个助手",
+    other: "共 {count} 个助手",
   },
   "browser.profiles.tabs": {
-    "other": "{count} 个已打开的标签页",
+    other: "{count} 个已打开的标签页",
   },
   "browser.profiles.renameLabel": "重命名{name}",
   "browser.profiles.actionsFor": "{name}的操作",
@@ -206,7 +221,8 @@ export const messages = {
   "browser.profiles.save": "保存",
   "browser.profiles.clear": "清空数据",
   "browser.profiles.clearTitle": "清除{name}的数据？",
-  "browser.profiles.clearDescription": "这会退出此配置文件中所有网站的登录，并删除其 Cookie 和网站数据。其已打开的标签页会关闭。",
+  "browser.profiles.clearDescription":
+    "这会退出此配置文件中所有网站的登录，并删除其 Cookie 和网站数据。其已打开的标签页会关闭。",
   "browser.profiles.deleteTitle": "删除{name}？",
   "browser.profiles.deleteDescription": "这会删除该配置文件的登录状态、Cookie 和网站数据。其已打开的标签页会关闭。",
   "browser.profiles.deleteAgents": "这些助手将改用共享配置文件：{agents}。",
@@ -223,15 +239,16 @@ export const messages = {
   "browser.proxies.new": "新建代理…",
   "browser.proxies.summary": "{scheme} · 端口 {port} · {profiles}",
   "browser.proxies.profiles": {
-    "other": "{count} 个配置文件",
+    other: "{count} 个配置文件",
   },
   "browser.proxies.addTitle": "添加代理",
   "browser.proxies.editTitle": "编辑 {name}",
-  "browser.proxies.dialogDescription": "请使用 socks5、http 或 https。用户名和密码对每种类型都是可选的。密码会加密保存在运行 OpenBot 的电脑上。",
+  "browser.proxies.dialogDescription":
+    "请使用 socks5、http 或 https。用户名和密码对每种类型都是可选的。密码会加密保存在运行 OpenBot 的电脑上。",
   "browser.proxies.address": "地址",
   "browser.proxies.addressPlaceholder": "socks5://user:password@host:1080",
   "browser.proxies.deleteUsed": {
-    "other": "{count} 个配置文件正在使用此代理。它们会改为“自动”。",
+    other: "{count} 个配置文件正在使用此代理。它们会改为“自动”。",
   },
   "browser.proxies.deleteUnused": "没有配置文件使用此代理。",
   "browser.proxies.failing": "{name} 没有响应",
@@ -246,11 +263,12 @@ export const messages = {
   "browser.proxies.offline": "离线",
   "browser.proxies.offlineBadge": "{name} 已离线",
   "browser.proxies.shareTitle": "要共享这台电脑的网络连接吗？",
-  "browser.proxies.shareDescription": "使用你电脑的配置文件会通过这台电脑的互联网连接打开公共网站。只有当 OpenBot 在这里保持打开时才有效。服务器无法打开你本地网络中的地址。",
+  "browser.proxies.shareDescription":
+    "使用你电脑的配置文件会通过这台电脑的互联网连接打开公共网站。只有当 OpenBot 在这里保持打开时才有效。服务器无法打开你本地网络中的地址。",
   "browser.proxies.share": "共享",
   "browser.proxies.stopSharing": "停止共享",
   "browser.proxies.closesTabs": {
-    "other": "{count} 个打开的标签页会关闭。",
+    other: "{count} 个打开的标签页会关闭。",
   },
   "browser.proxies.changeTitle": "要更改 {name} 的代理吗？",
   "browser.proxies.change": "更改代理",
@@ -259,7 +277,11 @@ export const messages = {
   "browser.location.block": "阻止",
   "browser.location.allow": "允许",
   "browser.location.allowAlways": "始终允许",
-  "browser.location.unavailable": "无法获取此设备的位置。",
+  "browser.location.retry": "无法获取此设备的位置。点按“允许”重试，或点按“阻止”。",
+  "browser.location.denied":
+    "此设备未共享其位置。请在此设备或浏览器的设置中为 OpenBot 打开位置，然后再次点按“允许”。要停止此请求，请点按“阻止”。",
+  "browser.location.deniedMac":
+    "此 Mac 未共享其位置。请打开“系统设置”>“隐私与安全性”>“定位服务”，打开定位服务和 OpenBot，然后再次点按“允许”。要停止此请求，请点按“阻止”。",
   "browser.location.answerFailed": "无法回应位置请求。",
   "browser.elementNotes.pick": "评论元素",
   "browser.elementNotes.list": "页面元素备注",
@@ -280,5 +302,6 @@ export const messages = {
   "browser.elementNotes.message.html": "HTML",
   "browser.elementNotes.message.text": "文本",
   "browser.elementNotes.message.source": "来源",
-  "browser.elementNotes.message.hint": "要操作某个元素，请在此标签页上调用 openbot_browser，目标为 css: 加上备注中的选择器。",
+  "browser.elementNotes.message.hint":
+    "要操作某个元素，请在此标签页上调用 openbot_browser，目标为 css: 加上备注中的选择器。",
 } as const satisfies PartialTranslation<typeof source>;

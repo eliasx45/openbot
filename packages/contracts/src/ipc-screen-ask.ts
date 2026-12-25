@@ -10,66 +10,15 @@ import {
 } from "./ipc-agent-dock";
 import type { ChatWindowTarget } from "./ipc-app-auth";
 import { integerInRange, isBoundedString, isIdentifier } from "./ipc-bounded-values";
+import { type GlobalShortcutKey, isGlobalShortcutKey } from "./ipc-global-shortcut";
 import { isBoolean, isDynamicRecord, isOneOf, isValueArray } from "./runtime-values";
 
 export const SCREEN_ASK_FILE = "screen-selection.png";
-export const SCREEN_ASK_MAX_BYTES = 20 * 1024 * 1024;
-export const SCREEN_ASK_STATUS = ["on", "off", "taken", "unavailable"] as const;
-export type ScreenAskStatus = (typeof SCREEN_ASK_STATUS)[number];
-
-export interface ScreenAskShortcut {
-  readonly code: string;
-  readonly ctrl: boolean;
-  readonly alt: boolean;
-  readonly shift: boolean;
-  readonly meta: boolean;
-}
-
-const SCREEN_KEYS = new Map([
-  ["Space", "Space"],
-  ["Escape", "Escape"],
-  ["Tab", "Tab"],
-  ["ArrowUp", "Up"],
-  ["ArrowDown", "Down"],
-  ["ArrowLeft", "Left"],
-  ["ArrowRight", "Right"],
-  ["BracketLeft", "["],
-  ["BracketRight", "]"],
-  ["Backslash", "\\"],
-  ["Backquote", "`"],
-  ["Comma", ","],
-  ["Period", "."],
-  ["Semicolon", ";"],
-  ["Quote", "'"],
-  ["Slash", "/"],
-  ["Minus", "-"],
-  ["Equal", "="],
-]);
-
-export function screenAskKey(code: string): string | undefined {
-  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
-  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
-  if (/^F(?:[1-9]|1\d|2[0-4])$/.test(code)) return code;
-  return SCREEN_KEYS.get(code);
-}
-
-export function isScreenAskShortcut(value: unknown): value is ScreenAskShortcut {
-  return (
-    isDynamicRecord(value) &&
-    isBoolean(value.ctrl) &&
-    isBoolean(value.alt) &&
-    isBoolean(value.shift) &&
-    isBoolean(value.meta) &&
-    typeof value.code === "string" &&
-    screenAskKey(value.code) !== undefined &&
-    (value.ctrl || value.alt || value.meta || value.code.startsWith("F"))
-  );
-}
-
+export const SCREEN_ASK_MAX_PIXELS = 4096 * 2160;
 export interface ScreenAskWorkspace extends ChatWindowTarget {
   serverName: string;
   agents: (AgentDockAgent & { mainChat?: boolean })[];
-  shortcut: ScreenAskShortcut | null;
+  shortcut: GlobalShortcutKey | null;
 }
 
 export interface ScreenAskRect {
@@ -92,10 +41,16 @@ export function isScreenAskDraft(value: unknown): value is ScreenAskDraft {
   );
 }
 
+export interface ScreenAskImage {
+  bgra: Uint8Array;
+  width: number;
+  height: number;
+}
+
 export interface ScreenAskSnapshot {
   draft?: string;
   workspace: ScreenAskWorkspace;
-  png: Uint8Array;
+  image: ScreenAskImage;
   workArea: ScreenAskRect;
   cursor: { x: number; y: number };
 }
@@ -122,7 +77,7 @@ export function isScreenAskWorkspace(value: unknown): value is ScreenAskWorkspac
     isIdentifier(value.serverId) &&
     isBoundedString(value.serverName, AGENT_DOCK_LIMITS.displayLabel) &&
     isIdentifier(value.agentId) &&
-    (value.shortcut === null || isScreenAskShortcut(value.shortcut)) &&
+    (value.shortcut === null || isGlobalShortcutKey(value.shortcut)) &&
     isValueArray(value.agents) &&
     value.agents.length <= INPUT_LIMITS.hostAgents &&
     value.agents.every(
@@ -146,14 +101,23 @@ function isScreenAskRect(value: unknown): value is ScreenAskRect {
   );
 }
 
+function isScreenAskImage(value: unknown): value is ScreenAskImage {
+  return (
+    isDynamicRecord(value) &&
+    integerInRange(value.width, 1, AGENT_DOCK_LIMITS.inputExtent) &&
+    integerInRange(value.height, 1, AGENT_DOCK_LIMITS.inputExtent) &&
+    value.width * value.height <= SCREEN_ASK_MAX_PIXELS &&
+    value.bgra instanceof Uint8Array &&
+    value.bgra.length === value.width * value.height * 4
+  );
+}
+
 export function isScreenAskSnapshot(value: unknown): value is ScreenAskSnapshot {
   return (
     isDynamicRecord(value) &&
     isScreenAskWorkspace(value.workspace) &&
     (value.draft === undefined || isBoundedString(value.draft, INPUT_LIMITS.messageText)) &&
-    value.png instanceof Uint8Array &&
-    value.png.length > 0 &&
-    value.png.length <= SCREEN_ASK_MAX_BYTES &&
+    isScreenAskImage(value.image) &&
     isScreenAskRect(value.workArea) &&
     isDynamicRecord(value.cursor) &&
     integerInRange(value.cursor.x, 0, AGENT_DOCK_LIMITS.inputExtent) &&

@@ -49,8 +49,8 @@
   margin-inline-start: 1px;
 }
 
-.conversation-header:is([data-threads-tabs], [data-threads-mode]:not([data-threads-mode="tabs"]))
-  .conversation-agent-title-room {
+.conversation-heading-group:has(.agent-threads-tabs, .agent-threads-header:not([data-mode="tabs"]))
+  :is(.conversation-agent-title-room, .channel-header-title) {
   display: none;
 }
 
@@ -190,6 +190,9 @@
   inset: 0 calc(var(--openbot-space-1) / -2);
   content: "";
 }
+.agent-threads-tab.ui-sliding-tabs-trigger[data-outside] {
+  visibility: hidden;
+}
 
 .agent-threads-tab-title {
   min-width: 0;
@@ -307,6 +310,17 @@
   margin-inline-start: 1px;
 }
 
+.agent-threads-menu-count.ui-button {
+  height: var(--openbot-control-sm);
+  flex: 0 0 auto;
+  gap: var(--openbot-space-1);
+  border-radius: var(--openbot-radius-sm);
+  padding-block: 0;
+  padding-inline: var(--openbot-space-1) var(--openbot-space-2);
+  color: var(--openbot-text-muted);
+  white-space: nowrap;
+}
+
 .agent-threads-switcher.ui-button {
   min-width: 0;
   max-width: 200px;
@@ -382,6 +396,10 @@
   gap: 8px;
 }
 
+.agent-threads-menu-list .agent-threads-menu-item[data-stays] {
+  opacity: 0.35;
+}
+
 .agent-threads-menu .agent-threads-menu-list .agent-threads-menu-item[aria-current] {
   background: var(--ui-menu-item-hover);
 }
@@ -449,25 +467,6 @@
   text-align: end;
 }
 
-/* Fork 195: the context-menu trigger of a thread row covers the whole item (its padding too), so a right-click
-   anywhere on the row opens Archive / Delete. */
-.agent-threads-menu-row {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  align-self: stretch;
-  gap: 8px;
-  margin: calc(var(--openbot-space-1-5) * -1) calc(var(--ui-menu-inset) * -1);
-  padding: var(--openbot-space-1-5) var(--ui-menu-inset);
-}
-
-/* The thread list is a modal menu: it turns pointer events off on the page. Its rows' (non-modal) context menu
-   takes them back, or a click on Archive / Delete would go to the row under it. */
-.agent-threads-row-menu {
-  pointer-events: auto;
-}
-
 .agent-threads-menu-trailing {
   display: grid;
   flex: 0 0 auto;
@@ -506,13 +505,11 @@
   transition: opacity var(--openbot-duration-hover) ease;
 }
 
-.agent-threads-menu-item:is(:hover, [data-menu-open])
-  .agent-threads-menu-trailing:has(.agent-threads-menu-archive)
-  .agent-threads-menu-time {
+.agent-threads-menu-item:hover .agent-threads-menu-trailing:has(.agent-threads-menu-archive) .agent-threads-menu-time {
   opacity: 0;
 }
 
-.agent-threads-menu-item:is(:hover, [data-menu-open]) .agent-threads-menu-archive {
+.agent-threads-menu-item:hover .agent-threads-menu-archive {
   background: var(--openbot-bg-control-hover);
   color: var(--openbot-text-primary);
   opacity: 1;

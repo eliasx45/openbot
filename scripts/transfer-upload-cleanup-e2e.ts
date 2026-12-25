@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { Effect, Schema } from "effect";
-import { strToU8, unzipSync, zipSync } from "fflate";
+import { basename, join } from "node:path";
+import { promisify } from "node:util";
+import { isDynamicRecord } from "@openbot/contracts/runtime-values";
+import { Effect } from "effect";
+import { unzipSync, zipSync } from "fflate";
 import {
+  decodeTransferManifest,
   INSTANCE_TRANSFER_FORMAT,
   INSTANCE_TRANSFER_MANIFEST,
   INSTANCE_TRANSFER_VERSION,
@@ -15,169 +17,147 @@ import {
 import { emptyInstanceTransferService as service } from "./instance-transfer-e2e-fixture";
 
 const run = Effect.runPromise;
-const exportInput = { agentIds: [], includeFiles: false, includeSettings: false };
-const manifest = {
-  format: INSTANCE_TRANSFER_FORMAT,
-  version: INSTANCE_TRANSFER_VERSION,
-  source: { appVersion: "e2e", exportedAt: "2026-10-14T00:00:00.000Z" },
-  agents: [],
-  settings: { mcpServers: [], customProviders: [], customAgents: [], sidebarSections: [], routineFlows: [] },
+const exportInput = { includeSettings: false, includeFiles: false, agentIds: [] };
+const emptySettings = { customAgents: [], mcpServers: [], routineFlows: [], sidebarSections: [], customProviders: [] };
+const metadata = {
+  source: { appVersion: "e2e", exportedAt: new Date(0).toISOString() },
   shared: null,
+  settings: emptySettings,
+  agents: [],
   signedIn: [],
+  version: INSTANCE_TRANSFER_VERSION,
+  format: INSTANCE_TRANSFER_FORMAT,
 };
-const bytes = zipSync({ [INSTANCE_TRANSFER_MANIFEST]: strToU8(JSON.stringify(manifest)) });
+const bytes = zipSync({ [INSTANCE_TRANSFER_MANIFEST]: new TextEncoder().encode(JSON.stringify(metadata)) });
 const sha256 = createHash("sha256").update(bytes).digest("hex");
-const decodeArchiveManifest = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      format: Schema.Literal(INSTANCE_TRANSFER_FORMAT),
-      version: Schema.Literal(INSTANCE_TRANSFER_VERSION),
-      source: Schema.Struct({ appVersion: Schema.Literal("e2e"), exportedAt: Schema.String }),
-      agents: Schema.Array(Schema.Never),
-      settings: Schema.NullOr(
-        Schema.Struct({
-          mcpServers: Schema.Array(Schema.Never),
-          customProviders: Schema.Array(Schema.Never),
-          customAgents: Schema.Array(Schema.Never),
-          sidebarSections: Schema.Array(Schema.Never),
-          routineFlows: Schema.Array(Schema.Never),
-        }),
-      ),
-      shared: Schema.Null,
-      signedIn: Schema.Array(Schema.Never),
-    }),
-  ),
-);
+const fileInfo = { sha256, size: bytes.byteLength };
+const body = async () => bytes;
+const selection = (token: string) => ({ keys: [], includeSettings: false, token });
 
-async function names(directory: string): Promise<string[]> {
-  return (await readdir(directory)).sort();
+function names(path: string) {
+  return readdir(path).then((entries) => entries.sort());
 }
 
-async function verifyArchives(directory: string, expected: number): Promise<string[]> {
-  const files = await names(directory);
-  assert.equal(files.length, expected);
-  for (const file of files) {
-    const archive = unzipSync(await readFile(join(directory, file)));
-    const manifestBytes = archive[INSTANCE_TRANSFER_MANIFEST];
-    assert.ok(manifestBytes, `Missing manifest: ${file}`);
-    const value = decodeArchiveManifest(new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes));
-    assert.ok(Number.isFinite(Date.parse(value.source.exportedAt)), `Invalid export date: ${file}`);
+async function verifyArchives(directory: string, count: number) {
+  const paths = await names(directory);
+  assert.equal(paths.length, count);
+  for (const entry of paths) {
+    const data = await readFile(join(directory, entry));
+    const payload = unzipSync(data)[INSTANCE_TRANSFER_MANIFEST];
+    assert(payload);
+    const file = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload));
+    assert(isDynamicRecord(file) && isDynamicRecord(file.source));
+    assert.equal(file.format, metadata.format);
+    assert.equal(file.version, metadata.version);
+    assert.equal(file.source.appVersion, metadata.source.appVersion);
+    assert(typeof file.source.exportedAt === "string" && Number.isFinite(Date.parse(file.source.exportedAt)));
+    assert.deepEqual(file.agents, []);
+    assert.deepEqual(file.signedIn, []);
+    assert.equal(file.shared, null);
+    if (file.settings !== null) {
+      assert(isDynamicRecord(file.settings));
+      for (const key of Object.keys(emptySettings)) assert.deepEqual(file.settings[key], []);
+      assert.deepEqual(decodeTransferManifest(payload).warnings, []);
+    }
   }
-  return files;
+  return paths;
 }
 
-async function seed(directory: string): Promise<string[]> {
-  const previous = service(directory);
-  await run(previous.stageUpload(async () => bytes, "previous-owner"));
-  await run(previous.exportForMember(exportInput, "export-member"));
-  await writeFile(join(directory, "interrupted.zip.part"), bytes);
-  const upload = await run(previous.chunks.beginUpload({ size: bytes.length, sha256 }, "parts-owner"));
-  await run(
-    previous.chunks.writePart({ uploadId: upload.uploadId, index: 0, sha256 }, async () => bytes, "parts-owner"),
-  );
-  await run(previous.chunks.beginExport(exportInput, "parts-owner"));
-  return names(directory);
+async function abandon(folder: string) {
+  const session = service(folder);
+  const api = session.chunks;
+  await run(session.exportForMember(exportInput, "owner"));
+  await run(session.stageUpload(body, "owner"));
+  await run(api.beginExport(exportInput, "member"));
+  const { uploadId } = await run(api.beginUpload(fileInfo, "member"));
+  await run(api.writePart({ index: 0, sha256, uploadId }, body, "member"));
+  await writeFile(join(folder, "abandoned.zip.part"), bytes);
 }
 
-async function restart(directory: string): Promise<string[]> {
-  const child = spawnSync(
-    process.execPath,
-    [...process.execArgv, fileURLToPath(import.meta.url), "--seed", directory],
-    { encoding: "utf8" },
-  );
-  assert.equal(child.status, 0, child.stderr);
-  const orphans = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))(child.stdout);
-  assert.equal(orphans.length, 5);
-  return [...orphans];
+async function restart(directory: string) {
+  const args = process.execArgv.concat(import.meta.filename, "--seed", directory);
+  await promisify(execFile)(process.execPath, args, { timeout: 30000 });
+  const abandoned = await names(directory);
+  assert.equal(abandoned.length, 5);
+  return abandoned;
 }
 
-async function checkRestart(root: string, firstWriter: "upload" | "export"): Promise<void> {
-  const directory = join(root, firstWriter, "instance-transfer-uploads");
-  const orphans = await restart(directory);
-  const current = service(directory);
-  let exported: string | undefined;
-  if (firstWriter === "export") exported = await run(current.exportForMember(exportInput, "export-member"));
-  const [alice, bob] = await Promise.all([
-    run(current.stageUpload(async () => bytes, "alice")),
-    run(current.stageUpload(async () => bytes, "bob")),
-  ]);
-  for (const orphan of orphans) {
-    await assert.rejects(readFile(join(directory, orphan)), { code: "ENOENT" }, `Old file remains: ${orphan}`);
+async function checkWriters(root: string, order: "upload" | "export" | "concurrent") {
+  const directory = join(root, order, "instance-transfer-uploads");
+  const stale = await restart(directory);
+  const live = service(directory);
+  const exportOnce = () => run(live.exportForMember(exportInput, "coordinator"));
+  const submit = (user: string) => run(live.stageUpload(body, user));
+  const uploads = () => Promise.all([submit("first"), submit("second")]);
+  async function begin() {
+    if (order === "concurrent") return Promise.all([exportOnce(), uploads()] as const);
+    if (order === "upload") {
+      const pair = await uploads();
+      return [await exportOnce(), pair] as const;
+    }
+    const archive = await exportOnce();
+    return [archive, await uploads()] as const;
   }
-  if (!exported) exported = await run(current.exportForMember(exportInput, "export-member"));
-  await verifyArchives(directory, 3);
-  const before = await names(directory);
-  await run(current.discard(alice.token, "bob"));
-  await assert.rejects(run(current.apply({ token: alice.token, keys: [], includeSettings: false }, "bob")));
-  assert.deepEqual(await names(directory), before);
-  await run(current.discard(alice.token, "alice"));
-  await verifyArchives(directory, 2);
-  const result = await run(current.apply({ token: bob.token, keys: [], includeSettings: false }, "bob"));
-  assert.deepEqual(result.agents, []);
-  assert.deepEqual(await names(directory), [exported.slice(directory.length + 1)]);
-  await assert.rejects(run(current.apply({ token: bob.token, keys: [], includeSettings: false }, "bob")));
+  const [exported, [left, right]] = await begin();
+  const files = await verifyArchives(directory, 3);
+  assert(!stale.some((path) => files.includes(path)));
+  assert.notEqual(left.token, right.token);
+  await run(live.discard(left.token, "second"));
+  await assert.rejects(run(live.apply(selection(left.token), "second")));
+  assert.deepEqual(await names(directory), files);
+  const apply = (owner: string, token: string) => run(live.apply(selection(token), owner));
+  if (order === "concurrent") {
+    const imported = await Promise.all([apply("first", left.token), apply("second", right.token)]);
+    for (const item of imported) assert.deepEqual(item.agents, []);
+  } else {
+    await run(live.discard(left.token, "first"));
+    await verifyArchives(directory, 2);
+    const applied = await apply("second", right.token);
+    assert.deepEqual(applied.agents, []);
+  }
+  await assert.rejects(apply("second", right.token));
+  assert.deepEqual(await verifyArchives(directory, 1), [basename(exported)]);
   await rm(exported);
 }
 
-async function checkConcurrent(root: string): Promise<void> {
-  const directory = join(root, "concurrent", "instance-transfer-uploads");
-  await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, "old.zip"), bytes);
-  const current = service(directory);
-  const [alice, exported, bob] = await Promise.all([
-    run(current.stageUpload(async () => bytes, "alice")),
-    run(current.exportForMember(exportInput, "export-member")),
-    run(current.stageUpload(async () => bytes, "bob")),
-  ]);
-  await verifyArchives(directory, 3);
-  await assert.rejects(readFile(join(directory, "old.zip")), { code: "ENOENT" });
-  await Promise.all([
-    run(current.apply({ token: alice.token, keys: [], includeSettings: false }, "alice")),
-    run(current.apply({ token: bob.token, keys: [], includeSettings: false }, "bob")),
-  ]);
-  await readFile(exported);
-  await rm(exported);
+async function checkRetry(root: string) {
+  const parent = join(root, "bad-directory");
+  await writeFile(parent, "File in place of a directory");
+  const folder = join(parent, "instance-transfer-uploads");
+  const live = service(folder);
+  const upload = () => run(live.stageUpload(body, "sender"));
+  await Promise.all([assert.rejects(upload()), assert.rejects(run(live.exportForMember(exportInput, "reader")))]);
+  await rm(parent);
+  const staged = await upload();
+  await verifyArchives(folder, 1);
+  await run(live.discard(staged.token, "sender"));
+  assert.deepEqual(await names(folder), []);
 }
 
-async function checkRetry(root: string): Promise<void> {
-  const blocker = join(root, "blocked");
-  const directory = join(blocker, "instance-transfer-uploads");
-  await writeFile(blocker, "A file blocks the parent directory.");
-  const current = service(directory);
-  const failed = await Promise.allSettled([
-    run(current.stageUpload(async () => bytes, "alice")),
-    run(current.exportForMember(exportInput, "export-member")),
-  ]);
-  assert.ok(failed.every((result) => result.status === "rejected"));
-  await rm(blocker);
-  const preview = await run(current.stageUpload(async () => bytes, "alice"));
+async function checkLocal(root: string) {
+  const directory = join(root, "scratch", "instance-transfer-uploads");
+  const retained = join(root, "customer.zip");
+  await writeFile(retained, bytes);
+  const live = service(directory);
+  const onDisk = await run(live.stage(retained));
+  const copied = await run(live.stageUpload(body, "sender"));
+  await run(live.discard(onDisk.token));
+  const checkContents = async () => assert.deepEqual(await readFile(retained), Buffer.from(bytes));
+  await checkContents();
+  await assert.rejects(run(live.stageUpload(async () => bytes.slice(0, 7), "sender")));
   await verifyArchives(directory, 1);
-  await run(current.discard(preview.token, "alice"));
+  await run(live.apply(selection(copied.token), "sender"));
+  await checkContents();
   assert.deepEqual(await names(directory), []);
 }
 
-async function checkLocal(root: string): Promise<void> {
-  const path = join(root, "user-owned.zip");
-  await writeFile(path, bytes);
-  const current = service(join(root, "local", "instance-transfer-uploads"));
-  const local = await run(current.stage(path));
-  const uploaded = await run(current.stageUpload(async () => bytes, "alice"));
-  await run(current.discard(local.token));
-  assert.deepEqual(await readFile(path), Buffer.from(bytes));
-  await assert.rejects(run(current.stageUpload(async () => new Uint8Array([1, 2, 3]), "alice")));
-  await verifyArchives(join(root, "local", "instance-transfer-uploads"), 1);
-  await run(current.apply({ token: uploaded.token, keys: [], includeSettings: false }, "alice"));
-  assert.deepEqual(await readFile(path), Buffer.from(bytes));
-}
-
-async function checkChunks(root: string): Promise<void> {
+async function checkChunks(root: string) {
   const directory = join(root, "chunks", "instance-transfer-uploads");
-  const orphans = await restart(directory);
+  const stale = await restart(directory);
   const current = service(directory);
-  const upload = await run(current.chunks.beginUpload({ size: bytes.length, sha256 }, "alice"));
-  for (const orphan of orphans) {
-    await assert.rejects(readFile(join(directory, orphan)), { code: "ENOENT" }, `Old file remains: ${orphan}`);
-  }
+  const upload = await run(current.chunks.beginUpload(fileInfo, "alice"));
+  const present = await names(directory);
+  assert(stale.every((entry) => !present.includes(entry)));
   assert.deepEqual(await names(directory), [`${upload.uploadId}.part`]);
   const part = { uploadId: upload.uploadId, index: 0, sha256 };
   await assert.rejects(run(current.chunks.writePart(part, async () => bytes, "bob")));
@@ -235,46 +215,43 @@ async function checkOverlappingUploads(root: string): Promise<void> {
   assert.deepEqual(await names(directory), []);
 }
 
-interface Report {
-  status: "running" | "passed" | "failed";
-  checks: Array<{ name: string; status: "passed" | "failed" }>;
-  error?: string;
-}
-
-if (process.argv[2] === "--seed") {
-  const directory = process.argv[3];
-  assert.ok(directory, "The seed directory is required.");
-  process.stdout.write(JSON.stringify(await seed(directory)));
-} else {
-  const reportPath = fileURLToPath(new URL("../.openbot-build/transfer-upload-cleanup-e2e.json", import.meta.url));
-  const root = await mkdtemp(join(tmpdir(), "transfer-upload-cleanup-"));
-  const report: Report = { status: "running", checks: [] };
-  let activeCheck: string | undefined;
+async function exerciseTransfers() {
+  const directory = await mkdtemp(join(tmpdir(), "openbot-transfer-"));
+  const checks: { name: string; status: "passed" | "failed" }[] = [];
+  const scenarios = new Map<string, () => Promise<void>>();
+  for (const action of ["upload", "export"] as const) {
+    scenarios.set(`restart-${action}-first`, () => checkWriters(directory, action));
+  }
+  scenarios.set("concurrent-writers", () => checkWriters(directory, "concurrent"));
+  scenarios.set("preparation-retry", () => checkRetry(directory));
+  scenarios.set("local-file-and-invalid-upload", () => checkLocal(directory));
+  scenarios.set("parts-restart-and-owner", () => checkChunks(directory));
+  scenarios.set("overlapping-uploads", () => checkOverlappingUploads(directory));
+  let error: string | undefined;
   try {
-    const checks: Array<[string, () => Promise<void>]> = [
-      ["restart-upload-first", () => checkRestart(root, "upload")],
-      ["restart-export-first", () => checkRestart(root, "export")],
-      ["concurrent-writers", () => checkConcurrent(root)],
-      ["preparation-retry", () => checkRetry(root)],
-      ["local-file-and-invalid-upload", () => checkLocal(root)],
-      ["parts-restart-and-owner", () => checkChunks(root)],
-      ["overlapping-uploads", () => checkOverlappingUploads(root)],
-    ];
-    for (const [name, check] of checks) {
-      activeCheck = name;
-      await check();
-      report.checks.push({ name, status: "passed" });
+    for (const [name, action] of scenarios) {
+      try {
+        await action();
+        checks.push({ status: "passed", name });
+      } catch (reason) {
+        checks.push({ status: "failed", name });
+        error = reason instanceof Error ? reason.message : String(reason);
+        process.exitCode = 1;
+        break;
+      }
     }
-    report.status = "passed";
-  } catch (error) {
-    report.status = "failed";
-    if (activeCheck) report.checks.push({ name: activeCheck, status: "failed" });
-    report.error = error instanceof Error ? error.message : String(error);
-    process.exitCode = 1;
   } finally {
-    await rm(root, { recursive: true, force: true });
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-    process.stdout.write(`${JSON.stringify(report)}\n`);
+    await rm(directory, { force: true, recursive: true });
+    const out = join(import.meta.dirname, "..", ".openbot-build");
+    await mkdir(out, { recursive: true });
+    const summary = { checks, error, status: error === undefined ? "passed" : "failed" };
+    await writeFile(join(out, "transfer-upload-cleanup-e2e.json"), JSON.stringify(summary, null, 2));
+    process.stdout.write(`${JSON.stringify(summary)}\n`);
   }
 }
+const [mode, folder] = process.argv.slice(2);
+if (mode === "--seed") {
+  assert(folder);
+  await abandon(folder);
+  process.stdout.write(JSON.stringify(await names(folder)));
+} else await exerciseTransfers();

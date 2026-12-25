@@ -5,15 +5,14 @@ import {
   type ConversationMessage,
   type ConversationSnapshot,
   type RespondToApprovalInput,
-  type RespondToPromptInput,
 } from "@openbot/contracts/ipc";
+import { APPROVAL_REQUEST_SCOPE_CAPABILITY } from "@openbot/contracts/team-protocol/approval-request-scope-v1";
 import { withWholePromptText } from "@openbot/team-client/runtime-attention";
 import type { AgentMessage } from "@openbot/ui/data";
 import { createEffect, createMemo, createProjection, createSignal, mapArray } from "solid-js";
-import { toAgentMessage, toAgentMessages } from "../../app-message-projection";
+import { findPromptMessage, toAgentMessage, toAgentMessages } from "../../app-message-projection";
 import type { createRemoteAgentAdmin } from "../agents/remote-agent-admin";
-import { messagePromptRequestKey, promptRequestKey } from "../conversation/conversation-keys";
-import type { PromptAnswerOptions } from "../conversation/conversation-types";
+import type { PromptAnswer } from "../conversation/conversation-types";
 import type { WebWorkspace } from "./web-client-context";
 
 type PromptEvent = Extract<AgentEvent, { type: "prompt" }>;
@@ -37,11 +36,13 @@ export function createWebConversationView(options: {
   thread: () => ConversationSnapshot | null | undefined;
 }) {
   const { workspace, remoteAgentAdmin } = options;
-  const approval = createMemo(() =>
-    workspace.state.approvals.find(
+  const approvals = createMemo(() =>
+    workspace.state.approvals.filter(
       (item) => item.agentId === workspace.state.selectedId && item.threadId === workspace.selected()?.threadId,
     ),
   );
+  const approval = createMemo(() => approvals()[0]);
+  const approvalsComplete = () => workspace.state.approvalsComplete;
   const alwaysAllowApproval = createMemo(() => {
     const agent = workspace.selected();
     const item = approval();
@@ -50,6 +51,14 @@ export function createWebConversationView(options: {
     return async () => {
       await workspace.approve({ requestId: item.requestId, decision: "accept" });
       await remoteAgentAdmin.update(agentPermissionUpdate(agent.id, "full"));
+      return true;
+    };
+  });
+  const allowForRequestApproval = createMemo(() => {
+    const item = approval();
+    if (!item || !workspace.state.capabilities.includes(APPROVAL_REQUEST_SCOPE_CAPABILITY)) return undefined;
+    return async () => {
+      await workspace.approve({ requestId: item.requestId, decision: "accept", scope: "request" });
       return true;
     };
   });
@@ -67,7 +76,7 @@ export function createWebConversationView(options: {
     return thread === undefined ? workspace.conversation()?.page : thread;
   };
   const prompt = createMemo<PromptEvent | undefined>(() => {
-    if (workspace.state.status !== "online") return;
+    if (workspace.state.otherTab) return;
     const page = promptPage();
     if (!page?.threadId) return;
     const pending = workspace.state.prompts.findLast(
@@ -75,8 +84,7 @@ export function createWebConversationView(options: {
         item.agentId === page.agentId && item.threadId === page.threadId && !isAnswered(item.turnId, item.requestId),
     );
     if (pending) {
-      const requestKey = promptRequestKey(pending.turnId, pending.requestId);
-      const saved = page.messages.findLast((item) => messagePromptRequestKey(item) === requestKey);
+      const saved = findPromptMessage(page.messages, pending);
       return withWholePromptText(pending, saved?.questionPrompt?.questions);
     }
     const answered = answeredPrompt();
@@ -87,6 +95,7 @@ export function createWebConversationView(options: {
       answered.prompt.threadId === page.threadId
     )
       return answered.prompt;
+    if (workspace.state.status !== "online" && workspace.state.recovery?.phase === "suspended") return;
     const activeTurnId = page.activeTurnId;
     const message = page.messages.findLast(
       (item) =>
@@ -113,19 +122,13 @@ export function createWebConversationView(options: {
   });
   const convertedMessages = createMemo(() => {
     const converted = rows();
-    return toAgentMessages(
-      storedMessages(),
-      workspace.state.selectedId ?? undefined,
-      (message, index) => converted[index]?.() ?? row(message),
-    );
+    const convert = (message: ConversationMessage, index: number) => converted[index]?.() ?? row(message);
+    return toAgentMessages(storedMessages(), workspace.state.selectedId ?? undefined, convert, convert);
   });
   const messages = createProjection<AgentMessage[]>(() => convertedMessages(), [], { key: "id" });
   const promptUiBlock = createMemo(() => {
-    const question = prompt();
-    const page = promptPage();
-    if (!question || !page) return undefined;
-    const requestKey = promptRequestKey(question.turnId, question.requestId);
-    return page.messages.findLast((message) => messagePromptRequestKey(message) === requestKey)?.uiBlock;
+    const current = prompt();
+    return current && findPromptMessage(promptPage()?.messages, current)?.uiBlock;
   });
   const messageReferences = createMemo(() => {
     const page = workspace.conversation()?.page;
@@ -138,23 +141,22 @@ export function createWebConversationView(options: {
     );
   });
   const missingMessageReferences = () => workspace.conversation()?.missingReferences;
-  async function answerPrompt(
-    answers: RespondToPromptInput["answers"],
-    options?: PromptAnswerOptions,
-  ): Promise<boolean> {
-    const question = prompt();
-    if (!question) return false;
-    setAnsweredPrompt({ prompt: question, presented: false });
+  const answerPrompt: PromptAnswer = async (answers, callbacks) => {
+    const current = prompt();
+    if (!current) return false;
+    const submission = { prompt: current, presented: false };
+    setAnsweredPrompt(submission);
     try {
-      await workspace.answer({ requestId: question.requestId, answers });
-    } catch (error) {
-      setAnsweredPrompt(undefined);
-      if (!options?.onError) throw error;
-      options.onError(error);
+      await workspace.answer({ answers, requestId: current.requestId });
+      return true;
+    } catch (cause) {
+      setAnsweredPrompt((active) => (active?.prompt === current ? undefined : active));
+      const report = callbacks?.onError;
+      if (!report) throw cause;
+      report(cause);
       return false;
     }
-    return true;
-  }
+  };
   function presentPromptResolution(turnId: string, requestId: string | number): void {
     const answered = answeredPrompt();
     if (answered && isAnswered(turnId, requestId)) setAnsweredPrompt({ ...answered, presented: true });
@@ -170,7 +172,10 @@ export function createWebConversationView(options: {
   }
   return {
     approval,
+    approvals,
+    approvalsComplete,
     alwaysAllowApproval,
+    allowForRequestApproval,
     prompt,
     promptUiBlock,
     messages,

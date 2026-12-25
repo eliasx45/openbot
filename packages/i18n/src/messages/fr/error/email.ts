@@ -8,6 +8,8 @@ export const messages = {
   "error.email.auth": "Le serveur de messagerie n’accepte pas ce nom d’utilisateur et ce mot de passe.",
   "error.email.appPassword":
     "Ce fournisseur exige un mot de passe d’application, pas votre mot de passe habituel. Créez un mot de passe d’application dans les réglages de votre compte et utilisez-le ici.",
+  "error.email.appPasswordRefused":
+    "Le fournisseur n’a pas accepté le nom d’utilisateur ou le mot de passe d’application. Vérifiez les deux : un mot de passe habituel ne fonctionne pas, et le nom d’utilisateur dans « Réglages du serveur » peut être différent de votre adresse e-mail.",
   "error.email.oauthOnly":
     "Ce fournisseur accepte uniquement sa propre connexion, pas un mot de passe. OpenBot ne peut pas encore s’y connecter.",
   "error.email.network":
@@ -16,6 +18,16 @@ export const messages = {
     "Le serveur de messagerie n’a pas fourni de connexion sécurisée valide. Vérifiez le nom du serveur et le réglage de sécurité.",
   "error.email.timeout": "Le serveur de messagerie n’a pas répondu à temps. Réessayez.",
   "error.email.server": "Le serveur de messagerie a refusé la demande. Réessayez plus tard.",
+  "error.email.senderRefused":
+    "Le serveur de messagerie n’autorise pas cette boîte aux lettres à envoyer depuis cette adresse. Choisissez une autre adresse De.",
+  "error.email.recipientRefused":
+    "Le serveur de messagerie a refusé un destinataire. Vérifiez les adresses À, Cc et Cci.",
+  "error.email.messageRefused":
+    "Le serveur de messagerie a refusé cet e-mail et ne l’a pas envoyé. Modifiez l’e-mail ou demandez la raison à votre fournisseur de messagerie.",
+  "error.email.busy":
+    "Le serveur de messagerie ne peut pas accepter cet e-mail pour le moment, il n’a donc pas été envoyé. Réessayez plus tard.",
+  "error.email.maybeSent":
+    "Le serveur de messagerie n’a pas confirmé cet e-mail, il est donc peut-être déjà envoyé. Demandez à un destinataire avant de le renvoyer.",
   "error.email.keywords": "Ce serveur de messagerie ne peut pas conserver d’étiquettes sur les messages.",
   "error.email.duplicate": "Cet élément existe déjà.",
   "error.email.limit":

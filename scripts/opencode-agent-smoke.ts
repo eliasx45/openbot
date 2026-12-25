@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { visibleDynamicTools } from "../src/backend/agent/tool-catalog";
 import type { AgentClient } from "../src/backend/agent-client";
 import { runCauseEffect } from "../src/backend/effect-boundary";
-import { getArray, getRecord, getString, isRecord } from "../src/backend/protocol";
+import { getArray, getRecord, getString, isRecord, TEXT_ONLY_MODEL_IMAGE_NOTE } from "../src/backend/protocol";
 import {
   codeModeCatalog,
   type Json,
@@ -20,10 +20,20 @@ const OUT = resolve(import.meta.dirname, "../.openbot-build/opencode-agent-smoke
 const NL = "\n";
 const SUBAGENT_MARKER = "SMOKE-SUBAGENT";
 const ANSWER = "Blue, please.";
+const BUILT_IN_TEXT_MODEL = "opencode/big-pickle";
+const REFUSED_IMAGE = "Cannot read image";
+const PICTURE =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 interface StepReport {
   tool: string;
   result: string;
+}
+
+interface PictureReport {
+  model: string;
+  result: string;
+  pictures: number;
 }
 
 interface Report {
@@ -36,6 +46,7 @@ interface Report {
   subagentRequests: number;
   file?: string;
   userRules?: { tools: string[]; skills: string[]; catalog: ReturnType<typeof codeModeCatalog>; defaults: Json };
+  pictures?: PictureReport[];
   error?: string;
 }
 
@@ -58,7 +69,7 @@ const steps: ModelAnswer[] = [
   {
     tool: "execute",
     arguments: {
-      code: 'return await tools.openbot.ask_user({ questions: [{ id: "color", question: "Which color?" }] });',
+      code: 'return { answer: await tools.openbot.ask_user({ questions: [{ id: "color", question: "Which color?" }] }), paths: (await search("models")).items.map(tool => tool.path) };',
     },
   },
 ];
@@ -84,13 +95,13 @@ function answerHost(client: AgentClient): void {
   });
 }
 
-async function startAgentThread(client: AgentClient): Promise<string> {
+async function startAgentThread(client: AgentClient, model = OPENCODE_MODEL): Promise<string> {
   const response = await runCauseEffect(
     client.request(
       "thread/start",
       {
         cwd: workspace,
-        model: OPENCODE_MODEL,
+        model,
         developerInstructions: "You are Ada, a careful assistant in an end-to-end smoke test.",
         dynamicTools: visibleDynamicTools("opencode"),
       },
@@ -100,6 +111,51 @@ async function startAgentThread(client: AgentClient): Promise<string> {
   const id = getString(getRecord(response, "thread"), "id");
   if (!id) throw new Error("thread/start answers no thread id.");
   return id;
+}
+
+async function showPicture(client: AgentClient, model: string): Promise<PictureReport> {
+  const before = harness.requests.length;
+  const thread = await startAgentThread(client, model);
+  const turn = await runTurn(client, thread, { text: "Look at a.png.", timeoutMs: 120_000 });
+  assert.equal(turn.error, null, `The turn on ${model} failed: ${turn.error}`);
+  const answered = harness.requests.slice(before).find((request) => request.toolResults > 0);
+  assert.ok(answered, `${model} got no tool result.`);
+  return {
+    model,
+    result: lastToolResult(answered),
+    pictures: JSON.stringify(answered.body).split('"type":"image_url"').length - 1,
+  };
+}
+
+async function checkPictures(): Promise<PictureReport[]> {
+  await writeFile(join(workspace, "opencode.json"), `{}${NL}`);
+  await harness.writeGlobalConfig({
+    provider: { opencode: { options: { baseURL: harness.modelUrl, apiKey: "smoke" } } },
+  });
+  harness.script = (request) =>
+    request.toolResults > 0 || !request.tools.includes("execute")
+      ? { text: "OK" }
+      : {
+          tool: "execute",
+          arguments: {
+            code: 'return await tools.openbot.tool_call({ name: "openbot.read_image", arguments: { path: "a.png" } });',
+          },
+        };
+  const client = harness.createClient();
+  client.on("request", (request) =>
+    client.respond(request.id, {
+      success: true,
+      contentItems: [
+        { type: "inputText", text: ANSWER },
+        { type: "inputImage", imageUrl: PICTURE },
+      ],
+    }),
+  );
+  client.start();
+  const textOnly = await showPicture(client, BUILT_IN_TEXT_MODEL);
+  const seeing = await showPicture(client, OPENCODE_MODEL);
+  await runCauseEffect(client.stop());
+  return [textOnly, seeing];
 }
 
 try {
@@ -138,7 +194,10 @@ try {
     assert.ok(!catalog.opencode.includes(tool), `The catalog still lists ${tool}.`);
   for (const tool of ["write", "read", "edit", "shell", "glob", "grep", "subagent", "skill", "webfetch", "execute"])
     assert.ok(first.tools.includes(tool), `The request does not offer ${tool}.`);
-  assert.ok(catalog.opencode.includes("models"), "The catalog lost opencode.models.");
+  assert.ok(
+    report.steps.find((step) => step.tool === "execute")?.result.includes("tools.opencode.models"),
+    "OpenCode cannot find the models tool.",
+  );
 
   assert.deepEqual(
     report.steps.map((step) => step.tool),
@@ -154,7 +213,19 @@ try {
   assert.match(result("glob"), /a\.txt/u);
   assert.match(result("grep"), /a\.txt/u);
   assert.ok(report.subagentRequests > 0, "The subagent sent no request.");
-  assert.match(result("subagent"), /done/u);
+  const child = result("subagent");
+  const sessionId = /sessionID: (ses_\w+)/u.exec(child)?.[1];
+  if (sessionId) {
+    const completion = harness.requests
+      .flatMap((request) => getArray(request.body, "messages"))
+      .find(
+        (message) =>
+          getString(message, "role") === "user" && getString(message, "content")?.includes(`sessionID="${sessionId}"`),
+      );
+    assert.match(getString(completion, "content") ?? "", /state="completed"[^>]*>\s*done\s*<\/background-result>/u);
+  } else {
+    assert.match(child, /done/u);
+  }
   assert.deepEqual(report.openbotToolCalls, ["openbot.ask_user"]);
   assert.ok(result("execute").includes(ANSWER), `execute did not return the answer: ${result("execute")}`);
   await runCauseEffect(client.stop());
@@ -163,7 +234,10 @@ try {
     permission: { "*": "allow", "opencode_read_mcp_*": "allow", skill: { "rep*": "allow" } },
   });
   await writeFile(join(workspace, "opencode.json"), `${JSON.stringify({ permission: { question: "allow" } })}${NL}`);
-  harness.script = () => ({ text: "OK" });
+  harness.script = (request) =>
+    request.toolResults > 0
+      ? { text: "OK" }
+      : { tool: "execute", arguments: { code: 'return (await search("mcp_resource")).items.map(tool => tool.path);' } };
   const userClient = harness.createClient();
   answerHost(userClient);
   userClient.start();
@@ -172,9 +246,11 @@ try {
   assert.equal(userTurn.error, null, `The turn failed: ${userTurn.error}`);
   const userRequest = harness.requests.filter((request) => request.tools.length > 0).at(-1);
   assert.ok(userRequest, "OpenCode sent no request with tools.");
-  const defaults = JSON.parse(
-    await readFile(join(harness.root, "provider-state", "opencode", "openbot-agent-defaults.json"), "utf8"),
-  );
+  const defaultsFile =
+    Number.parseInt(report.openCodeVersion, 10) >= 2
+      ? "openbot-agent-approval-defaults.json"
+      : "openbot-agent-defaults.json";
+  const defaults = JSON.parse(await readFile(join(harness.root, "provider-state", "opencode", defaultsFile), "utf8"));
   report.userRules = {
     tools: [...userRequest.tools].sort(),
     skills: listedSkills(userRequest.system),
@@ -184,14 +260,23 @@ try {
   assert.ok(userRequest.tools.includes("question"), "The project rule did not bring back the question tool.");
   assert.ok(report.userRules.skills.includes("report"), "The global pattern did not keep the report skill.");
   assert.ok(
-    report.userRules.catalog.opencode.includes("read_mcp_resource"),
+    lastToolResult(userRequest).includes("tools.opencode.read_mcp_resource"),
     "The global pattern did not keep opencode.read_mcp_resource.",
   );
   assert.ok(!report.userRules.skills.includes("opencode"), "OpenBot's rule for the opencode skill is gone.");
   assert.ok(
-    !report.userRules.catalog.opencode.includes("list_mcp_resources"),
+    !lastToolResult(userRequest).includes("tools.opencode.list_mcp_resources"),
     "The catalog lists list_mcp_resources again.",
   );
+  await runCauseEffect(userClient.stop());
+
+  const [textOnly, seeing] = await checkPictures();
+  assert.ok(textOnly && seeing);
+  report.pictures = [textOnly, seeing];
+  assert.ok(!textOnly.result.includes(REFUSED_IMAGE), `A text-only model gets an image error: ${textOnly.result}`);
+  assert.ok(textOnly.result.includes(ANSWER) && textOnly.result.includes(TEXT_ONLY_MODEL_IMAGE_NOTE));
+  assert.equal(textOnly.pictures, 0);
+  assert.equal(seeing.pictures, 1, "A model that reads images still gets the picture.");
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? (error.stack ?? error.message) : String(error);

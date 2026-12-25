@@ -12,6 +12,7 @@ export const messages = {
   "error.auth.accountChangedDuringRegister": "บัญชีที่ลงชื่อเข้าใช้เปลี่ยนไประหว่างลงทะเบียนเซิร์ฟเวอร์นี้",
   "error.auth.hostCredentialUnavailable": "ไม่มีข้อมูลรับรองของโฮสต์ระยะไกล ลงทะเบียนโฮสต์อีกครั้ง",
   "error.auth.codeNotVerified": "ไม่สามารถยืนยันรหัสลงชื่อเข้าใช้ได้",
+  "error.auth.earlierCodeExpired": "รหัสนี้หมดอายุแล้ว ใช้รหัสจากอีเมลล่าสุดของคุณ",
   "error.auth.serviceError": "บริการบัญชีส่งข้อผิดพลาดกลับมา",
   "error.auth.serviceUnreachable": "OpenBot ไม่สามารถเชื่อมต่อบริการบัญชีได้ ตรวจสอบการเชื่อมต่อ แล้วลองอีกครั้ง",
   "error.auth.serviceTimeout": "บริการบัญชีไม่ตอบกลับภายในเวลาที่กำหนด ลองอีกครั้ง",
@@ -21,6 +22,8 @@ export const messages = {
   "error.auth.invalidAccountDeletion": "บริการบัญชีส่งสถานะการลบบัญชีที่ไม่ถูกต้องกลับมา",
   "error.auth.codeNotSent": "OpenBot ไม่สามารถส่งรหัสลงชื่อเข้าใช้ได้",
   "error.auth.emailUndeliverable": "อีเมลที่ส่งไปยังที่อยู่นี้ถูกตีกลับ ตรวจสอบที่อยู่หรือใช้อีเมลอื่น",
+  "error.auth.hostedServerSessionProtected":
+    "ไม่สามารถยกเลิกการเชื่อมต่อเซสชันของเซิร์ฟเวอร์นี้ได้ หากต้องการลบเซิร์ฟเวอร์ ให้เปิดการเรียกเก็บเงิน",
   "error.auth.deliveryTimeout": "OpenBot ไม่สามารถยืนยันการส่งได้ทันเวลา รหัสอาจยังมาถึง ตรวจสอบการส่งก่อนส่งอีกครั้ง",
   "error.auth.deliveryInterrupted": "การเชื่อมต่อสิ้นสุดก่อนที่ OpenBot จะยืนยันการส่ง ตรวจสอบการส่งเพื่อไม่ให้ส่งรหัสซ้ำ",
   "error.auth.deliveryUnknown": "OpenBot ไม่สามารถยืนยันได้ว่าส่งรหัสลงชื่อเข้าใช้แล้วหรือไม่ ตรวจสอบการส่งก่อนส่งอีกครั้ง",

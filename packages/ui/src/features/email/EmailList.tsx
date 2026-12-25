@@ -1,5 +1,6 @@
 import type { EmailFolder } from "@openbot/contracts/ipc";
 import {
+  AppWindow,
   Archive,
   AtSign,
   Button,
@@ -17,6 +18,7 @@ import {
   IconButton,
   Inbox,
   Input,
+  Link,
   Mail,
   Pencil,
   Plus,
@@ -465,6 +467,16 @@ function ThreadRowMenu(props: { view: EmailViewState; item: EmailListItem }) {
           </span>
         </ContextMenu.Item>
         <ContextMenu.Separator />
+        <Show when={props.view.model.canLink}>
+          <ContextMenu.Item onSelect={() => props.view.model.copyLink(props.item, "web")}>
+            <Link aria-hidden="true" />
+            {t("email.action.copyLink")}
+          </ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => props.view.model.copyLink(props.item, "app")}>
+            <AppWindow aria-hidden="true" />
+            {t("email.action.copyAppLink")}
+          </ContextMenu.Item>
+        </Show>
         <ContextMenu.Item onSelect={() => props.view.archive(props.item.key)}>
           <Archive aria-hidden="true" />
           {t("email.action.archive")}
@@ -480,6 +492,7 @@ function ThreadRow(props: { view: EmailViewState; item: EmailListItem }) {
   const [menuOpen, setMenuOpen] = createSignal(false);
   const view = props.view;
   const tagHue = () => view.tagsOf(props.item)[0]?.hue;
+  const person = () => props.item.sentRecipient ?? props.item.from;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   const stopHover = () => clearTimeout(hoverTimer);
   const startHover = () => {
@@ -513,7 +526,7 @@ function ThreadRow(props: { view: EmailViewState; item: EmailListItem }) {
           onDragEnd={() => view.endDrag()}
         >
           <span class="email-row-avatar">
-            <SenderMark person={props.item.from} />
+            <SenderMark person={person()} />
             <Show when={props.item.count > 1}>
               <span class="email-row-count" aria-hidden="true">
                 {props.item.count}
@@ -522,7 +535,7 @@ function ThreadRow(props: { view: EmailViewState; item: EmailListItem }) {
           </span>
           <span class="email-row-main">
             <span class="email-row-top">
-              <span class="email-row-from">{senderName(props.item.from)}</span>
+              <span class="email-row-from">{senderName(person())}</span>
               <Show when={props.item.count > 1}>
                 <span class="sr-only">{t("email.row.count", { count: props.item.count })}</span>
               </Show>
@@ -537,6 +550,9 @@ function ThreadRow(props: { view: EmailViewState; item: EmailListItem }) {
             <span class="email-row-line">
               <span class="email-row-subject">{props.item.subject}</span>
               <RowTags tags={view.tagsOf(props.item)} />
+              <Show when={view.allInboxes() ? view.account(props.item.accountId) : undefined}>
+                {(account) => <span class="email-row-account">{senderName(account())}</span>}
+              </Show>
             </span>
             <span class="email-row-preview">{props.item.preview}</span>
           </span>

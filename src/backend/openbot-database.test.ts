@@ -10,6 +10,7 @@ import type { AgentProviderId, AgentSummary, ConversationMessage, ConversationSn
 import {
   hostedSiteConversationEventItemType,
   hostedSiteConversationEventText,
+  isConversationSnapshot,
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
   routineConversationEventItemType,
   routineRunConversationEventItemType,
@@ -21,8 +22,12 @@ import { AgentRoutineStore } from "./agent-routine-store";
 import { ChannelRoutineStore } from "./channel-routine-store";
 import { ChannelStore } from "./channel-store";
 import { ConversationReadStore } from "./conversation-read-store";
+import type { DeletedEventCursor } from "./database/deleted-event-scrub";
+import { refreshThreadOrder } from "./database/thread-message-order";
 import { runCauseEffect } from "./effect-boundary";
 import { OpenBotDatabase } from "./openbot-database";
+import { LATEST_SCHEMA_VERSION } from "./openbot-database-schema";
+import { shortMessageId } from "./short-message-id";
 
 const roots: string[] = [];
 
@@ -199,6 +204,17 @@ describe("OpenBotDatabase", () => {
       { version: 77 },
       { version: 78 },
       { version: 79 },
+      { version: 80 },
+      { version: 81 },
+      { version: 82 },
+      { version: 83 },
+      { version: 84 },
+      { version: 85 },
+      { version: 86 },
+      { version: 87 },
+      { version: 88 },
+      { version: 89 },
+      { version: 90 },
     ]);
     database.close();
   });
@@ -709,6 +725,14 @@ describe("OpenBotDatabase", () => {
       status: "completed",
       ...fields,
     });
+    const outgoing = (messageId: string): NonNullable<ConversationMessage["exchange"]> => ({
+      direction: "outgoing",
+      messageId,
+      replyToMessageId: null,
+      senderAgentId: agent.id,
+      recipientAgentIds: ["agent-teammate"],
+      deliveries: [],
+    });
     const messages: ConversationMessage[] = [];
     for (let turn = 0; turn < 12; turn += 1) {
       const start = turn * 100;
@@ -735,6 +759,13 @@ describe("OpenBotDatabase", () => {
       message("skewed-question", 1_502, { author: "user", turnId: "skewed" }),
     );
     messages.push(message("tie-z", 1_600), message("tie-a", 1_600));
+    messages.push(
+      message("asked-request", 1_700, { author: "user", turnId: "asked" }),
+      message("asked-before", 1_701, { author: "agent", turnId: "asked", exchange: outgoing("asked-before") }),
+      message("asked-card", 1_702, { author: "system", turnId: "asked", itemType: "question_prompt" }),
+      message("asked-forwarded", 1_703, { author: "agent", turnId: "asked", exchange: outgoing("asked-forwarded") }),
+      message("asked-result", 1_704, { turnId: "asked" }),
+    );
     messages.push(
       message("large-question", 2_999, { author: "user", turnId: "large" }),
       message("large-answer", 3_200, { turnId: "large" }),
@@ -787,6 +818,13 @@ describe("OpenBotDatabase", () => {
       database.readConversation(agent.id, agent.threadId).messages.find((item) => item.id === "steer")?.createdAt,
     ).toBe(at(2_010));
     expect(database.readConversation(agent.id, agent.threadId).messages.map(({ id }) => id)).toEqual(expected);
+    expect(expected.filter((id) => id.startsWith("asked-"))).toEqual([
+      "asked-request",
+      "asked-before",
+      "asked-card",
+      "asked-forwarded",
+      "asked-result",
+    ]);
     expect(expected.indexOf("turn-1-question")).toBeGreaterThan(expected.indexOf("turn-0-answer"));
     expect(expected.indexOf("steer")).toBeGreaterThan(expected.indexOf("steered-thought"));
     expect(expected.indexOf("skewed-answer")).toBeGreaterThan(expected.indexOf("skewed-question"));
@@ -1553,6 +1591,17 @@ describe("OpenBotDatabase", () => {
       { version: 77 },
       { version: 78 },
       { version: 79 },
+      { version: 80 },
+      { version: 81 },
+      { version: 82 },
+      { version: 83 },
+      { version: 84 },
+      { version: 85 },
+      { version: 86 },
+      { version: 87 },
+      { version: 88 },
+      { version: 89 },
+      { version: 90 },
     ]);
     expect(migrated.connection.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     migrated.close();
@@ -1579,11 +1628,7 @@ describe("OpenBotDatabase", () => {
 
     const legacy = new DatabaseSync(database.path);
     removeProviderHistorySchema(legacy);
-    legacy
-      .prepare(
-        "DELETE FROM schema_migrations WHERE version IN (29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79)",
-      )
-      .run();
+    legacy.prepare("DELETE FROM schema_migrations WHERE version >= 29").run();
     if (failFirst) legacy.exec("CREATE TABLE provider_history_imports_thread (conflict TEXT)");
     legacy.close();
 
@@ -1683,7 +1728,7 @@ describe("OpenBotDatabase", () => {
       ALTER TABLE projection_provider_sessions_v18 RENAME TO projection_provider_sessions;
       CREATE INDEX provider_sessions_thread
         ON projection_provider_sessions(thread_id, provider, state);
-      DELETE FROM schema_migrations WHERE version IN (19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79);
+      DELETE FROM schema_migrations WHERE version >= 19;
       PRAGMA foreign_keys = ON;
     `);
     legacy.close();
@@ -1711,7 +1756,7 @@ describe("OpenBotDatabase", () => {
         .get(),
     ).toMatchObject({ sql: expect.not.stringContaining("CHECK(provider") });
     expect(migrated.connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-      version: 79,
+      version: LATEST_SCHEMA_VERSION,
     });
     migrated.close();
   });
@@ -1729,7 +1774,7 @@ describe("OpenBotDatabase", () => {
     removeProviderHistorySchema(legacy);
     legacy.exec(`
       DROP TABLE projection_mcp_servers;
-      DELETE FROM schema_migrations WHERE version IN (20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79);
+      DELETE FROM schema_migrations WHERE version >= 20;
     `);
     legacy.close();
 
@@ -1753,7 +1798,7 @@ describe("OpenBotDatabase", () => {
       { name: "Filesystem" },
     ]);
     expect(reopened.connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-      version: 79,
+      version: LATEST_SCHEMA_VERSION,
     });
     reopened.close();
   });
@@ -1796,7 +1841,7 @@ describe("OpenBotDatabase", () => {
         DROP TABLE projection_messaging_memories;
         DROP TABLE projection_messaging_threads;
         DROP TABLE projection_messaging_connections;
-        DELETE FROM schema_migrations WHERE version IN (25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79);
+        DELETE FROM schema_migrations WHERE version >= 25;
       `);
       if (failFirst) legacy.exec("CREATE TABLE messaging_threads_agent (conflict TEXT)");
       legacy.close();
@@ -1820,7 +1865,7 @@ describe("OpenBotDatabase", () => {
       expect(migrated.listAgents()).toEqual([agent]);
       expect(migrated.readConversation(agent.id, agent.threadId).messages).toEqual(conversation.messages);
       expect(connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: 79,
+        version: LATEST_SCHEMA_VERSION,
       });
       expect(connection.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
       expect(connection.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -1873,7 +1918,7 @@ describe("OpenBotDatabase", () => {
          '2026-09-14T10:00:00.000Z', '2026-09-14T10:00:00.000Z'),
         ('mcp-2', 'computer_use_saved', 'stdio', 1, 'other', '[]', '[]', '[]', '', '', '[]', 1,
          '2026-09-14T10:00:00.000Z', '2026-09-14T10:00:00.000Z');
-      DELETE FROM schema_migrations WHERE version IN (21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79);
+      DELETE FROM schema_migrations WHERE version >= 21;
     `);
     legacy.close();
 
@@ -2009,6 +2054,17 @@ describe("OpenBotDatabase", () => {
       { version: 77 },
       { version: 78 },
       { version: 79 },
+      { version: 80 },
+      { version: 81 },
+      { version: 82 },
+      { version: 83 },
+      { version: 84 },
+      { version: 85 },
+      { version: 86 },
+      { version: 87 },
+      { version: 88 },
+      { version: 89 },
+      { version: 90 },
     ]);
     migrated.close();
   });
@@ -2146,6 +2202,17 @@ describe("OpenBotDatabase", () => {
       { version: 77 },
       { version: 78 },
       { version: 79 },
+      { version: 80 },
+      { version: 81 },
+      { version: 82 },
+      { version: 83 },
+      { version: 84 },
+      { version: 85 },
+      { version: 86 },
+      { version: 87 },
+      { version: 88 },
+      { version: 89 },
+      { version: 90 },
     ]);
     retried.close();
   });
@@ -2482,6 +2549,167 @@ describe("OpenBotDatabase", () => {
         exchange: expect.objectContaining({ replyToMessageId: null }),
       }),
     ]);
+    database.close();
+  });
+
+  it("reads, finds and updates messages that a released build stored with an ID over the limit (#7359)", async () => {
+    const database = await createDatabase();
+    const agent = testAgent();
+    const threadId = agent.threadId ?? "";
+    const longId = `msg_${"a1".repeat(64)}`;
+    const proxyId = `encitem_${"Zm9v".repeat(34)}`;
+    storeReleasedMessages(database, agent, [
+      releasedMessage("question", 0, { author: "user", text: "Question" }),
+      releasedMessage(longId, 1, { text: "Long answer" }),
+      releasedMessage(proxyId, 2, { text: "Proxy answer", itemType: "commentary" }),
+      releasedMessage("reply", 3, { author: "user", text: "Thanks", replyToMessageId: shortMessageId(longId) }),
+    ]);
+    const stored = storedMessageRows(database, threadId);
+
+    const page = database.readConversationPage(agent.id, threadId);
+    expect(page.messages.map(({ text }) => text)).toEqual(["Question", "Long answer", "Proxy answer", "Thanks"]);
+    expect(isConversationSnapshot(page)).toBe(true);
+    const shownId = page.messages[1]?.id ?? "";
+    expect(shownId).toMatch(/^msg_[0-9a-f]{64}$/u);
+    expect(database.readConversationRuntime(agent.id, threadId).latestMessage?.id).toBe(shownId);
+    expect(database.readConversation(agent.id, threadId).messages[1]?.id).toBe(shownId);
+    expect(database.readConversationMessages(agent.id, threadId, [shownId])).toHaveLength(1);
+    expect(database.searchConversationMessages("Long answer").results[0]?.message.id).toBe(shownId);
+    expect(database.readAgentHistory(agent.id, threadId, { messageId: shownId, limit: 1 }).messages).toHaveLength(1);
+    const around = database.readConversationPage(agent.id, threadId, { type: "around", messageId: shownId }, 2);
+    expect(around.messages.map(({ id }) => id)).toContain(shownId);
+    const newest = database.readConversationPage(agent.id, threadId, { type: "latest" }, 1);
+    expect(Object.keys(newest.references)).toEqual([shownId]);
+
+    const reads = new ConversationReadStore(database);
+    expect(reads.markUnreadForThread("member", threadId, shownId)).toMatchObject({ firstUnreadMessageId: shownId });
+    expect(reads.markReadForThread("member", threadId, shownId)).toEqual({
+      unreadCount: 0,
+      firstUnreadMessageId: null,
+      throughMessageId: shownId,
+    });
+    expect(reads.readStateForThread("member", threadId).throughMessageId).toBe(shownId);
+    database.pinThreadMessage(threadId, shownId, "2026-12-01T10:00:00.000Z", { kind: "agent", agentId: agent.id });
+    expect(database.threadMessagePinner(threadId, shownId)).toMatchObject({ kind: "agent" });
+    expect(database.pinnedThreadMessages([threadId], 5).map(({ message }) => message.id)).toEqual([shownId]);
+    expect(storedMessageRows(database, threadId)).toEqual(stored);
+
+    const imported: ConversationMessage = {
+      id: shownId,
+      author: "assistant",
+      text: "Long answer",
+      createdAt: "2026-11-20T10:00:01.000Z",
+      status: "completed",
+    };
+    database.upsertProviderHistoryMessage({ agentId: agent.id, threadId, message: imported });
+    expect(storedMessageRows(database, threadId)).toEqual(stored);
+    const changed = { ...imported, text: "Changed answer" };
+    const write = { agentId: agent.id, threadId, activeTurnId: null, eventType: "conversation.updated" };
+    expect(database.changedConversationMessages(threadId, [imported])).toEqual([]);
+    database.persistConversationChanges({ ...write, changedMessages: [changed] });
+    expect(database.readConversation(agent.id, threadId).messages.map(({ text }) => text)).toEqual([
+      "Question",
+      "Changed answer",
+      "Proxy answer",
+      "Thanks",
+    ]);
+    database.persistConversationChanges({ ...write, changedMessages: [], deletedMessageIds: [shownId] });
+    database.persistConversationChanges({ ...write, changedMessages: [changed] });
+    expect(database.deletedConversationMessageIds(threadId).has(shownId)).toBe(true);
+    expect(database.readConversation(agent.id, threadId).messages.map(({ id }) => id)).not.toContain(shownId);
+    expect(database.threadMessagePinner(threadId, shownId)).toBeNull();
+    database.close();
+  });
+
+  it("repairs a stored message part by part and hides only a message that it cannot read (#7359)", async () => {
+    const database = await createDatabase();
+    const agent = testAgent();
+    const threadId = agent.threadId ?? "";
+    const routine = { routineId: "r", runId: "run", name: "n".repeat(500), scheduledFor: "2026-11-20T10:00:00.000Z" };
+    const unreadable = Array.from({ length: 4 }, (_, index) =>
+      releasedMessage(`bad-${index}`, 10 + index, { text: 7 }),
+    );
+    storeReleasedMessages(
+      database,
+      agent,
+      [
+        releasedMessage("no-status", 0, { status: undefined, threadId }),
+        releasedMessage("streaming-row", 1, { status: undefined }),
+        releasedMessage("bad-part", 2, { plan: 5, itemType: "agentMessage", replyToMessageId: "", routine }),
+        ...unreadable,
+      ],
+      { "streaming-row": "streaming" },
+    );
+    const stored = storedMessageRows(database, threadId);
+
+    const { messages } = database.readConversationPage(agent.id, threadId);
+    expect(messages.map(({ id, status }) => [id, status])).toEqual([
+      ["no-status", "completed"],
+      ["streaming-row", "streaming"],
+      ["bad-part", "completed"],
+    ]);
+    expect(messages[2]).toMatchObject({ itemType: "agentMessage", replyToMessageId: null, routine: { runId: "run" } });
+    expect(messages[2]).not.toHaveProperty("plan");
+    expect(database.readConversationRuntime(agent.id, threadId).latestMessage?.id).toBe("bad-part");
+    expect(database.readConversationPage(agent.id, threadId, { type: "latest" }, 2).messages.at(-1)?.id).toBe(
+      "bad-part",
+    );
+    const reads = new ConversationReadStore(database);
+    expect(reads.markReadForThread("member", threadId, "bad-part").unreadCount).toBe(0);
+    expect(storedMessageRows(database, threadId)).toEqual(stored);
+    database.close();
+  });
+
+  it("keeps the content, time and unread state of messages that a released build stored with bad fields (#7359)", async () => {
+    const database = await createDatabase();
+    const agent = testAgent();
+    const threadId = agent.threadId ?? "";
+    const longId = `encitem_${"Zm9v".repeat(34)}`;
+    storeReleasedMessages(database, agent, [
+      releasedMessage("no-status", 0, { status: undefined, reactions: [] }),
+      releasedMessage(longId, 1),
+      releasedMessage("unreadable", 2, { text: 7 }),
+    ]);
+    const { messages } = database.readConversation(agent.id, threadId);
+    const [first, long] = messages;
+    assert(first && long);
+    expect(database.changedConversationMessages(threadId, [first, long])).toEqual([]);
+    const edited = { ...long, text: "Edited" };
+    expect(database.changedConversationMessages(threadId, [first, edited])[0]).toBe(edited);
+    const { reactions: _reactions, ...imported } = { ...first, text: "Imported" };
+    database.upsertProviderHistoryMessage({ agentId: agent.id, threadId, message: imported });
+    expect(database.readConversationMessages(agent.id, threadId, ["no-status"])[0]).toMatchObject({
+      text: "Imported",
+      reactions: [],
+    });
+
+    const reads = new ConversationReadStore(database);
+    expect(reads.markReadForThread("member", threadId, long.id).unreadCount).toBe(0);
+    const reply = { ...first, id: "new-reply", createdAt: "2026-11-20T10:00:09.000Z" };
+    const write = { agentId: agent.id, threadId, activeTurnId: null, eventType: "conversation.updated" };
+    database.persistConversationChanges({ ...write, changedMessages: [reply] });
+    const unread = { unreadCount: 1, firstUnreadMessageId: "new-reply", throughMessageId: long.id };
+    expect(reads.readStateForThread("member", threadId)).toEqual(unread);
+    expect(reads.readState("member", database.readConversation(agent.id, threadId))).toEqual(unread);
+
+    reads.markUnreadForThread("member", threadId, "new-reply");
+    expect(reads.readState("member", database.readConversation(agent.id, threadId))).toEqual(unread);
+
+    const future = { ...reply, id: "future", createdAt: "2999-01-01T00:00:00.000Z" };
+    database.persistConversationChanges({ ...write, changedMessages: [future] });
+    const shown = { ...long };
+    database.keepNewMessagesAfterStored(threadId, [shown]);
+    expect(shown.createdAt).toBe(long.createdAt);
+
+    database.persistConversationChanges({ ...write, changedMessages: [{ ...long, text: "Private words" }] });
+    const eventText = () =>
+      JSON.stringify(database.connection.prepare("SELECT payload_json FROM orchestration_events").all());
+    expect(eventText()).toContain("Private words");
+    const deletion = { ...write, changedMessages: [], deletedMessageIds: [long.id], scrubEvents: false };
+    database.persistConversationChanges(deletion);
+    let cursor: DeletedEventCursor | null = { scope: "thread", ownerId: threadId };
+    while (cursor) cursor = database.scrubDeletedEvents(cursor);
+    expect(eventText()).not.toContain("Private words");
     database.close();
   });
 
@@ -2944,7 +3172,7 @@ describe("OpenBotDatabase", () => {
       expect(migrated.connection.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       expect(migrated.connection.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
       expect(migrated.connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: 79,
+        version: LATEST_SCHEMA_VERSION,
       });
       expect(
         migrated.connection.prepare("SELECT provider_session_id FROM projection_turns WHERE turn_id = ?").get("turn-1"),
@@ -3080,7 +3308,7 @@ describe("OpenBotDatabase", () => {
       expect(connection.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       expect(connection.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
       expect(connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: 79,
+        version: LATEST_SCHEMA_VERSION,
       });
       expect(
         connection.prepare("SELECT provider_session_id FROM projection_turns WHERE turn_id = ?").get("turn-1"),
@@ -3237,7 +3465,7 @@ describe("OpenBotDatabase", () => {
       expect(connection.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       expect(connection.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
       expect(connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: 79,
+        version: LATEST_SCHEMA_VERSION,
       });
       expect(
         connection.prepare("SELECT provider_session_id FROM projection_turns WHERE turn_id = ?").get("turn-1"),
@@ -3407,7 +3635,7 @@ describe("OpenBotDatabase", () => {
       expect(connection.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       expect(connection.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
       expect(connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: 79,
+        version: LATEST_SCHEMA_VERSION,
       });
       expect(
         connection.prepare("SELECT provider_session_id FROM projection_turns WHERE turn_id = ?").get("turn-1"),
@@ -3572,7 +3800,7 @@ describe("OpenBotDatabase", () => {
       expect(connection.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       expect(connection.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
       expect(connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: 79,
+        version: LATEST_SCHEMA_VERSION,
       });
       const agentRoutines = new AgentRoutineStore(migrated);
       expect(agentRoutines.get(agent.id, agentRoutine.id)?.limitPolicy).toBe("wait");
@@ -3732,7 +3960,7 @@ describe("OpenBotDatabase", () => {
       expect(connection.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       expect(connection.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
       expect(connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: 79,
+        version: LATEST_SCHEMA_VERSION,
       });
       expect(
         connection.prepare("SELECT provider_session_id FROM projection_turns WHERE turn_id = ?").get("turn-1"),
@@ -3952,7 +4180,7 @@ describe("OpenBotDatabase", () => {
       expect(migrated.readConversation(agent.id, agent.threadId).messages).toEqual(conversation.messages);
       expect(routineRows(connection)).toEqual(original);
       expect(connection.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-        version: 79,
+        version: LATEST_SCHEMA_VERSION,
       });
       expect(connection.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
       expect(connection.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -4017,9 +4245,7 @@ describe("OpenBotDatabase", () => {
   it("checks the file after a migration at a start after a clean close", async () => {
     const database = await createDatabase();
     const userDataPath = database.userDataPath;
-    database.connection.exec(
-      "DROP TABLE projection_agent_threads; DELETE FROM schema_migrations WHERE version IN (38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79)",
-    );
+    database.connection.exec("DROP TABLE projection_agent_threads; DELETE FROM schema_migrations WHERE version >= 38");
     damageProbeTable(database);
 
     for (const _start of [1, 2]) {
@@ -4164,6 +4390,61 @@ function downgradeReactionsToV7(database: DatabaseSync): void {
     INSERT OR IGNORE INTO schema_migrations(version, applied_at)
       VALUES (7, '2026-08-20T10:00:00.000Z');
   `);
+}
+
+interface ReleasedMessage {
+  id: string;
+  author: string;
+  text: string | number;
+  createdAt: string;
+  status?: string | undefined;
+  itemType?: string;
+  replyToMessageId?: string;
+  threadId?: string;
+  plan?: number;
+  routine?: { routineId: string; runId: string; name: string; scheduledFor: string };
+  reactions?: string[];
+}
+
+function releasedMessage(id: string, second: number, extra: Partial<ReleasedMessage> = {}): ReleasedMessage {
+  const createdAt = new Date(Date.UTC(2026, 10, 20, 10, 0, second)).toISOString();
+  return { id, author: "assistant", text: "Answer", createdAt, status: "completed", ...extra };
+}
+
+function storeReleasedMessages(
+  database: OpenBotDatabase,
+  agent: AgentSummary,
+  messages: readonly ReleasedMessage[],
+  rowStatuses: Readonly<Record<string, string>> = {},
+): void {
+  const threadId = agent.threadId ?? "";
+  database.replaceAgents("seed-released-messages", [agent], "agents.updated");
+  database.persistConversationChanges({
+    agentId: agent.id,
+    threadId,
+    activeTurnId: null,
+    changedMessages: [],
+    eventType: "conversation.updated",
+  });
+  const insert = database.connection.prepare(
+    `INSERT INTO projection_thread_messages
+       (thread_id, message_id, turn_id, author, status, item_type, created_at, ordinal, message_json, last_event_sequence)
+     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 1)`,
+  );
+  messages.forEach((message, ordinal) => {
+    const { id, author, createdAt, itemType } = message;
+    const status = rowStatuses[id] ?? "completed";
+    insert.run(threadId, id, author, status, itemType ?? null, createdAt, ordinal, JSON.stringify(message));
+  });
+  refreshThreadOrder(database.connection, threadId);
+}
+
+function storedMessageRows(database: OpenBotDatabase, threadId: string) {
+  return database.connection
+    .prepare(
+      "SELECT message_id, status, message_json FROM projection_thread_messages WHERE thread_id = ? ORDER BY ordinal",
+    )
+    .all(threadId);
 }
 
 async function createDatabase(): Promise<OpenBotDatabase> {

@@ -36,7 +36,7 @@ afterEach(async () => {
   for (const lifecycle of lifecycles.splice(0)) await Effect.runPromise(lifecycle.dispose());
   for (const gate of gates.splice(0)) await Effect.runPromise(gate.dispose());
   for (const client of clients.splice(0)) await Effect.runPromise(client.stop());
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 4 })));
 });
 
 function createPastDueClaudeStandIn(errorText: string) {
@@ -203,6 +203,7 @@ function createTurnHarness(options: {
       retryDeliveryReconciliation: () => Effect.void,
     }),
     conversation: fake<TurnLifecycleOptions["conversation"]>({
+      onThreadReleased: () => {},
       agentForThread: (tid: string) => (tid === threadId ? agentId : undefined),
       publicThreadId: (_aid: string, tid: string) => tid,
       isRoutineSession: () => false,
@@ -229,6 +230,7 @@ function createTurnHarness(options: {
     }),
     attention: fake<TurnLifecycleOptions["attention"]>({
       hasAttentionForTurn: () => false,
+      takeUserDecline: () => false,
       hasAttentionFor: () => false,
       clearForTurn: () => undefined,
     }),
@@ -303,7 +305,39 @@ function createTurnHarness(options: {
       newChatRequested: () => false,
       hasOpenWait: () => false,
       closeRoutineSession: () => Effect.void,
-      routineAnswered: () => Effect.void,
+      releaseTaskQueue: () => {},
+      forgetRefusedFiles: () => {},
+      redactMcpKeepingUnscanned: (text) => text,
+      finishGame: () => Effect.void,
+      briefedTaskWorks: () => false,
+      workflowRunWorks: () => false,
+      waitOpenInChat: () => false,
+      waitServesRequests: () => false,
+      startedRoutineRun: () => false,
+      followProviderModel: () => {},
+      threadAgent: (agent) => agent,
+      runsOnBackup: () => false,
+      automaticBackupReady: () => false,
+      channelResultPosted: () => false,
+      channelAnswerMissing: () => false,
+      channelDeliveredOrWaits: () => false,
+      noUpdateCallTextEndsRun: () => false,
+      routineRunCancelled: () => false,
+      dropClosedTeammateQuestion: () => false,
+      taskReportsLostWork: () => false,
+      reportBriefs: () => ({ turnOfReport: () => null, stoppedTurns: [] }),
+      keepTurnsRead: () => {},
+      keepThreadTurnsRead: () => {},
+      followUpMessages: () => {},
+      followUpResults: () => {},
+      reminderFailed: () => {},
+      userStoppedTask: () => false,
+      nextTurnWaits: () => false,
+      continuesClosedWait: () => false,
+      forgetRoutineSource: () => {},
+      routineReportDue: () => {},
+      answerStays: () => {},
+      routineAnswered: () => Effect.succeed(null),
       attachAnswerFiles: () => Effect.void,
     },
   });
@@ -357,7 +391,7 @@ describe("Claude past-due billing classification and account-pool pass-over", ()
   });
 
   it("marks a pooled account refused across all models on billing error, while surfacing the error", async () => {
-    const { threadId, model, accountId, errors, usageLimits, client, lifecycle } = createTurnHarness({
+    const { agentId, threadId, model, accountId, errors, usageLimits, client, lifecycle } = createTurnHarness({
       poolHasOtherAccount: true,
       mayFailOver: true,
     });
@@ -384,17 +418,17 @@ describe("Claude past-due billing classification and account-pool pass-over", ()
     );
 
     // Account is marked failed across all Claude models so pooled agents pass over it.
-    expect(usageLimits.isFailed({ provider: "claude", accountId, model })).toBe(true);
-    expect(usageLimits.isFailed({ provider: "claude", accountId, model: "claude-sonnet-5-5" })).toBe(true);
+    expect(usageLimits.isFailed({ provider: "claude", accountId, model }, agentId)).toBe(true);
+    expect(usageLimits.isFailed({ provider: "claude", accountId, model: "claude-sonnet-5-5" }, agentId)).toBe(true);
     // Healthy sibling account in the pool stays ready.
-    expect(usageLimits.isFailed({ provider: "claude", accountId: null, model })).toBe(false);
+    expect(usageLimits.isFailed({ provider: "claude", accountId: null, model }, agentId)).toBe(false);
     // Error is still surfaced immediately (not silently swallowed or moved to a backup model).
     expect(errors).toHaveLength(1);
     expect(errors[0]?.causeCode).toBe("billing");
   });
 
   it("does not mark an account failed on billing error when there is no other pooled account", async () => {
-    const { threadId, model, accountId, errors, usageLimits, client, lifecycle } = createTurnHarness({
+    const { agentId, threadId, model, accountId, errors, usageLimits, client, lifecycle } = createTurnHarness({
       poolHasOtherAccount: false,
       mayFailOver: true,
     });
@@ -416,7 +450,7 @@ describe("Claude past-due billing classification and account-pool pass-over", ()
         client,
       ),
     );
-    expect(usageLimits.isFailed({ provider: "claude", accountId, model })).toBe(false);
+    expect(usageLimits.isFailed({ provider: "claude", accountId, model }, agentId)).toBe(false);
     expect(errors).toHaveLength(1);
   });
 });

@@ -13,6 +13,9 @@ export const messages = {
   "dashboard.card.chartUnavailable": "De grafiek kan niet worden getoond.",
   "dashboard.card.autoUpdate": "Wordt automatisch bijgewerkt",
   "dashboard.card.autoUpdateFailed": "De laatste automatische update is mislukt",
+  "dashboard.table.previous": "Vorige pagina",
+  "dashboard.table.next": "Volgende pagina",
+  "dashboard.table.range": "{first}–{last} van {total}",
   "dashboard.stat.up": "Gestegen",
   "dashboard.stat.down": "Gedaald",
   "dashboard.stat.flat": "Ongewijzigd",
@@ -116,9 +119,10 @@ export const messages = {
   "dashboard.doc.prompt.ask": "Over de dashboardpagina ‘{title}’ (pagina-ID {id}): {request}",
   "dashboard.doc.prompt.comments":
     "Wijzig de dashboardpagina ‘{title}’ (pagina-ID {id}) zoals deze opmerkingen zeggen:\n\n{comments}",
-  "dashboard.doc.prompt.comment": "In dit deel:\n\n{block}\n\nOpmerking: {comment}",
-  "dashboard.doc.prompt.commentQuote": "In dit deel:\n\n{block}\n\nOver deze tekst: ‘{quote}’\n\nOpmerking: {comment}",
-  "dashboard.doc.prompt.choice": "In dit deel:\n\n{block}\n\nKeuze: {choice} (actie {action})",
+  "dashboard.doc.prompt.part": "In dit deel:\n\n{block}\n\n{notes}",
+  "dashboard.doc.prompt.comment": "Opmerking: {comment}",
+  "dashboard.doc.prompt.commentQuote": "Over deze tekst: ‘{quote}’\n\nOpmerking: {comment}",
+  "dashboard.doc.prompt.choice": "Keuze: {choice} (actie {action})",
   "dashboard.doc.prompt.notes":
     "Doe op de dashboardpagina ‘{title}’ (pagina-ID {id}) wat deze keuzes en opmerkingen zeggen. Schrijf de pagina daarna opnieuw om het resultaat te tonen:\n\n{notes}",
   "dashboard.doc.prompt.request": "Over de hele pagina: {request}",

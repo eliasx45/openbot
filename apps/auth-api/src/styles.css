@@ -70,8 +70,13 @@ body {
 
 html:not(:has(.web-app)) {
   min-width: 320px;
-  scroll-behavior: smooth;
   scroll-padding-top: var(--site-header-offset);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(:has(.web-app)) {
+    scroll-behavior: smooth;
+  }
 }
 
 body:not(:has(.web-app)) {
@@ -1301,6 +1306,86 @@ svg[data-icon="arrow-right"]:dir(rtl) {
   line-height: 1.5;
 }
 
+.mcp-return-address {
+  width: 100%;
+  max-height: 120px;
+  overflow: auto;
+  margin: 18px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--openbot-bg-surface-raised);
+  color: var(--openbot-text-secondary);
+  font-family: var(--openbot-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: start;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.mcp-install-facts {
+  width: 100%;
+  display: grid;
+  gap: 12px;
+  margin: 24px 0 0;
+  text-align: start;
+}
+
+.mcp-install-facts dt {
+  color: var(--openbot-text-muted);
+  font-size: 12px;
+}
+
+.mcp-install-facts dd {
+  margin: 2px 0 0;
+  color: var(--openbot-text-primary);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.mcp-install-facts .mcp-install-url {
+  font-family: var(--openbot-font-mono);
+  font-size: 13px;
+}
+
+.mcp-install-manual {
+  width: 100%;
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--openbot-border-strong);
+  text-align: start;
+}
+
+.mcp-install-manual h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.mcp-install-steps {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding-inline-start: 20px;
+  list-style: decimal;
+  color: var(--openbot-text-secondary);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.mcp-install-config-label {
+  margin: 20px 0 0;
+  color: var(--openbot-text-muted);
+  font-size: 12px;
+}
+
+.mcp-install-manual .mcp-return-address {
+  margin-top: 8px;
+}
+
+.mcp-install-copy {
+  margin-top: 12px;
+}
+
 @media (max-width: 520px) {
   .join-card-actions {
     grid-template-columns: 1fr;
@@ -1538,6 +1623,12 @@ svg[data-icon="arrow-right"]:dir(rtl) {
   font-weight: 500;
   letter-spacing: -0.065em;
   line-height: 0.96;
+}
+
+@media (min-width: 944px) {
+  .landing-title {
+    max-width: calc(100% - 160px);
+  }
 }
 
 .landing-title-brand {
@@ -9964,6 +10055,17 @@ html:has(.landing-machine:target) {
   text-transform: uppercase;
 }
 
+.changelog-eyebrow-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.changelog-eyebrow-link:focus-visible {
+  border-radius: var(--openbot-radius-sm);
+  outline: 2px solid var(--openbot-border-focus);
+  outline-offset: 3px;
+}
+
 .changelog-title {
   margin: 12px 0 0;
   color: var(--openbot-text-primary);
@@ -10317,6 +10419,24 @@ html:has(.landing-machine:target) {
 
 .changelog-release[data-revealed="true"] {
   animation: landing-download-reveal 720ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@media (scripting: none) {
+  .changelog-release[data-revealed="false"] {
+    opacity: 1;
+  }
+}
+
+.changelog-months {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: clamp(24px, 3vw, 36px);
+  border-top: 1px solid var(--changelog-hairline);
+}
+
+.changelog-months:empty {
+  display: none;
 }
 
 .changelog-release-meta {
@@ -10737,6 +10857,7 @@ html:has(.landing-machine:target) {
     opacity: 1;
   }
 
+  .changelog-eyebrow-link:hover,
   .changelog-latest-version:hover,
   .changelog-link:hover {
     text-decoration: underline;
@@ -11738,6 +11859,43 @@ html:has(.landing-machine:target) {
 
 .near-sign-summary {
   overflow-wrap: anywhere;
+}
+
+.human-check-widget:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  min-height: 65px;
+  margin-top: 8px;
+}
+
+:root:has(.human-check-embed),
+:root:has(.human-check-embed) body {
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+}
+
+.human-check-embed {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.human-check-embed .human-check-widget:not([hidden]) {
+  margin-top: 0;
+}
+
+.human-check-embed-status {
+  margin: 0;
+  color: var(--openbot-text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.human-check-embed-status.is-alert {
+  color: var(--openbot-danger-text);
 }
 
 .brand-hero-row {

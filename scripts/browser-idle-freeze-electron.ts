@@ -1,24 +1,27 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { dirname, join } from "node:path";
+import { createServer, type ServerResponse } from "node:http";
+import { join } from "node:path";
 import { redactText } from "@openbot/logging";
 import { Effect } from "effect";
-import { app, BrowserWindow, type WebContents, webContents } from "electron";
+import { app, type BrowserWindow, type WebContents, webContents } from "electron";
 import { z } from "zod";
 import { BrowserHost } from "../src/backend/browser-host";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import type { DynamicToolCallParams, DynamicToolResult } from "../src/backend/protocol";
+import {
+  argument,
+  destroyFixture,
+  fixturePaths,
+  fixtureProgress,
+  hiddenFixtureWindow,
+  launchFixture,
+  listenOnLoopback,
+  writeFixtureReport,
+} from "./browser-electron-fixture";
 import { parseBrowserToolText } from "./browser-snapshot-text";
 
-const argument = (name: string) => {
-  const value = process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3);
-  if (!value) throw new Error(`Missing ${name}.`);
-  return value;
-};
-const fixtureRoot = argument("fixture-root");
-const reportPath = argument("report-path");
+const { fixtureRoot, reportPath } = fixturePaths();
 const runId = argument("run-id");
 
 const FREEZE_MS = 3_000;
@@ -41,6 +44,43 @@ const TIMER_PAGE = `<!doctype html><meta charset="utf-8"><title>tick 0</title>
   }, 50);
 </script>`;
 
+const STORE_PAGE = `<!doctype html><meta charset="utf-8"><title>tick 0</title>
+<main><p>Store page</p></main>
+<script>
+  let ticks = 0;
+  window.versionChanges = 0;
+  window.readTicks = () => ticks;
+  window.holdStore = () => new Promise((resolve, reject) => {
+    const request = indexedDB.open("store");
+    request.onupgradeneeded = () => request.result.createObjectStore("items");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        window.versionChanges += 1;
+        db.close();
+        setTimeout(() => window.holdStore(), 100);
+      };
+      resolve(db.version);
+    };
+  });
+  window.upgradeStore = (version) => new Promise((resolve) => {
+    const request = indexedDB.open("store", version);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("items")) request.result.createObjectStore("items");
+    };
+    request.onerror = () => resolve("error");
+    request.onsuccess = () => {
+      request.result.close();
+      resolve("success");
+    };
+  });
+  setInterval(() => {
+    ticks += 1;
+    document.title = "tick " + ticks;
+  }, 50);
+</script>`;
+
 const LAUNCH_PAGE = `<!doctype html><meta charset="utf-8"><title>launcher</title>
 <a id="independent" href="/timer?independent" target="_blank">independent</a>
 <a id="linked" href="/timer?linked" target="_blank" rel="opener">linked</a>`;
@@ -54,45 +94,43 @@ const scriptSchema = z.object({
   }),
 });
 
-const cases: string[] = [];
+const { cases, phase, recordCases, currentPhase } = fixtureProgress(runId);
 const measurements: Record<string, number | string | boolean> = {};
+const uploads: ServerResponse[] = [];
 const server = createServer((request, response) => {
+  if (request.url === "/upload") {
+    request.resume();
+    uploads.push(response);
+    return;
+  }
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   response.end(request.url === "/launch" ? LAUNCH_PAGE : TIMER_PAGE);
+});
+
+const heldFrames: (() => void)[] = [];
+const storeServer = createServer(async (request, response) => {
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
+  if (request.url === "/store?frame") await new Promise<void>((resolve) => heldFrames.push(resolve));
+  response.end(STORE_PAGE);
 });
 
 let browser: BrowserHost | undefined;
 let window: BrowserWindow | undefined;
 let sequence = 0;
-let currentPhase = "entry";
 
-void main().catch((error) => {
-  process.stderr.write(`${redactText(String(error))}\n`);
-  app.exit(1);
-});
+void launchFixture(fixtureRoot, main);
 
 async function main(): Promise<void> {
-  app.setPath("userData", join(fixtureRoot, "profile"));
-  app.setPath("sessionData", join(fixtureRoot, "session"));
-  if (process.platform === "darwin") app.setActivationPolicy("accessory");
   phase("entry-start");
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", resolve);
-    });
-    const address = server.address();
-    assert(address && typeof address === "object", "Fixture server address missing.");
-    const timerUrl = `http://127.0.0.1:${address.port}/timer`;
+    const fixturePort = await listenOnLoopback(server);
+    const timerUrl = `http://127.0.0.1:${fixturePort}/timer`;
+    const storeOrigin = `http://127.0.0.1:${await listenOnLoopback(storeServer)}`;
     await app.whenReady();
     phase("electron-ready");
-    window = new BrowserWindow({
-      show: false,
-      width: 1024,
-      height: 768,
-      focusable: false,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
+    const fixtureWindow = hiddenFixtureWindow(1024, 768, 0);
+    window = fixtureWindow;
+    fixtureWindow.showInactive();
     const statePath = join(fixtureRoot, "tabs.json");
     let lowMemory = false;
     const hostOptions = {
@@ -133,7 +171,7 @@ async function main(): Promise<void> {
             tabId: tab.id,
             script: `
               const before = await evaluate("readTicks()");
-              await sleep(500);
+              await waitFor(async () => (await evaluate("readTicks()")) > before);
               const after = await evaluate("readTicks()");
               const lifecycle = await evaluate("window.lifecycle");
               return { before, after, lifecycle };
@@ -162,15 +200,30 @@ async function main(): Promise<void> {
     await runCauseEffect(host.setVisible({ visible: true, bounds: VIEW_BOUNDS }));
     const shownTicks = ticks(contents);
     await waitForTicks(contents, (value) => value > shownTicks, "The shown tab did not thaw.");
-    const awakeFrom = ticks(contents);
-    const awakeUntil = Date.now() + FREEZE_MS + STILL_WINDOW_MS;
-    await waitForTicks(
-      contents,
-      (value) => value > awakeFrom && Date.now() >= awakeUntil,
-      "The shown selected tab was frozen.",
-      awakeUntil + STATE_DEADLINE_MS,
-    );
+    await expectAwake(contents, "The shown selected tab was frozen.");
     recordCases("shown-selected-tab-stays-awake");
+
+    phase("upload-keeps-shown-tab-awake");
+    await contents.executeJavaScript(
+      `void fetch("/upload", { method: "POST", body: new Blob(["part"]) }).catch(() => undefined)`,
+    );
+    fixtureWindow.hide();
+    await expectAwake(contents, "The shown tab was frozen while its page sent a file.");
+    assert.equal(uploads.length, 1, "The fixture did not get the upload.");
+    recordCases("upload-keeps-shown-tab-awake");
+    for (const upload of uploads) upload.end();
+
+    phase("hidden-window-freezes-shown-tab");
+    measurements.hiddenWindowFreezeObservedMs = await waitForStill(
+      contents,
+      "The shown tab was not frozen while the window was hidden.",
+    );
+    recordCases("hidden-window-freezes-shown-tab");
+    const hiddenTicks = ticks(contents);
+    fixtureWindow.showInactive();
+    await waitForTicks(contents, (value) => value > hiddenTicks, "The shown tab did not thaw with its window.");
+    await expectAwake(contents, "The shown tab was frozen again in a visible window.");
+    recordCases("shown-window-thaws-shown-tab");
     await runCauseEffect(host.setVisible({ visible: false }));
 
     phase("restore-unwatched");
@@ -226,7 +279,7 @@ async function main(): Promise<void> {
             tabId: independent.tabId,
             script: `
               const before = await evaluate("readTicks()");
-              await sleep(500);
+              await waitFor(async () => (await evaluate("readTicks()")) > before);
               const after = await evaluate("readTicks()");
               const lifecycle = await evaluate("window.lifecycle");
               return { before, after, lifecycle };
@@ -241,14 +294,7 @@ async function main(): Promise<void> {
     phase("linked-tab-stays-awake");
     const linked = await openFromPage("linked", `${origin}/timer?linked`);
     assert(linked.contents.opener, "The rel=opener tab has no link to its opener.");
-    const linkedFrom = ticks(linked.contents);
-    const linkedUntil = Date.now() + FREEZE_MS + STILL_WINDOW_MS;
-    await waitForTicks(
-      linked.contents,
-      (value) => value > linkedFrom && Date.now() >= linkedUntil,
-      "The tab with a live link to its opener was frozen.",
-      linkedUntil + STATE_DEADLINE_MS,
-    );
+    await expectAwake(linked.contents, "The tab with a live link to its opener was frozen.");
     recordCases("linked-page-opened-tab-stays-awake");
 
     phase("low-memory-sleep");
@@ -272,6 +318,125 @@ async function main(): Promise<void> {
     await runCauseEffect(restored.setVisible({ visible: true, bounds: VIEW_BOUNDS }));
     await waitForContents(timerUrl, "The replacement tab did not load when shown.");
     recordCases("shown-replacement-loads");
+    await runCauseEffect(restored.setVisible({ visible: false }));
+
+    phase("same-site-frozen-tab-releases-storage");
+    const holderUrl = `${storeOrigin}/store?holder`;
+    await runCauseEffect(restored.open(holderUrl, "other-thread", "other-agent"));
+    const holder = await waitForContents(holderUrl, "The store tab of the other agent did not load.");
+    assert.equal(await holder.executeJavaScript("window.holdStore()", true), 1);
+    measurements.storeHolderFreezeObservedMs = await waitForStill(
+      holder,
+      "The idle store tab of the other agent was not frozen.",
+    );
+    recordCases("idle-tab-holding-site-storage-freezes");
+    const visitorUrl = `${storeOrigin}/store?visitor`;
+    const visitorTab = await runCauseEffect(restored.open(visitorUrl, "fixture-thread", "fixture-agent"));
+    const visitor = await waitForContents(visitorUrl, "The store tab of this agent did not load.");
+    assert.equal(
+      await upgradeStore(visitor, 2, "The store upgrade waited on the frozen tab of another agent."),
+      "success",
+    );
+    assert(
+      (await holder.executeJavaScript("window.versionChanges", true)) >= 1,
+      "The frozen store tab did not close its connection.",
+    );
+    recordCases("opening-same-site-thaws-frozen-tab-of-other-agent");
+    await waitForStill(visitor, "The idle store tab of this agent was not frozen.");
+    await waitForStill(holder, "The store tab of the other agent was not frozen again when the site was idle.");
+    recordCases("same-site-tabs-freeze-again-when-idle");
+    await call(restored, "snapshot", { tabId: visitorTab.id, image: "never" });
+    assert.equal(
+      await upgradeStore(visitor, 3, "The store upgrade after an agent call waited on a frozen tab."),
+      "success",
+    );
+    recordCases("agent-call-thaws-frozen-tab-of-same-site");
+    await waitForStill(visitor, "The store tab was not frozen again after the agent call.");
+    await waitForStill(holder, "The store tab of the other agent was not frozen again after the agent call.");
+    await runCauseEffect(restored.setVisible({ visible: true, bounds: VIEW_BOUNDS }));
+    assert.equal(
+      await upgradeStore(visitor, 4, "The store upgrade in the shown tab waited on a frozen tab."),
+      "success",
+    );
+    recordCases("showing-tab-thaws-frozen-tab-of-same-site");
+    const pendingNavigation = call(restored, "navigate", {
+      tabId: visitorTab.id,
+      url: `http://localhost:${fixturePort}/upload`,
+    });
+    await expectAwake(holder, "A request that did not commit let the other tab of the shown site freeze.");
+    const pendingPage = uploads.at(-1);
+    assert(pendingPage && !pendingPage.writableEnded, "The shown tab did not request the other page.");
+    pendingPage.writeHead(204).end();
+    await pendingNavigation;
+    recordCases("pending-request-keeps-tab-of-shown-site-awake");
+    fixtureWindow.hide();
+    await waitForStill(visitor, "The shown store tab was not frozen while the window was hidden.");
+    await waitForStill(holder, "The frozen shown tab kept the other tab of its site awake.");
+    recordCases("hidden-window-freezes-all-tabs-of-same-site");
+    await runCauseEffect(restored.setVisible({ visible: false }));
+    fixtureWindow.showInactive();
+    const embedderUrl = `${origin}/timer?embedder`;
+    await runCauseEffect(restored.open(embedderUrl, "fixture-thread", "fixture-agent"));
+    const embedder = await waitForContents(embedderUrl, "The page for the same-site frame did not load.");
+    const frameUrl = `${storeOrigin}/store?frame`;
+    await runCauseEffect(restored.setVisible({ visible: true, bounds: VIEW_BOUNDS }));
+    const frameLoad = embedder.executeJavaScript(
+      `new Promise((resolve) => {
+        const frame = document.createElement("iframe");
+        frame.onload = () => resolve(true);
+        frame.src = ${JSON.stringify(frameUrl)};
+        document.body.append(frame);
+      })`,
+      true,
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, FREEZE_MS));
+    await waitForStill(holder, "The frozen store tab did not rest while the same-site frame was loading.");
+    for (const release of heldFrames) release();
+    await before(frameLoad, "The same-site frame did not finish its load.");
+    const storeFrame = embedder.mainFrame.framesInSubtree.find((frame) => frame.url === frameUrl);
+    assert(storeFrame, "The same-site frame did not load.");
+    assert.equal(
+      await upgradeStore(storeFrame, 5, "The store upgrade in a same-site frame waited on a frozen tab."),
+      "success",
+    );
+    recordCases("same-site-frame-thaws-frozen-tab");
+    await runCauseEffect(restored.setVisible({ visible: false }));
+
+    phase("turn-end-freezes-agent-tab");
+    await runCauseEffect(restored.destroy());
+    browser = undefined;
+    const running = new Set<string>();
+    const turnHost = new BrowserHost(window, join(fixtureRoot, "downloads"), join(fixtureRoot, "turn-tabs.json"), {
+      runningThreadIds: () => running,
+      tabSleep: { sweepMs: 100, awakeGraceMs: 10 * 60_000, freezeMs: 10 * 60_000, turnEndFreezeMs: 500 },
+    });
+    browser = turnHost;
+    const turnUrl = `${origin}/timer?turn`;
+    const turnTab = await runCauseEffect(turnHost.open(turnUrl, "fixture-thread", "fixture-agent"));
+    const turnContents = timerContents(turnUrl);
+    running.add("fixture-thread");
+    turnHost.endControl("fixture-thread", "fixture-turn");
+    await expectAwake(turnContents, "The tab was frozen while its thread ran the next turn.");
+    recordCases("running-thread-keeps-tab-awake");
+    running.clear();
+    turnHost.endControl("fixture-thread", "fixture-turn");
+    measurements.turnEndFreezeObservedMs = await waitForStill(turnContents, "The tab was not frozen after the turn.");
+    recordCases("turn-end-freezes-agent-tab");
+    const turnTicks = ticks(turnContents);
+    await runCauseEffect(turnHost.setVisible({ visible: true, bounds: VIEW_BOUNDS }));
+    await waitForTicks(turnContents, (value) => value > turnTicks, "The tab did not thaw when shown.");
+    turnHost.endControl("fixture-thread", "fixture-turn");
+    await expectAwake(turnContents, "The shown tab was frozen after the turn.");
+    recordCases("turn-end-keeps-shown-tab-awake");
+    await runCauseEffect(turnHost.setVisible({ visible: false }));
+    const pairUrl = `${origin}/timer?pair`;
+    await runCauseEffect(turnHost.open(pairUrl, "fixture-thread", "fixture-agent"));
+    const pairContents = await waitForContents(pairUrl, "The second tab of the turn did not load.");
+    turnHost.endControl("fixture-thread", "fixture-turn");
+    await waitForStill(turnContents, "A tab of the same site kept the first tab awake after the turn.");
+    await waitForStill(pairContents, "A tab of the same site kept the second tab awake after the turn.");
+    recordCases("turn-end-freezes-all-tabs-of-same-site");
+    await runCauseEffect(turnHost.close(turnTab.id));
 
     const report = {
       status: "passed",
@@ -284,23 +449,27 @@ async function main(): Promise<void> {
       cases,
       measurements,
       scope:
-        "Owned hidden native process, temporary profile, and a loopback timer page. BrowserHost idle sweep with a short freeze delay, run_script, screenshot, setVisible, restore, and tabs that a page opened with and without an opener link. No provider calls.",
+        "Owned hidden native process, temporary profile, and loopback timer and IndexedDB pages. BrowserHost idle sweep with a short freeze delay, run_script, screenshot, setVisible, restore, tabs that a page opened with and without an opener link, and a frozen tab of another agent that holds the site storage. No provider calls.",
     };
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+    await writeFixtureReport(reportPath, report);
   } catch (error) {
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(
-      reportPath,
-      `${JSON.stringify({ status: "failed", runId, sourceSha: argument("source-sha"), phase: currentPhase, cases, measurements, reason: redactText(String(error)) }, null, 2)}\n`,
-    );
+    await writeFixtureReport(reportPath, {
+      status: "failed",
+      runId,
+      sourceSha: argument("source-sha"),
+      phase: currentPhase(),
+      cases,
+      measurements,
+      reason: redactText(String(error)),
+    });
     process.exitCode = 1;
   } finally {
     phase("native-cleanup");
-    if (browser) await runCauseEffect(browser.destroy());
-    if (window && !window.isDestroyed()) window.destroy();
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await destroyFixture(browser, window);
+    for (const fixtureServer of [server, storeServer]) {
+      fixtureServer.closeAllConnections();
+      await new Promise<void>((resolve) => fixtureServer.close(() => resolve()));
+    }
     app.exit(Number(process.exitCode ?? 0));
   }
 }
@@ -344,6 +513,13 @@ async function waitForTicks(
   }
 }
 
+async function expectAwake(contents: WebContents, message: string): Promise<void> {
+  const until = Date.now() + FREEZE_MS + STILL_WINDOW_MS;
+  while (Date.now() < until) await nextTitle(contents, until);
+  const before = ticks(contents);
+  await waitForTicks(contents, (value) => value > before, message);
+}
+
 async function waitForStill(contents: WebContents, message: string): Promise<number> {
   const startedAt = Date.now();
   const deadline = startedAt + STATE_DEADLINE_MS;
@@ -371,20 +547,23 @@ async function waitForContents(url: string, message: string): Promise<WebContent
   }
 }
 
+function before<Value>(task: Promise<Value>, message: string): Promise<Value> {
+  return Promise.race([
+    task,
+    new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error(message)), STATE_DEADLINE_MS).unref()),
+  ]);
+}
+
+async function upgradeStore(
+  contents: Pick<WebContents, "executeJavaScript">,
+  version: number,
+  message: string,
+): Promise<string> {
+  return z.string().parse(await before(contents.executeJavaScript(`window.upgradeStore(${version})`, true), message));
+}
+
 function text(result: DynamicToolResult): string {
   const item = result.contentItems.find((content) => content.type === "inputText");
   assert(item?.type === "inputText", "Missing fixture tool text.");
   return item.text;
-}
-
-function phase(name: string): void {
-  currentPhase = name;
-  process.stdout.write(`${JSON.stringify({ runId, phase: name, status: "running" })}\n`);
-}
-
-function recordCases(...names: string[]): void {
-  for (const name of names) {
-    cases.push(name);
-    process.stdout.write(`${JSON.stringify({ runId, case: name, status: "passed" })}\n`);
-  }
 }

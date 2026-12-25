@@ -9,46 +9,16 @@ import {
   type TalkKeyPlatform,
 } from "@openbot/ui/features/conversation/talk-key";
 import { createSignal } from "solid-js";
-import { currentDevicePlatform } from "../../send-shortcut-preference";
+import { createShortcutPreference, currentDevicePlatform } from "../../send-shortcut-preference";
 
-const VOICE_TALK_KEY_STORAGE_KEY = "openbot:voice-talk-key";
-
-let unsavedPreference: TalkKey | null | undefined;
-
-function readVoiceTalkKey(): TalkKey | null {
-  if (unsavedPreference !== undefined) return unsavedPreference;
-  try {
-    return parseTalkKey(window.localStorage.getItem(VOICE_TALK_KEY_STORAGE_KEY));
-  } catch {
-    return null;
-  }
-}
-
-function writeVoiceTalkKey(key: TalkKey | null): void {
-  try {
-    if (key) window.localStorage.setItem(VOICE_TALK_KEY_STORAGE_KEY, serializeTalkKey(key));
-    else window.localStorage.removeItem(VOICE_TALK_KEY_STORAGE_KEY);
-    unsavedPreference = undefined;
-  } catch {
-    unsavedPreference = key;
-  }
-}
-
-const [savedTalkKey, setSavedTalkKey] = createSignal<TalkKey | null>(readVoiceTalkKey());
+const preference = createShortcutPreference(
+  "openbot:voice-talk-key",
+  parseTalkKey,
+  (key) => (key === null ? null : serializeTalkKey(key)),
+  import.meta.hot,
+);
 const [keyLayout, setKeyLayout] = createSignal<KeyLayout | undefined>(undefined);
 let layoutAsked = false;
-
-function readStorageIntoSignal(event: StorageEvent): void {
-  if (event.key !== null && event.key !== VOICE_TALK_KEY_STORAGE_KEY) return;
-  setSavedTalkKey(readVoiceTalkKey());
-}
-
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", readStorageIntoSignal);
-  import.meta.hot?.dispose(() => {
-    window.removeEventListener("storage", readStorageIntoSignal);
-  });
-}
 
 function askKeyLayout(): void {
   if (layoutAsked || !("keyboard" in navigator)) return;
@@ -74,12 +44,11 @@ export function useVoiceTalkKey(appPlatform?: () => TalkKeyPlatform | undefined)
   askKeyLayout();
   return () => {
     const platform = appPlatform?.() ?? currentDevicePlatform();
-    return { key: savedTalkKey() ?? defaultTalkKey(platform), platform, layout: keyLayout() };
+    return { key: preference.mode() ?? defaultTalkKey(platform), platform, layout: keyLayout() };
   };
 }
 
 export function setVoiceTalkKey(key: TalkKey | null, platform: TalkKeyPlatform): void {
   const saved = key && !sameTalkKey(key, defaultTalkKey(platform)) ? key : null;
-  writeVoiceTalkKey(saved);
-  setSavedTalkKey(saved);
+  preference.save(saved);
 }

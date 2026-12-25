@@ -49,13 +49,13 @@ error log: then the counts are not valid.
    starts. The script runs the `peak` profile first and then the `candidate` profile, each on a new
    local state.
 2. **Probe Worker.** `apps/auth-api/scripts/scale-step-worker.ts` is a test entry point. It does not
-   change the Worker code. It wraps the `DB` and `BILLING_DB` bindings and the four Durable Object
+   change the Worker code. It wraps the `DB`, `BILLING_DB` and `HOST_DB` bindings and the four Durable Object
    namespaces, and gives the wrapped env to the routes through `withEnv`. It counts each D1 query by
    route, database, session and read or write, and each Durable Object call by route and method. The
    Durable Object classes get the wrapped bindings too, so a D1 query inside an object is counted
    with `origin: "object"`. The probe blocks all outbound `fetch` and counts it, and counts each
    Worker error log.
-3. **Seed.** Both migration folders are applied to a new local state. The seed has synthetic users,
+3. **Seed.** The main, billing and hosts migration folders are applied to a new local state. The seed has synthetic users,
    sessions, hosts, memberships and remote sessions with the prefix `scale-<run>-`. The script gets
    an access token for each user. Then it sends `GET /v1/me`, `GET /v2/remote/hosts/`,
    `GET /v1/me/credits` and one session ticket once for each user, and one host ticket once for each
@@ -133,6 +133,11 @@ primary q/min and 23,200 q/min for all roles.
    routes that the mix does not send, the crons and the queues.
 4. Projected q/min at 10x: `10 × (covered q/min of the candidate + remainder)`.
 5. The billing D1 has no known production peak, so its remainder is 0.
+6. The hosts D1 remainder is 0 too. The production peak is from 2026-12-11, before the host split.
+   The hosts D1 also gets the seed hosts, memberships and remote sessions, and its truth is `host`
+   (settled write mode). The `peak` profile keeps host mode off. A candidate reads the hosts D1 when
+   `TRUTH_ADD_BACK_CUTS` holds `host-d1-write` (production since 2026-12-20) or
+   `HOST_D1_MODE=write`.
 
 When the `candidate` vars are the same as `PEAK_VARS`, the projection is `10 × peak` by
 construction. A candidate passes only when it removes enough queries from the covered routes.
@@ -147,6 +152,9 @@ construction. A candidate passes only when it removes enough queries from the co
 | Billing D1 primary q/min at 10x, with the replica share | < 11,500 | pass or fail |
 | Billing D1 primary q/min at 10x, session label only | < 11,500 | info only |
 | Billing D1 all roles q/min at 10x | < 22,000 | pass or fail |
+| Hosts D1 primary q/min at 10x, with the replica share | < 11,500 | pass or fail |
+| Hosts D1 primary q/min at 10x, session label only | < 11,500 | info only |
+| Hosts D1 all roles q/min at 10x | < 22,000 | pass or fail |
 | Local p99 | < 1 s | regression signal only |
 | Local `overloaded` responses | 0 | regression signal only |
 | Error responses, each run | 0 | pass or fail: the counts are valid |
@@ -306,6 +314,12 @@ change before a candidate can pass.
   `issue`, which makes 0 queries here and has D1-log weight 32 in production) costs less than in
   production. The projection is a low estimate for these routes.
 - Crons and queues do not run. Their queries are in the remainder.
+- The hosts D1 has no remainder, so its projection covers the load mix only. On 2026-12-20 the
+  production hosts D1 primary served about 4,400 queries/min, with routes and crons that the mix
+  does not send.
+- Each synthetic user sends about one host list request per run, so nearly every AccountLive host
+  list read is a cold start. Code that reads the primary on a cold start costs more here than in
+  production.
 - The load clients send no D1 bookmark header.
 - The probe counts a query by the session that the code asks for. The [replica share](#replica-share)
   corrects the primary criteria with one fixed share for all routes. Not confirmed: the share of 0.13

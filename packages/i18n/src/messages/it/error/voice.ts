@@ -17,6 +17,8 @@ export const messages = {
   "error.voice.transcriptionTimedOut": "Tempo scaduto per la trascrizione vocale.",
   "error.voice.prepareRequired":
     "La trascrizione vocale in locale non è disponibile. Lancia `bun run voice:prepare` e riavvia OpenBot.",
+  "error.voice.runtimeLoadFailed":
+    "Non è stato possibile avviare la trascrizione vocale in locale. Aggiorna OpenBot, oppure scegli un modello di dettatura cloud o un server vocale in Impostazioni → Voce.",
   "error.voice.transcriptionFailed": "La trascrizione di questa registrazione non è riuscita.",
   "error.voice.notUnderstood":
     "OpenBot non ha capito questa registrazione. Parla di nuovo oppure controlla la lingua e il modello di riconoscimento vocale in Impostazioni → Voce.",
@@ -39,7 +41,8 @@ export const messages = {
   "error.voice.speech.failed": "OpenBot non è riuscito a leggere la risposta ad alta voce.",
   "error.voice.speech.providerRefused": "{provider} ha rifiutato di creare l’audio: {reason}",
   "error.voice.recordingNotKept": "OpenBot non è riuscito a conservare la registrazione vocale.",
-  "error.voice.live.timedOut": "La voce dal vivo di Codex non si è avviata in tempo. Riprova.",
+  "error.voice.live.timedOut":
+    "La voce dal vivo di Codex non si è avviata in tempo. Controlla la connessione a internet e riprova, oppure disattiva la voce dal vivo in Impostazioni per parlare a voce.",
   "error.voice.live.failed": "La voce dal vivo si è interrotta: {reason}",
   "error.voice.live.disconnected": "La voce dal vivo si è disconnessa.",
   "error.voice.live.connectionLost":
@@ -68,4 +71,7 @@ export const messages = {
     "La voce dal vivo di Gemini ha perso la connessione. Riattiva il microfono per avviarla di nuovo.",
   "error.voice.server.modelUnsupported":
     "{host} non può trascrivere con {model}. In Impostazioni → Voce, scegli un altro modello di dettatura per il server vocale.",
+  "error.voice.server.speechModelUnsupported":
+    "{host} non può leggere ad alta voce le risposte con {model}. In Impostazioni → Voce, scegli un altro modello per le risposte vocali del server vocale.",
+  "error.voice.server.noModels": "{host} non ha modelli per la dettatura o le risposte vocali. Controlla l’indirizzo.",
 } as const satisfies PartialTranslation<typeof source>;

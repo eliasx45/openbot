@@ -3,6 +3,7 @@ import type { AppTextKey } from "@openbot/i18n";
 import { Bot, File, Folder, Plug, type Puzzle, ShieldCheck, SquareSlash, Store, UsersRound } from "@openbot/ui";
 import type {
   ComposerAgent,
+  ComposerApp,
   ComposerBrowserTab,
   ComposerMcpServer,
   ComposerModel,
@@ -24,6 +25,7 @@ export type PickerOption =
   | { type: "model"; model: ComposerModel }
   | { type: "skill"; skill: ComposerSkill; showSlug: boolean }
   | { type: "mcp"; server: ComposerMcpServer }
+  | { type: "app"; app: ComposerApp }
   | { type: "attachment"; attachment: DraftAttachment }
   | { type: "tab"; tab: ComposerBrowserTab }
   | { type: "thread"; thread: ComposerThread; snippet?: string | undefined }
@@ -43,6 +45,7 @@ export function pickerOptionKey(option: PickerOption): string {
   if (option.type === "tab") return `tab:${option.tab.id}`;
   if (option.type === "thread") return `thread:${option.thread.id}`;
   if (option.type === "section") return `section:${option.section.id}`;
+  if (option.type === "app") return `app:${option.app.id}`;
   return option.type === "mcp" ? `mcp:${option.server.id}` : `attachment:${option.attachment.id}`;
 }
 
@@ -58,6 +61,7 @@ export function pickerOptionText(option: PickerOption, t: TextValue["t"]): strin
   if (option.type === "tab") return t("composer.picker.option.tab", { name: tabTitle(option.tab) });
   if (option.type === "thread") return t("composer.picker.option.thread", { name: option.thread.title });
   if (option.type === "section") return t("composer.picker.option.section", { name: option.section.name });
+  if (option.type === "app") return t("marketplace.app.connectNamed", { name: option.app.name });
   return option.type === "mcp"
     ? t("composer.picker.option.mcp", { name: option.server.name })
     : t("composer.picker.option.file", { name: option.attachment.name });
@@ -71,6 +75,7 @@ export function pickerOptionName(option: PickerOption, t: TextValue["t"]): strin
   if (option.type === "tab") return tabTitle(option.tab);
   if (option.type === "thread") return option.thread.title;
   if (option.type === "section") return option.section.name;
+  if (option.type === "app") return option.app.name;
   return option.type === "mcp" ? option.server.name : option.attachment.name;
 }
 
@@ -99,6 +104,7 @@ export function pickerOptionDescription(
   if (option.type === "tab") return browserDisplayUrl(option.tab.url) || undefined;
   if (option.type === "thread") return option.snippet ?? threadDetail(option.thread);
   if (option.type === "section") return option.section.detail?.trim() || undefined;
+  if (option.type === "app") return option.app.description.trim() || undefined;
   return option.agent.description.trim() || option.agent.title.trim() || undefined;
 }
 
@@ -162,9 +168,11 @@ export function pickerOptionBadge(
   if (option.type === "everyone") return { label: t("composer.picker.badge.channel"), icon: UsersRound };
   if (option.type === "attachment") return { label: t("composer.picker.badge.file"), icon: File };
   if (option.type === "mcp") return { label: MCP_BADGE, icon: Plug };
+  if (option.type === "app") return { label: t("marketplace.app.connect"), icon: Plug };
   // Fork: a built-in command of the agent's CLI (Claude Code's `/compact`), not a skill.
   if (option.skill.skillId.startsWith(AGENT_COMMAND_ID_PREFIX))
     return { label: t("composer.picker.badge.command"), icon: SquareSlash };
+
   switch (option.skill.origin ?? "marketplace") {
     case "local":
       return { label: t("composer.picker.badge.custom"), icon: Folder };
@@ -178,6 +186,13 @@ export function pickerOptionBadge(
 }
 
 const MCP_BADGE = "MCP";
+
+export function appMatchRank(app: ComposerApp, query: string): number | null {
+  const name = app.name.toLocaleLowerCase();
+  if (name.startsWith(query)) return 0;
+  if (name.split(/[\s\-_]+/u).some((word) => word.startsWith(query))) return 1;
+  return name.includes(query) ? 2 : null;
+}
 
 export function skillMatchRank(skill: ComposerSkill, query: string): number | null {
   if (!query) return 0;

@@ -38,6 +38,10 @@ export const messages = {
   "error.workflow.checkInvalid":
     "Il controllo di questo passaggio non è valido. Correggilo, poi esegui di nuovo il passaggio.",
   "error.workflow.modelFailed": "Il modello non ha potuto rispondere. Esegui di nuovo il passaggio.",
+  "error.workflow.modelNoAnswer":
+    "Il modello non ha dato una risposta utilizzabile. Scegli un altro modello, oppure esegui di nuovo il passaggio.",
+  "error.workflow.modelStopped":
+    "Il modello si è fermato prima di rispondere. Esegui di nuovo il passaggio, oppure scegli un altro modello.",
   "error.workflow.modelTimedOut":
     "Il modello non ha risposto in tempo. Scegli un impegno più basso o un modello più veloce per questo passaggio, poi eseguilo di nuovo.",
   "error.workflow.modelToolUse":
@@ -48,6 +52,8 @@ export const messages = {
     "Un passaggio di modello può leggere solo immagini PNG, JPEG, GIF e WebP. Collega un’immagine di uno di questi tipi.",
   "error.workflow.modelUnavailable":
     "Il modello di questo passaggio non è disponibile. Scegli un altro modello per questo passaggio.",
+  "error.workflow.providerNoSteps":
+    "{provider} non può eseguire i passaggi dei flussi di lavoro. Scegli un modello di un altro provider per questo passaggio.",
   "error.workflow.providerBusy": "Il provider è occupato. Attendi qualche minuto, poi esegui di nuovo il passaggio.",
   "error.workflow.providerOffline":
     "OpenBot non è riuscito a raggiungere il provider. Controlla la connessione a internet, poi esegui di nuovo il passaggio.",
@@ -83,6 +89,9 @@ export const messages = {
   "error.workflow.stepMissing": "Questo passaggio non esiste più.",
   "error.workflow.nodeMissing": "Questo passaggio non è nel flusso di lavoro.",
   "error.workflow.runMissing": "Questa esecuzione non esiste più.",
+  "error.workflow.queuedMissing": "Questo evento in attesa non esiste più.",
+  "error.workflow.githubItemBusy":
+    "Un'esecuzione per questa issue o pull request è ancora aperta. Questo evento parte quando quell'esecuzione finisce.",
   "error.workflow.notRetryable": "Solo un passaggio non riuscito o fermato può essere rieseguito.",
   "error.workflow.noDecision": "Questo passaggio non attende una decisione.",
   "error.workflow.outputPlaceMissing": "Scegli un luogo di messaggistica per questo output.",
@@ -123,6 +132,8 @@ export const messages = {
   "error.workflow.githubRepositoryMissing": "Scegli un repository per questo output.",
   "error.workflow.githubItemMissing":
     "Questo output non ha issue o pull request. Avvia l'esecuzione da un evento GitHub o inserisci il numero nel suo input.",
+  "error.workflow.githubItemOtherRepository":
+    "L'evento GitHub viene da {eventRepository}, ma questo output usa {repository}. Imposta il suo repository su «Come il trigger» o inserisci il numero nel suo input.",
   "error.workflow.githubPullRequestOnly": "Questa azione funziona solo sulle pull request.",
   "error.workflow.githubTextMissing": "Questo output non ha testo da inviare. Collega un passaggio che lo scriva.",
   "error.workflow.githubEventText":
@@ -157,6 +168,8 @@ export const messages = {
     "Questo modello Higgsfield richiede un piano Higgsfield. Scegli un piano su higgsfield.ai/pricing oppure seleziona un altro modello.",
   "error.workflow.higgsfieldBlocked":
     "Higgsfield non ha creato il file perché il controllo dei contenuti lo ha fermato. Modifica il prompt o le immagini di input, poi esegui di nuovo il passaggio.",
+  "error.workflow.higgsfieldFramesWithReferences":
+    "Questo modello Higgsfield non può usare fotogrammi iniziali o finali insieme a contenuti di riferimento. Rimuovi i fotogrammi o i riferimenti, poi esegui di nuovo il passaggio.",
   "error.workflow.higgsfieldFailed": "Higgsfield non è riuscito a creare il file: {reason}",
   "error.workflow.higgsfieldTimeout":
     "Higgsfield non ha completato il file in tempo. Controlla la tua cronologia su higgsfield.ai prima di eseguire di nuovo il passaggio.",

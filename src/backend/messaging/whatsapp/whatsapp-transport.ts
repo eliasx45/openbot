@@ -1,5 +1,5 @@
 import type { MessagingConnectionState } from "@openbot/contracts/ipc";
-import { sourceText } from "@openbot/i18n/source";
+import { sourceTranslateFor } from "@openbot/i18n/source-languages";
 import { createOpenBotLogger } from "@openbot/logging";
 import { jidNormalizedUser, proto, type WAMessage } from "@openbot/whatsapp/baileys";
 import { Effect } from "effect";
@@ -15,7 +15,7 @@ import {
   whatsAppDedupKey,
   whatsAppInbound,
 } from "./whatsapp-events";
-import { WhatsAppSelfChatLimit } from "./whatsapp-loop-guard";
+import { WhatsAppOwnMessageLimit } from "./whatsapp-loop-guard";
 import type { WhatsAppConnectionHandle, WhatsAppRuntime } from "./whatsapp-runtime";
 import type { WhatsAppSessionState } from "./whatsapp-session";
 import { WATCH_MESSAGE_PREFIX, WATCH_TIMING, type WatchedLine, watchedTurnText } from "./whatsapp-watch";
@@ -35,6 +35,7 @@ const STATES: Record<WhatsAppSessionState, MessagingConnectionState | null> = {
   logged_out: "invalid_token",
   replaced: "error",
   unreachable: "reconnecting",
+  declined: "reconnecting",
   stopped: null,
 };
 
@@ -80,7 +81,7 @@ export class WhatsAppTransport implements MessagingTransport {
   #reading: Promise<void> = Promise.resolve();
   #unsubscribe: Array<() => void> = [];
   #prune: ReturnType<typeof setInterval> | null = null;
-  readonly #selfChatLimit = new WhatsAppSelfChatLimit();
+  readonly #ownMessageLimits = new Map<string, WhatsAppOwnMessageLimit>();
   #toldOtherOpenBot = false;
 
   constructor(options: WhatsAppTransportOptions) {
@@ -185,12 +186,14 @@ export class WhatsAppTransport implements MessagingTransport {
       this.#sink.action(event.action);
       return;
     }
-    // Fork (#68): a watched chat's message is never one of the owner's own chat, so it is not counted.
-    if (live && event.type === "message" && event.chatJid === userJid(this.#identity().number)) {
-      const limit = this.#selfChatLimit.check(sentAt(message) || Date.now(), event.message.text);
+    const isSelfChat = event.chatJid === userJid(this.#identity().number);
+    if (live && event.type === "message" && (isSelfChat || (event.isGroup && message.key.fromMe))) {
+      const limit = this.#ownMessageLimit(event.chatJid).check(sentAt(message) || Date.now(), event.message.text);
       if (limit === "pause") {
-        logger.warn("The owner's own WhatsApp chat got too many requests; it gets no answers for a while.");
-        await this.#tell(event.chatJid, "status.messaging.whatsappPaused");
+        logger.warn("The linked WhatsApp number sent too many requests in one chat; they get no answers for a while.", {
+          chat: isSelfChat ? "own" : "group",
+        });
+        if (isSelfChat) await this.#tell(event.chatJid, "status.messaging.whatsappPaused");
         return;
       }
       if (limit === "paused") return;
@@ -202,15 +205,26 @@ export class WhatsAppTransport implements MessagingTransport {
       return;
     }
     if (event.isGroup)
-      store.putPost(event.message.platformMessageId, { chatJid: event.chatJid, threadKey: event.message.threadKey });
+      store.putPost(event.message.platformMessageId, {
+        chatJid: event.chatJid,
+        threadKey: event.message.threadKey,
+        ...(message.key.participant ? { participant: message.key.participant } : {}),
+        ...(message.key.fromMe ? { fromMe: true } : {}),
+      });
     if (live) this.#queue(event.message, dedupKey);
     else this.#hand(event.message, dedupKey);
+  }
+
+  #ownMessageLimit(chatJid: string): WhatsAppOwnMessageLimit {
+    const limit = this.#ownMessageLimits.get(chatJid) ?? new WhatsAppOwnMessageLimit();
+    this.#ownMessageLimits.set(chatJid, limit);
+    return limit;
   }
 
   #queue(message: InboundMessage, dedupKey: string): void {
     const key = `${message.platformChannelId}:${message.threadKey}:${message.authorId}`;
     const pending = this.#pending.get(key);
-    const textOnly = message.files.length === 0 && !message.replyTo;
+    const textOnly = message.files.length === 0 && !message.replyTo && message.quotedMessageId === undefined;
     if (pending && textOnly) {
       clearTimeout(pending.timer);
       pending.followers.push(dedupKey);
@@ -219,6 +233,7 @@ export class WhatsAppTransport implements MessagingTransport {
         text: `${pending.message.text}\n${message.text}`,
         mentionedUserIds: [...new Set([...pending.message.mentionedUserIds, ...message.mentionedUserIds])],
         requiresLink: pending.message.requiresLink && message.requiresLink,
+        ...(message.mentioned ? { mentioned: true } : {}),
         platformMessageId: message.platformMessageId,
         target: message.target,
       };
@@ -324,14 +339,18 @@ export class WhatsAppTransport implements MessagingTransport {
     if (!request?.created) return;
     await Effect.runPromise(
       this.#handle.session
-        .send(event.chatJid, { text: sourceText("status.messaging.whatsappPairingCode", { code: request.code }) })
+        .send(event.chatJid, {
+          text: sourceTranslateFor(this.#runtime.policy.locale())("status.messaging.whatsappPairingCode", {
+            code: request.code,
+          }),
+        })
         .pipe(Effect.catch(() => Effect.void)),
     );
   }
 
   #tell(chatJid: string, key: "status.messaging.whatsappOtherOpenBot" | "status.messaging.whatsappPaused") {
     return Effect.runPromise(
-      this.#handle.session.send(chatJid, { text: sourceText(key) }).pipe(
+      this.#handle.session.send(chatJid, { text: sourceTranslateFor(this.#runtime.policy.locale())(key) }).pipe(
         Effect.as(true),
         Effect.catch(() => Effect.succeed(false)),
       ),

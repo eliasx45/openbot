@@ -37,7 +37,7 @@ continue without the user.
    | Surface | Story location | Stylesheet |
    | --- | --- | --- |
    | Desktop renderer, shared UI | `src/renderer/stories/` | Global; `.storybook/preview.tsx` loads it |
-   | Public web (`apps/auth-api`) | Beside the page, in `apps/auth-api/src/components/<area>/`. For a new page, use `landing/` | Import `apps/auth-api/src/styles.css` in the story, as `DiscordConnectPage.stories.tsx` does |
+   | Public web (`apps/auth-api`) | Beside the page, in `apps/auth-api/src/components/<area>/`. For a new page, use `landing/` | Import `apps/auth-api/src/styles.css` in the story, as `MessagingConnectPage.stories.tsx` does |
 
    A pricing page, landing page, or article is public web. A dialog, panel,
    sidebar, or settings screen is desktop.
@@ -215,23 +215,23 @@ Run these checks one at a time:
    `bun run typecheck:api` for public web.
 3. Run `bun run dev:status`. When it lists a Storybook for this worktree,
    reuse it. Otherwise start Storybook with the Bash background option:
-   `env -u ELECTRON_RUN_AS_NODE bun run storybook --no-open`. Use the port
-   that it prints in `Storybook: http://localhost:<port>`. Do not pass
+   `bun run storybook --no-open`. Then run `bun run dev:wait storybook`. It
+   ends when Storybook replies and prints the port. Do not pass
    `--port`. When Storybook exits with "Port <n> is not available", another
    process holds the port that the wrapper chose. Start again with
    `OPENBOT_STORYBOOK_PORT=<a free port>` before the command.
-4. Open each variant at
+4. Take a screenshot of all variants with one command:
+   `bun run storybook:shot <story-id>... --out=.openbot-build/prototypes/<feature>`
+   (git ignores this directory). The story ID is the title and the export
+   name in kebab case, for example `prototypes-pricing-page--plan-cards`.
+   The command saves `<story-id>-light.png` and `<story-id>-dark.png`, waits
+   until the story does not move, and makes the picture as tall as the story.
+   It prints page errors. `--theme=dark` takes one theme.
+5. The default width is 1440 px. For public web only, also take a phone width
+   with `--size=390x844` and a different `--out` folder. Desktop and web
+   client UI get no phone-width screenshot. For a state that needs a click or
+   a hover, use the Playwright or Chrome DevTools tools on
    `http://localhost:<port>/iframe.html?id=<story-id>&viewMode=story`.
-   The story ID is the title and the export name in kebab case, for example
-   `prototypes-pricing-page--plan-cards`.
-5. Take a screenshot of each variant with the Playwright or Chrome DevTools
-   tools. Save them in `.openbot-build/prototypes/<feature>/`
-   (git ignores this directory), for example `a-plan-cards.png`. Use a
-   desktop width (1440 px). For public web only, also use a phone width (390 px).
-   Desktop and web client UI get no phone-width screenshot.
-   The desktop stylesheet sets `overflow: hidden` on `html` and `body`, so a
-   full-page screenshot shows only the viewport. Before each screenshot,
-   resize the viewport height to the `scrollHeight` of `#storybook-root`.
 6. Compare each screenshot with the reference screenshot from Step 1.
    Everything outside the new part must be the same. When the shell, a
    header, or a menu looks different, the variant copies an old design:

@@ -9,6 +9,7 @@ export const messages = {
   "routine.kind.monthly": "毎月",
   "routine.kind.yearly": "毎年",
   "routine.kind.custom": "カスタム",
+  "routine.kind.interval": "一定間隔",
   "routine.feed.calendarName": "OpenBot のルーティン",
   "routine.feed.eventAgent": "エージェント: {name}",
   "routine.feed.eventChannel": "チャンネル: {name}",
@@ -102,6 +103,8 @@ export const messages = {
   "routine.picker.cronExpression": "cron 式",
   "routine.picker.lateMonthDay": "{day} 日がない月はスキップされます。",
   "routine.picker.cronHint": "5 つのフィールド: 分、時、日、月、曜日。",
+  "routine.picker.intervalFirstRun": "初回の実行: {start}",
+  "routine.picker.intervalStarted": "開始: {start}",
 
   "routine.history.title": "実行履歴",
   "routine.history.empty": "まだ実行されていません。",
@@ -118,9 +121,19 @@ export const messages = {
   "routine.history.skipped": { other: "{count} 件スキップ: 予定時刻に実行されませんでした" },
   "routine.history.skippedMore": { other: "{count} 件を超えてスキップ: 予定時刻に実行されませんでした" },
   "routine.history.ranLate": "{time} に遅れて実行",
+  "routine.history.nothingNew": "新しい情報なし",
+  "routine.history.linkedFailed": "{name} が失敗しました: {reason}",
+  "routine.history.linkedUnfinished": "{name} は完了しませんでした。",
   "routine.history.range": "{from} – {until}",
   "routine.history.activityFailed": "Webhook のリクエストを読み込めませんでした。",
 
+  "routine.card.running": { other: "ルーティン {count} 件を実行中" },
+  "routine.card.ran": { other: "ルーティン {count} 件を実行" },
+  "routine.card.settings": "ルーティン設定",
+  "routine.card.stopped": { other: "{count} 件停止" },
+  "routine.card.showEarlier": { other: "以前の実行を {count} 件表示" },
+  "routine.card.progressLabel": "終了したルーティン",
+  "routine.card.actions": "{name} のその他の操作",
   "routine.runStatus.queued": "待機中",
   "routine.runStatus.running": "実行中",
   "routine.runStatus.needsAttention": "対応が必要",
@@ -221,6 +234,9 @@ export const messages = {
   "routine.calendar.loadFailed": "ルーティンを読み込めませんでした。",
   "routine.calendar.tomorrowAt": "明日 {time}",
   "routine.calendar.entryMeta": "{when} · {schedule} · {status}",
+  "routine.calendar.workflowRunLabel": "ワークフロー {name}、{time}、{status}",
+  "routine.calendar.openWorkflow": "ワークフロー {name} を開く",
+  "routine.calendar.workflowEntryMeta": "ワークフロー · {when} · {schedule} · {status}",
   "routine.calendar.openAgent": "{name} を開く",
   "routine.calendar.completed": "完了",
   "routine.calendar.new": "新しいルーティン",
@@ -270,6 +286,7 @@ export const messages = {
   "routine.trigger.monthlyDescription": "毎月、指定した日に",
   "routine.trigger.yearlyDescription": "毎年、指定した日付に",
   "routine.trigger.customDescription": "cron スケジュールで",
+  "routine.trigger.intervalDescription": "一定の間隔で",
   "routine.trigger.webhookDescription": "この Webhook がリクエストを受信したとき",
   "routine.webhook.url": "エンドポイント",
   "routine.webhook.copyUrl": "エンドポイントをコピー",
@@ -301,6 +318,10 @@ export const messages = {
   "routine.webhook.secretWarning": "このシークレットを今すぐコピーしてください。再表示されません。",
   "routine.webhook.secretHidden": "非表示",
   "routine.webhook.copySecret": "シークレットをコピー",
+  "routine.webhook.secretUrl": "シークレット付き URL",
+  "routine.webhook.copySecretUrl": "シークレット付き URL をコピー",
+  "routine.webhook.secretUrlHint":
+    "OpenBot の署名を作成できない送信元（Tally や Gumroad など）には、この URL を渡します。任意の JSON 本文またはフォーム形式の本文を受け付けます。",
   "routine.webhook.regenerateSecret": "署名シークレットを再生成",
   "routine.webhook.regenerateTitle": "署名シークレットを再生成しますか？",
   "routine.webhook.regenerateDescription":
@@ -326,6 +347,10 @@ export const messages = {
   "routine.settings.instructionPlaceholderChannel": "このチャンネルが行うことを説明してください。",
   "routine.settings.instructionNoUpdateHint":
     "報告することがないときに何も送らないようにするには、[[no-update]] と答えるようエージェントに指示してください。",
+  "routine.settings.model.agent": "エージェントと同じ ({model}、{effort})",
+  "routine.settings.model.own": "別のモデル",
+  "routine.settings.model.saveFailed":
+    "ルーティンは保存されましたが、モデルは保存されていません。もう一度お試しください。",
   "routine.settings.limitPolicy": "アカウントが上限に達している場合",
   "routine.settings.limitPolicy.wait": "待機してリセット後に実行",
   "routine.settings.limitPolicy.skip": "この実行をスキップ",
@@ -333,6 +358,7 @@ export const messages = {
   "routine.settings.missedPolicy.skip": "この実行をスキップ",
   "routine.settings.missedPolicy.runOnce": "OpenBot を開いたときに 1 回実行",
   "routine.settings.runInThread": "別のスレッドで実行",
+  "routine.settings.keepReportsInThread": "レポートをルーティンのスレッドに残す",
   "routine.settings.runInSaveFailed":
     "ルーティンは保存されましたが、別スレッドの設定は保存されていません。もう一度お試しください。",
   "routine.settings.checkScript.label": "チェックスクリプト",
@@ -359,5 +385,17 @@ export const messages = {
   "routine.webhook.domainHint":
     "このドメインのプロキシは、各リクエストを変更せずに hooks.openbot.run へ送る必要があります。このサーバーのすべての Webhook エンドポイントで使われます。空欄にすると既定のドメインを使います。",
   "routine.webhook.domainChecking": "ドメインを確認しています…",
+  "routine.end.cutoffNotice":
+    "ルーティン「{name}」は終了時刻に達したため停止しました。これ以上のチェックは行われません。",
+  "routine.settings.endTime.label": "終了時刻",
+  "routine.settings.endTime.help":
+    "この時刻に OpenBot はルーティンを停止し、チャットに更新を 1 件投稿します。タスクが終わったら、エージェントはそれより早く終了できます。",
+  "routine.settings.endTime.add": "終了時刻を追加",
+  "routine.settings.endTime.remove": "終了時刻を削除",
+  "routine.settings.endsAt": "終了: {time}",
+  "routine.settings.endedDone": "完了 · {time}",
+  "routine.settings.endedCutoff": "終了時刻に停止 · {time}",
+  "routine.settings.endTime.resumeHint":
+    "このルーティンを再開するには、より遅い終了時刻を設定するか、終了時刻を削除してください。",
   "routine.webhook.domainFailed": "ドメインを保存できませんでした。",
 } as const satisfies PartialTranslation<typeof source>;

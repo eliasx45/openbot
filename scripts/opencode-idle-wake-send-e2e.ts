@@ -12,7 +12,7 @@ import { Effect } from "effect";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import { HttpError } from "../src/main/team-api/http-error";
 import type { TeamApiRequestContext } from "../src/main/team-api/request-context";
-import { installFakeAgent, readJsonl } from "./provider-fakes/host";
+import { installFakeAgent, readJsonl, waitForProvider } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/opencode-background-turn-e2e");
 const root = await mkdtemp(join(tmpdir(), "openbot-opencode-idle-wake-"));
@@ -99,16 +99,6 @@ const member: TeamMemberSummary = {
   createdAt: new Date(0).toISOString(),
   disabled: false,
 };
-
-async function waitFor<T>(label: string, read: () => Promise<T | null | undefined | false>, timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await read();
-    if (value) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}.`);
-    await new Promise((done) => setTimeout(done, 25));
-  }
-}
 
 const fakeLines = () => readJsonl<FakeLine>(logPath);
 const running = (pid: number) => {
@@ -206,7 +196,7 @@ async function idleStop(): Promise<void> {
   const pids = (await fakeLines()).filter((line) => line.event === "ready").map((line) => line.pid);
   const last = pids.at(-1);
   if (last === undefined) throw new Error("OpenCode never started.");
-  await waitFor("OpenCode to stop after the idle time", async () => !running(last));
+  await waitForProvider("OpenCode to stop after the idle time", async () => !running(last));
 }
 
 try {
@@ -220,7 +210,7 @@ try {
       initialMessage: "First message.",
     }),
   );
-  await waitFor(
+  await waitForProvider(
     "the first turn to end",
     async () => (await fakeLines()).some((line) => line.event === "prompt") && idle(agent.id),
   );
@@ -238,7 +228,7 @@ try {
     deliveries(agent.id, text).map((delivery) => `${text} ${delivery.status}`),
   );
   setFlag("go", true);
-  await waitFor(
+  await waitForProvider(
     "both woken messages to end",
     async () =>
       idle(agent.id) &&
@@ -273,7 +263,7 @@ try {
   setFlag("go", false);
   setFlag("fail", true);
   const failedSend = await post(agent.id, "Wake three.", "client-three");
-  const failed = await waitFor("the failed wake to fail the message", async () =>
+  const failed = await waitForProvider("the failed wake to fail the message", async () =>
     deliveries(agent.id, "Wake three.").find((item) => item.status === "failed"),
   );
   report.failedWake = { send: failedSend, status: failed.status, error: failed.error ?? null };

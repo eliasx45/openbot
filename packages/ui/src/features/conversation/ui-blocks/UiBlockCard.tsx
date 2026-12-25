@@ -1,206 +1,214 @@
-import type { UiBlockMedia, UiBlockStatus } from "@openbot/contracts/ui-blocks";
-import {
-  Badge,
-  Bubble,
-  BubbleContent,
-  Button,
-  Check,
-  CircleCheck,
-  Clock3,
-  LoaderCircle,
-  Spinner,
-  X,
-} from "@openbot/ui";
+import type { UiBlockMedia, UiBlockState } from "@openbot/contracts/ui-blocks";
+import { Bubble, BubbleContent, Button, ChevronRight, Spinner } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
-import { children, createUniqueId, Match, Show, Switch, untrack } from "solid-js";
+import { children, createSignal, createUniqueId, Show, untrack } from "solid-js";
 import { useText } from "../../../text";
-import { cx } from "../../../utils";
+import { useCardAccent } from "../CardAgent";
+import { type ClosedUiBlockStatus, StatusMark } from "./card-status";
+import { UiBlockActions } from "./UiBlockActions";
 import { UiBlockHints } from "./UiBlockHints";
 import { UiBlockMediaStrip } from "./UiBlockMedia";
 import { UiMathText } from "./UiMathText";
 
-export interface UiBlockCardProps {
+export interface UiBlockCardProps extends Pick<UiBlockState, "status"> {
   title?: JSX.Element | undefined;
   subtitle?: JSX.Element | undefined;
-  status: UiBlockStatus;
   outcome?: string | undefined;
   icon?: JSX.Element | undefined;
+  report?: boolean | undefined;
   danger?: boolean | undefined;
   busy?: boolean | undefined;
   waiting?: boolean | undefined;
   waitingLabel?: string | undefined;
-  outcomeBadge?: boolean | undefined;
   outcomeIcon?: JSX.Element | undefined;
-  answerInBody?: boolean | undefined;
   error?: string | undefined;
   onSkip?: (() => void) | undefined;
+  onOpen?: ((trigger: HTMLElement) => void) | undefined;
+  openLabel?: string | undefined;
   actions?: JSX.Element | undefined;
-  inlineActions?: boolean | undefined;
   footerStart?: JSX.Element | undefined;
   class?: string | undefined;
   elementRef?: ((element: HTMLElement) => void) | undefined;
-  children?: JSX.Element;
   /** The block's hints, under the body. See `UiBlockHints`. */
   hints?: readonly string[] | undefined;
   /** Draws a hint as safe Markdown. */
   renderMarkdown?: ((markdown: string) => JSX.Element) | undefined;
   /** Fork ("Card media"): the videos and images the block is about, under the header. */
   media?: readonly UiBlockMedia[] | undefined;
+  children?: JSX.Element;
 }
 
-function outcomeText(status: UiBlockStatus, outcome: string | undefined, t: ReturnType<typeof useText>["t"]) {
-  if (outcome?.trim()) return outcome;
-  if (status === "answered") return t("uiBlock.status.answered");
-  if (status === "expired") return t("uiBlock.outcome.expired");
-  if (status === "closed") return t("uiBlock.outcome.closed");
-  return "";
-}
+const outcomeKeys = {
+  answered: "uiBlock.status.answered",
+  expired: "uiBlock.outcome.expired",
+  closed: "uiBlock.outcome.closed",
+} as const;
 
-function UiBlockOutcome(props: { status: UiBlockStatus; outcome?: string | undefined }) {
-  const { t } = useText();
-  const text = () => outcomeText(props.status, props.outcome, t);
-  return (
-    <Show when={props.status !== "pending" && text() !== ""}>
-      <p class="ui-block-outcome" data-status={props.status}>
-        <Switch>
-          <Match when={props.status === "answered"}>
-            <CircleCheck class="ui-block-outcome-check" aria-hidden="true" />
-          </Match>
-          <Match when={props.status === "expired"}>
-            <Clock3 aria-hidden="true" />
-          </Match>
-          <Match when={props.status === "closed"}>
-            <X aria-hidden="true" />
-          </Match>
-        </Switch>
-        <span class="ui-block-outcome-text">
-          <UiMathText text={text()} />
-        </span>
-      </p>
-    </Show>
-  );
-}
-
-function filled(nodes: unknown[]): boolean {
-  return nodes.some((node) => node !== undefined && node !== null && node !== false && node !== "");
+function slot(read: () => JSX.Element) {
+  const content = children(read);
+  const present = () => content.toArray().some((node) => Boolean(node) || node === 0);
+  return { content, present };
 }
 
 export function UiBlockCard(props: UiBlockCardProps) {
   const { t } = useText();
+  const heading = slot(() => props.title);
+  const subtitle = slot(() => props.subtitle);
+  const icon = slot(() => props.icon);
+  const outcomeIcon = slot(() => props.outcomeIcon);
+  const body = slot(() => props.children);
+  const footerStart = slot(() => props.footerStart);
+  const actions = slot(() => props.actions);
+  const cardAccent = useCardAccent();
   const titleId = createUniqueId();
-  const title = children(() => props.title);
-  const subtitle = children(() => props.subtitle);
-  const icon = children(() => props.icon);
-  const outcomeIcon = children(() => props.outcomeIcon);
-  const actions = children(() => props.actions);
-  const hasTitle = () => filled(title.toArray());
-  const hasBlockIcon = () =>
-    icon.toArray().some((node) => node instanceof Element && node.classList.contains("ui-block-icon"));
+  const detailsId = createUniqueId();
+  const labelId = () => (heading.present() ? titleId : undefined);
+  const [expanded, setExpanded] = createSignal(false);
   const pending = () => props.status === "pending";
+  const recordStatus = (): ClosedUiBlockStatus | undefined =>
+    props.status === "pending" || props.report ? undefined : props.status;
+  const live = () => recordStatus() === undefined;
+  const outcomeText = () => {
+    if (props.outcome?.trim()) return props.outcome;
+    const status = recordStatus();
+    return status ? t(outcomeKeys[status]) : "";
+  };
   const waiting = () => props.waiting === true && pending() && props.busy !== true;
-  const headerOutcome = () => props.outcomeBadge === true && !pending();
-  const openedPending = untrack(() => props.status === "pending");
+  const openedPending = untrack(pending);
   const settled = () => openedPending && !pending();
+  const hasBody = () => body.present() || !!props.media?.length || !!props.hints?.length;
+  const hasDetails = () => !live() && (subtitle.present() || hasBody());
+  const detailsShown = () => live() || expanded();
+  const footerShown = () => live() && (actions.present() || footerStart.present() || Boolean(props.onSkip));
+  const sending = () => props.busy === true && live();
   return (
     <Bubble
       variant="muted"
-      class={cx("ui-block-card", props.class)}
+      class={["ui-block-card", cardAccent.classes(), props.class]}
+      style={cardAccent.style()}
       data-status={props.status}
+      data-report={props.report ? "" : undefined}
+      data-record={live() ? undefined : ""}
+      data-expanded={hasDetails() && expanded() ? "" : undefined}
       data-danger={props.danger ? "" : undefined}
-      data-inline-actions={props.inlineActions ? "" : undefined}
       data-settled={settled() ? "" : undefined}
       ref={(element: HTMLDivElement) => props.elementRef?.(element)}
     >
       <BubbleContent
         as="article"
         class="ui-block-content"
-        aria-labelledby={hasTitle() ? titleId : undefined}
+        aria-labelledby={labelId()}
         aria-busy={props.busy ? "true" : undefined}
       >
-        <Show when={hasTitle() || filled(subtitle.toArray()) || filled(icon.toArray()) || waiting() || headerOutcome()}>
-          <header
-            class="ui-block-header"
-            data-has-status={waiting() || headerOutcome() ? "" : undefined}
-            data-has-icon={hasBlockIcon() ? "" : undefined}
-            data-has-subtitle={filled(subtitle.toArray()) ? "" : undefined}
-          >
-            {icon()}
-            <div class="ui-block-heading">
-              <Show when={hasTitle()}>
-                <h3 id={titleId} class="ui-block-title">
-                  {/* Fork: a plain-text title renders its math (docs/fork/FEATURES.md, UiMathText). */}
-                  {typeof props.title === "string" ? <UiMathText text={props.title} /> : title()}
-                </h3>
-              </Show>
-              <Show when={filled(subtitle.toArray())}>
-                <p class="ui-block-subtitle">{subtitle()}</p>
-              </Show>
-            </div>
+        <header class="ui-block-header">
+          <span class="ui-block-mark">
+            <Show when={recordStatus()} fallback={icon.content()} keyed>
+              {(status) => (
+                <Show when={outcomeIcon.present()} fallback={<StatusMark status={status} />}>
+                  {outcomeIcon.content()}
+                </Show>
+              )}
+            </Show>
+          </span>
+          <div class="ui-block-heading">
+            <Show when={heading.present()}>
+              <h3 id={titleId} class="ui-block-title">
+                {typeof props.title === "string" ? <UiMathText text={props.title} /> : heading.content()}
+              </h3>
+            </Show>
+            <Show when={outcomeText()}>
+              <span class="ui-block-outcome" role="status">
+                <UiMathText text={outcomeText()} />
+              </span>
+            </Show>
             <Show when={waiting()}>
-              <Badge variant="warning-light" class="ui-block-status conversation-interaction-status" role="status">
-                <LoaderCircle class="conversation-interaction-spinner" data-icon="inline-start" aria-hidden="true" />
+              <span class={props.waitingLabel ? "ui-block-aside" : "sr-only"} role="status">
                 {props.waitingLabel ?? t("uiBlock.status.waiting")}
-              </Badge>
+              </span>
             </Show>
-            <Show when={headerOutcome()}>
-              <Badge
-                variant={props.status === "answered" ? "success-light" : "outline"}
-                class="ui-block-status conversation-interaction-status"
-                role="status"
+            <Show when={live() && subtitle.present()}>
+              <p class="ui-block-subtitle">{subtitle.content()}</p>
+            </Show>
+          </div>
+          <Show when={live() && props.onOpen}>
+            {(open) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                class="ui-block-open"
+                aria-label={props.openLabel ?? t("chat.actionCard.open")}
+                aria-describedby={labelId()}
+                onClick={(event) => open()(event.currentTarget)}
               >
-                <Switch fallback={<X data-icon="inline-start" aria-hidden="true" />}>
-                  <Match when={filled(outcomeIcon.toArray())}>{outcomeIcon()}</Match>
-                  <Match when={props.status === "answered"}>
-                    <Check data-icon="inline-start" aria-hidden="true" />
-                  </Match>
-                  <Match when={props.status === "expired"}>
-                    <Clock3 data-icon="inline-start" aria-hidden="true" />
-                  </Match>
-                </Switch>
-                <UiMathText text={outcomeText(props.status, props.outcome, t)} />
-              </Badge>
-            </Show>
-          </header>
-        </Show>
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            )}
+          </Show>
+          <Show when={hasDetails()}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              class="ui-block-open"
+              aria-label={t("update.provider.showDetails")}
+              aria-describedby={labelId()}
+              aria-expanded={expanded() ? "true" : "false"}
+              aria-controls={expanded() ? detailsId : undefined}
+              onClick={() => setExpanded((open) => !open)}
+            >
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          </Show>
+        </header>
         <UiBlockMediaStrip media={props.media} />
-        <div class="ui-block-body">{props.children}</div>
-        <UiBlockHints hints={props.hints} pending={pending()} renderMarkdown={props.renderMarkdown} />
-        <Show when={pending() && props.error}>
+        <Show when={detailsShown() && (hasBody() || !live())}>
+          <div class="ui-block-body" id={detailsId}>
+            <Show when={!live() && subtitle.present()}>
+              <p class="ui-block-subtitle">{subtitle.content()}</p>
+            </Show>
+            {body.content()}
+            <UiBlockHints hints={props.hints} pending={pending()} renderMarkdown={props.renderMarkdown} />
+          </div>
+        </Show>
+        <Show when={live() && props.error}>
           <p class="ui-block-error" role="alert">
             {props.error}
           </p>
         </Show>
-        <Show when={pending() && (filled(actions.toArray()) || props.onSkip)}>
+        <Show when={footerShown()}>
           <footer class="ui-block-card-footer">
-            {props.footerStart}
-            <Show when={props.busy}>
-              <span class="ui-block-sending" role="status">
-                <Spinner size="sm" />
-                {t("common.sending")}
-              </span>
-            </Show>
-            <span class="ui-block-actions">
-              <Show when={props.onSkip}>
-                {(skip) => (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    class="ui-block-skip"
-                    aria-describedby={hasTitle() ? titleId : undefined}
-                    disabled={props.busy === true}
-                    onClick={() => skip()()}
-                  >
-                    {t("uiBlock.skip")}
-                  </Button>
-                )}
+            <div class="ui-block-footer-note">
+              {footerStart.content()}
+              <Show when={sending()}>
+                <span class="ui-block-sending" role="status">
+                  <Spinner size="sm" />
+                  {t("common.sending")}
+                </span>
               </Show>
-              {actions()}
-            </span>
+            </div>
+            <UiBlockActions
+              skip={
+                <Show when={props.onSkip}>
+                  {(skip) => (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="ui-block-skip"
+                      aria-describedby={labelId()}
+                      disabled={props.busy === true}
+                      onClick={() => skip()()}
+                    >
+                      {t("uiBlock.skip")}
+                    </Button>
+                  )}
+                </Show>
+              }
+            >
+              {actions.content()}
+            </UiBlockActions>
           </footer>
-        </Show>
-        <Show when={!headerOutcome() && !(props.answerInBody === true && props.status === "answered")}>
-          <UiBlockOutcome status={props.status} outcome={props.outcome} />
         </Show>
       </BubbleContent>
     </Bubble>

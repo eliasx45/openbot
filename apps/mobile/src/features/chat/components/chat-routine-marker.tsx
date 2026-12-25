@@ -1,16 +1,19 @@
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
+import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
+import { routineRunDetails } from "@openbot/team-client/agent-tasks";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { router } from "expo-router";
 import { Typography } from "heroui-native";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { View } from "react-native";
-import Animated, {
-  Easing,
-  interpolate,
-  ReduceMotion,
-  type SharedValue,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import { showFailureAlert } from "@/features/analytics/failure-reports";
+import { useQueryScope } from "@/features/auth/context/mobile-session-context";
 import type { RoutineMarker, RoutineMarkerEvent, RoutineRunGroup } from "@/features/chat/model/chat-messages";
+import { useThreadWaits } from "@/features/workspace/components/use-live-workspace";
+import { useMobileWorkspaceActions } from "@/features/workspace/context/mobile-workspace-context";
+import { queryKeys } from "@/features/workspace/model/query-keys";
+import { loadNewestTaskConversation } from "@/features/workspace/model/task-cache";
+import { InlineAction } from "@/shared/components/states/state-views";
 import { useText } from "@/shared/lib/text";
 import {
   CalendarCheck,
@@ -31,6 +34,7 @@ import {
   ExpandChevron,
   useActivityColors,
 } from "./chat-activity-line";
+import { ChatFoldItem, ChatFoldPanel, useChatFold } from "./chat-fold";
 import { ChatMarkdown } from "./chat-markdown";
 import { Spinner } from "./chat-subagents";
 
@@ -47,26 +51,19 @@ const ROUTINE_MARKER_ICONS: Record<RoutineMarkerEvent, OpenBotIcon> = {
   cancelled: CirclePause,
 };
 
-const OPEN_MS = 280;
-const CLOSE_MS = 200;
-const STAGGER_MS = 24;
-const STAGGER_ROWS = 8;
-const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
-const EASE_CLOSE = Easing.bezier(0.32, 0.08, 0.24, 1);
-
 export interface RoutineGroupsState {
   collapse: boolean;
-  groups: Map<string, { open: boolean; height: number; toggled: boolean }>;
+  toggled: Map<string, boolean>;
 }
 
-export const RoutineGroupsContext = createContext<RoutineGroupsState>({ collapse: true, groups: new Map() });
+export const RoutineGroupsContext = createContext<RoutineGroupsState>({ collapse: true, toggled: new Map() });
 
-function routineGroupOpen({ collapse, groups }: RoutineGroupsState, id: string): boolean {
-  return groups.get(id)?.open ?? !collapse;
+function routineGroupOpen({ collapse, toggled }: RoutineGroupsState, id: string): boolean {
+  return toggled.get(id) ?? !collapse;
 }
 
 export function routineGroupKind(state: RoutineGroupsState, group: RoutineRunGroup): string {
-  if (state.groups.get(group.id)?.toggled) return `routine-run-group:toggled:${group.id}`;
+  if (state.toggled.has(group.id)) return `routine-run-group:toggled:${group.id}`;
   return routineGroupOpen(state, group.id) ? `routine-run-group:${group.runs.length}` : "routine-run-group";
 }
 
@@ -82,15 +79,25 @@ function MarkerIcon({ event, colors }: { event: RoutineMarkerEvent; colors: Acti
   return <Icon size={ACTIVITY_ICON_SIZE} color={markerColor(event, colors)} />;
 }
 
-export const RoutineOpenContext = createContext<((routineId: string) => void) | null>(null);
+interface RoutineChat {
+  canReadRuns: boolean;
+  canControlRuns: boolean;
+  serverId: string;
+  agentId: string;
+  openRoutine: ((routineId: string) => void) | undefined;
+}
+
+export const RoutineOpenContext = createContext<RoutineChat | null>(null);
 
 const OPENABLE_ROUTINE_EVENTS: ReadonlySet<RoutineMarkerEvent> = new Set(["created", "updated"]);
 
 export function RoutineMarkerRow({ message }: { message: RoutineMarker }) {
   const { t } = useText();
   const colors = useActivityColors();
-  const openRoutine = useContext(RoutineOpenContext);
-  const [open, setOpen] = useState(false);
+  const chat = useContext(RoutineOpenContext);
+  const openRoutine = chat?.openRoutine;
+  const { open, toggle } = useChatFold(`answers:${message.id}`, false);
+  if (message.card && chat) return <RoutineRunRow message={message} card={message.card} chat={chat} />;
   const answers = message.quietAnswers ?? [];
   const showRoutine =
     openRoutine && OPENABLE_ROUTINE_EVENTS.has(message.event) ? () => openRoutine(message.routineId) : null;
@@ -103,7 +110,7 @@ export function RoutineMarkerRow({ message }: { message: RoutineMarker }) {
       {...(answers.length > 0
         ? {
             accessibilityState: { expanded: open },
-            onPress: () => setOpen(!open),
+            onPress: toggle,
             trailing: <ExpandChevron open={open} />,
           }
         : showRoutine
@@ -115,38 +122,189 @@ export function RoutineMarkerRow({ message }: { message: RoutineMarker }) {
   return (
     <View>
       {line}
-      {open ? (
-        <View className="gap-2 ps-5 pe-1 pt-1">
-          {answers.map((answer) => (
-            <ChatMarkdown key={answer.id} body={answer.body} color={colors.name} compact finished />
-          ))}
-        </View>
-      ) : null}
+      <ChatFoldPanel open={open} className="gap-2 ps-5 pe-1 pt-1">
+        {answers.map((answer) => (
+          <ChatFoldItem key={answer.id}>
+            <ChatMarkdown body={answer.body} color={colors.name} compact finished agentReply />
+          </ChatFoldItem>
+        ))}
+      </ChatFoldPanel>
     </View>
   );
 }
 
-function GroupedMarker({
+function RoutineRunRow({
   message,
-  index,
-  openness,
-  opening,
+  card,
+  chat,
 }: {
   message: RoutineMarker;
-  index: number;
-  openness: SharedValue<number>;
-  opening: SharedValue<boolean>;
+  card: NonNullable<RoutineMarker["card"]>;
+  chat: RoutineChat;
 }) {
-  const start = (Math.min(index, STAGGER_ROWS) * STAGGER_MS) / OPEN_MS;
-  const style = useAnimatedStyle(() => {
-    const value = openness.get();
-    const shown = opening.get() ? interpolate(value, [start, 1], [0, 1], "clamp") : value;
-    return { opacity: shown, transform: [{ translateY: -4 * (1 - shown) }] };
+  const { agentId, serverId } = chat;
+  const { t, format, errorMessage } = useText();
+  const colors = useActivityColors();
+  const scope = useQueryScope();
+  const queryClient = useQueryClient();
+  const { loadAgentTasks, loadArchivedRoutineTask, loadAgentTaskConversation, controlAgentTask, stopRoutineRun } =
+    useMobileWorkspaceActions();
+  const available = chat.canReadRuns;
+  const { open: expanded, toggle } = useChatFold(`run:${card.runId}`, false);
+  const [stopping, setStopping] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const recent = useQuery({
+    queryKey: queryKeys.agentTasks(scope, serverId, agentId),
+    enabled: available && expanded,
+    queryFn: () => loadAgentTasks(agentId, serverId),
+    select: (data) => ({
+      task: data.tasks.find((item) => item.routineId === message.routineId),
+      full: data.tasks.length >= INPUT_LIMITS.agentTasks,
+    }),
+  }).data;
+  const target = { routineId: message.routineId };
+  const archived = useQuery({
+    queryKey: queryKeys.archivedRoutineTask(scope, serverId, agentId, target),
+    enabled: available && expanded && !!recent?.full && !recent.task,
+    retry: false,
+    queryFn: () => loadArchivedRoutineTask(agentId, target, serverId),
   });
+  const task = recent?.task ?? archived.data;
+  const taskId = task?.id;
+  const waits = useThreadWaits(serverId);
+  const running = message.event === "running" || message.event === "needs-attention";
+  const pending =
+    chat.canControlRuns && running && task
+      ? waits.find((wait) => wait.threadId === task.threadId && wait.agentId === agentId)
+      : undefined;
+  const request = pending?.reason;
+  const prompt = pending?.questions?.[0];
+  const needsAttention = chat.canControlRuns && (message.event === "needs-attention" || !!request);
+  const canStop = chat.canControlRuns && (running || message.event === "queued");
+  const threadKey = queryKeys.agentTaskConversation(scope, serverId, taskId ?? "");
+  const details = useQuery({
+    queryKey: threadKey,
+    enabled: available && !!taskId && expanded,
+    retry: false,
+    queryFn: () =>
+      loadNewestTaskConversation(queryClient, threadKey, () =>
+        loadAgentTaskConversation({ agentId, taskId: taskId ?? "" }, serverId),
+      ),
+    select: (snapshot) => routineRunDetails(snapshot.messages, card.runId),
+  }).data;
+  const stop = async () => {
+    if (!canStop || stopping) return;
+    setStopping(true);
+    try {
+      await stopRoutineRun({ agentId, routineId: message.routineId, runId: card.runId }, serverId);
+    } catch (error) {
+      const title = t("mobile.server.threads.error.stop");
+      showFailureAlert(error, "team", title, errorMessage(error, title));
+    } finally {
+      setStopping(false);
+    }
+  };
+  const time = format.date(new Date(card.createdAt), { hour: "2-digit", minute: "2-digit" });
+  const action =
+    request === "question"
+      ? t("mobile.agent.list.waiting.action.question")
+      : request === "takeover"
+        ? t("mobile.agent.list.waiting.action.takeover")
+        : needsAttention
+          ? t("mobile.agent.list.waiting.action.approval")
+          : t("mobile.chat.routine.openThread");
+  const open = async () => {
+    if (!taskId || opening) return;
+    setOpening(true);
+    try {
+      if (task?.state === "closed" && chat.canControlRuns)
+        await controlAgentTask("reopen", { agentId, taskId }, serverId);
+      const focus =
+        running || message.event === "queued"
+          ? {}
+          : details?.messageId
+            ? { messageId: details.messageId }
+            : { routineRunId: card.runId };
+      router.push({ pathname: "/task/[taskId]", params: { agentId, serverId, taskId, ...focus } });
+    } catch (error) {
+      const title = t("mobile.server.threads.error.reopen");
+      showFailureAlert(error, "team", title, errorMessage(error, title));
+    } finally {
+      setOpening(false);
+    }
+  };
+  const question = prompt?.question && !prompt.isSecret ? prompt.question : null;
+  const progress = running && !needsAttention ? task?.progress : null;
+  const answer = message.event === "succeeded" || message.event === "failed" ? details?.answer : undefined;
+  const canOpen = available && !!taskId;
+  const showsStop = available && canStop;
+  const keepsActions = showsStop || (canOpen && needsAttention);
+  const hasStatus = Boolean(question || progress);
+  const actions = (
+    <View className="flex-row flex-wrap items-center gap-4">
+      {canOpen && (expanded || needsAttention || !keepsActions) ? (
+        <InlineAction label={action} disabled={opening} onPress={() => void open()} />
+      ) : null}
+      {showsStop ? (
+        <InlineAction danger label={t("mobile.workflow.run.stop")} disabled={stopping} onPress={() => void stop()} />
+      ) : null}
+    </View>
+  );
   return (
-    <Animated.View style={style}>
-      <RoutineMarkerRow message={message} />
-    </Animated.View>
+    <View>
+      <ChatActivityLine
+        icon={<MarkerIcon event={message.event} colors={colors} />}
+        label={t(message.label)}
+        name={message.routineName}
+        meta={time}
+        accessibilityLabel={`${message.routineName}, ${t(message.label)}, ${time}`}
+        {...(available && (taskId || recent?.full || !recent)
+          ? {
+              accessibilityState: { expanded },
+              onPress: toggle,
+              trailing: <ExpandChevron open={expanded} />,
+            }
+          : {})}
+      />
+      {hasStatus ? (
+        <View className="gap-1 ps-6 pe-1 pb-1">
+          {question ? (
+            <Typography.Paragraph type="body-sm" numberOfLines={3}>
+              {question}
+            </Typography.Paragraph>
+          ) : null}
+          {progress ? (
+            <Typography.Paragraph type="body-xs" numberOfLines={2} style={{ color: colors.name }}>
+              {progress}
+            </Typography.Paragraph>
+          ) : null}
+        </View>
+      ) : null}
+      <ChatFoldPanel
+        open={expanded && (details !== undefined || (canOpen && !keepsActions))}
+        className={keepsActions ? "gap-1 ps-6 pe-1 pb-1" : "gap-1 ps-6 pe-1"}
+      >
+        {details ? (
+          <ChatFoldItem>
+            <View className="gap-1">
+              <Typography.Paragraph type="body-xs" numberOfLines={3} style={{ color: colors.muted }}>
+                {details.instruction.replace(/\s+/gu, " ").trim()}
+              </Typography.Paragraph>
+              {details.steps.map((step) => (
+                <Typography.Paragraph key={step.id} type="body-xs" numberOfLines={1} style={{ color: colors.dim }}>
+                  {step.text}
+                </Typography.Paragraph>
+              ))}
+              {answer ? (
+                <ChatMarkdown body={cleanAgentMessageText(answer)} color={colors.name} compact finished agentReply />
+              ) : null}
+            </View>
+          </ChatFoldItem>
+        ) : null}
+        {canOpen && !keepsActions ? <ChatFoldItem index={1}>{actions}</ChatFoldItem> : null}
+      </ChatFoldPanel>
+      {keepsActions ? <View className="ps-6 pe-1">{actions}</View> : null}
+    </View>
   );
 }
 
@@ -154,30 +312,9 @@ export function RoutineRunGroupRow({ group }: { group: RoutineRunGroup }) {
   const { t, format } = useText();
   const colors = useActivityColors();
   const groupsState = useContext(RoutineGroupsContext);
-  const { groups } = groupsState;
-  const [saved] = useState(() => groups.get(group.id));
-  const [open, setOpen] = useState(() => routineGroupOpen(groupsState, group.id));
-  const [mounted, setMounted] = useState(open);
-  const [initialHeight] = useState(saved?.height ?? (open ? -1 : 0));
-  const [floating, setFloating] = useState(initialHeight >= 0);
-  const openOnLayout = useRef(false);
-  const openness = useSharedValue(open ? 1 : 0);
-  const opening = useSharedValue(open);
-  const contentHeight = useSharedValue(initialHeight);
-  useEffect(() => {
-    opening.set(open);
-    openness.set(
-      withTiming(open ? 1 : 0, {
-        duration: open ? OPEN_MS : CLOSE_MS,
-        easing: open ? EASE_OUT : EASE_CLOSE,
-        reduceMotion: ReduceMotion.System,
-      }),
-    );
-  }, [open, opening, openness]);
-  const panelStyle = useAnimatedStyle(() => {
-    const height = contentHeight.get();
-    return height < 0 ? {} : { height: height * openness.get() };
-  });
+  const { open, toggle } = useChatFold(`runs:${group.id}`, routineGroupOpen(groupsState, group.id), (next) =>
+    groupsState.toggled.set(group.id, next),
+  );
   const lead = group.runs.find((run) => run.event === "failed") ?? group.runs.at(-1);
   const title = group.routineName ?? t("mobile.chat.routine.group.title");
   const count = group.runs.length;
@@ -194,15 +331,7 @@ export function RoutineRunGroupRow({ group }: { group: RoutineRunGroup }) {
         ]
           .filter(Boolean)
           .join(", ")}
-        onPress={() => {
-          if (!mounted) {
-            openOnLayout.current = true;
-            setMounted(true);
-            return;
-          }
-          groups.set(group.id, { open: !open, height: contentHeight.get(), toggled: true });
-          setOpen(!open);
-        }}
+        onPress={toggle}
         trailing={
           <>
             <View className="min-w-5 items-center rounded-full bg-control px-1.5">
@@ -219,32 +348,13 @@ export function RoutineRunGroupRow({ group }: { group: RoutineRunGroup }) {
           </>
         }
       />
-      <Animated.View
-        style={[{ overflow: "hidden", alignSelf: "stretch" }, panelStyle]}
-        pointerEvents={open ? "auto" : "none"}
-        accessibilityElementsHidden={!open}
-        importantForAccessibility={open ? "auto" : "no-hide-descendants"}
-      >
-        {mounted ? (
-          <View
-            className={floating ? "absolute inset-x-0 top-0 ps-5" : "ps-5"}
-            onLayout={(event) => {
-              const { height } = event.nativeEvent.layout;
-              contentHeight.set(height);
-              const opens = openOnLayout.current;
-              openOnLayout.current = false;
-              const toggled = opens || Boolean(groups.get(group.id)?.toggled);
-              groups.set(group.id, { open: open || opens, height, toggled });
-              if (!floating) setFloating(true);
-              if (opens) setOpen(true);
-            }}
-          >
-            {group.runs.map((run, index) => (
-              <GroupedMarker key={run.id} message={run} index={index} openness={openness} opening={opening} />
-            ))}
-          </View>
-        ) : null}
-      </Animated.View>
+      <ChatFoldPanel open={open} className="ps-5">
+        {group.runs.map((run, index) => (
+          <ChatFoldItem key={run.id} index={index}>
+            <RoutineMarkerRow message={run} />
+          </ChatFoldItem>
+        ))}
+      </ChatFoldPanel>
     </View>
   );
 }

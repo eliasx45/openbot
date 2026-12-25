@@ -170,7 +170,7 @@ afterEach(async () => {
   for (const scheduler of schedulers.splice(0)) scheduler.dispose();
   await new Promise((resolve) => setTimeout(resolve, 20));
   for (const database of databases.splice(0)) database.close();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 4 })));
 });
 
 function failure(outcome: Outcome): { cause: Error } {
@@ -237,9 +237,15 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
     database,
     mailbox,
     conversation,
-    routines: fake<DrainSchedulerOptions["routines"]>({ reconcileDelivery: () => false, stateChanged: () => {} }),
+    routines: fake<DrainSchedulerOptions["routines"]>({ reconcileDeliveries: () => false, stateChanged: () => {} }),
     scope: () => scope,
-    hooks: { emit: () => {}, emitError: () => {}, queueHold: () => null, threadRequestsChanged: () => {} },
+    hooks: {
+      emit: () => {},
+      emitError: () => {},
+      queueHold: () => null,
+      channelRequests: () => [],
+      threadRequestsChanged: () => {},
+    },
   });
   const provider: Harness["provider"] = { replacing: false, ready: true, signInRequired: false, clientDown: null };
   const stopping = { value: false };
@@ -248,6 +254,10 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
   const client = fake<AgentClient>({ provider: "claude" });
   let turns = 0;
   const providers = {
+    startsOwnProcess: () => false,
+    agentProcessHoldsRetiredMcpServers: () => false,
+    signInRecheckPending: () => false,
+    isBlocked: () => false,
     isReady: () => provider.ready,
     isReplacingCli: () => provider.replacing,
     agentClientCurrent: () => true,
@@ -264,6 +274,11 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
     runningAgentClient: () => client,
   };
   const threads = {
+    refusedFilesNote: () => null,
+    withThreadFolders: (agent: AgentSummary) => agent,
+    codexNetworkAccess: () => false,
+    turnOffCodexNetwork: () => {},
+    adoptCompactedSession: () => Effect.succeed(false),
     applyPendingRuntimeRefresh: () => Effect.void,
     holdRuntimeRefresh: () => () => {},
     ensureThread: (_agent: unknown, _client: unknown, threadId?: string) => Effect.succeed(threadId ?? THREAD_ID),
@@ -302,10 +317,19 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
     profileSave: fake<DrainSchedulerOptions["profileSave"]>({ mayDrain: () => true }),
     compaction: fake<DrainSchedulerOptions["compaction"]>({
       heldThreads: () => [],
+      preparedReady: () => false,
+      mayDrain: () => true,
       expectInput: () => {},
       reserve: () => false,
     }),
-    routines: fake<DrainSchedulerOptions["routines"]>({ mayDrain: () => true, linkedRunForDelivery: () => null }),
+    routines: fake<DrainSchedulerOptions["routines"]>({
+      mayDrain: () => true,
+      linkedRunForDelivery: () => null,
+      forgottenWaits: () => [],
+      endedRunOfWake: () => null,
+      fromScheduledRun: () => false,
+      sourceThreadId: () => null,
+    }),
     threads: fake<DrainSchedulerOptions["threads"]>(threads),
     memory: fake<DrainSchedulerOptions["memory"]>({
       turnLimit: () => 8,
@@ -321,6 +345,9 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
       failed: () => {},
       notOffered: () => {},
       passesOver: () => false,
+      movedUpTo: () => false,
+      failureKey: () => null,
+      atLimit: () => false,
       announceHeld: () => Effect.void,
     }),
     planContinuation: fake<DrainSchedulerOptions["planContinuation"]>({ claim: () => null, cancel: () => {} }),
@@ -349,8 +376,28 @@ async function setUp(existing?: { root: string; database: OpenBotDatabase }): Pr
       requeueChannelDelivery: () => Effect.succeed(false),
       mayFailOver: () => false,
       followUsageLimit: () => false,
-      followPendingRuntime: () => false,
-      turnEnded: () => false,
+      apiReference: () => Effect.succeed(null),
+      prepareGame: () => {},
+      runsSubagents: () => false,
+      hasMeetingTranscript: () => false,
+      appChrome: () => false,
+      senderRole: () => null,
+      personAnswers: () => [],
+      dropClosedTeammateQuestion: () => false,
+      chatGuidance: () => null,
+      reminderText: () => null,
+      reminderFailed: () => {},
+      blockedBackups: () => null,
+      runAgent: (agent) => agent,
+      runStarted: () => {},
+      runFailsOver: () => false,
+      forgetRequeuedProviderExit: () => {},
+      startEnded: () => {},
+      continuationsSettled: () => Effect.void,
+      routineRunOpen: () => false,
+      startRequestedChannelContext: () => Effect.void,
+      newChatBeforeQueued: () => false,
+      turnEndState: () => null,
       staleTurnSettlement: () => null,
       orphanedDeliveryRecovery: () => null,
       turnRestarting: () => {},

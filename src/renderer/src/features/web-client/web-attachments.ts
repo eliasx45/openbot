@@ -43,6 +43,14 @@ export function createWebAttachmentFiles(
       media.keep(attachment, bytes);
       return previewOf(file.name, file.mimeType, bytes);
     },
+    async original(attachment: AttachmentSummary): Promise<Blob> {
+      const held = await media.file(attachment.id);
+      if (held) return held.blob;
+      const file = await remote.download(attachment.id);
+      const bytes = base64ToBytes(file.base64);
+      media.keep(attachment, bytes);
+      return new Blob([bytes], { type: attachment.mimeType || file.mimeType });
+    },
     visualPage(attachment: AttachmentSummary): Promise<string> {
       const key = `${hostId()}:${attachment.id}`;
       const cached = pages.get(key);

@@ -8,12 +8,14 @@ import {
   type ClearableStorageCategory,
   type ConversationStorageRow,
   type GetStorageUsageInput,
+  isWorkflowBuilderAgentId,
   STORAGE_LIMITS,
   type StorageBreakdown,
   type StorageCategory,
   type StorageDisk,
   type StorageUsage,
   type StoredFileRow,
+  withoutWorkflowBuilder,
 } from "@openbot/contracts/ipc";
 import { isOneOf } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
@@ -21,8 +23,9 @@ import { Effect, Exit, Fiber, Result, Scope, Semaphore } from "effect";
 import {
   type StoragePlacement,
   type StorageThread,
+  type StorageThreadSize,
   storagePlacementPage,
-  storageThreadSize,
+  storageThreadSizePage,
   storageThreads,
 } from "./database/storage-usage-queries";
 import type { MailboxStore, MailboxStoredFile } from "./mailbox-store";
@@ -33,15 +36,18 @@ import type { WorkflowFileOwner } from "./workflows/workflow-file-owners";
 interface StorageRoots {
   database: string;
   downloads: string;
+  shared?: { root: string; skippedFolders: readonly string[] };
   caches: readonly string[];
   logs: readonly string[];
   runtimes: string | null;
+  gameEngine?: string;
   data: string;
 }
 
 export interface StorageAgent {
   id: string;
   workspacePath: string;
+  historyPath?: string | undefined;
 }
 
 export interface StorageUsageSources {
@@ -85,6 +91,25 @@ const yieldToEventLoop = Effect.callback<void>((resume) => {
   return Effect.sync(() => clearImmediate(pending));
 });
 
+const measureThread = Effect.fn("StorageUsage.measureThread")(function* (
+  db: DatabaseSync,
+  threadId: string,
+): Effect.fn.Return<StorageThreadSize, StoredStateFailure> {
+  const size: StorageThreadSize = { messageCount: 0, bytes: 0 };
+  let afterId: string | null = null;
+  do {
+    const cursor: string | null = afterId;
+    const page: ReturnType<typeof storageThreadSizePage> = yield* storedSync(() =>
+      storageThreadSizePage(db, threadId, cursor),
+    );
+    size.messageCount += page.messageCount;
+    size.bytes += page.bytes;
+    afterId = page.nextId;
+    yield* yieldToEventLoop;
+  } while (afterId !== null);
+  return size;
+});
+
 interface TreeSize {
   bytes: number;
   complete: boolean;
@@ -93,6 +118,7 @@ interface TreeSize {
 export const measureTree = Effect.fn("StorageUsage.measureTree")(function* (
   root: string,
   entryLimit = STORAGE_WALK_ENTRY_LIMIT,
+  skippedFolders: readonly string[] = [],
 ): Effect.fn.Return<TreeSize, StoredStateFailure> {
   const resolved = yield* Effect.result(
     Effect.gen(function* () {
@@ -115,7 +141,7 @@ export const measureTree = Effect.fn("StorageUsage.measureTree")(function* (
     for (const child of children.success) {
       if (++entries > entryLimit) return { bytes, complete: false };
       const path = join(directory, child.name);
-      if (child.isDirectory()) pending.push(path);
+      if (child.isDirectory() && !(directory === start && skippedFolders.includes(child.name))) pending.push(path);
       else if (child.isFile()) files.push(path);
     }
     for (let index = 0; index < files.length; index += STAT_BATCH)
@@ -258,10 +284,9 @@ export class StorageUsageScanner {
     const placements = yield* this.#placements(db, threadById);
     const files = yield* this.#measureFiles(input, placements, threadById, channelFiles);
     const threadSizes = new Map<string, { messageCount: number; bytes: number }>();
-    for (const thread of threads) {
-      threadSizes.set(thread.threadId, yield* storedSync(() => storageThreadSize(db, thread.threadId)));
-      yield* yieldToEventLoop;
-    }
+    const filesOnly = input.filesOnly === true;
+    for (const thread of filesOnly ? [] : threads)
+      threadSizes.set(thread.threadId, yield* measureThread(db, thread.threadId));
 
     const filesByThread = new Map<string, MeasuredFile[]>();
     for (const file of files)
@@ -271,8 +296,10 @@ export class StorageUsageScanner {
         else filesByThread.set(threadId, [file]);
       }
     let truncated = false;
+    const listedThreads =
+      input.scope === "host" ? threads.filter((thread) => !isWorkflowBuilderAgentId(thread.agentId)) : threads;
     const conversations = largestFirst(
-      threads.flatMap(
+      (filesOnly ? [] : listedThreads).flatMap(
         (thread) => this.#conversationRow(thread, threadSizes, filesByThread.get(thread.threadId) ?? []) ?? [],
       ),
       STORAGE_LIMITS.conversations,
@@ -292,7 +319,9 @@ export class StorageUsageScanner {
     const chatBytes = [...threadSizes.values()].reduce((total, size) => total + size.bytes, 0);
     let breakdown: StorageBreakdown[];
     let agentRows: AgentStorageRow[] = [];
-    if (input.scope === "host") {
+    if (filesOnly) {
+      breakdown = [];
+    } else if (input.scope === "host") {
       const measured = yield* this.#hostFolders(agents);
       truncated ||= !measured.complete;
       breakdown = [
@@ -304,12 +333,21 @@ export class StorageUsageScanner {
         breakdownRow("caches", measured.caches),
         breakdownRow("runtimes", measured.runtimes),
         breakdownRow("logs", measured.logs),
+        breakdownRow("shared", measured.shared),
       ];
       const agentList = largestFirst(
-        agents.flatMap((agent) => {
+        withoutWorkflowBuilder(agents).flatMap((agent) => {
           const id = wireId(agent.id);
           if (!id) return [];
-          return [this.#agentRow(id, measured.byWorkspace.get(agent.workspacePath) ?? 0, files, threads, threadSizes)];
+          return [
+            this.#agentRow(
+              id,
+              (measured.byWorkspace.get(agent.workspacePath) ?? 0) + (measured.byHistory.get(agent.id) ?? 0),
+              files,
+              threads,
+              threadSizes,
+            ),
+          ];
         }),
         STORAGE_LIMITS.agents,
       );
@@ -317,14 +355,16 @@ export class StorageUsageScanner {
       truncated ||= agentList.cut;
     } else if (input.scope === "agent" && scopeAgent) {
       const workspace = yield* measureTree(scopeAgent.workspacePath);
-      truncated ||= !workspace.complete;
+      const history = yield* historySize(scopeAgent);
+      const workspaceBytes = workspace.bytes + history.bytes;
+      truncated ||= !workspace.complete || !history.complete;
       breakdown = [
-        breakdownRow("workspaces", workspace.bytes),
+        breakdownRow("workspaces", workspaceBytes),
         breakdownRow("attachments", sum("attachment")),
         breakdownRow("generated", sum("generated")),
         breakdownRow("chats", chatBytes),
       ];
-      agentRows = [this.#agentRow(scopeAgent.id, workspace.bytes, files, threads, threadSizes)];
+      agentRows = [this.#agentRow(scopeAgent.id, workspaceBytes, files, threads, threadSizes)];
     } else {
       breakdown = [
         breakdownRow("attachments", sum("attachment")),
@@ -339,7 +379,7 @@ export class StorageUsageScanner {
       conversationId: input.conversationId ?? null,
       ...(input.channelId === undefined ? {} : { channelId: input.channelId }),
       scannedAt,
-      freeBytes: yield* freeBytes(this.#sources.roots.data),
+      freeBytes: filesOnly ? null : yield* freeBytes(this.#sources.roots.data),
       breakdown,
       agents: agentRows,
       conversations: conversations.rows,
@@ -510,14 +550,20 @@ export class StorageUsageScanner {
   ) {
     const roots = this.#sources.roots;
     let complete = true;
-    const measure = (path: string) =>
+    const measure = (path: string, skippedFolders: readonly string[] = []) =>
       Effect.gen(function* () {
-        const size = yield* measureTree(path);
+        const size = yield* measureTree(path, STORAGE_WALK_ENTRY_LIMIT, skippedFolders);
         complete &&= size.complete;
         return size.bytes;
       });
     const byWorkspace = new Map<string, number>();
     for (const path of new Set(agents.map((agent) => agent.workspacePath))) byWorkspace.set(path, yield* measure(path));
+    const byHistory = new Map<string, number>();
+    for (const agent of agents) {
+      const history = yield* historySize(agent);
+      complete &&= history.complete;
+      byHistory.set(agent.id, history.bytes);
+    }
     let caches = 0;
     for (const path of roots.caches) caches += yield* measure(path);
     let logs = 0;
@@ -526,15 +572,22 @@ export class StorageUsageScanner {
         logs += size;
     return {
       byWorkspace,
-      workspaces: [...byWorkspace.values()].reduce((total, bytes) => total + bytes, 0),
+      byHistory,
+      workspaces: [...byWorkspace.values(), ...byHistory.values()].reduce((total, bytes) => total + bytes, 0),
       downloads: yield* measure(roots.downloads),
       caches,
-      runtimes: roots.runtimes ? yield* measure(roots.runtimes) : 0,
+      runtimes:
+        (roots.runtimes ? yield* measure(roots.runtimes) : 0) +
+        (roots.gameEngine ? yield* measure(roots.gameEngine) : 0),
       logs,
+      shared: roots.shared ? yield* measure(roots.shared.root, roots.shared.skippedFolders) : 0,
       complete,
     };
   });
 }
+
+const historySize = (agent: StorageAgent) =>
+  agent.historyPath ? measureTree(agent.historyPath) : Effect.succeed<TreeSize>({ bytes: 0, complete: true });
 
 function uniqueBytes(files: readonly MeasuredFile[]): number {
   const byPath = new Map<string, number>();
@@ -566,7 +619,13 @@ const clearStorageCategory = Effect.fn("StorageUsage.clearCategory")(function* (
 });
 
 function scopeKey(input: GetStorageUsageInput): string {
-  return JSON.stringify([input.scope, input.agentId ?? null, input.conversationId ?? null, input.channelId ?? null]);
+  return JSON.stringify([
+    input.scope,
+    input.agentId ?? null,
+    input.conversationId ?? null,
+    input.channelId ?? null,
+    input.filesOnly === true,
+  ]);
 }
 
 export class StorageUsageService {
@@ -604,7 +663,7 @@ export class StorageUsageService {
   readonly hostFiles = Effect.fn("StorageUsage.hostFiles")(function* (
     this: StorageUsageService,
   ): Effect.fn.Return<HostStoredFiles, StoredStateFailure> {
-    const scan = yield* this.#scan({ scope: "host" });
+    const scan = yield* this.#scan({ scope: "host", filesOnly: true });
     return { scannedAt: scan.usage.scannedAt, files: scan.files };
   }).bind(this);
 
@@ -615,8 +674,12 @@ export class StorageUsageService {
     const work = yield* this.#scanGate.withPermit(
       Effect.gen({ self: this }, function* () {
         const key = scopeKey(input);
-        const cached = this.#cache.get(key);
-        if (!input.force && cached && this.#now() - cached.at < CACHE_TTL_MS) return Effect.succeed(cached.scan);
+        const fresh = (entry: { at: number; scan: StorageScan } | undefined) =>
+          !input.force && entry !== undefined && this.#now() - entry.at < CACHE_TTL_MS ? entry.scan : undefined;
+        const cached =
+          fresh(this.#cache.get(key)) ??
+          (input.filesOnly ? fresh(this.#cache.get(scopeKey({ ...input, filesOnly: false }))) : undefined);
+        if (cached) return Effect.succeed(cached);
         const running = this.#running.get(key);
         if (running) return Fiber.join(running.fiber);
         const generation = this.#generation;

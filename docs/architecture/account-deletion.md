@@ -41,11 +41,20 @@ scheduling, it cancels the deletion. Otherwise it:
    each other server (`changeMembership` with `revoke`), which also revokes the open invites that the
    user made there.
 2. Ends the user's Signal sessions.
-3. Deletes the avatar from R2. When the delete fails, the attempt fails and the job tries again.
-4. Closes the account (`D1AuthRepository.closeAccount`): revokes sign-in, watch and mobile connect
-   sessions, deletes company sign-in identities and activity days, stops the pending billing
-   analytics events and clears their profile reference (as the `users` delete triggers do), and makes
-   the `users` row a tombstone.
+3. Deletes the agent templates that the user shared (`AgentTemplates.removeAllOf`), also the
+   unpublished ones: first the pictures in R2, then the rows, so their links stop working. One run
+   deletes at most 25 templates. When more are left, the job frees the lease, gives the attempt back
+   and continues in the next run. When an R2 delete fails, the attempt fails, the rows stay and the
+   job tries again.
+4. Deletes the avatar from R2. When the delete fails, the attempt fails and the job tries again.
+5. Closes the account (`D1AuthRepository.closeAccount`): revokes sign-in, watch and mobile connect
+   sessions, deletes the rows below, stops the pending billing analytics events and clears their
+   profile reference (as the `users` delete triggers do), and makes the `users` row a tombstone. The
+   rows that it deletes are the company sign-in identities and users, the activity days, the
+   sign-up source (`account_attribution`), the invite code and the invite links in both directions
+   (`referral_codes`, `referrals`), the daily feedback counts and the extension sign-in snooze.
+   The `users` row stays, so `ON DELETE CASCADE` never runs: a new table with account data needs its
+   own delete here (`DELETE_CLOSED_ACCOUNT_ROWS_SQL`). `company_sign_in_users` is in `HOST_DB`.
 
 When a step fails, the job logs the attempt and the error code, and moves
 `deletion_scheduled_at` later with exponential backoff and jitter (10 minutes doubled for each
@@ -62,7 +71,12 @@ same email can make a new account. Name, picture, chat color and analytics answe
 ## Not deleted
 
 - Data on the user's computers and servers. It stays where it is.
-- Billing records and invoices.
+- Billing records and invoices, with the credit purchases, ledger entries, holds, grants, code
+  redemptions and audit records. The audit records end after 400 days, as for each account.
+- The Gmail inbox of an account that got the welcome credits, with the account ID, in
+  `credit_welcome_inboxes`. It stops a second grant to the same inbox.
+- The invite credit records (`referral_credits`, `referral_reversals`). They are money records: a
+  refund must find the credit that it takes back, and the other account keeps the credit it earned.
 - The name of each server that the user owned, in its `remote_hosts` row.
 - Marketplace items, hosted sites and webhook routes of the account.
 - Invites that other users sent to the user's email.

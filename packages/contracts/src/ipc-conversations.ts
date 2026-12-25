@@ -103,6 +103,7 @@ export interface ConversationPage {
 export interface OpenMessageLinkInput {
   agentId: string;
   url: string;
+  showSource: boolean;
 }
 
 export interface PasteMessageLinkInput {
@@ -175,6 +176,7 @@ export interface SendMessageInput {
    * end and starts the next one, even when the agent's busy-message mode steers. Sent by ⌘↩.
    */
   queue?: true;
+  spoken?: boolean;
 }
 
 export interface DeleteConversationMessageInput {

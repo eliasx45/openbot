@@ -18,10 +18,12 @@ const home = join(root, "home");
 const logPath = join(root, "protocol.jsonl");
 const controlPath = join(root, "control.json");
 const fakeCodex = join(root, "codex");
+const picturePath = join(root, "screenshot.png");
 const UNREADABLE =
   "We couldn't read the audio input. Please remove or replace the affected audio attachment and try again.";
 const REFUSED = "Audio input is not available.";
 const OTHER = "The request has too many tokens for this model.";
+const REFUSED_IMAGE = "Invalid image in your last message. Please remove it and try again.";
 const REWORDED = [
   "We could not read the audio input.",
   "We couldn’t read the audio input.",
@@ -38,6 +40,7 @@ mkdirSync(home, { recursive: true });
 
 const { AgentService } = await import("../src/backend/agent-service");
 const { AgentStore } = await import("../src/backend/agent-store");
+const { providerLabel } = await import("../src/backend/agent/thread-items");
 const { runCauseEffect } = await import("../src/backend/effect-boundary");
 const { MailboxStore } = await import("../src/backend/mailbox-store");
 const { OpenBotDatabase } = await import("../src/backend/openbot-database");
@@ -77,8 +80,9 @@ const answer = (message) => {
     case "thread/read": return write({ id: message.id, result: { thread: { id: params.threadId, turns: [] } } });
     case "turn/start": {
       const turnId = "turn-" + process.pid + "-" + (++turns);
-      const { poisoned = {}, every = null, tool = false } = control();
-      const failure = every ?? poisoned[params.threadId] ?? null;
+      const { poisoned = {}, every = null, images = null, tool = false } = control();
+      const withImage = (params.input || []).some((item) => item.type === "localImage");
+      const failure = every ?? poisoned[params.threadId] ?? (withImage ? images : null);
       write({ id: message.id, result: { turn: { id: turnId, status: "inProgress", items: [] } } });
       write({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turnId } } });
       setTimeout(() => {
@@ -132,6 +136,7 @@ interface ProtocolEntry {
 interface Control {
   poisoned?: Record<string, string>;
   every?: string;
+  images?: string;
   tool?: boolean;
 }
 
@@ -140,7 +145,12 @@ interface StepReport {
   text: string;
   deliveryStatus: string;
   deliveryError: string | null;
-  turnStarts: Array<{ threadId: string | null; carriesHandoff: boolean; carriesHistory: boolean }>;
+  turnStarts: Array<{
+    threadId: string | null;
+    carriesHandoff: boolean;
+    carriesHistory: boolean;
+    carriesImage: boolean;
+  }>;
   shownErrors: string[];
   passed: boolean;
 }
@@ -206,6 +216,7 @@ async function waitFor<T>(label: string, read: () => T | null | undefined | fals
 
 await writeFile(fakeCodex, FAKE_CODEX, { mode: 0o755 });
 await writeFile(controlPath, JSON.stringify({}));
+await writeFile(picturePath, Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"));
 const database = new OpenBotDatabase(userData);
 const store = new AgentStore(userData, home, database);
 const mailbox = new MailboxStore(userData, store.sharedRoot, store.database);
@@ -223,6 +234,7 @@ agents.on("event", (event: AgentEvent) => {
 
 const unreadableText = sourceText("error.provider.codexAudioUnreadable");
 const refusedText = sourceText("error.provider.codexAudioRefused");
+const refusedImageText = sourceText("error.provider.imageUnreadable", { provider: providerLabel("codex") });
 const FIRST_MESSAGE = "Remember the code word HERON.";
 const CLIP_MESSAGE = "Review the clip review.mp4.";
 
@@ -246,11 +258,23 @@ try {
     return active && started && !busy ? active : null;
   });
 
-  const step = async (name: string, text: string, control: (current: string) => Control) => {
+  const step = async (
+    name: string,
+    text: string,
+    control: (current: string) => Control,
+    sourcePaths: string[] = [],
+  ) => {
     await writeFile(controlPath, JSON.stringify(control(session)));
     const before = protocol().length;
     const eventsBefore = events.length;
-    const receipt = await runCauseEffect(agents.sendMessage({ agentId: agent.id, text }));
+    const attachments = await runCauseEffect(mailbox.prepareAttachments(sourcePaths));
+    const receipt = await runCauseEffect(
+      agents.sendMessage({
+        agentId: agent.id,
+        text,
+        attachmentDraftIds: attachments.map((attachment) => attachment.id),
+      }),
+    );
     const deliveryId = receipt.deliveries[0]?.id;
     assert.ok(deliveryId, `${name}: no delivery`);
     const deliveryStatus = await waitFor(`${name} to end`, () => {
@@ -267,6 +291,7 @@ try {
         threadId: line.threadId,
         carriesHandoff: line.input.includes(HANDOFF_START),
         carriesHistory: line.input.includes("HERON") && line.input.includes("review.mp4"),
+        carriesImage: line.input.includes('"localImage"'),
       })),
       shownErrors: events
         .slice(eventsBefore)
@@ -399,6 +424,42 @@ try {
     assert.equal(next.result.turnStarts[0]?.threadId, kept, `${next.result.name}: OpenBot dropped the session`);
     next.result.passed = true;
     result.passed = true;
+  }
+
+  {
+    const { result, previous } = await step(
+      "an earlier picture that the model refuses",
+      "Text after an earlier picture.",
+      (current) => ({ poisoned: { [current]: REFUSED_IMAGE } }),
+    );
+    expectRetried(result, previous);
+    assert.ok(!JSON.stringify(result).includes(REFUSED_IMAGE), `${result.name}: the Codex text reached the user`);
+  }
+
+  {
+    const { result, previous } = await step(
+      "the sent picture is refused",
+      "What is in this picture?",
+      () => ({ images: REFUSED_IMAGE }),
+      [picturePath],
+    );
+    assert.equal(result.deliveryStatus, "failed", `${result.name}: the turn did not fail`);
+    assert.equal(result.deliveryError, refusedImageText, `${result.name}: the failure text`);
+    assert.equal(result.turnStarts.length, 1, `${result.name}: OpenBot sent the refused picture again`);
+    assert.equal(result.turnStarts[0]?.threadId, previous, `${result.name}: the first try used another session`);
+    assert.ok(result.turnStarts[0]?.carriesImage, `${result.name}: the message had no picture`);
+    assert.ok(!JSON.stringify(result).includes(REFUSED_IMAGE), `${result.name}: the Codex text reached the user`);
+    result.passed = true;
+    const next = await step("a text message after the refused picture", "Only text now.", () => ({
+      images: REFUSED_IMAGE,
+    }));
+    const [start] = next.result.turnStarts;
+    assert.equal(next.result.deliveryStatus, "completed", `${next.result.name}: ${next.result.deliveryError}`);
+    assert.equal(next.result.turnStarts.length, 1, `${next.result.name}: the message did not run once`);
+    assert.notEqual(start?.threadId, previous, `${next.result.name}: the message used the broken session`);
+    assert.ok(start?.carriesHistory, `${next.result.name}: the chat history lost earlier messages`);
+    assert.ok(!start?.carriesImage, `${next.result.name}: the new session got the refused picture`);
+    next.result.passed = true;
   }
 
   report.passed = true;

@@ -1,13 +1,15 @@
-import type {
-  CreditMediaGenerationKind,
-  CreditMediaInputRole,
-  CreditMediaJobStatus,
+import {
+  CREDIT_MEDIA_OUTPUT_PREFIX_BYTES,
+  type CreditMediaGenerationKind,
+  type CreditMediaInputRole,
+  type CreditMediaJobStatus,
 } from "@openbot/contracts/credit-media";
 import { type DynamicRecord, isDynamicRecord, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
 import { Effect, Schema } from "effect";
 
 const GATEWAY_ORIGIN = "https://openbot-media-gateway.internal";
 const REQUEST_TIMEOUT_MS = 30_000;
+const SUBMIT_TIMEOUT_MS = 80_000;
 const OUTPUT_TIMEOUT_MS = 150_000;
 const DEFAULT_POLL_SECONDS = 5;
 const JOB_STATUSES: readonly CreditMediaJobStatus[] = ["queued", "processing", "completed", "failed", "canceled"];
@@ -96,8 +98,9 @@ function invalidResponse(): MediaGatewayError {
   return new MediaGatewayError({ status: 502, code: "invalid_response", retryAfterSeconds: null });
 }
 
-function networkError(): MediaGatewayError {
-  return new MediaGatewayError({ status: 0, code: "network", retryAfterSeconds: null });
+function networkError(cause: unknown): MediaGatewayError {
+  const code = cause instanceof Error && cause.name === "TimeoutError" ? "timeout" : "network";
+  return new MediaGatewayError({ status: 0, code, retryAfterSeconds: null });
 }
 
 function upstreamName(value: unknown): string | null {
@@ -196,8 +199,12 @@ export class HttpMediaGateway implements MediaGateway {
     );
   }
 
-  #json(path: string, init: RequestInit = {}): Effect.Effect<DynamicRecord | null, MediaGatewayError> {
-    return this.#send(path, { ...init, headers: { Accept: "application/json" } }, REQUEST_TIMEOUT_MS).pipe(
+  #json(
+    path: string,
+    init: RequestInit = {},
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Effect.Effect<DynamicRecord | null, MediaGatewayError> {
+    return this.#send(path, { ...init, headers: { Accept: "application/json" } }, timeoutMs).pipe(
       Effect.flatMap((response) =>
         Effect.tryPromise({ try: () => response.json(), catch: invalidResponse }).pipe(
           Effect.map((body) => (isDynamicRecord(body) ? body : null)),
@@ -220,7 +227,8 @@ export class HttpMediaGateway implements MediaGateway {
     this: HttpMediaGateway,
     generation: MediaGatewayGeneration,
   ): Effect.fn.Return<MediaGatewayJob, MediaGatewayError> {
-    const job = readJob(yield* this.#json("/v1/jobs", { method: "POST", body: generationForm(generation) }));
+    const body = yield* this.#json("/v1/jobs", { method: "POST", body: generationForm(generation) }, SUBMIT_TIMEOUT_MS);
+    const job = readJob(body);
     if (!job) return yield* invalidResponse();
     return job;
   }).bind(this);
@@ -255,6 +263,62 @@ export class HttpMediaGateway implements MediaGateway {
     if (!response.body) return yield* invalidResponse();
     return response;
   }).bind(this);
+}
+
+export interface PeekedMediaOutput {
+  prefix: Uint8Array;
+  body: ReadableStream<Uint8Array>;
+}
+
+function joined(chunks: readonly Uint8Array[]): Uint8Array {
+  const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function peekBody(source: ReadableStream<Uint8Array>): Promise<PeekedMediaOutput> {
+  const reader = source.getReader();
+  const chunks: Uint8Array[] = [];
+  let read = 0;
+  let ended = false;
+  try {
+    while (!ended && read < CREDIT_MEDIA_OUTPUT_PREFIX_BYTES) {
+      const next = await reader.read();
+      ended = next.done;
+      if (next.value) {
+        chunks.push(next.value);
+        read += next.value.byteLength;
+      }
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  }
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      if (ended) controller.close();
+    },
+    async pull(controller) {
+      const next = await reader.read();
+      if (next.done) controller.close();
+      else controller.enqueue(next.value);
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+  return { prefix: joined(chunks), body };
+}
+
+export function peekMediaOutput(response: Response): Effect.Effect<PeekedMediaOutput, MediaGatewayError> {
+  const source = response.body;
+  if (!source) return Effect.fail(invalidResponse());
+  return Effect.tryPromise({ try: () => peekBody(source), catch: networkError });
 }
 
 export function mediaGatewayFromBinding(binding: Fetcher | undefined): MediaGateway | null {

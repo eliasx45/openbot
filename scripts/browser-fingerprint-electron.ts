@@ -9,14 +9,15 @@ import { z } from "zod";
 import { BrowserHost } from "../src/backend/browser-host";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import type { DynamicToolCallParams, DynamicToolResult } from "../src/backend/protocol";
+import {
+  argument,
+  fixturePaths,
+  hiddenFixtureWindow,
+  launchFixture,
+  listenOnLoopback,
+} from "./browser-electron-fixture";
 
-const argument = (name: string) => {
-  const value = process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3);
-  if (!value) throw new Error(`Missing ${name}.`);
-  return value;
-};
-const fixtureRoot = argument("fixture-root");
-const reportPath = argument("report-path");
+const { fixtureRoot, reportPath } = fixturePaths();
 const runId = argument("run-id");
 const pagePreload = argument("page-preload");
 const armPagePreload = argument("arm-page-preload");
@@ -97,9 +98,32 @@ const PRINT_PAGE = `<!doctype html><meta charset="utf-8"><title>print</title>
   window.__printResults.push(String(view.print()));
 </script>`;
 
+const LOCATION_PAGE = `<!doctype html><meta charset="utf-8"><title>location</title><button id="locate">Use my location</button>
+<script>
+  window.__answers = [];
+  navigator.permissions.query({ name: "geolocation" }).then((status) => {
+    window.__first = status.state;
+    locate.disabled = status.state === "denied";
+  });
+  locate.onclick = () => navigator.geolocation.getCurrentPosition(
+    (position) => window.__answers.push("latitude " + position.coords.latitude),
+    (error) => window.__answers.push("error " + error.code),
+  );
+</script>`;
+const INSECURE_HOST = "insecure.test";
+app.commandLine.appendSwitch("host-resolver-rules", `MAP ${INSECURE_HOST} 127.0.0.1`);
+
+function locationFrames(port: number): string {
+  const source = `http://localhost:${port}/location`;
+  return `<!doctype html><meta charset="utf-8"><title>frames</title>
+<iframe name="permitted" allow="geolocation" src="${source}"></iframe><iframe name="refused" src="${source}"></iframe>`;
+}
+
 const server = createServer((request, response) => {
   response.setHeader("Content-Type", "text/html; charset=utf-8");
-  response.end(request.url === "/print" ? PRINT_PAGE : PAGE);
+  if (request.url === "/location") response.end(LOCATION_PAGE);
+  else if (request.url === "/location-frames") response.end(locationFrames(request.socket.localPort ?? 0));
+  else response.end(request.url === "/print" ? PRINT_PAGE : PAGE);
 });
 
 let browser: BrowserHost | undefined;
@@ -107,34 +131,16 @@ let window: BrowserWindow | undefined;
 let sequence = 0;
 let currentPhase = "entry";
 
-void main().catch((error) => {
-  process.stderr.write(`${redactText(String(error))}\n`);
-  app.exit(1);
-});
+void launchFixture(fixtureRoot, main);
 
 async function main(): Promise<void> {
-  app.setPath("userData", join(fixtureRoot, "profile"));
-  app.setPath("sessionData", join(fixtureRoot, "session"));
-  if (process.platform === "darwin") app.setActivationPolicy("accessory");
   phase("entry-start");
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", resolve);
-    });
-    const address = server.address();
-    assert(address && typeof address === "object", "Fixture server address missing.");
-    const origin = `http://127.0.0.1:${address.port}`;
+    const fixturePort = await listenOnLoopback(server);
+    const origin = `http://127.0.0.1:${fixturePort}`;
     await app.whenReady();
     phase("electron-ready");
-    window = new BrowserWindow({
-      show: false,
-      opacity: process.platform === "linux" ? 1 : 0,
-      width: 1024,
-      height: 768,
-      focusable: false,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
+    window = hiddenFixtureWindow(1024, 768, process.platform === "linux" ? 1 : 0);
     browser = new BrowserHost(window, join(fixtureRoot, "downloads"), join(fixtureRoot, "tabs.json"), {
       pagePreload,
     });
@@ -321,6 +327,255 @@ async function main(): Promise<void> {
         );
       });
       recordCase("arm64-software-webgl-names-an-arm-gpu");
+    }
+
+    {
+      const locationSchema = z.object({
+        first: z.string(),
+        now: z.string(),
+        disabled: z.boolean(),
+        answers: z.array(z.string()),
+      });
+      const readLocation = `navigator.permissions.query({ name: "geolocation" }).then((status) => ({
+        first: window.__first, now: status.state, disabled: locate.disabled, answers: window.__answers,
+      }))`;
+      const openLocation = async (url: string) => {
+        const tab = await runCauseEffect(host.open(url, THREAD_ID, "fixture-agent"));
+        const contents = webContents.getAllWebContents().find((item) => item.getURL() === url);
+        assert(contents, "Missing the location page.");
+        await page(contents, "document.readyState", z.literal("complete"));
+        return { tabId: tab.id, contents };
+      };
+      const question = (id: string) => host.listTabs().find((tab) => tab.id === id)?.permissionRequest;
+      const askLocation = async (tab: { tabId: string; contents: WebContents }) => {
+        const asked = new Promise<string>((resolve) => {
+          const stop = host.onChanged(() => {
+            const request = question(tab.tabId);
+            if (!request) return;
+            stop();
+            resolve(request.id);
+          });
+        });
+        await tab.contents.executeJavaScript("locate.click()", true);
+        return asked;
+      };
+      const nextAnswer = (contents: WebContents) =>
+        page(
+          contents,
+          `new Promise((resolve) => {
+            const check = () => window.__answers.length > 0 ? resolve(window.__answers.at(-1)) : setTimeout(check, 20);
+            check();
+          })`,
+          z.string(),
+        );
+
+      const blocked = await openLocation(`${origin}/location`);
+      const unanswered = { first: "prompt", now: "prompt", disabled: false, answers: [] };
+      assert.deepEqual(await page(blocked.contents, readLocation, locationSchema), unanswered);
+      recordCase("unanswered-location-reads-prompt");
+      const requestId = await askLocation(blocked);
+      assert.deepEqual(await page(blocked.contents, readLocation, locationSchema), unanswered);
+      assert.equal(
+        await page(
+          blocked.contents,
+          `new Promise((resolve) => navigator.geolocation.getCurrentPosition(
+            () => resolve(0), (error) => resolve(error.code), { timeout: 50 },
+          ))`,
+          z.number(),
+        ),
+        3,
+      );
+      assert.equal((await page(blocked.contents, readLocation, locationSchema)).now, "prompt");
+      recordCase("location-timeout-keeps-prompt");
+      await runCauseEffect(host.answerPermission({ tabId: blocked.tabId, requestId, allow: false }));
+      assert.equal(await nextAnswer(blocked.contents), "error 1");
+      assert.equal((await page(blocked.contents, readLocation, locationSchema)).now, "denied");
+      recordCase("blocked-location-reads-denied");
+
+      const reloaded = new Promise<void>((resolve) => blocked.contents.once("did-finish-load", () => resolve()));
+      blocked.contents.reload();
+      await reloaded;
+      assert.deepEqual(await page(blocked.contents, readLocation, locationSchema), unanswered);
+      await blocked.contents.executeJavaScript("locate.click()", true);
+      assert.equal(await nextAnswer(blocked.contents), "error 1");
+      assert.equal(question(blocked.tabId), undefined, "A blocked site asked the person again.");
+      assert.equal((await page(blocked.contents, readLocation, locationSchema)).now, "denied");
+      recordCase("blocked-location-is-refused-again-after-reload");
+
+      const allowed = await openLocation(`http://localhost:${fixturePort}/location`);
+      const location = { latitude: 52.5, longitude: 13.4, accuracyMeters: 50 };
+      await runCauseEffect(
+        host.answerPermission({
+          tabId: allowed.tabId,
+          requestId: await askLocation(allowed),
+          allow: true,
+          location,
+        }),
+      );
+      assert.equal(await nextAnswer(allowed.contents), "latitude 52.5");
+      assert.equal((await page(allowed.contents, readLocation, locationSchema)).now, "granted");
+      recordCase("allowed-location-reads-granted");
+
+      const framed = await openLocation(`${origin}/location-frames`);
+      const states: Record<string, string> = {};
+      for (const frame of framed.contents.mainFrame.frames) {
+        states[frame.name] = z
+          .string()
+          .parse(
+            await frame.executeJavaScript("navigator.permissions.query({ name: 'geolocation' }).then((s) => s.state)"),
+          );
+      }
+      assert.deepEqual(states, { permitted: "prompt", refused: "denied" });
+      recordCase("frame-with-no-location-permission-reads-denied");
+
+      const insecure = await openLocation(`http://${INSECURE_HOST}:${fixturePort}/location`);
+      assert.equal(await page(insecure.contents, "isSecureContext", z.boolean()), false);
+      assert.equal((await page(insecure.contents, readLocation, locationSchema)).now, "denied");
+      recordCase("insecure-page-location-reads-denied");
+
+      assert.deepEqual(
+        await page(
+          insecure.contents,
+          `[
+            Geolocation.prototype.getCurrentPosition,
+            Geolocation.prototype.watchPosition,
+            Object.getOwnPropertyDescriptor(PermissionStatus.prototype, "state").get,
+          ].map((method) => method.toString())`,
+          z.array(z.string()),
+        ),
+        ["getCurrentPosition", "watchPosition", "get state"].map((name) => `function ${name}() { [native code] }`),
+      );
+      assert.equal(
+        await page(
+          insecure.contents,
+          `navigator.permissions.query({ name: "camera" }).then((status) => status.state)`,
+          z.string(),
+        ),
+        "denied",
+      );
+      recordCase("location-functions-read-native-and-camera-stays-denied");
+      for (const tab of [blocked, allowed, framed, insecure]) await runCauseEffect(host.close(tab.tabId));
+    }
+
+    {
+      const url = `http://localhost:${fixturePort}/passkey`;
+      const tab = await runCauseEffect(host.open(url, THREAD_ID, "fixture-agent"));
+      const passkeys = webContents.getAllWebContents().find((item) => item.getURL() === url);
+      assert(passkeys, "Missing the passkey page.");
+      const ownUserAgent = passkeys.getUserAgent();
+      passkeys.session.on("select-webauthn-account", (event, details, select) => {
+        event.preventDefault();
+        select(details.accounts[0]?.credentialId);
+      });
+      passkeys.debugger.attach("1.3");
+      await passkeys.debugger.sendCommand("WebAuthn.enable");
+      await passkeys.debugger.sendCommand("WebAuthn.addVirtualAuthenticator", {
+        options: {
+          protocol: "ctap2",
+          transport: "internal",
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+          automaticPresenceSimulation: true,
+        },
+      });
+      const loadAs = async (userAgent: string) => {
+        const loaded = new Promise<void>((resolve) => passkeys.once("did-finish-load", () => resolve()));
+        passkeys.setUserAgent(userAgent);
+        passkeys.reload();
+        await loaded;
+        assert.equal(await page(passkeys, "navigator.userAgent", z.string()), userAgent);
+      };
+      const passkeyRequest = '{ publicKey: { challenge: new Uint8Array(32), rpId: "localhost" } }';
+      const answer = (options: string) =>
+        page(
+          passkeys,
+          `navigator.credentials.get({ ...${passkeyRequest}, ...${options} })
+            .then((credential) => credential.type, (error) => error.name)`,
+          z.string(),
+        );
+      const autofillThenSelect = (view: string) =>
+        page(
+          passkeys,
+          `(async () => {
+            const view = ${view};
+            const stop = new view.AbortController();
+            let autofill = "pending";
+            const stopped = view.navigator.credentials
+              .get({ ...${passkeyRequest}, mediation: "conditional", signal: stop.signal })
+              .then((credential) => { autofill = credential.type; }, (error) => { autofill = error.name; });
+            const selected = await view.navigator.credentials
+              .get(${passkeyRequest})
+              .then((credential) => credential.type, (error) => error.name);
+            const beforeStop = autofill;
+            stop.abort();
+            await stopped;
+            return { selected, beforeStop, afterStop: autofill };
+          })()`,
+          z.object({ selected: z.string(), beforeStop: z.string(), afterStop: z.string() }),
+        );
+      const held = { selected: "public-key", beforeStop: "pending", afterStop: "AbortError" };
+
+      const windowsUserAgent = ownUserAgent.replace(/\([^)]*\)/, "(Windows NT 10.0; Win64; x64)");
+      const macUserAgent = ownUserAgent.replace(/\([^)]*\)/, "(Macintosh; Intel Mac OS X 10_15_7)");
+      const createPasskey = (options: string, view = "window") =>
+        page(
+          passkeys,
+          `(() => {
+            const stop = new AbortController();
+            const created = ${view}.navigator.credentials.create({ publicKey: {
+              challenge: new Uint8Array(32), rp: { id: "localhost", name: "fixture" },
+              user: { id: new Uint8Array(8), name: "fixture", displayName: "fixture" },
+              pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+              authenticatorSelection: { residentKey: "required", userVerification: "required" },
+            }, signal: stop.signal, ...${options} }).then((credential) => credential.type, (error) => error.name);
+            if (${options}.mediation === "conditional") stop.abort();
+            return created;
+          })()`,
+          z.string(),
+        );
+      for (const userAgent of [windowsUserAgent, macUserAgent, ownUserAgent]) {
+        await loadAs(userAgent);
+        assert.equal(await createPasskey('{ mediation: "conditional" }'), "NotAllowedError");
+        assert.equal(
+          await createPasskey(
+            '{ mediation: "conditional" }',
+            "document.body.appendChild(document.createElement('iframe')).contentWindow",
+          ),
+          "NotAllowedError",
+        );
+        assert.equal(await createPasskey('{ mediation: "conditional", signal: AbortSignal.abort() }'), "AbortError");
+        assert.equal(await createPasskey("{}"), "public-key");
+        assert.equal(
+          await page(passkeys, "navigator.credentials.create.toString()", z.string()),
+          "function create() { [native code] }",
+        );
+      }
+      recordCase("background-passkey-creation-is-refused-at-once-and-a-normal-one-works");
+
+      await loadAs(windowsUserAgent);
+      assert.deepEqual(await autofillThenSelect("window"), held);
+      recordCase("windows-passkey-autofill-waits-and-a-selected-passkey-signs-in");
+      assert.deepEqual(
+        await autofillThenSelect("document.body.appendChild(document.createElement('iframe')).contentWindow"),
+        held,
+      );
+      recordCase("windows-passkey-autofill-in-a-blank-frame-waits");
+      assert.equal(
+        await answer('{ mediation: "conditional", signal: AbortSignal.abort(new DOMException("", "DataError")) }'),
+        "DataError",
+      );
+      recordCase("windows-stopped-passkey-autofill-fails-with-the-reason-of-the-page");
+      assert.equal(
+        await page(passkeys, "navigator.credentials.get.toString()", z.string()),
+        "function get() { [native code] }",
+      );
+
+      await loadAs(macUserAgent);
+      assert.equal(await answer("{}"), "NotAllowedError");
+      recordCase("mac-passkey-request-is-refused-at-once");
+      passkeys.debugger.detach();
+      await runCauseEffect(host.close(tab.id));
     }
 
     {

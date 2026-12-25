@@ -5,12 +5,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type {
+  AccountModelSpeed,
   AgentEvent,
   AgentModelOption,
   AgentProviderStatus,
   AgentStatus,
   HostProviderAccounts,
 } from "@openbot/contracts/ipc";
+import { accountModelSpeed } from "@openbot/contracts/ipc";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import {
@@ -29,6 +31,7 @@ import { LIVE_VOICE_ACCOUNT_ROUTES } from "@openbot/contracts/team-protocol/live
 import { PROVIDER_ACCOUNT_MODELS_ROUTES } from "@openbot/contracts/team-protocol/provider-account-models-v1";
 import { PROVIDER_ACCOUNT_POOL_STRATEGY_ROUTES } from "@openbot/contracts/team-protocol/provider-account-pool-strategy-v1";
 import { PROVIDER_ACCOUNT_POOL_ROUTES } from "@openbot/contracts/team-protocol/provider-account-pool-v1";
+import { PROVIDER_ACCOUNT_SPEEDS_ROUTES } from "@openbot/contracts/team-protocol/provider-account-speeds-v1";
 import {
   PROVIDER_ACCOUNTS_EVENTS_CAPABILITY,
   type ProviderAccountsPart,
@@ -167,6 +170,7 @@ const teamBrowser: TeamApiBrowser = {
   navigate: unused,
   reload: unused,
   stop: unused,
+  clearSiteData: unused,
   answerPermission: unused,
   takeUserControl: unused,
   startTeach: unused,
@@ -184,6 +188,7 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused,
   copyViewSelection: unused,
   answerViewDialog: unused,
+  answerViewFileChooser: unused,
   importSignIn: unused,
   answerHttpSignIn: unused,
   changeElementNotes: unused,
@@ -416,6 +421,7 @@ const PART_ROUTES: Record<ProviderAccountsPart, string> = {
   pools: PROVIDER_ACCOUNT_POOL_ROUTES.list,
   poolStrategies: PROVIDER_ACCOUNT_POOL_STRATEGY_ROUTES.list,
   liveVoice: LIVE_VOICE_ACCOUNT_ROUTES.settings,
+  speeds: PROVIDER_ACCOUNT_SPEEDS_ROUTES.list,
 };
 
 interface HeldResponse {
@@ -448,6 +454,7 @@ function accountsReader(token: string) {
   };
   const loaders = providerAccountPartLoaders(request, {
     models: true,
+    speeds: true,
     pools: true,
     liveVoice: true,
     poolStrategy: true,
@@ -740,6 +747,46 @@ try {
     assert.deepEqual(lastParts(current), ["models"], "A model swap with the same count did not name the models part.");
     return { signals: current.signals() - signalsBefore, parts: current.parts.slice(-2) };
   });
+
+  await step(
+    "a change of an account's speeds only names the speeds part, and the client gets the new speeds",
+    async () => {
+      const signalsBefore = current.signals();
+      const reader = accountsReader(ownerToken);
+      const speedsOf = (accounts: HostProviderAccounts) =>
+        accountModelSpeed(
+          accounts.providers.find((row) => row.provider === "codex")?.accounts,
+          THIRD_ACCOUNT,
+          "shared",
+        );
+      assert.equal(
+        speedsOf((await reader.read("all")).accounts),
+        undefined,
+        "The account had speeds before the change.",
+      );
+      const setSpeeds = (speeds: Omit<AccountModelSpeed, "id">) => {
+        changeProvider((row) => ({
+          ...row,
+          accounts: (row.accounts ?? []).map((account) =>
+            account.id === THIRD_ACCOUNT ? { ...account, modelSpeeds: [{ id: "shared", ...speeds }] } : account,
+          ),
+        }));
+        agents.notifyProviderSettingsChanged();
+      };
+      const ultrafast = { fastServiceTier: "priority", ultrafastServiceTier: "ultrafast" };
+      setSpeeds(ultrafast);
+      await current.waitFor(() => current.signals() === signalsBefore + 1, "the signal after the speeds were added");
+      assert.deepEqual(lastParts(current), ["speeds"], "The new speeds did not name only the speeds part.");
+      const added = await reader.read(["speeds"]);
+      assert.deepEqual(added.requests, [PROVIDER_ACCOUNT_SPEEDS_ROUTES.list], "The client read more than the speeds.");
+      assert.deepEqual(speedsOf(added.accounts), { id: "shared", ...ultrafast }, "The client did not get the speeds.");
+      setSpeeds({ fastServiceTier: "priority" });
+      await current.waitFor(() => current.signals() === signalsBefore + 2, "the signal after Ultrafast ended");
+      const ended = speedsOf((await reader.read(["speeds"])).accounts);
+      assert.deepEqual(ended, { id: "shared", fastServiceTier: "priority" }, "The client kept the ended speed.");
+      return { parts: current.parts.slice(-2), ended };
+    },
+  );
 
   await step("a failed part in a partial reload keeps its last value and fails the reload", async () => {
     const reader = accountsReader(ownerToken);

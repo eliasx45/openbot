@@ -1,4 +1,5 @@
 import {
+  type HostVoiceLanguageInput,
   type HostVoiceModel,
   type HostVoiceModelChange,
   type LocalVoiceModelInfo,
@@ -24,7 +25,7 @@ export function serverVoiceModels(snapshot: HostVoiceModel): LocalVoiceModelInfo
 
 export function useServerVoiceModel(serverId: string) {
   const available = useMobileWorkspaceSelector((workspace) => workspace.canManageServerVoiceModel(serverId));
-  const { loadServerVoiceModel, changeServerVoiceModel } = useMobileWorkspaceActions();
+  const { loadServerVoiceModel, changeServerVoiceModel, setServerVoiceLanguage } = useMobileWorkspaceActions();
   const queryScope = useQueryScope();
   const queryClient = useQueryClient();
   const queryKey = queryKeys.serverVoiceModel(queryScope, serverId);
@@ -37,14 +38,16 @@ export function useServerVoiceModel(serverId: string) {
     refetchInterval: (current) =>
       current.state.data?.models.some((model) => model.phase === "downloading") ? DOWNLOAD_POLL_MS : false,
   });
+  const store = async (request: Promise<HostVoiceModel>): Promise<HostVoiceModel> => {
+    const saved = await request;
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    queryClient.setQueryData(queryKey, saved);
+    return saved;
+  };
   return {
     available,
     query,
-    async change(change: HostVoiceModelChange): Promise<HostVoiceModel> {
-      const saved = await changeServerVoiceModel(change, serverId);
-      await queryClient.cancelQueries({ queryKey, exact: true });
-      queryClient.setQueryData(queryKey, saved);
-      return saved;
-    },
+    change: (change: HostVoiceModelChange) => store(changeServerVoiceModel(change, serverId)),
+    setLanguage: (input: HostVoiceLanguageInput) => store(setServerVoiceLanguage(input, serverId)),
   };
 }

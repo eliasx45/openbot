@@ -1,12 +1,15 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createOpenBotLogger, redactText } from "@openbot/logging";
 import { readScriptArguments } from "../script-arguments";
 import {
+  type AutomationSession,
   assertMutationAllowed,
   connectToDevApp,
   describeDevPages,
   devBrowserPages,
+  ForeignBrowserError,
   matchPages,
   openDevBrowser,
   readTargetId,
@@ -14,6 +17,7 @@ import {
 } from "./cdp-client";
 import { compareProfiles, profileCpu } from "./cpu-profile";
 import { parseCpuReport } from "./cpu-sampling";
+import { devActivityFile, markDevActivity } from "./dev-activity-file";
 import {
   type DevInstanceRecord,
   type DevInstanceService,
@@ -22,6 +26,8 @@ import {
   selectDevInstance,
 } from "./instance-registry";
 import { profileMemory, writeHeapSnapshot } from "./memory-profile";
+import { runPageScript } from "./page-script";
+import { isDevStackLive, isSameWorktree, readDevStackRecords } from "./stack-registry";
 import {
   clickByRole,
   parseAutomationRole,
@@ -50,11 +56,12 @@ const DEFAULT_RECORD_DURATION_MS = 60_000;
 const MAX_RECORD_DURATION_MS = 90_000;
 
 const USAGE = [
-  "Usage: bun scripts/dev-automation/cli.ts <instances|pages|snapshot|click|type|screenshot|record|cpu|memory> [flags]",
+  "Usage: bun scripts/dev-automation/cli.ts <instances|pages|snapshot|click|type|screenshot|record|run|cpu|memory> [flags]",
   "",
   "Target:     --instance=<id> | --port=<port>, --service=<app|test-client>, --page=<target-id|url-substring>",
   "click/type: --role=<role> --name=<name> [--text=<text>] [--submit] [--exact] --allow-mutations",
-  "Waiting:    --wait-for=<role>,<name>, --timeout=<ms>",
+  "run:        run <file> --allow-mutations [--timeout=<ms>]; the file exports default async ({ page, browser }) => …",
+  "Waiting:    --wait-for=<role>,<name>, --timeout=<ms>; it also waits for an app that is starting",
   "screenshot: --out=<path>",
   "record:     --out=<path>.webm --duration=<ms>; SIGINT or SIGTERM stops it early",
   "cpu:        --duration=<ms> --interval=<ms> --label=<name> --compare=<report.json> --out=<path>",
@@ -214,6 +221,70 @@ function resolveTarget(flags: Flags, records: DevInstanceRecord[], service: DevI
   };
 }
 
+const START_POLL_MS = 300;
+const STACK_RECORD_GRACE_MS = 5_000;
+
+function targetIsPublished(flags: Flags, service: DevInstanceService): boolean {
+  if (flagValue(flags, "port") !== null) return true;
+  const instanceId = flagValue(flags, "instance");
+  return readDevInstanceRecords().some(
+    (record) =>
+      record.instanceId === instanceId || (record.service === service && isSameWorktree(record, process.cwd())),
+  );
+}
+
+function ownStackRuns(service: DevInstanceService): boolean {
+  const own = readDevStackRecords(
+    undefined,
+    (record) => isSameWorktree(record, process.cwd()) && record.services.includes(service) && isDevStackLive(record),
+  );
+  return own.length > 0;
+}
+
+async function waitForOwnInstance(flags: Flags, service: DevInstanceService, deadline: number): Promise<void> {
+  const recordDeadline = Math.min(Date.now() + STACK_RECORD_GRACE_MS, deadline);
+  while (Date.now() < deadline && !targetIsPublished(flags, service)) {
+    if (Date.now() >= recordDeadline && !ownStackRuns(service)) return;
+    await delay(START_POLL_MS);
+  }
+}
+
+function targetStillRuns(target: AutomationTarget): boolean {
+  return readDevInstanceRecords().some(
+    (record) => record.pid === target.pid && record.remoteDebuggingPort === target.port,
+  );
+}
+
+async function connectToTarget(
+  flags: Flags,
+  target: AutomationTarget,
+  deadline: number | null,
+): Promise<AutomationSession> {
+  for (;;) {
+    try {
+      return await connectToDevApp(target.port, logger, {
+        expectedRendererPort: target.expectedRendererPort,
+        pageSelector: readPageSelector(flags),
+        ownerPid: target.pid,
+      });
+    } catch (error) {
+      if (deadline === null || target.pid === null || error instanceof ForeignBrowserError) throw error;
+      if (!targetStillRuns(target)) throw new Error(`The app stopped: ${target.description}.`);
+      if (Date.now() >= deadline) {
+        throw new Error(
+          "The app is not usable before --timeout. Run `bun run dev:wait`, or set a longer --timeout. " +
+            `Last result: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      await delay(START_POLL_MS);
+    }
+  }
+}
+
+function remainingTimeout(deadline: number | null, timeoutMs: number): number {
+  return deadline === null ? timeoutMs : Math.max(deadline - Date.now(), 1_000);
+}
+
 function readComparisonReport(path: string) {
   let parsed: unknown;
   try {
@@ -305,7 +376,7 @@ function waitForStop(durationMs: number): Promise<void> {
   });
 }
 
-async function recordVideo(flags: Flags, target: AutomationTarget): Promise<void> {
+async function recordVideo(flags: Flags, target: AutomationTarget, deadline: number | null): Promise<void> {
   const durationMs = readMilliseconds(flags, "duration", DEFAULT_RECORD_DURATION_MS, 1_000, MAX_RECORD_DURATION_MS);
   const outPath = resolveWritablePath(
     SCREENSHOT_ROOT,
@@ -315,14 +386,13 @@ async function recordVideo(flags: Flags, target: AutomationTarget): Promise<void
   );
   const reportable = reportableScreenshotPath(outPath, process.cwd());
   const waitTarget = readWaitTarget(flags);
-  const session = await connectToDevApp(target.port, logger, {
-    expectedRendererPort: target.expectedRendererPort,
-    pageSelector: readPageSelector(flags),
-    ownerPid: target.pid,
-  });
+  const session = await connectToTarget(flags, target, deadline);
   let startedAt = 0;
   try {
-    if (waitTarget) await waitForRole(session.page, waitTarget, readTimeout(flags), logger, flags.exact ?? false);
+    if (waitTarget) {
+      const timeoutMs = remainingTimeout(deadline, readTimeout(flags));
+      await waitForRole(session.page, waitTarget, timeoutMs, logger, flags.exact ?? false);
+    }
     const size = await session.page.evaluate(() => ({
       width: Math.floor(window.innerWidth / 2) * 2,
       height: Math.floor(window.innerHeight / 2) * 2,
@@ -341,11 +411,18 @@ async function recordVideo(flags: Flags, target: AutomationTarget): Promise<void
   process.stdout.write(`${JSON.stringify({ recording: reportable, durationMs: Date.now() - startedAt })}\n`);
 }
 
+function keepRunning(record: DevInstanceRecord | undefined): void {
+  if (!record) return;
+  const activityFile = devActivityFile(record.projectRoot, record.remoteDebuggingPort);
+  if (existsSync(activityFile)) markDevActivity(activityFile);
+}
+
 async function main(): Promise<void> {
-  const parsed = readScriptArguments({ usage: USAGE, options: OPTIONS, maxPositionals: 1 });
+  const parsed = readScriptArguments({ usage: USAGE, options: OPTIONS, maxPositionals: 2 });
   if (parsed === null) return;
   const flags = parsed.values;
-  const [command] = parsed.positionals;
+  const [command, scriptFile] = parsed.positionals;
+  if (scriptFile !== undefined && command !== "run") throw new Error(`Unexpected argument '${scriptFile}'.`);
   if (command === "instances") {
     const instances = readDevInstanceRecords().map((record) => ({
       ...record,
@@ -362,12 +439,20 @@ async function main(): Promise<void> {
     command !== "type" &&
     command !== "screenshot" &&
     command !== "record" &&
+    command !== "run" &&
     command !== "cpu" &&
     command !== "memory"
   ) {
     throw new Error(USAGE);
   }
-  const target = resolveTarget(flags, readDevInstanceRecords(), readService(flags));
+  const service = readService(flags);
+  const timeoutMs = readTimeout(flags);
+  const waitTarget = readWaitTarget(flags);
+  const deadline = waitTarget ? Date.now() + timeoutMs : null;
+  if (deadline !== null) await waitForOwnInstance(flags, service, deadline);
+  const records = readDevInstanceRecords();
+  const target = resolveTarget(flags, records, service);
+  keepRunning(records.find((record) => record.remoteDebuggingPort === target.port));
   logger.info(`target ${target.description}`);
   if (command === "pages") {
     const browser = await openDevBrowser(target.port, logger, { ownerPid: target.pid });
@@ -388,10 +473,10 @@ async function main(): Promise<void> {
     return;
   }
   if (command === "record") {
-    await recordVideo(flags, target);
+    await recordVideo(flags, target, deadline);
     return;
   }
-  if (command === "click" || command === "type") {
+  if (command === "click" || command === "type" || command === "run") {
     assertMutationAllowed({
       command,
       allowMutations: flags["allow-mutations"] ?? false,
@@ -403,18 +488,16 @@ async function main(): Promise<void> {
   const name = command === "click" || command === "type" ? requireFlagValue(flags, "name") : null;
   const text = command === "type" ? requireTextFlag(flags) : null;
   const exact = flags.exact ?? false;
-  const timeoutMs = readTimeout(flags);
-  const waitTarget = readWaitTarget(flags);
-  const session = await connectToDevApp(target.port, logger, {
-    expectedRendererPort: target.expectedRendererPort,
-    pageSelector: readPageSelector(flags),
-    ownerPid: target.pid,
-  });
+  if (command === "run" && !scriptFile) throw new Error("Missing the script: dev:automation run <file>.");
+  const session = await connectToTarget(flags, target, deadline);
   try {
     const settle = async (): Promise<void> => {
-      if (waitTarget) await waitForRole(session.page, waitTarget, timeoutMs, logger, exact);
+      if (waitTarget) await waitForRole(session.page, waitTarget, remainingTimeout(deadline, timeoutMs), logger, exact);
     };
-    if (command === "snapshot") {
+    if (command === "run" && scriptFile) {
+      await settle();
+      await runPageScript(session, resolve(scriptFile), timeoutMs);
+    } else if (command === "snapshot") {
       await settle();
       const snapshot = await snapshotPage(session.page, logger);
       process.stdout.write(`${JSON.stringify(snapshot, null, 2)}\n`);

@@ -299,6 +299,7 @@ describe("activity store slot reservation and turn finish/retry stability", () =
 describe("thinking row stability across turn finish and error (createScrollStore)", () => {
   function mountScroll(messages: () => AgentMessage[], activeTurnId: () => string | null) {
     const props = {
+      runtime: {},
       get messages() {
         return messages();
       },

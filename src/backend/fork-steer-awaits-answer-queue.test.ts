@@ -40,6 +40,10 @@ function setup(firstFailure: Error) {
   });
   const background: Array<Effect.Effect<void>> = [];
   const mailbox = {
+    senderMember: () => undefined,
+    isReminderDelivery: () => false,
+    isShownTaskReport: () => false,
+    isTeammateQuestion: () => false,
     taskIdForDelivery: () => null,
     getDelivery: () => ({ delivery, managedAttachments: [] }),
     markSteering: vi.fn(() =>
@@ -73,6 +77,7 @@ function setup(firstFailure: Error) {
     }),
     mailbox: stub(mailbox),
     conversation: stub({
+      messageRepliedToByUser: () => null,
       ensureSnapshot: () => snapshot,
       routineSession: () => undefined,
       isRoutineSession: () => false,
@@ -85,6 +90,7 @@ function setup(firstFailure: Error) {
     }),
     endpoints: stub({ available: () => [], servesClient: () => true }),
     routines: stub({
+      endedRunOfWake: () => null,
       runForDelivery: () => null,
       linkedRunForDelivery: () => null,
       skippedBefore: () => null,
@@ -105,7 +111,16 @@ function setup(firstFailure: Error) {
     hooks: stub({
       taskThreadId: () => null,
       channelAssignment: () => null,
-      turnSession: () => undefined,
+      threadAgent: (agent: unknown) => agent,
+      runningSession: () => "session-1",
+      routineRunsTurn: () => false,
+      appChrome: () => false,
+      sendsVoiceAudio: () => false,
+      sharedComputers: () => [],
+      senderRole: () => undefined,
+      closedQuestions: () => [],
+      personAnswers: () => [],
+      dropClosedTeammateQuestion: () => false,
       tagReferences: () => ({ tab: () => null, thread: () => null, section: () => null }),
       liveVoiceRelayed: () => null,
       fromChrome: () => false,

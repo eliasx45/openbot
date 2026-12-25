@@ -102,7 +102,7 @@ describe("a Gemini reply in a side thread", () => {
   it("never leaves once shown with the natural rows, and stays where it was written", () => {
     const frames = createRoot((dispose) => {
       const held = createTurnStreamHold(() => TURN);
-      const result = replay((rows) => naturalThreadRows(rows, "antigravity", held));
+      const result = replay((rows) => naturalThreadRows(rows, "antigravity", held, false));
       dispose();
       return result;
     });
@@ -121,7 +121,7 @@ describe("a Gemini reply in a side thread", () => {
     ];
     const rows = createRoot((dispose) => {
       const held = createTurnStreamHold(() => null);
-      const result = naturalThreadRows(toAgentMessages(ended, AGENT), "antigravity", held);
+      const result = naturalThreadRows(toAgentMessages(ended, AGENT), "antigravity", held, false);
       dispose();
       return result;
     });

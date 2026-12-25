@@ -1,4 +1,5 @@
-import type { QueueDelivery } from "@openbot/contracts/ipc";
+import { agentSteersTurns } from "@openbot/contracts/agent-providers";
+import { type QueueDelivery, type QueueWait, queueWaitCause, runningWaitCause } from "@openbot/contracts/ipc";
 import { awaitingReplyEnded } from "@openbot/ui/features/conversation/AwaitingReplies";
 import { agentActivityExitDuration } from "@openbot/ui/features/conversation/activity-timing";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
@@ -92,6 +93,19 @@ function sameDeliveries(left: readonly QueueDelivery[], right: readonly QueueDel
   return true;
 }
 
+export function busyMessagesSteer(props: ConversationProps): boolean {
+  return (props.agent?.busyMessageMode ?? props.defaultBusyMessageMode) === "steer";
+}
+
+function hostOmitsSteerMark(props: ConversationProps): boolean {
+  return (
+    props.server?.kind === "remote" &&
+    props.agent !== undefined &&
+    agentSteersTurns(props.agent, props.modelOptions) &&
+    busyMessagesSteer(props)
+  );
+}
+
 export function createQueueStore(deps: QueueStoreDeps) {
   const activeDeliveries = createMemo(() => activeQueueDeliveries(deps.props.queue, deps.props.activeTurnId));
   const orderedQueuedDeliveries = createMemo(() => queuedDeliveriesInOrder(deps.props.queue));
@@ -139,6 +153,11 @@ export function createQueueStore(deps: QueueStoreDeps) {
     equals: sameIdSet,
   });
   const queueHandoffs = createMemo(() => sendingRows().handoffs);
+  const queueWait = createMemo((): QueueWait | null => {
+    const cause = runningWaitCause(activeDeliveries());
+    const turnWaits = queueWaitCause(deps.props.queue?.deliveries, deps.props.activeTurnId) !== null;
+    return cause && { cause, marksUserMessages: turnWaits && hostOmitsSteerMark(deps.props) };
+  });
   const awaitingReplies = createMemo(() => {
     const hidden = deps.hiddenAwaitingReplyIds();
     return agentAwaitingReplies({
@@ -147,6 +166,7 @@ export function createQueueStore(deps: QueueStoreDeps) {
       agents: deps.props.agents,
       self: deps.props.agent,
       waits: deps.props.agentWaits,
+      teammateThreads: deps.props.teammateThreads,
     }).filter((row) => !(hidden.has(row.id) && awaitingReplyEnded(row.state)));
   });
   const [renderedQueueDeliveries, setRenderedQueueDeliveries] = createSignal<QueueDelivery[]>([]);
@@ -198,5 +218,6 @@ export function createQueueStore(deps: QueueStoreDeps) {
     setRenderedQueueDeliveries,
     queuePanelVisible,
     queueOpen,
+    queueWait,
   };
 }

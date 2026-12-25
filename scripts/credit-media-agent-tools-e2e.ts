@@ -20,6 +20,7 @@ import {
   CreditMediaTools,
   DEFAULT_MEDIA_APPROVAL_CREDITS,
 } from "../src/backend/agent/credit-media-tools";
+import { claudeAnswerBeforeMs, claudeTimeoutSignal, isClaudeMediaCall } from "../src/backend/claude-client";
 import { OPENBOT_TOOL_DEFINITIONS } from "../src/backend/openbot-tools";
 import type { DynamicToolResult } from "../src/backend/protocol";
 import {
@@ -309,6 +310,7 @@ async function call(
   const result = await Effect.runPromise(
     tools.handle({
       agentId: "agent-1",
+      threadId: "thread-1",
       turnId: "turn-1",
       tool,
       arguments: args,
@@ -850,6 +852,7 @@ async function stoppedCall() {
   const running = Effect.runFork(
     tools.handle({
       agentId: "agent-1",
+      threadId: "thread-1",
       turnId: "turn-2",
       tool: "generate_video",
       arguments: { prompt: "Slow waves", duration: 4 },
@@ -882,14 +885,24 @@ async function stoppedCall() {
   );
 }
 
-function answerBeforeCall(turnId: string, answerBefore: CreditMediaAnswerBefore, shown: CreditMediaShown[]) {
+function answerBeforeCall(
+  turnId: string,
+  answerBefore: CreditMediaAnswerBefore,
+  shown: CreditMediaShown[],
+  {
+    threadId = "thread-1",
+    prompt = "Slow waves",
+    approved = Effect.succeed(null),
+  }: { threadId?: string; prompt?: string; approved?: Effect.Effect<MediaApprovalChoice | null> } = {},
+) {
   return tools.handle({
     agentId: "agent-1",
+    threadId,
     turnId,
     tool: "generate_video",
-    arguments: { prompt: "Slow waves", duration: 4 },
+    arguments: { prompt, duration: 4 },
     readInputs: (paths) => Effect.succeed(paths.map(() => PNG)),
-    approve: () => Effect.succeed({ accepted: true, choice: null, via: "local" as const }),
+    approve: () => approved.pipe(Effect.map((choice) => ({ accepted: true, choice, via: "local" as const }))),
     hold: () => Effect.succeed({ action: "skip" as const }),
     requesters: ["member-1"],
     show: (media) =>
@@ -947,6 +960,254 @@ async function answeredBeforeProviderLimit() {
         `${sourceText("status.agent.creditVideoLateShown")} ${sourceText("status.agent.creditMediaLateFile", { file })}` &&
       submits.length === before + 1,
     { lateText, shown: shown.map((item) => item.name), submits: submits.length - before },
+  );
+}
+
+const JOINED_TEXT = "No second video was started or charged";
+
+async function parallelTakesStayApart() {
+  const submitted = Deferred.makeUnsafe<string>();
+  const shown: CreditMediaShown[] = [];
+  const before = submits.length;
+  heldJob = submitted;
+  const takes = ["turn-10", "turn-11", "turn-12"].map((turnId) =>
+    Effect.runPromise(answerBeforeCall(turnId, { at: Date.now() + 60_000, late: () => undefined }, shown)),
+  );
+  runningJobs.set(await Effect.runPromise(Deferred.await(submitted)), true);
+  const results = await Promise.all(takes);
+  check(
+    "equal calls that run at the same time make one file each, as the agent asked for several takes",
+    submits.length === before + 3 && shown.length === 3 && !JSON.stringify(results).includes(JOINED_TEXT),
+    { submits: submits.length - before, shown: shown.length },
+  );
+}
+
+async function retryWithNoLateNoteJoinsJob() {
+  const submitted = Deferred.makeUnsafe<string>();
+  const shown: CreditMediaShown[] = [];
+  const before = submits.length;
+  heldJob = submitted;
+  const first = Effect.runPromise(
+    answerBeforeCall("turn-13", { at: Date.now(), late: null }, shown, { prompt: "Slow snow" }),
+  );
+  const jobId = await Effect.runPromise(Deferred.await(submitted));
+  const retry = Effect.runPromise(
+    answerBeforeCall("turn-14", { at: Date.now() + 60_000, late: null }, shown, { prompt: "Slow snow" }),
+  );
+  runningJobs.set(jobId, true);
+  const results = await Promise.all([first, retry]);
+  check(
+    "in a chat with no late note, a retry joins the running job and both calls get its file",
+    submits.length === before + 1 &&
+      shown.length === 1 &&
+      results.every((result) => result.success && JSON.stringify(result).includes("shown")),
+    { submits: submits.length - before, shown: shown.length },
+  );
+}
+
+async function retryJoinsRunningJob() {
+  const submitted = Deferred.makeUnsafe<string>();
+  const firstLate = Deferred.makeUnsafe<string>();
+  const lateResults: string[] = [];
+  const late = (text: string) => {
+    lateResults.push(text);
+    Deferred.doneUnsafe(firstLate, Effect.succeed(text));
+  };
+  const shown: CreditMediaShown[] = [];
+  const otherShown: CreditMediaShown[] = [];
+  const prompt = "Slow tide";
+  const before = submits.length;
+  heldJob = submitted;
+  const first = await Effect.runPromise(answerBeforeCall("turn-5", { at: Date.now(), late }, shown, { prompt }));
+  const jobId = await Effect.runPromise(Deferred.await(submitted));
+  const otherSubmitted = Deferred.makeUnsafe<string>();
+  heldJob = otherSubmitted;
+  const otherCall = Effect.runPromise(
+    answerBeforeCall("turn-6", { at: Date.now() + 60_000, late }, otherShown, { prompt, threadId: "thread-2" }),
+  );
+  runningJobs.set(await Effect.runPromise(Deferred.await(otherSubmitted)), true);
+  const other = await otherCall;
+  const retry = await Effect.runPromise(answerBeforeCall("turn-7", { at: Date.now(), late }, shown, { prompt }));
+  const statusOf = (result: DynamicToolResult) =>
+    toolData(result.contentItems[0]?.type === "inputText" ? result.contentItems[0].text : "")?.status;
+  check(
+    "a retry of a running paid job in the same chat joins it, also after the same request ran in another chat, and starts no second job",
+    statusOf(first) === "making" && statusOf(retry) === "making" && submits.length === before + 2,
+    { first: statusOf(first), retry: statusOf(retry), submits: submits.length - before },
+  );
+  check(
+    "only the joined answer says that it is the earlier job and how to get another take",
+    !JSON.stringify(first).includes(JOINED_TEXT) && JSON.stringify(retry).includes(JOINED_TEXT),
+    { first, retry },
+  );
+  check(
+    "the same request from another chat does not join the running job",
+    statusOf(other) === "shown" && otherShown.length === 1,
+    { other: statusOf(other), shown: otherShown.length },
+  );
+  runningJobs.set(jobId, true);
+  await Effect.runPromise(Deferred.await(firstLate));
+  await Effect.runPromise(Effect.yieldNow);
+  check(
+    "a joined job shows in the chat once and sends one late result",
+    shown.length === 1 && lateResults.length === 1,
+    { shown: shown.length, late: lateResults },
+  );
+}
+
+async function answerCardsOfCallAndRetry(
+  prompt: string,
+  order: readonly (0 | 1)[],
+  choices: readonly [MediaApprovalChoice | null, MediaApprovalChoice | null],
+) {
+  const submitted = Deferred.makeUnsafe<string>();
+  const lateResults: string[] = [];
+  const firstLate = Deferred.makeUnsafe<void>();
+  const late = (text: string) => {
+    lateResults.push(text);
+    Deferred.doneUnsafe(firstLate, Effect.void);
+  };
+  const shown: CreditMediaShown[] = [];
+  const before = submits.length;
+  approvalCredits = 0;
+  heldJob = submitted;
+  const startAtCard = async (turnId: string, at: number) => {
+    const waits = Deferred.makeUnsafe<void>();
+    const card = Deferred.makeUnsafe<MediaApprovalChoice | null>();
+    const approved = Effect.suspend(() => {
+      Deferred.doneUnsafe(waits, Effect.void);
+      return Deferred.await(card);
+    });
+    const result = Effect.runPromise(answerBeforeCall(turnId, { at, late }, shown, { prompt, approved }));
+    await Effect.runPromise(Deferred.await(waits));
+    return { card, result };
+  };
+  const calls = [
+    await startAtCard(`${prompt}-first`, Date.now()),
+    await startAtCard(`${prompt}-retry`, Date.now() + 60_000),
+  ] as const;
+  for (const index of order) Deferred.doneUnsafe(calls[index].card, Effect.succeed(choices[index]));
+  runningJobs.set(await Effect.runPromise(Deferred.await(submitted)), true);
+  await Promise.all(calls.map(({ result }) => result));
+  await Effect.runPromise(Deferred.await(firstLate));
+  approvalCredits = DEFAULT_MEDIA_APPROVAL_CREDITS;
+  return {
+    submits: submits.length - before,
+    shown: shown.length,
+    late: lateResults.length,
+    resolutions: submits.slice(before).map(({ request }) => request.resolution),
+  };
+}
+
+async function retryAtCards() {
+  const inOrder = await answerCardsOfCallAndRetry("Slow dunes", [0, 1], [null, null]);
+  const retryFirst = await answerCardsOfCallAndRetry("Slow clouds", [1, 0], [null, null]);
+  check(
+    "a call and its retry that both wait at a card start one paid job, in each order of the answers",
+    [inOrder, retryFirst].every((run) => run.submits === 1 && run.shown === 1 && run.late === 1),
+    { inOrder, retryFirst },
+  );
+  const choice = { model: "video-both", aspect: "16:9", duration: 4, audio: true };
+  const picked = await answerCardsOfCallAndRetry(
+    "Slow rain",
+    [0, 1],
+    [
+      { ...choice, resolution: "720p" },
+      { ...choice, resolution: "1080p" },
+    ],
+  );
+  check(
+    "a card that the user answers with other settings makes the video with those settings",
+    picked.submits === 2 && picked.shown === 2 && picked.resolutions.join() === "720p,1080p",
+    picked,
+  );
+}
+
+async function unknownLimit() {
+  const submitted = Deferred.makeUnsafe<string>();
+  const firstLate = Deferred.makeUnsafe<void>();
+  const lateResults: string[] = [];
+  const late = (text: string) => {
+    lateResults.push(text);
+    Deferred.doneUnsafe(firstLate, Effect.void);
+  };
+  const shown: CreditMediaShown[] = [];
+  const prompt = "Slow fog";
+  const before = submits.length;
+  heldJob = submitted;
+  const provider = new AbortController();
+  const first = Effect.runPromise(
+    answerBeforeCall("turn-15", { at: null, timedOut: claudeTimeoutSignal(provider.signal), late }, shown, { prompt }),
+  );
+  const jobId = await Effect.runPromise(Deferred.await(submitted));
+  provider.abort("SdkError: Request timed out");
+  await first;
+  const retryCall = new AbortController();
+  const retry = Effect.runPromise(
+    answerBeforeCall("turn-16", { at: null, timedOut: claudeTimeoutSignal(retryCall.signal), late }, shown, { prompt }),
+  );
+  runningJobs.set(jobId, true);
+  const joined = await retry;
+  await Effect.runPromise(Deferred.await(firstLate));
+  check(
+    "when the provider times out with no known limit, the result comes as one late note and a retry joins the paid job",
+    submits.length === before + 1 &&
+      shown.length === 1 &&
+      lateResults.length === 1 &&
+      JSON.stringify(joined).includes(JOINED_TEXT),
+    { submits: submits.length - before, shown: shown.length, late: lateResults },
+  );
+
+  const waitSubmitted = Deferred.makeUnsafe<string>();
+  heldJob = waitSubmitted;
+  const waitShown: CreditMediaShown[] = [];
+  const stopped = new AbortController();
+  const waiting = Effect.runPromise(
+    answerBeforeCall("turn-17", { at: null, timedOut: claudeTimeoutSignal(stopped.signal), late }, waitShown),
+  );
+  const waitJob = await Effect.runPromise(Deferred.await(waitSubmitted));
+  stopped.abort("AbortError: remote-cancel");
+  runningJobs.set(waitJob, true);
+  const waited = await waiting;
+  check(
+    "with no limit, and after a stop by the user, a slow call keeps its result in the same call and sends no late note",
+    JSON.stringify(waited).includes("shown") && waitShown.length === 1 && lateResults.length === 1,
+    { waited, late: lateResults },
+  );
+}
+
+function claudeMediaLimit() {
+  const params = (tool: string, args: unknown, namespace = "openbot") => ({
+    threadId: "thread-1",
+    turnId: "turn-1",
+    callId: "call-1",
+    namespace,
+    tool,
+    arguments: args,
+  });
+  const media = [
+    params("generate_video", { prompt: "Waves" }),
+    params("tool_call", { name: "openbot.generate_image", arguments: { prompt: "Kite" } }),
+  ].map(isClaudeMediaCall);
+  const others = [params("ask_ui", {}), params("request_takeover", {}, "openbot_browser")].map(isClaudeMediaCall);
+  check(
+    "Claude Code media calls, direct or deferred, are known, and other tools are not media calls",
+    media.every(Boolean) && !others.some(Boolean),
+    { media, others },
+  );
+  const limits = { minute: "60000", number: 120_000, short: "10000", huge: "99999999999" };
+  const answers = Object.fromEntries(
+    Object.entries(limits).map(([name, limit]) => [name, claudeAnswerBeforeMs(limit)]),
+  );
+  const none = [undefined, "", "soon", "0", "-5"].map(claudeAnswerBeforeMs);
+  check(
+    "the answer comes before the tool limit that the user set for Claude Code, and there is no early answer without one",
+    answers.minute === 45_000 &&
+      answers.number === 105_000 &&
+      answers.short === 5_000 &&
+      (answers.huge ?? Number.POSITIVE_INFINITY) < 2 ** 31 &&
+      none.every((value) => value === undefined),
+    { answers, none },
   );
 }
 
@@ -1064,6 +1325,12 @@ try {
   await flow();
   await stoppedCall();
   await answeredBeforeProviderLimit();
+  await retryJoinsRunningJob();
+  await retryWithNoLateNoteJoinsJob();
+  await parallelTakesStayApart();
+  await retryAtCards();
+  await unknownLimit();
+  claudeMediaLimit();
   await freeFlow();
   passed = checks.every((item) => item.passed);
 } finally {

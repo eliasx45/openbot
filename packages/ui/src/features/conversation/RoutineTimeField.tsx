@@ -1,6 +1,6 @@
 import type { AppTextKey } from "@openbot/i18n";
 import { Input, Popover, RadioGroup } from "@openbot/ui";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { useText } from "../../text";
 import { createStableChipAnchor } from "./routine-popover-anchor";
 import {
@@ -55,25 +55,25 @@ export function RoutineTimeField(props: RoutineTimeFieldProps) {
   );
 }
 
-const MERIDIEMS: RoutineMeridiem[] = ["AM", "PM"];
-
 const MERIDIEM_LABEL = {
   AM: "routine.clock.am",
   PM: "routine.clock.pm",
 } as const satisfies Record<RoutineMeridiem, AppTextKey>;
 
 function RoutineClockInput(props: { label: string; value: RoutineClock; onChange: (value: RoutineClock) => void }) {
-  const { t, format } = useText();
+  const text = useText();
+  const { t } = text;
   const parts = () => splitClock(props.value);
-  const shownHour = (value: RoutineClock) =>
-    format.hour12 ? String(splitClock(value).hour) : String(clockHour24(value)).padStart(2, "0");
-  const [hourText, setHourText] = createSignal(() => shownHour(props.value));
+  const usesPeriod = () => text.format.hour12;
+  const hourValue = (value: RoutineClock) => (usesPeriod() ? splitClock(value).hour : clockHour24(value));
+  const hourDigits = (value: RoutineClock) => String(hourValue(value)).padStart(usesPeriod() ? 1 : 2, "0");
+  const [hourText, setHourText] = createSignal(() => hourDigits(props.value));
   const [minuteText, setMinuteText] = createSignal(() => String(parts().minute).padStart(2, "0"));
 
   const commit = (next: Partial<RoutineClockParts>) => {
     const value = joinClock({ ...parts(), ...next });
     if (value !== props.value) props.onChange(value);
-    setHourText(shownHour(value));
+    setHourText(hourDigits(value));
     setMinuteText(String(splitClock(value).minute).padStart(2, "0"));
   };
 
@@ -82,12 +82,16 @@ function RoutineClockInput(props: { label: string; value: RoutineClock; onChange
     return Number.isFinite(value) ? value : fallback;
   };
 
-  const commitHour = () =>
-    commit(
-      format.hour12
-        ? typedClockHour(typed(hourText(), parts().hour), parts().meridiem)
-        : clockHourFrom24(typed(hourText(), clockHour24(props.value))),
-    );
+  const updateHour = (hour: number, step = 0) => {
+    if (!usesPeriod()) {
+      commit(clockHourFrom24(step ? wrapClockValue(hour + step, 0, 23) : hour));
+    } else if (step) {
+      commit({ hour: wrapClockValue(hour + step, 1, 12) });
+    } else {
+      commit(typedClockHour(hour, parts().meridiem));
+    }
+  };
+  const commitHour = () => updateHour(typed(hourText(), hourValue(props.value)));
   const commitMinute = () => commit({ minute: typed(minuteText(), parts().minute) });
 
   const stepKey = (event: KeyboardEvent, field: "hour" | "minute") => {
@@ -100,9 +104,20 @@ function RoutineClockInput(props: { label: string; value: RoutineClock; onChange
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     const step = event.key === "ArrowUp" ? 1 : -1;
-    if (field === "hour" && format.hour12) commit({ hour: wrapClockValue(parts().hour + step, 1, 12) });
-    else if (field === "hour") commit(clockHourFrom24(wrapClockValue(clockHour24(props.value) + step, 0, 23)));
+    if (field === "hour") updateHour(hourValue(props.value), step);
     else commit({ minute: wrapClockValue(parts().minute + step, 0, 59) });
+  };
+
+  const periodOption = (period: RoutineMeridiem) => (
+    <RadioGroup.Item class="routine-segmented-item" value={period}>
+      <RadioGroup.ItemInput />
+      <RadioGroup.ItemControl class="routine-segmented-control">
+        <RadioGroup.ItemLabel>{t(MERIDIEM_LABEL[period])}</RadioGroup.ItemLabel>
+      </RadioGroup.ItemControl>
+    </RadioGroup.Item>
+  );
+  const choosePeriod = (period: string) => {
+    commit({ meridiem: period === "PM" ? "PM" : "AM" });
   };
 
   return (
@@ -132,24 +147,16 @@ function RoutineClockInput(props: { label: string; value: RoutineClock; onChange
         onKeyDown={(event) => stepKey(event, "minute")}
         onBlur={commitMinute}
       />
-      <Show when={format.hour12}>
+      <Show when={usesPeriod()}>
         <RadioGroup.Root
-          class="routine-segmented"
-          aria-label={t("routine.time.meridiem", { label: props.label })}
-          orientation="horizontal"
           value={parts().meridiem}
-          onChange={(value) => commit({ meridiem: value === "PM" ? "PM" : "AM" })}
+          onChange={choosePeriod}
+          orientation="horizontal"
+          aria-label={t("routine.time.meridiem", { label: props.label })}
+          class="routine-segmented"
         >
-          <For each={MERIDIEMS}>
-            {(meridiem) => (
-              <RadioGroup.Item class="routine-segmented-item" value={meridiem}>
-                <RadioGroup.ItemInput />
-                <RadioGroup.ItemControl class="routine-segmented-control">
-                  <RadioGroup.ItemLabel>{t(MERIDIEM_LABEL[meridiem])}</RadioGroup.ItemLabel>
-                </RadioGroup.ItemControl>
-              </RadioGroup.Item>
-            )}
-          </For>
+          {periodOption("AM")}
+          {periodOption("PM")}
         </RadioGroup.Root>
       </Show>
     </div>

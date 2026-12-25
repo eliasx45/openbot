@@ -7,7 +7,7 @@ export const messages = {
   "preview.panel.copy": "Kopiuj tekst pliku",
   "preview.panel.openExternally": "Otwórz plik zewnętrznie",
   "preview.panel.download": "Pobierz plik",
-  "preview.panel.reveal": "Pokaż plik w Finderze",
+  "preview.panel.reveal": "Pokaż plik w folderze",
   "preview.panel.transfer.title": "Pobieranie z serwera",
   "preview.panel.transfer.speed": "{size}/s",
   "preview.panel.transfer.timeLeft": "zostało {time}",
@@ -32,6 +32,9 @@ export const messages = {
   "preview.spreadsheet.tooLarge":
     "Ten arkusz kalkulacyjny jest za duży na podgląd. Otwórz lub pobierz plik, aby zobaczyć całość.",
   "preview.spreadsheet.truncated": "Podgląd ograniczony do pierwszych wierszy ({rows}) i kolumn ({columns}).",
+  "preview.spreadsheet.editCell": "Edytuj komórkę {cell}",
+  "preview.spreadsheet.readCellFailed": "Nie można odczytać tej komórki.",
+  "preview.spreadsheet.saveCellFailed": "Nie można zapisać tej komórki.",
   "preview.document.readFailed": "Nie można odczytać tego dokumentu.",
   "preview.document.empty": "Ten dokument nie zawiera tekstu do wyświetlenia.",
   "preview.document.truncated": "Podgląd ograniczony do pierwszej części dokumentu.",

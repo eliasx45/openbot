@@ -11,6 +11,7 @@ export const messages = {
   "notification.workflowApproval": "Bir adım onayınızı bekliyor.",
   "notification.workflowOutput": "Bir iş akışının yeni bir sonucu var.",
   "notification.failed": "Hata nedeniyle durdu.",
+  "notification.workStopped": "İş bitmeden durdu. Devam edin veya yeniden atayın.",
   "notification.subagentFailed": "Bir alt ajan bir hatayla durdu.",
   "notification.subagentFailedFor": "Bir alt ajan bir hatayla durdu: {task}",
   "notification.subagentFinished": "Bir alt ajan işini bitirdi.",

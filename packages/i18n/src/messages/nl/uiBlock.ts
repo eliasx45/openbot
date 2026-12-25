@@ -7,7 +7,9 @@ export const messages = {
   "uiBlock.outcome.expired": "Er is niet op tijd geantwoord",
   "uiBlock.outcome.closed": "Gesloten zonder antwoord",
   "uiBlock.outcome.autoAnswered": "{outcome} (niemand antwoordde op tijd)",
-  "uiBlock.confirm.holdHint": "Houd de knop ingedrukt om te bevestigen, of druk erop om in een tweede stap te bevestigen",
+  "uiBlock.outcome.autoAllowed": "{outcome} (zonder te vragen, zoals toegestaan)",
+  "uiBlock.confirm.holdHint":
+    "Houd de knop ingedrukt om te bevestigen, of druk erop om in een tweede stap te bevestigen",
   "uiBlock.confirm.prompt": "Bevestigen: {action}?",
   "uiBlock.confirm.accept": "Bevestigen",
   "uiBlock.confirm.autoActionLabel": "{action} · {seconds} s",

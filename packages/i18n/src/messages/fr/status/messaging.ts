@@ -11,6 +11,10 @@ export const messages = {
   "status.messaging.stalled":
     "L’agent n’a montré aucun progrès pendant longtemps, donc OpenBot a arrêté cette demande. Envoyez le message à nouveau.",
   "status.messaging.noAnswer": "OpenBot a terminé sans réponse écrite.",
+  "status.messaging.answerNotPosted":
+    "L’agent a terminé, mais OpenBot n’a pas pu confirmer que la réponse a été publiée ici. Si vous ne la voyez pas, envoyez à nouveau votre message.",
+  "status.messaging.answerNotConfirmed":
+    "OpenBot n’a pas pu confirmer que cette réponse a été publiée, la personne ne l’a donc peut-être pas reçue.",
   "status.messaging.noAgent": "Aucun agent ne peut encore répondre ici. Ajoutez l’Orchestrateur Slack dans OpenBot.",
   "status.messaging.delegated": "Un coéquipier s’en occupe. La réponse arrivera ici.",
   "status.messaging.delegatedBehindOtherWork":
@@ -48,23 +52,25 @@ export const messages = {
   "status.messaging.telegramLinked":
     "OpenBot est connecté à cette discussion. Mentionnez {bot} ou répondez à un message d’OpenBot pour solliciter les agents.",
   "status.messaging.telegramNotLinked":
-    "OpenBot n’est pas connecté à cette discussion. Pour le connecter, ouvrez l’app OpenBot, allez dans Marketplace → Apps → Telegram et sélectionnez « Ajouter à un groupe » ou « Discuter en privé ».",
+    "OpenBot n’est pas connecté à cette discussion. Pour le connecter, ouvrez l’app OpenBot, allez dans Marketplace → Apps → Telegram. Sur un ordinateur, sélectionnez d’abord « Connecter Telegram », ou « Associer une discussion » si vous avez déjà des discussions associées. Ensuite, sélectionnez « Ajouter à un groupe » ou « Discuter en privé ».",
   "status.messaging.telegramLinkTaken":
     "Un autre compte OpenBot est connecté à cette discussion. Pour la connecter à votre OpenBot, déconnectez-la d’abord dans l’autre compte : Marketplace → Apps → Telegram → « Déconnecter ».",
   "status.messaging.telegramLinkLimit":
     "Ce serveur OpenBot a atteint le nombre maximal de discussions Telegram. Pour connecter cette discussion, déconnectez-en une autre dans OpenBot : Marketplace → Apps → Telegram.",
   "status.messaging.telegramLinkExpired":
-    "Ce lien a expiré ou a déjà été utilisé. Dans OpenBot, allez dans Marketplace → Apps → Telegram et sélectionnez à nouveau « Discuter en privé » ou « Ajouter à un groupe ».",
+    "Ce lien a expiré ou a déjà été utilisé. Dans OpenBot, allez dans Marketplace → Apps → Telegram. Sur un ordinateur, sélectionnez d’abord « Connecter Telegram », ou « Associer une discussion » si vous avez déjà des discussions associées. Ensuite, sélectionnez à nouveau « Discuter en privé » ou « Ajouter à un groupe ».",
   "status.messaging.telegramLinkFailed":
-    "OpenBot n’a pas pu connecter cette discussion. Attendez quelques minutes. Ensuite, dans OpenBot, allez dans Marketplace → Apps → Telegram et sélectionnez à nouveau « Ajouter à un groupe » ou « Discuter en privé ».",
+    "OpenBot n’a pas pu connecter cette discussion. Attendez quelques minutes. Ensuite, dans OpenBot, allez dans Marketplace → Apps → Telegram. Sur un ordinateur, sélectionnez d’abord « Connecter Telegram », ou « Associer une discussion » si vous avez déjà des discussions associées. Puis sélectionnez à nouveau « Ajouter à un groupe » ou « Discuter en privé ».",
   "status.messaging.telegramLinkRefusedGroup":
-    "OpenBot n’a pas pu connecter ce groupe. Causes possibles : le lien a expiré, le serveur OpenBot a atteint le nombre maximal de discussions, ou un autre compte OpenBot est connecté à ce groupe. Dans OpenBot, allez dans Marketplace → Apps → Telegram et sélectionnez à nouveau « Ajouter à un groupe ».",
+    "OpenBot n’a pas pu connecter ce groupe. Causes possibles : le lien a expiré, le serveur OpenBot a atteint le nombre maximal de discussions, ou un autre compte OpenBot est connecté à ce groupe. Dans OpenBot, allez dans Marketplace → Apps → Telegram. Sur un ordinateur, sélectionnez d’abord « Connecter Telegram », ou « Associer une discussion » si vous avez déjà des discussions associées. Ensuite, sélectionnez à nouveau « Ajouter à un groupe ».",
   "status.messaging.telegramOrchestratorName": "Orchestrateur Telegram",
   "status.messaging.telegramOrchestratorTitle": "Répond dans Telegram et consulte l’équipe",
+  "status.messaging.whatsappGroupFailed": "Je n’ai pas pu traiter votre demande.",
   "status.messaging.whatsappNoAgent":
     "Aucun agent ne peut encore répondre ici. Ajoutez l’Orchestrateur WhatsApp dans OpenBot.",
   "status.messaging.whatsappApprovalMenu": "Répondez 1 pour approuver ou 2 pour refuser.",
   "status.messaging.whatsappStopMenu": "Répondez « stop » pour arrêter.",
+  "status.messaging.whatsappQuotedMedia": "Pièce jointe",
   "status.messaging.whatsappPairingCode":
     "Ce numéro répond uniquement aux personnes autorisées par son propriétaire. Donnez ce code au propriétaire : {code}",
   "status.messaging.whatsappPairingApproved": "Vous pouvez maintenant envoyer des demandes à ce numéro.",

@@ -29,6 +29,7 @@ import { cloudflareAccessAllows } from "./cloudflare-access";
 import { CompanySignInError, CompanySignInService } from "./company-sign-in";
 import type { ContactMessageServices } from "./contact-message";
 import { type CreditMediaPayer, CreditMediaService } from "./credit-media-service";
+import { sha256 } from "./crypto";
 import { CustomServerOffers } from "./custom-server-offers";
 import { D1AuthRepository } from "./d1-auth-repository";
 import { DiscordAppError, DiscordAppService } from "./discord-app";
@@ -58,10 +59,11 @@ import { HostedSiteStorageError } from "./hosted-site-effects";
 import { enforceHostedSiteReportRateLimit as enforceReportRateLimit } from "./hosted-site-request-policy";
 import { adoptUnlinkedHostedSites, resolveHostedSiteScope } from "./hosted-site-server";
 import { HostedSiteService } from "./hosted-site-service";
+import { type HumanCheckDependencies, HumanCheckError } from "./human-check";
 import { JsonBodyError } from "./json-body";
 import type { ApnsRelaySender } from "./live-activity-relay";
 import { createMailDomainCheck } from "./mail-domain";
-import { mailGuardFor } from "./mail-guard";
+import { humanChecksConfigured, mailGuardFor } from "./mail-guard";
 import { MarketplaceQueryError } from "./marketplace-pagination";
 import {
   enforceMarketplaceMutation,
@@ -93,7 +95,7 @@ import { sessionTruth } from "./session-truth";
 import { signinStore } from "./signin-d1";
 import { SkillMarketplace, SkillMarketplaceError } from "./skill-marketplace";
 import { SlackAppError, SlackAppService } from "./slack-app";
-import { SOURCE_IP_RETRY_AFTER_SECONDS, sourceIpAllowances } from "./source-ip-rate-limit";
+import { extensionTicketAllowance, SOURCE_IP_RETRY_AFTER_SECONDS, sourceIpAllowances } from "./source-ip-rate-limit";
 import { tokenOwnerReadsOn } from "./token-owner-reads";
 import { truthAddBackCuts } from "./truth-add-back-cuts";
 import {
@@ -125,14 +127,18 @@ export function requestAccountAttribution(): AccountAttribution {
   return new AccountAttribution({ database: bindings.DB, analytics: accountAnalytics(bindings) });
 }
 
-const authServices = new WeakMap<WorkerBindings, AuthService>();
+const authServices = new WeakMap<
+  WorkerBindings,
+  { readonly hostTruth: D1Database | null; readonly service: AuthService }
+>();
 
 export function requestAuthService(): AuthService {
   const bindings = requireWorkerBindings(env);
+  const hostTruth = hostD1WriteTruth(bindings);
   const known = authServices.get(bindings);
-  if (known) return known;
+  if (known && known.hostTruth === hostTruth) return known.service;
   const service = buildAuthService(bindings);
-  authServices.set(bindings, service);
+  authServices.set(bindings, { hostTruth, service });
   return service;
 }
 
@@ -163,6 +169,7 @@ export function requestAccountDeletion(): AccountDeletion {
     repository: authRepository(bindings),
     remote: lazyRemoteControlPlane(bindings),
     avatars: bindings.AVATARS,
+    templates: requestAgentTemplates(),
     profileChanged: (userId) => notifyAccountProfileChanged(bindings, userId, schedule),
   });
 }
@@ -190,6 +197,28 @@ function buildAuthService(bindings: WorkerBindings): AuthService {
     mailGuard: mailGuardFor(bindings),
     sourceIpAllowances: sourceIpAllowances(bindings),
   });
+}
+
+export function requestHumanCheck(): { siteKey: string; dependencies: HumanCheckDependencies } | null {
+  const bindings = requireWorkerBindings(env);
+  const siteKey = bindings.TURNSTILE_SITE_KEY?.trim();
+  const turnstileSecret = bindings.TURNSTILE_SECRET_KEY?.trim();
+  if (!siteKey || !turnstileSecret || !humanChecksConfigured(bindings)) return null;
+  return {
+    siteKey,
+    dependencies: {
+      mailGuard: mailGuardFor(bindings),
+      turnstileSecret,
+      fetch: (input, init) => fetch(input, init),
+      allowSourceIp: sourceIpAllowances(bindings).signIn,
+      now: () => Date.now(),
+    },
+  };
+}
+
+export function humanCheckErrorResponse(error: unknown): Response {
+  if (error instanceof HumanCheckError) return apiError(error.status, error.code, error.message);
+  return authErrorResponse(error);
 }
 
 export function requestCompanySignIn(): CompanySignInService {
@@ -476,20 +505,19 @@ export const enforceGitHubTokenRateLimit = Effect.fn("GitHub.enforceTokenRateLim
   }
 });
 
-export const enforceFeedbackSearchRateLimit = Effect.fn("GitHub.enforceFeedbackSearchRateLimit")(function* (
+export const enforceFeedbackFollowUpRateLimit = Effect.fn("GitHub.enforceFeedbackFollowUpRateLimit")(function* (
   userId: string,
-  operation: "search" | "follow-up" = "search",
 ) {
   const limiter = requireWorkerBindings(env).FEEDBACK_RATE_LIMITER;
   const unavailable = () =>
     new GitHubInstallationTokensError(503, "feedback_unavailable", "Feedback is not available.");
   if (!limiter) return yield* unavailable();
   const result = yield* Effect.tryPromise({
-    try: () => limiter.limit({ key: `${operation}:${userId}` }),
+    try: () => limiter.limit({ key: `follow-up:${userId}` }),
     catch: unavailable,
   });
   if (!result.success) {
-    return yield* new GitHubInstallationTokensError(429, "rate_limited", "Too many searches. Try again later.");
+    return yield* new GitHubInstallationTokensError(429, "rate_limited", "Too many requests. Try again later.");
   }
 });
 
@@ -641,6 +669,20 @@ export function requestUser(request: Request, reads: SessionReads = "replica") {
     : service.authenticate(credential, checked);
 }
 
+export const requestAuthenticatedSession = Effect.fn("Auth.requestAuthenticatedSession")(function* (
+  request: Request,
+  reads: SessionReads = "replica",
+) {
+  const credential = bearerCredential(request);
+  if (!credential) return null;
+  const checked = isStrictAccountWrite(request.method, new URL(request.url).pathname) ? "strict" : reads;
+  const service = requestAuthService();
+  if (isAccessToken(credential)) return yield* service.authenticateAccessTokenSession(credential, checked);
+  const user = yield* service.authenticate(credential, checked);
+  if (!user) return null;
+  return { user, authSessionHash: yield* sha256(credential) };
+});
+
 export function skillErrorResponse(error: unknown): Response {
   if (error instanceof MarketplaceQueryError) return apiError(400, error.code, error.message);
   if (error instanceof MarketplaceRateLimitError) {
@@ -685,6 +727,20 @@ export const enforceInvitePreviewRateLimit = Effect.fn("RemoteInvites.enforcePre
   );
 });
 
+export const enforceExtensionTicketRateLimit = Effect.fn("RemoteSessionTicket.enforceExtensionRateLimit")(function* (
+  request: Request,
+  sessionId: string,
+) {
+  if (!request.headers.get("Origin")?.startsWith("chrome-extension://")) return;
+  if (yield* extensionTicketAllowance(requireWorkerBindings(env))(`extension-ticket:${sessionId}`)) return;
+  return yield* new AuthServiceError(
+    429,
+    "rate_limited",
+    "Too many requests. Try again later.",
+    SOURCE_IP_RETRY_AFTER_SECONDS,
+  );
+});
+
 export function requestContactMessageServices(): ContactMessageServices {
   const bindings = requireWorkerBindings(env);
   return {
@@ -708,14 +764,18 @@ export function requestOwnerTransferEmailDelivery(): OwnerTransferEmailDelivery 
   return createOwnerTransferEmailDelivery(bindings, accountAnalytics(bindings));
 }
 
-const remoteControlPlanes = new WeakMap<WorkerBindings, RemoteControlPlane>();
+const remoteControlPlanes = new WeakMap<
+  WorkerBindings,
+  { readonly hostTruth: D1Database | null; readonly remote: RemoteControlPlane }
+>();
 
 function sharedRemoteControlPlane(bindings: WorkerBindings): RemoteControlPlane {
   if (!inRequestAuthEventLeases()) return new RemoteControlPlane(bindings, { schedule });
+  const hostTruth = hostD1WriteTruth(bindings);
   const known = remoteControlPlanes.get(bindings);
-  if (known) return known;
+  if (known && known.hostTruth === hostTruth) return known.remote;
   const remote = new RemoteControlPlane(bindings, { schedule });
-  remoteControlPlanes.set(bindings, remote);
+  remoteControlPlanes.set(bindings, { hostTruth, remote });
   return remote;
 }
 
@@ -793,6 +853,8 @@ export function remoteControlPlaneErrorResponse(error: unknown): Response {
   const response = apiError(error.status, error.code, error.message);
   if (error.code === HOST_TRUTH_UNAVAILABLE) {
     response.headers.set("Retry-After", String(HOST_TRUTH_UNAVAILABLE_RETRY_AFTER_S));
+  } else if (error.retryAfterSeconds !== undefined) {
+    response.headers.set("Retry-After", String(error.retryAfterSeconds));
   }
   return response;
 }
@@ -863,12 +925,31 @@ export function apiError(status: number, code: string, message: string, suggesti
   return json({ error: suggestion === undefined ? { code, message } : { code, message, suggestion } }, status);
 }
 
+export function liveConnectionUnavailable(): Response {
+  const response = apiError(503, "service_unavailable", "The live connection is temporarily unavailable.");
+  response.headers.set("Retry-After", "5");
+  return response;
+}
+
 export function authErrorResponse(error: unknown): Response {
   if (error instanceof JsonBodyError) {
     return apiError(error.status, error.code, error.message);
   }
   if (error instanceof AuthServiceError) {
-    const response = apiError(error.status, error.code, error.message, error.suggestion);
+    const response =
+      error.humanCheckToken === undefined
+        ? apiError(error.status, error.code, error.message, error.suggestion)
+        : json(
+            {
+              error: {
+                code: error.code,
+                message: error.message,
+                ...(error.suggestion === undefined ? {} : { suggestion: error.suggestion }),
+                humanCheckToken: error.humanCheckToken,
+              },
+            },
+            error.status,
+          );
     if (error.retryAfterSeconds !== undefined) {
       response.headers.set("Retry-After", String(error.retryAfterSeconds));
     }

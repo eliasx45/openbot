@@ -6,6 +6,7 @@ import {
   type AgentFolderCoverage,
   type AgentFolderRefusal,
   type AgentSummary,
+  isWholeDrivePath,
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
@@ -27,11 +28,16 @@ export interface AgentFolderGrants {
 
 const FOLDER_PATH_MAX = 4_096;
 
+function folderPathAsGiven(path: string): string {
+  const fromStart = isAbsolute(path.trimStart()) ? path.trimStart() : path;
+  return process.platform === "win32" ? fromStart.trimEnd() : fromStart;
+}
+
 export const agentFoldersArgument = z
   .array(
     z
       .string()
-      .trim()
+      .overwrite(folderPathAsGiven)
       .min(1)
       .max(FOLDER_PATH_MAX)
       .refine(isAbsolute, "Use the absolute path of the folder on the computer that runs OpenBot."),
@@ -77,12 +83,14 @@ function coverageReason(coverage: AgentFolderCoverage): string {
   }
 }
 
-function refusalReason(refusal: AgentFolderRefusal): string {
+function refusalReason(refusal: AgentFolderRefusal, path: string): string {
   switch (refusal) {
     case "missing":
       return "No folder is at this path on the computer that runs OpenBot.";
     case "protected":
-      return "It holds OpenBot data or the files of other agents.";
+      return isWholeDrivePath(path)
+        ? "It is a whole drive. Give a folder in it."
+        : "It holds OpenBot data or the files of other agents.";
     case "limit":
       return `An agent can have at most ${AGENT_FOLDER_LIMIT} folders.`;
   }
@@ -92,7 +100,7 @@ function agentFolderNote(result: AgentFolderCheck | AgentFolderChange): AgentFol
   if (result.outcome === "covered")
     return { path: result.path, outcome: "covered", reason: coverageReason(result.coverage) };
   if (result.outcome === "refused")
-    return { path: result.path, outcome: "refused", reason: refusalReason(result.refusal) };
+    return { path: result.path, outcome: "refused", reason: refusalReason(result.refusal, result.path) };
   return null;
 }
 

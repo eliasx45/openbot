@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import type { AgentEvent, TeamRealtimeEvent } from "@openbot/contracts/ipc";
 import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { SIGNAL_GO_AWAY_WITHIN_MS_LIMIT } from "@openbot/contracts/signal-protocol/messages";
+import type { AgentTaskConversationChangeEvent } from "@openbot/contracts/team-protocol/agent-task-conversation-changes-v1";
 import { addAttachmentDimensions } from "@openbot/contracts/team-protocol/attachment-dimensions-v1";
 import {
   CAPABILITY_SESSION_CAPABILITY,
@@ -17,8 +18,11 @@ import {
 import { FRAME_DEFLATE_CAPABILITY } from "@openbot/contracts/team-protocol/frame-deflate-v1";
 import { readInlineFileBody } from "@openbot/contracts/team-protocol/inline-file-bodies-v1";
 import { optionalTeamEvent, optionalTeamEventToCurrent } from "@openbot/contracts/team-protocol/optional-events";
+import { addPromptAnsweringAgents } from "@openbot/contracts/team-protocol/prompt-answered-by-v1";
+import { addPromptCloseReasons } from "@openbot/contracts/team-protocol/prompt-close-reason-v1";
 import { addPromptQuestionDetails } from "@openbot/contracts/team-protocol/prompt-detail-v1";
 import { supportsQueueWelcome, withQueueEventWelcome } from "@openbot/contracts/team-protocol/queue-welcome-v1";
+import { addReplySteps } from "@openbot/contracts/team-protocol/reply-steps-v1";
 import { teamSideRouteCodec } from "@openbot/contracts/team-protocol/side-routes";
 import { addSkillSuggestionNames } from "@openbot/contracts/team-protocol/skill-learning-v1";
 import {
@@ -26,6 +30,9 @@ import {
   type SyncClientMessage,
   type SyncServerMessage,
 } from "@openbot/contracts/team-protocol/sync-v1";
+import { addRecipientThreads } from "@openbot/contracts/team-protocol/teammate-threads-v1";
+import { addUiBlockAdminActions } from "@openbot/contracts/team-protocol/ui-block-admin-actions-v1";
+import { addUiBlockArchiveThreads } from "@openbot/contracts/team-protocol/ui-block-archive-threads-v1";
 import {
   type TeamProtocolV1CurrentEventControl,
   toWireTeamProtocolV1ClientEvent,
@@ -42,9 +49,11 @@ import {
 } from "@openbot/contracts/team-protocol/v2";
 import { decodeTeamProtocolV8CurrentEvent } from "@openbot/contracts/team-protocol/v8-webrtc-adapter";
 import { TEAM_PROTOCOL_V9 } from "@openbot/contracts/team-protocol/v9";
-import { encodeTeamProtocolV9WebRtcHttpRequest } from "@openbot/contracts/team-protocol/v9-webrtc-adapter";
 import { hasTeamProtocolV10Lists, TEAM_PROTOCOL_V10 } from "@openbot/contracts/team-protocol/v10";
-import { decodeTeamProtocolV10WebRtcHttpResponse } from "@openbot/contracts/team-protocol/v10-webrtc-adapter";
+import {
+  decodeTeamProtocolV10WebRtcHttpResponse,
+  encodeTeamProtocolV10WebRtcHttpRequest,
+} from "@openbot/contracts/team-protocol/v10-webrtc-adapter";
 import { addVoiceRecordings } from "@openbot/contracts/team-protocol/voice-message-audio-v1";
 import {
   FILE_REQUEST_ID_CAPABILITY,
@@ -58,6 +67,7 @@ import {
   conditionalWire,
   startConditionalRead,
 } from "@openbot/team-client/conditional-read";
+import { BUSY_HOST_WAIT_MS } from "@openbot/team-client/remote-path-watch";
 import { remoteWorkspaceReadTimeout, startRemoteRequestDeadline } from "@openbot/team-client/remote-recovery";
 import { type RemoteRequestProfile, startRemoteRequest } from "@openbot/team-client/sync-profile";
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Result, Schema } from "effect";
@@ -69,7 +79,7 @@ import type {
   RemoteInviteRecord,
   RemoteMemberRecord,
 } from "./central-auth-records";
-import type { RemoteConnectTrace } from "./remote-connect-trace";
+import type { TransportConnectTrace } from "./remote-connect-trace";
 import { LOCAL_TEAM_PROTOCOL, transportFailure } from "./remote-server-connection-status";
 import {
   type RemoteFileProgress,
@@ -77,8 +87,8 @@ import {
   remoteDecode,
   toRemoteWorkflowError,
 } from "./remote-service-effects";
-import type { RemoteSessionCache } from "./remote-session-cache";
-import type { TeamWebRtcBridge } from "./team-webrtc-bridge";
+import type { CachedRemoteSession, RemoteSessionCache } from "./remote-session-cache";
+import type { TeamWebRtcBridge, TeamWebRtcLinkReading } from "./team-webrtc-bridge";
 import { TeamWebRtcFileTransfer } from "./team-webrtc-file-transfer";
 
 export const TEAM_WEBRTC_REMOTE_REQUEST_TIMEOUT_MILLISECONDS = 10 * 60_000 + 30_000;
@@ -97,6 +107,8 @@ function connectRetryDelayMs(failures: number): number {
 }
 
 const CONNECT_LIMIT_MILLISECONDS = 30_000;
+const SESSION_RENEWAL_MILLISECONDS = 30_000;
+const SESSION_CLOSE_MARGIN_MILLISECONDS = 2_000;
 const HOST_WAIT_LIMIT_MILLISECONDS = 60_000;
 const HOST_WAIT_TICKET_MILLISECONDS = 60 * 60_000;
 const HOST_WAIT_TICKET_SPREAD = 0.3;
@@ -110,7 +122,7 @@ const EARLY_EVENT_CHARACTER_LIMIT = 8 * 1024 * 1024;
 interface TeamWebRtcClientTransportEvents {
   connected: [hostId: string, initialSyncAccepted?: boolean];
   disconnected: [hostId: string];
-  event: [hostId: string, event: AgentEvent | TeamRealtimeEvent];
+  event: [hostId: string, event: AgentEvent | TeamRealtimeEvent | AgentTaskConversationChangeEvent];
   sync: [hostId: string, message: SyncServerMessage];
   eventReset: [hostId: string];
   path: [hostId: string, path: "p2p" | "relay"];
@@ -167,8 +179,9 @@ interface TeamWebRtcClientTransportOptions {
     version: string,
   ) => Effect.Effect<{ bytes: Uint8Array; mimeType: string }, CentralAuthOperationError>;
   transferDirectory: string;
-  connectTrace?: RemoteConnectTrace;
-  sessionCache?: RemoteSessionCache;
+  finishRequestsBeforeExpiry?: boolean;
+  connectTrace?: TransportConnectTrace;
+  sessionCache?: Pick<RemoteSessionCache, "load" | "canPersist" | "get" | "set" | "delete" | "clear" | "signalUrl">;
   developmentRoundTripMs?: number;
   developmentDownlinkKbps?: number;
 }
@@ -209,9 +222,10 @@ interface ActiveHost {
   connected: boolean;
   connecting: Deferred.Deferred<void, RemoteWorkflowError> | null;
   cancelled: boolean;
-  released: boolean;
+  onClose: "keep" | "end";
   cancelConnectionWait: ((cause?: Error) => void) | null;
   expirationTimer: ReturnType<typeof setTimeout> | null;
+  retiring: Deferred.Deferred<void> | null;
   protocolProbe: Deferred.Deferred<void> | null;
   capabilityListAcknowledged: string | null;
   hostWait: HostWait | null;
@@ -251,6 +265,8 @@ interface TeamWebRtcRequestInit {
   readonly timeoutMs?: number | undefined;
   readonly fileProgress?: RemoteFileProgress | undefined;
   readonly uploadProgress?: ((sent: number, total: number) => void) | undefined;
+  readonly uploadIdleMs?: number | undefined;
+  readonly joinExpiringSession?: boolean | undefined;
 }
 
 interface TeamWebRtcResponse {
@@ -259,23 +275,22 @@ interface TeamWebRtcResponse {
   readonly file?: { bytes: Uint8Array; name: string; mimeType: string };
 }
 
-interface RetainedSession {
-  sessionId: string;
-  expiresAt: number;
+interface RetainedSession extends CachedRemoteSession {
   principalId: string;
   connected: false;
   connecting: null;
 }
 
+const LINK_READING_LIMIT_MS = 1_000;
+
 class TeamClientBridge extends Context.Service<
   TeamClientBridge,
-  {
-    start(): Effect.Effect<void, RemoteWorkflowError>;
-    prepareSignal(peerId: string, signalUrl: string): Effect.Effect<void, RemoteWorkflowError>;
+  Pick<TeamWebRtcBridge, "start" | "prepareSignal"> & {
     send(...args: Parameters<TeamWebRtcBridge["send"]>): Effect.Effect<void, RemoteWorkflowError>;
     connect(...args: Parameters<TeamWebRtcBridge["connect"]>): Effect.Effect<void, RemoteWorkflowError>;
     moveSignal(...args: Parameters<TeamWebRtcBridge["moveSignal"]>): Effect.Effect<void, RemoteWorkflowError>;
     disconnect(hostId: string): Effect.Effect<void, RemoteWorkflowError>;
+    readLink(hostId: string): Effect.Effect<TeamWebRtcLinkReading | null, RemoteWorkflowError>;
   }
 >()("openbot/main/TeamClientBridge") {}
 
@@ -303,6 +318,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     string,
     {
       hostId: string;
+      result: Deferred.Deferred<TeamProtocolV2Json, RemoteWorkflowError>;
       resolve: (value: TeamProtocolV2Json) => void;
       reject: (error: Error) => void;
       timer: ReturnType<typeof setTimeout>;
@@ -315,9 +331,9 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
   readonly #eventAckTimers = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #lastTyping = new Map<string, { agentId: string | null; typing: boolean; sentAt: number }>();
   readonly #typingInFlight = new Map<string, { agentId: string | null; typing: boolean }>();
-  readonly #hostPublicKeys = new Map<string, string>();
-  #hostKeySync: Deferred.Deferred<void> | null = null;
-  #signalUrl: string | null = null;
+  readonly #keys = new Map<string, string>();
+  #keyRefresh: Deferred.Deferred<void> | undefined;
+  #previousSignal: string | undefined;
   readonly #waitForHost = new Set<string>();
 
   constructor(options: TeamWebRtcClientTransportOptions) {
@@ -336,12 +352,13 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     this.#platform = Layer.succeed(
       TeamClientBridge,
       TeamClientBridge.of({
-        start: () => options.bridge.start(),
-        prepareSignal: (peerId, signalUrl) => options.bridge.prepareSignal(peerId, signalUrl),
+        start: options.bridge.start.bind(options.bridge),
+        prepareSignal: options.bridge.prepareSignal.bind(options.bridge),
         send: (...args) => (half > 0 ? Effect.delay(options.bridge.send(...args), half) : options.bridge.send(...args)),
         connect: (...args) => options.bridge.connect(...args),
         moveSignal: (...args) => options.bridge.moveSignal(...args),
         disconnect: (hostId) => options.bridge.disconnect(hostId),
+        readLink: (hostId) => options.bridge.readLink(hostId),
       }),
     );
     this.#files = new TeamWebRtcFileTransfer(
@@ -356,8 +373,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     options.bridge.on("progress", this.#onProgress);
     options.bridge.on("path", this.#onPath);
     options.bridge.on("error", this.#onError);
-    options.bridge.on("signalReady", this.#onSignalReady);
-    options.bridge.on("signalOpen", this.#onSignalOpen);
+    for (const [event, listener] of this.#signalMilestones) options.bridge.on(event, listener);
     options.bridge.on("signalGoAway", this.#onSignalGoAway);
   }
 
@@ -373,7 +389,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
   }
 
   pinHostKey(hostId: string, publicKey: string): void {
-    this.#hostPublicKeys.set(hostId, publicKey);
+    this.#keys.set(hostId, publicKey);
   }
 
   warmBridge(): Effect.Effect<void> {
@@ -381,14 +397,33 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
   }
 
   beginHostKeySync(): void {
-    this.#hostKeySync ??= Deferred.makeUnsafe<void>();
+    if (!this.#keyRefresh) this.#keyRefresh = Deferred.makeUnsafe<void>();
   }
 
   endHostKeySync(): void {
-    const pending = this.#hostKeySync;
-    this.#hostKeySync = null;
-    if (pending) Deferred.doneUnsafe(pending, Effect.void);
+    if (!this.#keyRefresh) return;
+    const waiters = this.#keyRefresh;
+    this.#keyRefresh = undefined;
+    Deferred.doneUnsafe(waiters, Effect.void);
   }
+
+  readonly #pinnedKey = Effect.fn("TeamWebRtcClient.pinnedKey")(function* (
+    this: TeamWebRtcClientTransport,
+    hostId: string,
+    active: ActiveHost,
+  ) {
+    const known = this.#keys.get(hostId);
+    if (known) return known;
+    if (this.#keyRefresh) {
+      yield* Deferred.await(this.#keyRefresh);
+      if (this.#active.get(hostId) !== active || active.cancelled)
+        return yield* new RemoteWorkflowError({ cause: new Error(sourceText("error.remote.connectionCancelled")) });
+      const updated = this.#keys.get(hostId);
+      if (updated) return updated;
+    }
+    const cause = new TeamWebRtcConnectError("host_key_missing", sourceText("error.remote.hostKeyMissing"));
+    return yield* new RemoteWorkflowError({ cause });
+  });
 
   get controlPlaneUrl(): string {
     return this.#options.controlPlaneUrl;
@@ -552,8 +587,8 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     return yield* this.#owned(this.#sendEventControlEffect(hostId, control));
   }).bind(this);
 
-  connect(hostId: string): Effect.Effect<void, RemoteWorkflowError> {
-    return this.#owned(this.#ensureConnected(hostId, true));
+  connect(hostId: string, retryNow = true, joinExpiringSession = false): Effect.Effect<void, RemoteWorkflowError> {
+    return this.#owned(this.#ensureConnected(hostId, retryNow, joinExpiringSession));
   }
 
   provideInitialSync(provider: (hostId: string) => SyncClientMessage[]): void {
@@ -566,24 +601,82 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
         const checked = this.#active.get(hostId);
         if (checked) this.#checkHostHomeOnRetry(hostId, checked);
         this.#inlineCompatibility.delete(hostId);
-        if (checked?.connected) {
-          const answer = yield* this.requestResponse(
-            hostId,
-            "/v1/compatibility",
-            probeTimeoutMs === undefined ? {} : { timeoutMs: probeTimeoutMs },
-          ).pipe(Effect.result);
-          if (Result.isSuccess(answer)) return;
-          const timedOut =
-            answer.failure.cause instanceof TeamWebRtcRequestError && answer.failure.cause.code === "remote_timeout";
-          if (timedOut && checked.connected && this.#active.get(hostId) === checked) {
-            this.#onDisconnected(hostId);
-            yield* TeamClientBridge.use((bridge) => bridge.disconnect(hostId)).pipe(Effect.ignore);
-          }
-        }
+        if (checked?.connected && (yield* this.#probeLink(hostId, checked, probeTimeoutMs))) return;
         yield* this.#ensureConnected(hostId, true);
       }),
     );
   }
+
+  checkLink(hostId: string): Effect.Effect<boolean, RemoteWorkflowError> {
+    return this.#owned(
+      Effect.gen({ self: this }, function* () {
+        const checked = this.#active.get(hostId);
+        if (!checked?.connected) return false;
+        this.#inlineCompatibility.delete(hostId);
+        const answered = yield* this.#probeLink(hostId, checked);
+        return answered && checked.connected && this.#active.get(hostId) === checked;
+      }),
+    );
+  }
+
+  readonly #probeLink = Effect.fn("TeamWebRtcClient.probeLink")(function* (
+    this: TeamWebRtcClientTransport,
+    hostId: string,
+    checked: ActiveHost,
+    timeoutMs?: number,
+  ) {
+    const firstReading = timeoutMs === undefined ? null : yield* this.#readLink(hostId);
+    const answered = this.requestResponse(
+      hostId,
+      "/v1/compatibility",
+      timeoutMs === undefined ? {} : { timeoutMs: BUSY_HOST_WAIT_MS },
+    ).pipe(Effect.result);
+    const answer = yield* timeoutMs === undefined
+      ? answered
+      : Effect.raceFirst(answered, this.#untilLinkIsSilent(hostId, checked, timeoutMs, firstReading));
+    if (answer !== "silent" && Result.isSuccess(answer)) return true;
+    const timedOut =
+      answer === "silent" ||
+      (answer.failure.cause instanceof TeamWebRtcRequestError && answer.failure.cause.code === "remote_timeout");
+    if (timedOut && checked.connected && this.#active.get(hostId) === checked) {
+      this.#onDisconnected(hostId);
+      yield* TeamClientBridge.use((bridge) => bridge.disconnect(hostId)).pipe(Effect.ignore);
+    }
+    return false;
+  });
+
+  #readLink(hostId: string): Effect.Effect<TeamWebRtcLinkReading | null, never, TeamClientBridge> {
+    return TeamClientBridge.use((bridge) => bridge.readLink(hostId)).pipe(
+      Effect.timeout(LINK_READING_LIMIT_MS),
+      Effect.orElseSucceed(() => null),
+    );
+  }
+
+  readonly #untilLinkIsSilent = Effect.fn("TeamWebRtcClient.untilLinkIsSilent")(function* (
+    this: TeamWebRtcClientTransport,
+    hostId: string,
+    checked: ActiveHost,
+    silenceMs: number,
+    firstReading: TeamWebRtcLinkReading | null,
+  ) {
+    const startedAt = performance.now();
+    const linkReplaced = () => !checked.connected || this.#active.get(hostId) !== checked;
+    let before = firstReading;
+    while (true) {
+      if (linkReplaced()) return yield* Effect.never;
+      const roundAt = performance.now();
+      this.#sendEventAck(hostId);
+      yield* Effect.sleep(silenceMs);
+      const now = yield* this.#readLink(hostId);
+      if (linkReplaced()) return yield* Effect.never;
+      const answeredAt = this.#lastAnswerAt.get(hostId) ?? 0;
+      const heard =
+        answeredAt > roundAt ||
+        (before !== null && now !== null && (now.pairId !== before.pairId || now.received > before.received));
+      if (!heard || performance.now() - Math.max(startedAt, answeredAt) >= BUSY_HOST_WAIT_MS) return "silent" as const;
+      before = now;
+    }
+  });
 
   isConnected(hostId: string): boolean {
     return this.#active.get(hostId)?.connected === true;
@@ -604,6 +697,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
       preserveSemanticTags?: boolean | undefined;
       agentCreateModel?: boolean | undefined;
       timeoutMs?: number | undefined;
+      joinExpiringSession?: boolean | undefined;
     } = {},
   ): Effect.fn.Return<TeamProtocolV2Json | undefined, RemoteWorkflowError> {
     return yield* this.#owned(
@@ -645,7 +739,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     let profile: RemoteRequestProfile | null = null;
     return yield* this.#owned(
       Effect.gen({ self: this }, function* () {
-        yield* this.#ensureConnected(hostId);
+        yield* this.#ensureConnected(hostId, false, init.joinExpiringSession);
         const method = (init.method ?? "GET").toUpperCase();
         const timeoutMs = init.timeoutMs ?? remoteWorkspaceReadTimeout(method, path);
         const startedAt = Date.now();
@@ -668,6 +762,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
               mimeType: init.contentType ?? "application/octet-stream",
               bytes: binary,
               onProgress: init.uploadProgress,
+              idleMilliseconds: init.uploadIdleMs,
             })
           : null;
         const capabilityLists = teamCapabilityLists(
@@ -691,10 +786,13 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
                     channelIsolation: true,
                     channelPicture: true,
                     channelBrowser: true,
+                    channelTaskRetry: true,
+                    channelParallelLimit: true,
+                    channelAssignmentLimit: true,
                     providerManyAccounts: true,
                     providerManyAccountsV2: true,
                   })
-                : encodeTeamProtocolV9WebRtcHttpRequest(method, path, init.body, {
+                : encodeTeamProtocolV10WebRtcHttpRequest(method, path, init.body, {
                     ...(init.preserveSemanticTags === undefined
                       ? {}
                       : { preserveSemanticTags: init.preserveSemanticTags }),
@@ -729,11 +827,15 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
         const refusedBy = this.#active.get(hostId);
         const progress = init.fileProgress;
         const watch = progress ? this.#files.watchIncoming(hostId, progress.size, progress.onProgress) : null;
+        const responseMs =
+          bodyTransferId && init.uploadIdleMs !== undefined
+            ? Math.min(remainingMs ?? init.uploadIdleMs, init.uploadIdleMs)
+            : remainingMs;
         const inlineEnvelope =
           method === "GET" && path === "/v1/compatibility" ? this.#takeInlineCompatibility(hostId) : undefined;
         const envelope =
           inlineEnvelope ??
-          (yield* this.#exchange(hostId, requestId, frame, profile, remainingMs).pipe(
+          (yield* this.#exchange(hostId, requestId, frame, profile, responseMs).pipe(
             Effect.catchIf(
               (error) => !bodyTransferId && isClosedChannelError(error.cause),
               () =>
@@ -807,20 +909,28 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
                 ? sideRoute.response(path, status, wire.body, {
                     historyExtent: true,
                     channelAttention: true,
+                    routineCards: true,
                     agentTaskUiBlocks: true,
                     promptMultiSelect: true,
                     channelIsolation: true,
                     channelPicture: true,
                     channelBrowser: true,
+                    channelTaskRetry: true,
+                    channelParallelLimit: true,
+                    channelAssignmentLimit: true,
                     channelSeenSubtasks: true,
                     channelTaskWaits: true,
                     channelTaskWaitsV2: true,
+                    channelTaskWaitsV3: true,
                     channelTaskStarts: true,
+                    channelStoppedWork: true,
                     mcpManyServers: true,
                     providerManyAccounts: true,
                     providerManyAccountsV2: true,
+                    providerAccountUsage: "receive",
                     routineResultsWhatsApp: true,
                     storageWorkflowFiles: true,
+                    storageShared: true,
                   })
                 : decodeTeamProtocolV10WebRtcHttpResponse(
                     method,
@@ -844,6 +954,12 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
         if (this.#sendsWireExtensions(hostId)) {
           addSkillSuggestionNames(body, wire.body);
           addPromptQuestionDetails(body, wire.body);
+          addPromptCloseReasons(body, wire.body);
+          addPromptAnsweringAgents(body, wire.body);
+          addRecipientThreads(body, wire.body);
+          addUiBlockAdminActions(body, wire.body);
+          addUiBlockArchiveThreads(body, wire.body);
+          addReplySteps(body, wire.body);
         }
         addVoiceRecordings(body, wire.body);
         addAttachmentDimensions(body, wire.body);
@@ -889,7 +1005,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     requestTimeoutMs: number | undefined,
   ): Effect.fn.Return<void> {
     const active = this.#active.get(hostId);
-    if (!active || this.#hostSupport.get(hostId)?.queueWelcome !== undefined) return;
+    if (!active || active.retiring || this.#hostSupport.get(hostId)?.queueWelcome !== undefined) return;
     if (active.protocolProbe) return yield* Deferred.await(active.protocolProbe);
     const probe = Deferred.makeUnsafe<void>();
     active.protocolProbe = probe;
@@ -933,6 +1049,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
       };
       const entry = {
         hostId,
+        result,
         resolve,
         reject,
         profile,
@@ -978,46 +1095,56 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
           if (pending) {
             clearTimeout(pending.timer);
             this.#pending.delete(requestId);
+            Deferred.doneUnsafe(result, Effect.interrupt);
           }
         }),
       ),
     );
   });
 
-  readonly disconnect = Effect.fn("TeamWebRtcClient.disconnect")(function* (
-    this: TeamWebRtcClientTransport,
-    hostId: string,
-  ): Effect.fn.Return<void, RemoteWorkflowError> {
-    return yield* this.#owned(this.#close(hostId, "end"));
-  }).bind(this);
+  readonly disconnect = (hostId: string): Effect.Effect<void, RemoteWorkflowError> =>
+    this.#owned(this.#close(hostId, "end")).pipe(Effect.withSpan("TeamWebRtcClient.disconnect"));
 
   forgetStoredSessions(): Effect.Effect<void> {
-    return this.#options.sessionCache?.clear() ?? Effect.void;
+    const cache = this.#options.sessionCache;
+    return cache ? cache.clear() : Effect.void;
+  }
+
+  #rejectDisconnected(hostId: string): void {
+    for (const [id, request] of this.#pending) {
+      if (hostId !== request.hostId) continue;
+      this.#pending.delete(id);
+      clearTimeout(request.timer);
+      const message = sourceText("error.remote.hostDisconnected");
+      request.reject(new TeamWebRtcRequestError(503, "remote_disconnected", message));
+    }
+  }
+
+  #endSession(id: string): Effect.Effect<void> {
+    return Effect.ignore(this.#options.endSession(id));
+  }
+
+  #detach(hostId: string, disposition: ActiveHost["onClose"]): string | undefined {
+    const connection = this.#active.get(hostId);
+    const id = connection?.sessionId || this.#retainedSessions.get(hostId)?.sessionId;
+    if (connection) {
+      connection.onClose = disposition;
+      connection.cancelled = true;
+      connection.cancelConnectionWait?.();
+    }
+    this.#rejectDisconnected(hostId);
+    if (connection?.expirationTimer) clearTimeout(connection.expirationTimer);
+    this.#active.delete(hostId);
+    this.#retainedSessions.delete(hostId);
+    return id;
   }
 
   readonly #close = Effect.fn("TeamWebRtcClient.close")(function* (
     this: TeamWebRtcClientTransport,
     hostId: string,
-    session: "end" | "keep",
+    session: ActiveHost["onClose"],
   ): Effect.fn.Return<void, RemoteWorkflowError, TeamClientBridge> {
-    const active = this.#active.get(hostId);
-    const sessionId = active?.sessionId || this.#retainedSessions.get(hostId)?.sessionId;
-    if (active) {
-      active.cancelled = true;
-      if (session === "keep") active.released = true;
-      active.cancelConnectionWait?.();
-    }
-    for (const [requestId, pending] of this.#pending) {
-      if (pending.hostId !== hostId) continue;
-      clearTimeout(pending.timer);
-      this.#pending.delete(requestId);
-      pending.reject(
-        new TeamWebRtcRequestError(503, "remote_disconnected", sourceText("error.remote.hostDisconnected")),
-      );
-    }
-    if (active?.expirationTimer) clearTimeout(active.expirationTimer);
-    this.#active.delete(hostId);
-    this.#retainedSessions.delete(hostId);
+    const sessionId = this.#detach(hostId, session);
     this.#connectRetries.delete(hostId);
     this.#sessionsDroppedForRefusedTicket.delete(hostId);
     this.#closes.set(hostId, (this.#closes.get(hostId) ?? 0) + 1);
@@ -1028,17 +1155,14 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     this.#lastAnswerAt.delete(hostId);
     this.#lastProgressAt.delete(hostId);
     this.#files.setPeerAuthenticated(hostId, false);
-    const disconnected = yield* TeamClientBridge.use((bridge) => bridge.disconnect(hostId)).pipe(Effect.result);
-    const disconnectError = Result.isFailure(disconnected) ? disconnected.failure.cause : undefined;
+    const bridge = yield* TeamClientBridge;
+    const result = yield* Effect.result(bridge.disconnect(hostId));
     if (session === "end") {
-      if (this.#options.sessionCache) yield* this.#options.sessionCache.delete(hostId);
-      if (sessionId)
-        yield* this.#options
-          .endSession(sessionId)
-          .pipe(toRemoteWorkflowError)
-          .pipe(Effect.catch(() => Effect.void));
+      const cache = this.#options.sessionCache;
+      if (cache) yield* cache.delete(hostId);
+      if (sessionId) yield* this.#endSession(sessionId);
     }
-    if (disconnectError) return yield* new RemoteWorkflowError({ cause: disconnectError });
+    if (Result.isFailure(result) && result.failure.cause) return yield* result.failure;
   });
 
   #owned<A>(operation: Effect.Effect<A, RemoteWorkflowError, TeamClientBridge>): Effect.Effect<A, RemoteWorkflowError> {
@@ -1065,12 +1189,12 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     return yield* Effect.gen({ self: this }, function* () {
       const hostIds = new Set([...this.#active.keys(), ...this.#retainedSessions.keys()]);
       yield* Effect.forEach(
-        [...hostIds],
-        (hostId) =>
-          this.#owned(this.#close(hostId, this.#keptForNextRun(hostId) ? "keep" : "end")).pipe(
-            Effect.catch(() => Effect.void),
-          ),
-        { concurrency: "unbounded" },
+        hostIds,
+        (id) => {
+          const close = this.#close(id, this.#shutdownDisposition(id));
+          return Effect.ignore(this.#owned(close));
+        },
+        { concurrency: "unbounded", discard: true },
       );
       this.#options.bridge.off("connected", this.#onConnected);
       this.#options.bridge.off("disconnected", this.#onDisconnected);
@@ -1078,8 +1202,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
       this.#options.bridge.off("progress", this.#onProgress);
       this.#options.bridge.off("path", this.#onPath);
       this.#options.bridge.off("error", this.#onError);
-      this.#options.bridge.off("signalReady", this.#onSignalReady);
-      this.#options.bridge.off("signalOpen", this.#onSignalOpen);
+      for (const [event, listener] of this.#signalMilestones) this.#options.bridge.off(event, listener);
       this.#options.bridge.off("signalGoAway", this.#onSignalGoAway);
       this.endHostKeySync();
       yield* this.#files.stop();
@@ -1093,25 +1216,46 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     return this.#files.hasActiveTransfers();
   }
 
+  #inMemorySession(hostId: string): ActiveHost | RetainedSession | undefined {
+    const active = this.#active.get(hostId);
+    if (active) return active;
+    return this.#retainedSessions.get(hostId);
+  }
+
+  #sessionCandidate(
+    hostId: string,
+    principalId: string,
+  ): {
+    current: ActiveHost | RetainedSession | undefined;
+    origin: "stored" | "reused";
+  } {
+    const current = this.#inMemorySession(hostId);
+    if (!current) {
+      const session = this.#options.sessionCache?.get(principalId, hostId);
+      if (session && session.expiresAt > Date.now() + 30_000) {
+        return { current: { ...session, principalId, connecting: null, connected: false }, origin: "stored" };
+      }
+    }
+    return { current, origin: "reused" };
+  }
+
   readonly #ensureConnected = Effect.fn("TeamWebRtcClient.ensureConnected")(function* (
     this: TeamWebRtcClientTransport,
     hostId: string,
     retryNow = false,
+    joinExpiringSession = false,
   ): Effect.fn.Return<void, RemoteWorkflowError, TeamClientBridge> {
-    const sessionCache = this.#options.sessionCache;
-    if (sessionCache) yield* sessionCache.load();
-    const principalId = this.#options.getPrincipalId();
-    let current: ActiveHost | RetainedSession | undefined =
-      this.#active.get(hostId) ?? this.#retainedSessions.get(hostId);
-    let storedSession = false;
-    if (!current && sessionCache) {
-      const stored = sessionCache.get(principalId, hostId);
-      if (stored && stored.expiresAt > Date.now() + 30_000) {
-        current = { ...stored, principalId, connected: false, connecting: null };
-        storedSession = true;
-      }
+    const options = this.#options;
+    if (options.sessionCache) yield* options.sessionCache.load();
+    const expiring = this.#active.get(hostId);
+    if (options.finishRequestsBeforeExpiry && expiring && (expiring.retiring || sessionExpires(expiring))) {
+      if (joinExpiringSession && expiring.connected && this.#runningRequests(hostId).length > 0) return;
+      yield* Deferred.await(this.#retire(hostId, expiring));
     }
-    if (current?.expiresAt && current.expiresAt <= Date.now() + 30_000) {
+    const principalId = options.getPrincipalId();
+    const candidate = this.#sessionCandidate(hostId, principalId);
+    let current = candidate.current;
+    if (current && sessionExpires(current)) {
       yield* this.disconnect(hostId);
       current = undefined;
     }
@@ -1133,9 +1277,10 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
       connected: false,
       connecting: null,
       cancelled: false,
-      released: false,
+      onClose: "end",
       cancelConnectionWait: null,
       expirationTimer: null,
+      retiring: null,
       protocolProbe: null,
       capabilityListAcknowledged: null,
       hostWait: null,
@@ -1151,7 +1296,8 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     this.#active.set(hostId, active);
     const closes = this.#closes.get(hostId) ?? 0;
     const attemptId = this.#options.connectTrace?.begin(hostId);
-    return yield* this.#connect(hostId, active, current?.sessionId || null, storedSession).pipe(
+    const prior = current?.sessionId ? { id: current.sessionId, origin: candidate.origin } : null;
+    return yield* this.#connect(hostId, active, prior).pipe(
       Effect.tapError((failure) =>
         Effect.sync(() => {
           const newer = this.#active.get(hostId);
@@ -1180,40 +1326,48 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     );
   });
 
+  readonly #preparePeer = Effect.fn("TeamWebRtcClient.preparePeer")(function* (
+    this: TeamWebRtcClientTransport,
+    hostId: string,
+    active: ActiveHost,
+  ) {
+    const bridge = yield* TeamClientBridge;
+    const trace = this.#options.connectTrace;
+    const ready = bridge.start().pipe(
+      Effect.tap(() => Effect.sync(() => trace?.mark(hostId, "bridge"))),
+      Effect.ignore,
+    );
+    yield* Effect.forkChild(ready, { startImmediately: true });
+    const endpoint = this.#options.sessionCache?.signalUrl(active.principalId) ?? this.#previousSignal;
+    if (!endpoint) return Effect.void;
+    const socket = yield* Effect.forkChild(Effect.ignore(bridge.prepareSignal(hostId, endpoint)), {
+      startImmediately: true,
+    });
+    return Effect.gen({ self: this }, function* () {
+      yield* Fiber.interrupt(socket);
+      if (this.#active.get(hostId) === active) yield* Effect.ignore(bridge.disconnect(hostId));
+    });
+  });
+
+  #rememberSession(hostId: string, active: ActiveHost, bootstrap: RemoteConnectionBootstrap): Effect.Effect<void> {
+    this.#previousSignal = bootstrap.signalUrl;
+    if (active.cancelled || this.#active.get(hostId) !== active) return Effect.void;
+    const { connectTrace, sessionCache } = this.#options;
+    connectTrace?.signalHome(hostId, bootstrap.ticket);
+    if (!sessionCache) return Effect.void;
+    const { principalId, sessionId, expiresAt } = active;
+    return sessionCache.set(principalId, hostId, { sessionId, expiresAt }, bootstrap.signalUrl);
+  }
+
   readonly #connect = Effect.fn("TeamWebRtcClient.connect")(function* (
     this: TeamWebRtcClientTransport,
     hostId: string,
     active: ActiveHost,
-    existingSessionId: string | null,
-    storedSession: boolean,
+    prior: { id: string; origin: "stored" | "reused" } | null,
   ): Effect.fn.Return<void, RemoteWorkflowError, TeamClientBridge> {
-    let hostPublicKey = this.#hostPublicKeys.get(hostId);
-    const hostKeySync = this.#hostKeySync;
-    if (!hostPublicKey && hostKeySync) {
-      yield* Deferred.await(hostKeySync);
-      if (active.cancelled || this.#active.get(hostId) !== active)
-        return yield* new RemoteWorkflowError({ cause: new Error(sourceText("error.remote.connectionCancelled")) });
-      hostPublicKey = this.#hostPublicKeys.get(hostId);
-    }
-    if (!hostPublicKey)
-      return yield* new RemoteWorkflowError({
-        cause: new TeamWebRtcConnectError("host_key_missing", sourceText("error.remote.hostKeyMissing")),
-      });
-    const connectTrace = this.#options.connectTrace;
-    yield* Effect.forkChild(
-      TeamClientBridge.use((bridge) => bridge.start()).pipe(
-        Effect.tap(() => Effect.sync(() => connectTrace?.mark(hostId, "bridge"))),
-        Effect.ignore,
-      ),
-      { startImmediately: true },
-    );
-    const preparedSignalUrl = this.#options.sessionCache?.signalUrl(active.principalId) ?? this.#signalUrl;
-    const preparingSignal = preparedSignalUrl
-      ? yield* Effect.forkChild(
-          TeamClientBridge.use((bridge) => bridge.prepareSignal(hostId, preparedSignalUrl)).pipe(Effect.ignore),
-          { startImmediately: true },
-        )
-      : null;
+    const hostPublicKey = yield* this.#pinnedKey(hostId, active);
+    const cancelPreparation = yield* this.#preparePeer(hostId, active);
+    const existingSessionId = prior?.id ?? null;
     const clientKeys = yield* remoteDecode(() =>
       generateKeyPairSync("ed25519", {
         publicKeyEncoding: { type: "spki", format: "pem" },
@@ -1233,24 +1387,22 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
         startedNewSession = true;
         startedTicket = session.ticket ?? null;
         yield* this.#assertCurrentEffect(hostId, active, sessionId);
-        connectTrace?.mark(hostId, "session");
-      } else connectTrace?.mark(hostId, "session", storedSession ? "stored" : "reused");
+      }
+      const trace = this.#options.connectTrace;
+      trace?.mark(hostId, "session", prior?.origin ?? "ok");
       const ticketSessionId = sessionId;
       return yield* Effect.gen({ self: this }, function* () {
         const ticket =
           startedTicket ??
           (yield* this.#options.issueTicket(ticketSessionId, clientPublicKey).pipe(toRemoteWorkflowError));
         yield* this.#assertCurrentEffect(hostId, active, ticketSessionId);
-        connectTrace?.mark(hostId, "ticket");
+        trace?.mark(hostId, "ticket");
         return ticket;
       }).pipe(
         Effect.catch((failure) =>
           Effect.gen({ self: this }, function* () {
             if (!existingSessionId || !isEndedSessionError(failure.cause)) return yield* failure;
-            yield* this.#options
-              .endSession(existingSessionId)
-              .pipe(toRemoteWorkflowError)
-              .pipe(Effect.catch(() => Effect.void));
+            yield* this.#endSession(existingSessionId);
             const session = yield* this.#options.startSession(hostId, clientPublicKey).pipe(toRemoteWorkflowError);
             sessionId = session.sessionId;
             active.sessionId = sessionId;
@@ -1268,15 +1420,10 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     }).pipe(
       Effect.catch((failure) =>
         Effect.gen({ self: this }, function* () {
-          if (preparingSignal) yield* Fiber.interrupt(preparingSignal);
-          if (preparingSignal && this.#active.get(hostId) === active)
-            yield* TeamClientBridge.use((bridge) => bridge.disconnect(hostId)).pipe(Effect.catch(() => Effect.void));
+          yield* cancelPreparation;
           const failedSessionId = sessionId;
-          if (failedSessionId && !active.released && !this.#retainSession(hostId, active, failedSessionId)) {
-            yield* this.#options
-              .endSession(failedSessionId)
-              .pipe(toRemoteWorkflowError)
-              .pipe(Effect.catch(() => Effect.void));
+          if (failedSessionId && active.onClose === "end" && !this.#retainSession(hostId, active, failedSessionId)) {
+            yield* this.#endSession(failedSessionId);
           }
           return yield* failure;
         }),
@@ -1284,16 +1431,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     );
     if (startedNewSession) this.#lastEventSequence.delete(hostId);
     const connectedSessionId = active.sessionId;
-    this.#signalUrl = bootstrap.signalUrl;
-    const stillCurrent = this.#active.get(hostId) === active && !active.cancelled;
-    if (stillCurrent) connectTrace?.signalHome(hostId, bootstrap.ticket);
-    if (this.#options.sessionCache && stillCurrent)
-      yield* this.#options.sessionCache.set(
-        active.principalId,
-        hostId,
-        { sessionId: connectedSessionId, expiresAt: active.expiresAt },
-        bootstrap.signalUrl,
-      );
+    yield* this.#rememberSession(hostId, active, bootstrap);
     let cleanupConnectionWait: () => void = () => undefined;
     const waitForHost = this.#waitForHost.has(hostId);
     const connected = Deferred.makeUnsafe<void, RemoteWorkflowError>();
@@ -1424,11 +1562,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
         if (this.#active.get(hostId) === active) this.#active.delete(hostId);
         yield* TeamClientBridge.use((bridge) => bridge.disconnect(hostId)).pipe(Effect.catch(() => Effect.void));
         if (dropped) yield* this.#forgetStoredSession(hostId, active.principalId, connectedSessionId);
-        if (!retained && !active.released)
-          yield* this.#options
-            .endSession(connectedSessionId)
-            .pipe(toRemoteWorkflowError)
-            .pipe(Effect.catch(() => Effect.void));
+        if (!retained && active.onClose === "end") yield* this.#endSession(connectedSessionId);
         return yield* failure;
       });
     const releaseConnectionWait = Effect.sync(() => {
@@ -1583,7 +1717,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
         authentication.ticket = bootstrap.ticket;
         authentication.ticketExpiresAt = bootstrap.expiresAt;
       }
-      this.#signalUrl = bootstrap.signalUrl;
+      this.#previousSignal = bootstrap.signalUrl;
       if (hostWait.hostPresent || (cause === "go-away" && bootstrap.signalUrl === hostWait.signalUrl)) return;
       hostWait.signalUrl = bootstrap.signalUrl;
       yield* TeamClientBridge.use((bridge) =>
@@ -1622,15 +1756,17 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     );
   };
 
-  #keptForNextRun(hostId: string): boolean {
+  #shutdownDisposition(hostId: string): ActiveHost["onClose"] {
     const cache = this.#options.sessionCache;
-    const current = this.#active.get(hostId) ?? this.#retainedSessions.get(hostId);
-    if (!cache?.canPersist() || !current?.sessionId) return false;
-    return cache.get(current.principalId, hostId)?.sessionId === current.sessionId;
+    if (!cache?.canPersist()) return "end";
+    const session = this.#inMemorySession(hostId);
+    if (!session?.sessionId) return "end";
+    const saved = cache.get(session.principalId, hostId);
+    return saved?.sessionId === session.sessionId ? "keep" : "end";
   }
 
   #dropsSessionAfter(hostId: string, active: ActiveHost, failure: RemoteWorkflowError): boolean {
-    if (active.cancelled || active.released || this.#active.get(hostId) !== active) return false;
+    if (active.cancelled || active.onClose === "keep" || this.#active.get(hostId) !== active) return false;
     const refused = failure.cause instanceof TeamWebRtcConnectError && failure.cause.code === "authentication_required";
     if (!refused || this.#sessionsDroppedForRefusedTicket.has(hostId)) return false;
     this.#sessionsDroppedForRefusedTicket.add(hostId);
@@ -1663,11 +1799,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
   ): Effect.fn.Return<void, RemoteWorkflowError, TeamClientBridge> {
     if (!active.cancelled && this.#active.get(hostId) === active) return;
     yield* TeamClientBridge.use((bridge) => bridge.disconnect(hostId)).pipe(Effect.catch(() => Effect.void));
-    if (!active.released)
-      yield* this.#options
-        .endSession(sessionId)
-        .pipe(toRemoteWorkflowError)
-        .pipe(Effect.catch(() => Effect.void));
+    if (active.onClose === "end") yield* this.#endSession(sessionId);
     return yield* new RemoteWorkflowError({ cause: new Error(sourceText("error.remote.connectionCancelled")) });
   });
 
@@ -1693,12 +1825,13 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
   #scheduleExpiration(hostId: string, active: ActiveHost): void {
     if (active.expirationTimer) clearTimeout(active.expirationTimer);
     if (!active.expiresAt) return;
-    const remaining = Math.max(0, active.expiresAt - Date.now() - 30_000);
+    const remaining = Math.max(0, active.expiresAt - Date.now() - SESSION_RENEWAL_MILLISECONDS);
     active.expirationTimer = setTimeout(
       () => {
         active.expirationTimer = null;
         if (this.#active.get(hostId) !== active) return;
         if (remaining > MAXIMUM_TIMER_DELAY_MILLISECONDS) this.#scheduleExpiration(hostId, active);
+        else if (this.#options.finishRequestsBeforeExpiry) this.#retire(hostId, active);
         else void Effect.runPromise(this.disconnect(hostId)).catch(() => undefined);
       },
       Math.min(remaining, MAXIMUM_TIMER_DELAY_MILLISECONDS),
@@ -1706,16 +1839,49 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     active.expirationTimer.unref?.();
   }
 
-  readonly #onSignalOpen = (hostId: string): void => {
-    if (this.#active.has(hostId)) this.#options.connectTrace?.mark(hostId, "signal-socket");
-  };
+  #runningRequests(hostId: string) {
+    return [...this.#pending.values()].filter((request) => request.hostId === hostId);
+  }
 
-  readonly #onSignalReady = (hostId: string): void => {
-    if (this.#active.has(hostId)) this.#options.connectTrace?.mark(hostId, "signal");
-  };
+  #retire(hostId: string, active: ActiveHost): Deferred.Deferred<void> {
+    if (active.retiring) return active.retiring;
+    const retired = Deferred.makeUnsafe<void>();
+    active.retiring = retired;
+    const finishRequests = Effect.gen({ self: this }, function* () {
+      for (;;) {
+        const running = this.#runningRequests(hostId);
+        if (running.length === 0) return;
+        yield* Effect.forEach(running, ({ result }) => Effect.exit(Deferred.await(result)), {
+          concurrency: "unbounded",
+          discard: true,
+        });
+      }
+    });
+    const limitMs = Math.max(0, active.expiresAt - Date.now() - SESSION_CLOSE_MARGIN_MILLISECONDS);
+    Effect.runFork(
+      this.#owned(
+        finishRequests.pipe(
+          Effect.timeoutOption(limitMs),
+          Effect.andThen(
+            Effect.suspend(() => (this.#active.get(hostId) === active ? this.disconnect(hostId) : Effect.void)),
+          ),
+        ),
+      ).pipe(Effect.ignore, Effect.ensuring(Deferred.succeed(retired, undefined))),
+    );
+    return retired;
+  }
+
+  #mark(hostId: string, phase: "signal-socket" | "signal" | "channels" | "auth"): void {
+    if (this.#active.has(hostId)) this.#options.connectTrace?.mark(hostId, phase);
+  }
+
+  readonly #signalMilestones = [
+    ["signalReady", (id: string) => this.#mark(id, "signal")],
+    ["signalOpen", (id: string) => this.#mark(id, "signal-socket")],
+  ] as const;
 
   readonly #onConnected = (hostId: string, binding?: { localFingerprint: string; remoteFingerprint: string }): void => {
-    if (this.#active.has(hostId)) this.#options.connectTrace?.mark(hostId, "channels");
+    this.#mark(hostId, "channels");
     void Effect.runPromise(this.#owned(this.#beginAuthenticationEffect(hostId, binding))).catch(() => undefined);
   };
   readonly #beginAuthenticationEffect = Effect.fn("TeamWebRtcClient.beginAuthentication")(function* (
@@ -1775,16 +1941,8 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     active.connected = true;
     active.connecting = null;
     active.capabilityListAcknowledged = acknowledgedCapabilities;
-    this.#options.connectTrace?.mark(hostId, "auth");
-    this.#sendRecoverable(
-      hostId,
-      "events",
-      encodeTeamProtocolV2Frame({
-        version: 2,
-        type: "event-ack",
-        throughSequence: this.#lastEventSequence.get(hostId) ?? 0,
-      }),
-    );
+    this.#mark(hostId, "auth");
+    this.#sendEventAck(hostId);
     this.emit("connected", hostId, initialSyncAccepted);
   }
 
@@ -1796,6 +1954,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
         new TeamWebRtcConnectError("host_disconnected", sourceText("error.remote.hostDisconnected")),
       );
     this.#files.setPeerAuthenticated(hostId, false);
+    if (active.connected) active.authentication = null;
     active.connected = false;
     this.#inlineCompatibility.delete(hostId);
     active.capabilityListAcknowledged = null;
@@ -1806,14 +1965,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     this.#lastTyping.delete(hostId);
     this.#typingInFlight.delete(hostId);
     this.#conditionalReads.delete(hostId);
-    for (const [requestId, pending] of this.#pending) {
-      if (pending.hostId !== hostId) continue;
-      clearTimeout(pending.timer);
-      this.#pending.delete(requestId);
-      pending.reject(
-        new TeamWebRtcRequestError(503, "remote_disconnected", sourceText("error.remote.hostDisconnected")),
-      );
-    }
+    this.#rejectDisconnected(hostId);
     this.emit("disconnected", hostId);
   };
 
@@ -1823,9 +1975,9 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     data: string | ArrayBuffer,
   ): void => {
     const active = this.#active.get(hostId);
-    if (!active) return;
+    if (!active?.authentication?.started) return;
     const authFrame = isString(data) && channel === "rpc" ? authenticationFrame(data) : null;
-    if (!active?.connected && authFrame?.type !== "auth-ready" && authFrame?.type !== "auth-confirmed") {
+    if (!active.connected && authFrame?.type !== "auth-ready" && authFrame?.type !== "auth-confirmed") {
       if (channel === "events" && isString(data) && holdEarlyEvent(active, data)) return;
       this.#failProtocol(hostId, "The host sent data before end-to-end authentication.");
       return;
@@ -2013,6 +2165,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
       const optional =
         frame.type === "event"
           ? optionalTeamEvent(frame.payload, {
+              routineCards: true,
               agentTaskUiBlocks: true,
               promptMultiSelect: true,
               deltaItemType: true,
@@ -2029,6 +2182,12 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
         if (this.#sendsWireExtensions(hostId)) {
           addSkillSuggestionNames(decoded.event, frame.payload);
           addPromptQuestionDetails(decoded.event, frame.payload);
+          addPromptCloseReasons(decoded.event, frame.payload);
+          addPromptAnsweringAgents(decoded.event, frame.payload);
+          addRecipientThreads(decoded.event, frame.payload);
+          addUiBlockAdminActions(decoded.event, frame.payload);
+          addUiBlockArchiveThreads(decoded.event, frame.payload);
+          addReplySteps(decoded.event, frame.payload);
         }
         addVoiceRecordings(decoded.event, frame.payload);
         addAttachmentDimensions(decoded.event, frame.payload);
@@ -2048,18 +2207,21 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     if (this.#eventAckTimers.has(hostId)) return;
     const timer = setTimeout(() => {
       this.#eventAckTimers.delete(hostId);
-      if (!this.#active.get(hostId)?.connected) return;
-      this.#sendRecoverable(
-        hostId,
-        "events",
-        encodeTeamProtocolV2Frame({
-          version: 2,
-          type: "event-ack",
-          throughSequence: this.#lastEventSequence.get(hostId) ?? 0,
-        }),
-      );
+      if (this.#active.get(hostId)?.connected) this.#sendEventAck(hostId);
     }, 16);
     this.#eventAckTimers.set(hostId, timer);
+  }
+
+  #sendEventAck(hostId: string): void {
+    this.#sendRecoverable(
+      hostId,
+      "events",
+      encodeTeamProtocolV2Frame({
+        version: 2,
+        type: "event-ack",
+        throughSequence: this.#lastEventSequence.get(hostId) ?? 0,
+      }),
+    );
   }
 
   #sendsSessionCapabilities(hostId: string): boolean {
@@ -2145,6 +2307,10 @@ function binaryBody(value: unknown): Uint8Array | null {
 
 function isCapabilitiesRequiredError(error: unknown): boolean {
   return error instanceof TeamWebRtcRequestError && isCapabilityListRefusalCode(error.code);
+}
+
+function sessionExpires({ expiresAt }: { expiresAt: number }): boolean {
+  return expiresAt > 0 && expiresAt <= Date.now() + SESSION_RENEWAL_MILLISECONDS;
 }
 
 function isClosedChannelError(error: unknown): boolean {

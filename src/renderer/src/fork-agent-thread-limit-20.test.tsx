@@ -73,6 +73,7 @@ describe("agent thread limit 20 UI", () => {
           onNew={() => {}}
           onClose={() => {}}
           onCloseOthers={() => {}}
+          onCloseToTheLeft={() => {}}
           onCloseToTheRight={() => {}}
           onMove={() => {}}
           onRestore={() => {}}

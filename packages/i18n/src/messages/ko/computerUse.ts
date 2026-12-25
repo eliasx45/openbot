@@ -4,10 +4,16 @@ import type { messages as source } from "../en/computerUse";
 export const messages = {
   "computerUse.permission.screenRecording.title": "화면 기록",
   "computerUse.permission.screenRecording.description": "OpenBot이 앱 창을 볼 수 있어요.",
+  "computerUse.permission.screenRecording.stillMissing":
+    "스위치가 이미 켜져 있으면 '화면 및 시스템 오디오 기록'에서 −로 OpenBot을 제거하고 다시 추가하세요. 그런 다음 OpenBot을 다시 시작하세요.",
   "computerUse.permission.screenRecording.pane": "화면 및 시스템 오디오 기록",
   "computerUse.permission.accessibility.title": "손쉬운 사용",
   "computerUse.permission.accessibility.description": "OpenBot이 클릭하고 입력할 수 있어요.",
+  "computerUse.permission.accessibility.stillMissing":
+    "스위치가 이미 켜져 있으면 '손쉬운 사용'에서 −로 OpenBot을 제거하고 다시 추가하세요.",
   "computerUse.permission.accessibility.pane": "손쉬운 사용",
+  "computerUse.permission.accessibility.newName":
+    "macOS 27에서는 ‘손쉬운 사용’의 이름이 ‘시스템 및 앱 보호 기능 오버라이드’입니다.",
   "computerUse.error.check": "OpenBot이 컴퓨터 제어를 확인하지 못했어요.",
   "computerUse.error.openSettings": "OpenBot이 시스템 설정을 열지 못했어요.",
   "computerUse.error.startDriver": "OpenBot이 컴퓨터 제어 드라이버를 시작하지 못했어요.",
@@ -16,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "컴퓨터 제어를 아직 사용할 수 없어요",
   "computerUse.permissions.title": "시스템 권한",
   "computerUse.permissions.description": "권한은 macOS에서 관리해요.",
+  "computerUse.browserProfileAccess.title": "로그인한 브라우저 프로필 사용",
+  "computerUse.browserProfileAccess.description":
+    "이 컴퓨터를 사용할 권한이 있는 모든 에이전트가 원격 디버깅을 통해 Chrome 및 기타 지원 브라우저의 계정에 접근할 수 있습니다. 설정을 변경하면 컴퓨터 사용 기능이 다시 시작됩니다.",
   "computerUse.ready.title": "컴퓨터 제어를 사용할 수 있어요",
   "computerUse.ready.description":
     "OpenBot이 이 컴퓨터의 앱을 보고 조작할 수 있어요. 이 시스템에서는 추가 권한이 필요하지 않아요.",

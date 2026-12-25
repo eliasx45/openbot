@@ -4,127 +4,51 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { AgentEvent, Routine, UpdateRoutineInput } from "@openbot/contracts/ipc";
-import { Effect } from "effect";
-import { ConversationRuntime } from "../src/backend/agent/conversation-runtime";
-import { RoutineScheduler } from "../src/backend/agent/routine-scheduler";
-import { AgentRoutineStore } from "../src/backend/agent-routine-store";
-import { AgentStore } from "../src/backend/agent-store";
-import { AgentWaitStore } from "../src/backend/agent-waits/agent-wait-store";
-import { AgentWaits } from "../src/backend/agent-waits/agent-waits";
+import {
+  type AgentEvent,
+  type ConversationMessage,
+  isTurnFailureNotice,
+  type Routine,
+  type UpdateRoutineInput,
+} from "@openbot/contracts/ipc";
+import { sourceText } from "@openbot/i18n/source";
+import { Deferred, Effect, Fiber } from "effect";
+import { projectChatMessages } from "../apps/mobile/src/features/chat/model/chat-messages";
+import { AgentThreadStore } from "../src/backend/agent-threads/agent-thread-store";
 import { runCauseEffect } from "../src/backend/effect-boundary";
-import { MailboxStore } from "../src/backend/mailbox-store";
-import { OpenBotDatabase } from "../src/backend/openbot-database";
-import { RoutineTimer } from "../src/backend/routine-timer";
 import { parseCreateRoutine, parseUpdateRoutine } from "../src/main/ipc/agent-inputs";
+import { openFixture as openRoutineFixture } from "./routine-scheduler-fixture";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, ".openbot-build", "routine-pause-resume-e2e");
 const STEP_DEADLINE_MS = 15_000;
 const DAY = "2031-03-03";
 const at = (time: string) => new Date(`${DAY}T${time}:00.000Z`);
+const DESKTOP_PROJECTION_MODULE = "../src/renderer/src/app-message-projection";
+const {
+  toAgentMessages,
+}: {
+  toAgentMessages(messages: readonly ConversationMessage[]): { actionMarker?: { kind: string; text?: string } }[];
+} = await import(DESKTOP_PROJECTION_MODULE);
 
-interface Fixture {
-  database: OpenBotDatabase;
-  mailbox: MailboxStore;
-  scheduler: RoutineScheduler;
-  runs: AgentRoutineStore;
-  agentId: string;
-  events: AgentEvent[];
-  errors: string[];
-  close(): void;
-}
+type Fixture = Awaited<ReturnType<typeof openFixture>>;
 
-async function openFixture(root: string): Promise<Fixture> {
-  const database = new OpenBotDatabase(join(root, "state"));
-  const store = new AgentStore(join(root, "state"), join(root, "home"), database);
-  const mailbox = new MailboxStore(join(root, "state"), store.sharedRoot, database);
-  let conversation: ConversationRuntime | undefined;
-  try {
-    await runCauseEffect(store.initialize());
-    await runCauseEffect(mailbox.initialize());
-    const agent =
-      store.list()[0] ??
-      (await runCauseEffect(
-        store.createAgent({
-          name: "Pause fixture",
-          description: "Synthetic pause fixture",
-          avatarSeed: "routine-pause",
-          avatarHue: null,
-        }),
-      ));
-    const events: AgentEvent[] = [];
-    const errors: string[] = [];
-    conversation = new ConversationRuntime(
-      store,
-      () => {},
-      () => store.list(),
-    );
-    const runtime = conversation;
-    const timer = new RoutineTimer(
-      () => [],
-      () => false,
-      (code) => errors.push(code),
-    );
-    const waits = new AgentWaits({
-      store: new AgentWaitStore({ database }),
-      mailbox,
-      hooks: {
-        emit: () => {},
-        ownsRoutine: () => true,
-        hasRoutine: () => true,
-        requireKnownAgent: () => {},
-        isSideThread: () => false,
-      },
-    });
-    const scheduler = new RoutineScheduler({
-      store,
-      mailbox,
-      conversation: runtime,
-      timer,
-      waits,
-      timezone: () => "UTC",
-      hooks: {
-        emit: (event) => events.push(event),
-        emitError: (code) => errors.push(code),
-        emitQueue: () => {},
-        scheduleDrain: () => {},
-        interrupt: () => Effect.void,
-        awaitDrain: () => undefined,
-        syncMailboxMessages: () => {},
-        listAgents: () => store.list(),
-        excludedAgents: () => new Set(),
-        isRunning: () => false,
-        usageLimited: () => false,
-        routineThread: () => null,
-        waitThread: () => null,
-        queueHold: () => null,
-        routineDeleted: () => Effect.void,
-        checkScriptSkips: () => Effect.succeed(false),
-        forkRun: (run) => {
-          Effect.runFork(run);
-        },
-      },
-    });
-    return {
-      database,
-      mailbox,
-      scheduler,
-      runs: new AgentRoutineStore(database),
-      agentId: agent.id,
-      events,
-      errors,
-      close() {
-        timer.dispose();
-        runtime.dispose();
-        database.close();
-      },
-    };
-  } catch (error) {
-    conversation?.dispose();
-    database.close();
-    throw error;
+async function openFixture(root: string, checkScriptSkips = () => Effect.succeed(false)) {
+  const events: AgentEvent[] = [];
+  const host = await openRoutineFixture(root, {
+    profile: { name: "Pause fixture", description: "Synthetic pause fixture", avatarSeed: "routine-pause" },
+    hooks: {
+      emit: (event) => events.push(event),
+      checkScriptSkips,
+      redactMcp: (text) => text.replace("test-private-value", "[redacted]"),
+    },
+  });
+  const { database, store, agentId } = host;
+  function notices() {
+    const thread = store.get(agentId)?.threadId ?? null;
+    return database.readConversation(agentId, thread).messages.filter(isTurnFailureNotice);
   }
+  return { ...host, events, notices };
 }
 
 interface Step {
@@ -174,8 +98,8 @@ function routine(id: string): Routine {
 
 function deliveries(id: string): number {
   return current()
-    .mailbox.conversationMessages(current().agentId)
-    .filter((message) => message.routine?.routineId === id).length;
+    .mailbox.taskRoutineDeliveries(current().agentId)
+    .filter((message) => message.sender.kind === "routine" && message.sender.routineId === id).length;
 }
 
 function runs(id: string): Array<{ scheduledFor: string }> {
@@ -196,6 +120,40 @@ async function cancelQueued(): Promise<void> {
 
 async function pass(now: Date): Promise<void> {
   await runCauseEffect(current().scheduler.processDue(now));
+}
+
+async function settleDelivery(
+  deliveryId: string,
+  turnId: string,
+  status: "failed" | "completed" | "interrupted",
+  error: string | null,
+) {
+  const { agentId, mailbox, scheduler } = current();
+  await runCauseEffect(mailbox.markStarting(deliveryId));
+  await runCauseEffect(mailbox.markRunning(deliveryId, turnId));
+  await runCauseEffect(mailbox.markTerminal(deliveryId, status, error));
+  const delivery = mailbox.getDelivery(deliveryId)?.delivery;
+  assert.ok(delivery);
+  assert.equal(scheduler.reconcileDeliveries(agentId, [delivery]), true);
+  assert.equal(scheduler.reconcileDeliveries(agentId, [delivery]), false);
+}
+
+async function settleScheduled(id: string, outcome: "failed" | "completed" | "reported" | "interrupted" | "test") {
+  const { agentId, runs, scheduler } = current();
+  const next = new Date(routine(id).trigger.nextRunAt);
+  setSystemTime(outcome === "test" ? new Date(next.getTime() - 60_000) : next);
+  if (outcome === "test") await runCauseEffect(scheduler.test({ agentId, routineId: id }));
+  else await pass(next);
+  const run = runs.listRuns(agentId, id, 1)[0];
+  assert.ok(run?.deliveryId && run.status === "queued");
+  const status = outcome === "test" ? "failed" : outcome === "reported" ? "completed" : outcome;
+  const error = status === "failed" ? "Provider error." : outcome === "reported" ? "Task failed." : null;
+  await settleDelivery(run.deliveryId, `turn-${run.id}`, status, error);
+  assert.equal(runs.run(run.id)?.error, error);
+  assert.equal(routine(id).active, true);
+  const after = new Date(routine(id).trigger.nextRunAt);
+  assert.equal(after.getTime() - next.getTime(), outcome === "test" ? 0 : 15 * 60_000);
+  return run.deliveryId;
 }
 
 try {
@@ -329,6 +287,287 @@ try {
     assert.equal(routine(once.id).active, false, "A one-time routine ends after its run.");
     assert.deepEqual(current().errors, []);
     return { refusal, deliveries: deliveries(once.id), activeAfterRun: routine(once.id).active };
+  });
+
+  await step("Pause cancels the runs that did not start", async () => {
+    current().close();
+    fixture = undefined;
+    const checkStarted = Deferred.makeUnsafe<void>();
+    const checkEnds = Deferred.makeUnsafe<void>();
+    setSystemTime(at("20:01"));
+    fixture = await openFixture(join(root, "waiting-runs"), () =>
+      Deferred.succeed(checkStarted, undefined).pipe(Effect.andThen(Deferred.await(checkEnds)), Effect.as(false)),
+    );
+    const { agentId, conversation, database, mailbox, runs: store, scheduler } = current();
+    const create = (name: string, legacyChat: boolean, checkScript?: string) =>
+      scheduler.create(
+        {
+          ...parseCreateRoutine({
+            agentId,
+            name,
+            instruction: `Prepare ${name}.`,
+            active: true,
+            ...(legacyChat ? { runIn: "chat" } : {}),
+            timezone: "UTC",
+            schedule: { kind: "custom", expression: "*/15 * * * *" },
+          }),
+          ...(checkScript ? { checkScript } : {}),
+        },
+        { legacyChat },
+      );
+    const statusOf = (runId: string) => {
+      const run = store.run(runId);
+      const delivery = run?.deliveryId ? mailbox.getDelivery(run.deliveryId)?.delivery.status : null;
+      return `${run?.status}/${delivery}`;
+    };
+    const queueTest = (routineId: string) => runCauseEffect(scheduler.test({ agentId, routineId }));
+    const assertLiveChatIsStored = () => {
+      const live = conversation.ensureSnapshot(agentId, null).messages.map((message) => message.id);
+      const stored = database.readConversation(agentId, current().store.get(agentId)?.threadId ?? null).messages;
+      assert.deepEqual([...live].sort(), stored.map((message) => message.id).sort(), "The open chat shows each event.");
+    };
+    const pauses = {
+      update: (routineId: string) => {
+        scheduler.update({ agentId, routineId, active: false });
+      },
+      save: (routineId: string) => {
+        const record = scheduler.getRecord(agentId, routineId);
+        assert.ok(record && record.trigger.kind === "schedule");
+        const { name, instruction, timezone, trigger } = record;
+        scheduler.saveRecord(agentId, routineId, { name, instruction, timezone, active: false, trigger });
+      },
+    };
+    const outcomes: Record<string, string[]> = {};
+    for (const [path, pause] of Object.entries(pauses)) {
+      for (const legacyChat of [true, false]) {
+        const label = `${path} ${legacyChat ? "chat" : "thread"}`;
+        const { id } = create(label, legacyChat);
+        const started = await queueTest(id);
+        assert.ok(started.deliveryId);
+        await runCauseEffect(mailbox.markStarting(started.deliveryId));
+        const waiting = [await queueTest(id), await queueTest(id)];
+        const wake = await runCauseEffect(
+          mailbox.enqueue({
+            sender: {
+              kind: "routine",
+              routineId: id,
+              runId: waiting[0]?.id ?? "",
+              routineName: label,
+              scheduledFor: at("20:00").toISOString(),
+            },
+            recipientAgentIds: [agentId],
+            text: "Continue the open wait.",
+            draftIds: [],
+            replyToMessageId: null,
+            idempotencyKey: `wake:${id}`,
+          }),
+        );
+        const wakeId = wake.deliveries[0]?.id;
+        assert.ok(wakeId);
+        scheduler.update({ agentId, routineId: id, instruction: "Prepare it again." });
+        assert.deepEqual(
+          waiting.map((run) => statusOf(run.id)),
+          ["queued/queued", "queued/queued"],
+          `${label}: an edit keeps the waiting runs`,
+        );
+        pause(id);
+        outcomes[label] = waiting.map((run) => statusOf(run.id));
+        assert.deepEqual(outcomes[label], ["cancelled/cancelled", "cancelled/cancelled"], label);
+        assert.equal(mailbox.getDelivery(wakeId)?.delivery.status, "cancelled", `${label}: the wake is cancelled`);
+        assert.equal(statusOf(started.id), "queued/starting", `${label}: a started run continues`);
+        assertLiveChatIsStored();
+        const later = await queueTest(id);
+        pause(id);
+        assert.equal(statusOf(later.id), "queued/queued", `${label}: a test run of a paused routine stays`);
+        scheduler.update({ agentId, routineId: id, active: true });
+        assert.equal(statusOf(waiting[0]?.id ?? ""), "cancelled/cancelled", `${label}: resume brings nothing back`);
+        scheduler.update({ agentId, routineId: id, active: false });
+      }
+    }
+    const own = create("own run", false);
+    const ownRun = await queueTest(own.id);
+    assert.ok(ownRun.deliveryId);
+    await runCauseEffect(mailbox.markStarting(ownRun.deliveryId));
+    await runCauseEffect(mailbox.markRunning(ownRun.deliveryId, "own-turn"));
+    const besideOwn = await queueTest(own.id);
+    scheduler.update({ agentId, routineId: own.id, active: false }, { turnId: "own-turn" });
+    outcomes["own run"] = [statusOf(besideOwn.id)];
+    assert.deepEqual(outcomes["own run"], ["queued/queued"], "A run that pauses its own routine cancels nothing.");
+    const checked = create("checked", false, "check.sh");
+    setSystemTime(at("20:15"));
+    const dispatched: Fiber.Fiber<void>[] = [];
+    await runCauseEffect(
+      scheduler.processDue(at("20:15"), undefined, (work) => {
+        dispatched.push(Effect.runFork(work));
+      }),
+    );
+    await runCauseEffect(Deferred.await(checkStarted));
+    scheduler.update({ agentId, routineId: checked.id, active: false });
+    await runCauseEffect(Deferred.succeed(checkEnds, undefined));
+    for (const fiber of dispatched) await runCauseEffect(Fiber.join(fiber));
+    const checkedRun = store.listRuns(agentId, checked.id, 1)[0];
+    assert.ok(checkedRun);
+    outcomes.checked = [statusOf(checkedRun.id)];
+    assert.deepEqual(outcomes.checked, ["cancelled/null"], "A pause during the check script stops the run.");
+    assert.deepEqual(current().errors, []);
+    return outcomes;
+  });
+
+  await step("Three failed provider turns give one warning in chat and leave the schedule active", async () => {
+    current().close();
+    fixture = undefined;
+    const warningRoot = join(root, "failures");
+    setSystemTime(at("13:01"));
+    fixture = await openFixture(warningRoot);
+    const { id } = current().scheduler.create(
+      parseCreateRoutine({
+        agentId: current().agentId,
+        name: "Report test-private-value",
+        instruction: "Prepare the scheduled report.",
+        active: true,
+        timezone: "UTC",
+        schedule: { kind: "custom", expression: "*/15 * * * *" },
+      }),
+      { recordConversationEvent: false },
+    );
+    await settleScheduled(id, "failed");
+    await settleScheduled(id, "failed");
+    assert.equal(current().notices().length, 0);
+    current().close();
+    fixture = undefined;
+    fixture = await openFixture(warningRoot);
+    await settleScheduled(id, "failed");
+    const warnings = current().notices();
+    assert.equal(warnings.length, 1);
+    const expected = sourceText("error.backend.routineProviderFailures", { name: "Report [redacted]" });
+    assert.equal(warnings[0]?.text, expected);
+    const desktop = toAgentMessages(warnings);
+    assert.equal(desktop[0]?.actionMarker?.kind, "no-answer");
+    assert.equal(desktop[0]?.actionMarker?.text, expected);
+    const mobile = projectChatMessages(warnings);
+    assert.ok(mobile[0]?.kind === "no-answer" && mobile[0].text === expected);
+    current().close();
+    fixture = undefined;
+    fixture = await openFixture(warningRoot);
+    await settleScheduled(id, "failed");
+    assert.equal(current().notices().length, 1);
+    for (const reset of ["completed", "reported", "interrupted", "test"] as const) {
+      await settleScheduled(id, reset);
+      await settleScheduled(id, "failed");
+      await settleScheduled(id, "failed");
+      assert.equal(current().notices().length, 1, reset);
+    }
+    update({ routineId: id, active: false });
+    setSystemTime(new Date(Date.now() + 60_000));
+    update({ routineId: id, active: true });
+    await settleScheduled(id, "failed");
+    await settleScheduled(id, "failed");
+    assert.equal(current().notices().length, 1);
+    setSystemTime(new Date(Date.now() + 60_000));
+    update({ routineId: id, name: "Edited report" });
+    await settleScheduled(id, "failed");
+    await settleScheduled(id, "failed");
+    assert.equal(current().notices().length, 1);
+    await settleScheduled(id, "failed");
+    assert.equal(current().notices().length, 2);
+    assert.equal(
+      current().notices().at(-1)?.text,
+      sourceText("error.backend.routineProviderFailures", { name: "Edited report" }),
+    );
+    assert.deepEqual(current().errors, []);
+    return { warnings: current().notices().length, runs: runs(id).length, active: routine(id).active };
+  });
+
+  await step("A routine that runs in the main chat keeps its schedule and warns once", async () => {
+    current().close();
+    fixture = undefined;
+    const folder = join(root, "main-chat");
+    fixture = await openFixture(folder);
+    const { id } = current().scheduler.create(
+      parseCreateRoutine({
+        agentId: current().agentId,
+        name: "Main chat",
+        instruction: "Prepare the scheduled report.",
+        active: true,
+        runIn: "chat",
+        timezone: "UTC",
+        schedule: { kind: "custom", expression: "*/15 * * * *" },
+      }),
+      { recordConversationEvent: false, legacyChat: true },
+    );
+    assert.ok(current().runs.mainChatRoutineIds(current().agentId, id).has(id));
+    for (let run = 1; run <= 4; run++) {
+      const deliveryId = await settleScheduled(id, "failed");
+      if (run === 3) {
+        const { agentId, conversation, mailbox, scheduler } = current();
+        await runCauseEffect(mailbox.requeueFailed(deliveryId));
+        const queued = mailbox.getDelivery(deliveryId)?.delivery;
+        assert.ok(queued);
+        assert.equal(scheduler.reconcileDeliveries(agentId, [queued]), true);
+        await settleDelivery(deliveryId, "retry-turn", "failed", "The retry failed.");
+        const live = conversation.ensureSnapshot(agentId, null).messages.filter(isTurnFailureNotice);
+        assert.equal(live.length, 1, "The retry must not duplicate the warning in the open chat.");
+        assert.equal(live[0]?.id, current().notices()[0]?.id);
+      }
+      assert.equal(current().notices().length, run < 3 ? 0 : 1);
+    }
+    current().close();
+    fixture = undefined;
+    fixture = await openFixture(folder);
+    assert.equal(current().notices().length, 1);
+    await settleScheduled(id, "completed");
+    for (let run = 1; run <= 3; run++) {
+      await settleScheduled(id, "failed");
+      assert.equal(current().notices().length, run < 3 ? 1 : 2);
+    }
+    assert.deepEqual(current().errors, []);
+    return { warnings: current().notices().length, runs: runs(id).length, active: routine(id).active };
+  });
+
+  await step("After source deletion the warning stays in the routine thread", async () => {
+    current().close();
+    fixture = undefined;
+    fixture = await openFixture(join(root, "deleted-source"));
+    const { agentId, conversation, database, scheduler } = current();
+    const threads = new AgentThreadStore(database);
+    const source = threads.create({ agentId, origin: "user", title: "Reports", titleSource: "auto" });
+    conversation.registerTaskThread(agentId, source.threadId);
+    const { id } = scheduler.create(
+      parseCreateRoutine({
+        agentId,
+        name: "Side report",
+        instruction: "Prepare the scheduled report.",
+        active: true,
+        timezone: "UTC",
+        schedule: { kind: "custom", expression: "*/15 * * * *" },
+      }),
+      { sideThreadId: source.threadId },
+    );
+    await settleScheduled(id, "failed");
+    await settleScheduled(id, "failed");
+    conversation.forgetExecutionThread(source.threadId);
+    threads.delete(source.taskId);
+    const worker = threads.threadForRoutine(agentId, id);
+    assert.ok(worker);
+    const messages = () => database.readConversation(agentId, worker.threadId).messages;
+    const warnings = () => messages().filter(isTurnFailureNotice);
+    assert.equal(warnings().length, 0);
+    await settleScheduled(id, "failed");
+    assert.equal(warnings().length, 1, "The routine thread must keep the warning.");
+    const firstWarning = warnings()[0]?.id;
+    await settleScheduled(id, "failed");
+    assert.deepEqual(
+      warnings().map((message) => message.id),
+      [firstWarning],
+    );
+    assert.equal(
+      messages().some((message) => message.routine),
+      false,
+    );
+    assert.equal(threads.task(source.taskId), null);
+    assert.equal(current().notices().length, 0);
+    assert.deepEqual(current().errors, []);
+    return { warnings: warnings().length, active: routine(id).active };
   });
 
   report.passed = true;

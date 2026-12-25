@@ -13,7 +13,7 @@ export function ThreadArchiveItems(props: {
   onDelete?: ((id: string) => void) | undefined;
 }) {
   const { t } = useText();
-  const busy = () => threadBusy(props.thread.status);
+  const busy = () => threadBusy(props.thread);
   return (
     <>
       <Show when={props.onArchive}>

@@ -21,20 +21,26 @@ import { zipSync } from "fflate";
 import { causeHelpers } from "../backend/effect-boundary";
 import { GITHUB_REQUEST_TIMEOUT_MS, type GitHubFetch } from "./github-device-flow";
 import {
+  expandedTooLargeText,
   inspectSkillMarkdown,
   isUnsafeArchivePath,
   MAX_BYTES,
+  MAX_FILES,
+  quotedSkillMarkdown,
   SKILL_FRONTMATTER,
   skillZippable,
+  tooManyFilesText,
+  withQuotedFrontmatter,
 } from "./skill-package";
 
 const API = "https://api.github.com";
 const RAW = "https://raw.githubusercontent.com";
-const MAX_FILES = 200;
+const PREVIEW_FILES = 200;
 const CONCURRENCY = 8;
 const REF_TRIES = 4;
 const MAX_PATH_LENGTH = 1024;
 const DOWNLOADS_KEPT = 8;
+const DOWNLOAD_BYTES_KEPT = 2 * MAX_BYTES;
 
 export class GithubSkillFailure extends Schema.TaggedError<GithubSkillFailure>()("GithubSkillFailure", {
   cause: Schema.Defect(),
@@ -93,6 +99,16 @@ interface Tree {
 
 export function githubSkillSource(fetchImpl: GitHubFetch) {
   const downloads = new Map<string, { detail: MarketplaceSkillDetail; bundle: Uint8Array }>();
+  function keepDownload(id: string, download: { detail: MarketplaceSkillDetail; bundle: Uint8Array }): void {
+    downloads.set(id, download);
+    let bytes = [...downloads.values()].reduce((total, { bundle }) => total + bundle.byteLength, 0);
+    for (const [oldId, { bundle }] of downloads) {
+      if (oldId === id || (downloads.size <= DOWNLOADS_KEPT && bytes <= DOWNLOAD_BYTES_KEPT)) return;
+      downloads.delete(oldId);
+      bytes -= bundle.byteLength;
+    }
+  }
+
   const request = (url: string) =>
     io((signal) =>
       fetchImpl(url, {
@@ -167,9 +183,8 @@ export function githubSkillSource(fetchImpl: GitHubFetch) {
 
   function packageProblem(own: TreeEntry[]): string | null {
     if (own.some((file) => file.link)) return sourceText("error.skill.symlinks");
-    if (own.length > MAX_FILES) return sourceText("error.skill.tooManyFiles", { limit: MAX_FILES });
-    if (own.reduce((total, file) => total + file.size, 0) > MAX_BYTES)
-      return sourceText("error.skill.expandedTooLarge");
+    if (own.length > MAX_FILES) return tooManyFilesText();
+    if (own.reduce((total, file) => total + file.size, 0) > MAX_BYTES) return expandedTooLargeText();
     return null;
   }
 
@@ -204,7 +219,9 @@ export function githubSkillSource(fetchImpl: GitHubFetch) {
     if (id.length > GITHUB_SKILL_ID_MAX_LENGTH) return null;
     const bytes = yield* raw(address, address.path ? `${address.path}/SKILL.md` : "SKILL.md");
     const text = new TextDecoder("utf-8").decode(bytes);
-    const metadata = yield* Effect.result(sync(() => inspectSkillMarkdown(text)));
+    const metadata = yield* Effect.result(
+      sync(() => inspectSkillMarkdown(new TextDecoder("utf-8").decode(quotedSkillMarkdown(bytes) ?? bytes))),
+    );
     if (Result.isFailure(metadata)) return null;
     const skill: GithubSkill = {
       id,
@@ -216,7 +233,7 @@ export function githubSkillSource(fetchImpl: GitHubFetch) {
       files: own
         .map((file) => file.path)
         .sort()
-        .slice(0, MAX_FILES),
+        .slice(0, PREVIEW_FILES),
     };
     return skill;
   });
@@ -293,7 +310,9 @@ export function githubSkillSource(fetchImpl: GitHubFetch) {
         { concurrency: CONCURRENCY },
       );
       const executable = new Set(own.filter((file) => file.executable).map((file) => file.path));
-      const bundle = yield* sync(() => zipSync(skillZippable(Object.fromEntries(contents), executable), { level: 6 }));
+      const bundle = yield* sync(() =>
+        withQuotedFrontmatter(zipSync(skillZippable(Object.fromEntries(contents), executable), { level: 6 })),
+      );
       const detail: MarketplaceSkillDetail = {
         ...githubSkillDetail(
           { ...address, committedAt: new Date(0).toISOString(), skills: [skill] },
@@ -302,8 +321,7 @@ export function githubSkillSource(fetchImpl: GitHubFetch) {
         bundleSha256: createHash("sha256").update(bundle).digest("hex"),
       };
       const result = { detail, bundle };
-      downloads.set(id, result);
-      if (downloads.size > DOWNLOADS_KEPT) downloads.delete(downloads.keys().next().value ?? id);
+      keepDownload(id, result);
       return result;
     }),
   };

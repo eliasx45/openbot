@@ -11,6 +11,7 @@ export const messages = {
   "notification.workflowApproval": "שלב ממתין לאישור שלך.",
   "notification.workflowOutput": "יש תוצאה חדשה בתהליך עבודה.",
   "notification.failed": "נעצר עקב שגיאה.",
+  "notification.workStopped": "העבודה נעצרה לפני שהסתיימה. אפשר להמשיך או להקצות אותה מחדש.",
   "notification.subagentFailed": "תת-סוכן נעצר עקב שגיאה.",
   "notification.subagentFailedFor": "תת-סוכן נעצר עקב שגיאה: {task}",
   "notification.channelTitle": "{agent} ב{channel}",

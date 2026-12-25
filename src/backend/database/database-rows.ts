@@ -1,6 +1,6 @@
 import type { ConversationMessage } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
-import { currentConversationMessage } from "./legacy-conversation-message";
+import { readableConversationMessage } from "./legacy-conversation-message";
 
 export function databaseRow(value: unknown): DynamicRecord | null {
   return isDynamicRecord(value) ? value : null;
@@ -74,10 +74,9 @@ export function decodeThreadAgentRow(value: unknown): { agent_id: string } | nul
   return row ? { agent_id: requiredStringColumn(row, "agent_id") } : null;
 }
 
-export function decodeConversationMessageJson(value: string): ConversationMessage {
-  const message = currentConversationMessage(JSON.parse(value));
-  if (!message) throw new Error("Invalid conversation message.");
-  return message;
+export function decodeConversationMessageJson(value: string, rowStatus?: unknown): ConversationMessage[] {
+  const message = readableConversationMessage(JSON.parse(value), rowStatus);
+  return message ? [message] : [];
 }
 
 export function errorCode(value: unknown): string | null {

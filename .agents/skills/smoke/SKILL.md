@@ -16,8 +16,6 @@ A smoke test does not replace tests or CI. Do not run broad checks here.
 
 - Read `AGENTS.md` and the `AGENTS.md` of each directory in the change.
 - Run `node --version`. Node 24 is necessary.
-- Prefix each `bun run dev*` command with `env -u ELECTRON_RUN_AS_NODE`.
-  An agent shell can leak this variable, and then Electron starts as Node.
 - In a fresh worktree, run `bun run dev:bootstrap` once. When it reports a
   missing `.env.keys`, copy the file from the main checkout. Do not
   create a new one.
@@ -66,9 +64,10 @@ Rules:
 - Run `bun run dev:status` first. Reuse this worktree's stack when it is
   live. Do not start a second stack in the same worktree.
 - Never drive a stack or an app of a different worktree.
-- Start the stack with `run_in_background`. Wait for the ports that the
-  supervisor prints, or poll `bun run dev:status` until the service is
-  live. Use the ports that the stack reports, never a fixed port.
+- Start the stack with `run_in_background`, then run `bun run dev:wait`.
+  It ends when the stack is usable and prints the ports, or it ends with
+  exit code 1 and the cause. Do not write your own wait loop. Use the ports
+  that the stack reports, never a fixed port.
 - Do not pass `--shared`, so that the test does not change the shared
   `OpenBot Dev` profile. A new profile gets the showcase data of
   `bun run dev:seed`.
@@ -85,6 +84,7 @@ bun run dev:automation pages
 bun run dev:automation snapshot --wait-for=<role>,<name>
 bun run dev:automation click --role=<role> --name=<name> --allow-mutations --instance=<id> --wait-for=<role>,<name>
 bun run dev:automation type --role=<role> --name=<name> --text=<text> --allow-mutations --instance=<id>
+bun run dev:automation run <file> --allow-mutations --instance=<id>
 ```
 
 Follow this loop for each plan item:
@@ -104,28 +104,42 @@ cannot show it, or when the user asks for PR evidence. Then use
 - `--name` also matches part of a name. Add `--exact` when two names
   share text, such as "Settings" and "View agent settings". `--exact` also
   applies to `--wait-for`.
-- `dev:automation` cannot close a window, run a script, press a key or
-  right-click. For these, use CDP on the instance's `remoteDebuggingPort`,
-  for example a short `playwright-core` script in `.openbot-build/` with
-  `chromium.connectOverCDP`. End it with `process.exit(0)`, not
-  `browser.close()`.
+- To press a key, right-click, close a window or do many steps, write a
+  short script in `.openbot-build/` and start it with
+  `dev:automation run <file>`. The command connects, finds the page and
+  disconnects. Do not call `browser.close()`. The command prints the value
+  that the script returns:
+
+  ```ts
+  import type { Browser, Page } from "playwright-core";
+
+  export default async ({ page }: { page: Page; browser: Browser }) => {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.keyboard.press("Escape");
+    return page.getByRole("dialog").count();
+  };
+  ```
+
 - A snapshot stops at 20,000 characters. A menu or dialog in a portal at
-  the end of the page can be missing; read it with the CDP script and
+  the end of the page can be missing; read it with a script and
   `page.locator('[role="menu"]').ariaSnapshot()`.
 - Native menus, context menus and save or open dialogs are not in the
   DOM. Do not send System Events keys and do not take screen captures for
   them: they go to the app in front, which can be the user's own app. Test
   the service below the dialog with the same input, or ask the user to do
   the step.
-- A scratch CDP script takes its ports as arguments from `dev:status`. A
-  restart can change the ports, and a fixed port can reach another
-  worktree's app. A new renderer port also changes the localStorage
-  origin: for a persistence check across a restart, start again with
+- Do not connect to a fixed port in a script: a restart can change the
+  ports, and a fixed port can reach another worktree's app. A new renderer
+  port also changes the localStorage origin: for a persistence check across a restart, start again with
   `OPENBOT_DEV_RENDERER_PORT=<old port>`.
 - For the browser client, use the preview or Chrome DevTools tools on the
   URL that the stack reports.
 - For the iOS app, use the device tools to open the simulator. Take a
   simulator screenshot only when the result is visual.
+- To restart only the desktop app, run `touch src/main/start.ts` and wait for
+  `restarting electron app` in the stack log. The Auth API, Signal, the ports
+  and the profile stay, so this is faster than a new stack. An edit in
+  `src/main` does the same.
 - For a restart check, stop only the stack you started with
   `bun run dev:stop`, then start it again with the same flags.
 

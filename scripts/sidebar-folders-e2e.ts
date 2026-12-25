@@ -162,6 +162,7 @@ const teamBrowser: TeamApiBrowser = {
   navigate: unused,
   reload: unused,
   stop: unused,
+  clearSiteData: unused,
   answerPermission: unused,
   takeUserControl: unused,
   startTeach: unused,
@@ -179,6 +180,7 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused,
   copyViewSelection: unused,
   answerViewDialog: unused,
+  answerViewFileChooser: unused,
   importSignIn: unused,
   answerHttpSignIn: unused,
   changeElementNotes: unused,
@@ -594,6 +596,10 @@ try {
       { type: "nest", sectionId: tree.internal, parentId: null, beforeSectionId: tree.launch },
       "nest before a folder of another parent",
     );
+    assert.equal(tooDeep.error, sourceText("error.backend.sidebarFolderTooDeep"));
+    assert.equal(deepMove.error, sourceText("error.backend.sidebarFolderTooDeep"));
+    assert.equal(loop.error, sourceText("error.backend.sidebarFolderMoveInvalid"));
+    assert.equal(otherFolder.error, sourceText("error.backend.sidebarFolderMoveInvalid"));
     return { tooDeep, loop, deepMove, otherFolder };
   });
 

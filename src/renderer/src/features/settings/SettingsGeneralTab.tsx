@@ -9,6 +9,8 @@ import {
 import type { AppTextKey } from "@openbot/i18n";
 import {
   Button,
+  ConfirmDialog,
+  EyeOff,
   Item,
   ItemActions,
   ItemContent,
@@ -34,10 +36,12 @@ import { OwnChatColorTrigger } from "@openbot/ui/features/settings/ChatColorSett
 import { FontSelect } from "@openbot/ui/features/settings/FontSelect";
 import { LanguageSelect } from "@openbot/ui/features/settings/LanguageSelect";
 import { LogoColorPicker } from "@openbot/ui/features/settings/LogoColorPicker";
-import { SendShortcutSelect } from "@openbot/ui/features/settings/SendShortcutSelect";
+import { SendShortcutRow } from "@openbot/ui/features/settings/SendShortcutSelect";
 import { SidebarChatOrderSelect } from "@openbot/ui/features/settings/SidebarChatOrderSelect";
+import { TextStyleRows } from "@openbot/ui/features/settings/TextStyleRows";
 import { useText } from "@openbot/ui/text";
 import { createSignal, createUniqueId, Show } from "solid-js";
+import { setShowAcpNotes, useShowAcpNotes } from "../../acp-notes-preference";
 import { useInstalledFonts } from "../../app-fonts";
 import { useAppearanceChoice } from "../../appearance-choice";
 import { setChatBubbleStyle, useChatBubbleStyle } from "../../chat-bubble-style-preference";
@@ -45,9 +49,11 @@ import { GLASS_CONTRAST_MAX, GLASS_CONTRAST_MIN, useGlassContrastChoice } from "
 import { useI18n } from "../../i18n-context";
 import { useInterfaceSizeChoice } from "../../interface-size";
 import { useLayout } from "../../layout";
+import { linkSourceShown, setLinkSourceShown } from "../../link-source-preference";
 import { useLogoColorChoice } from "../../logo-color";
+import { setTextStyle, useTextStyle } from "../../text-style-preference";
 import { PlannerPreviewSwitch } from "../planner/PlannerPreviewSwitch";
-import { idleRestartTarget, updatesPort } from "../updates/updates-port";
+import { useUpdates } from "../updates/updates-context";
 import { BackdropBrightnessSetting } from "./BackdropBrightnessSetting";
 import { ChatBackdropSetting } from "./ChatBackdropSetting";
 import { ExternalLinkSelect } from "./ExternalLinkSelect";
@@ -61,7 +67,13 @@ const QUIT_GUARD_LABEL = {
   never: "settings.quitGuard.never",
 } as const satisfies Record<QuitGuard, AppTextKey>;
 
+export interface TelemetrySwitchValue {
+  off: boolean;
+  setOff: (off: boolean) => Promise<void>;
+}
+
 interface SettingsGeneralTabProps {
+  telemetry?: TelemetrySwitchValue | undefined;
   part: "general" | "appearance" | "app-behavior";
   value: GeneralSettingsValue;
   platform?: "darwin" | "win32" | "linux" | undefined;
@@ -76,6 +88,10 @@ interface SettingsGeneralTabProps {
 export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
   const i18n = useI18n();
   const layout = useLayout();
+  const showAcpNotes = useShowAcpNotes();
+  function update<Key extends keyof GeneralSettingsValue>(key: Key) {
+    return (value: GeneralSettingsValue[Key]) => props.onUpdateSetting(key, value);
+  }
   const backgroundRow = () =>
     props.platform === "darwin"
       ? ({ title: "settings.menuBar.title", description: "settings.menuBar.description" } as const)
@@ -89,20 +105,13 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
       <Show when={props.part === "general"}>
         <SettingsSection title={i18n.t("settings.conversations.title")}>
           <ItemGroup class="settings-modal-card">
-            <Item data-settings-row="settings.sendShortcut.title" class="settings-modal-row">
-              <ItemContent>
-                <ItemTitle>{i18n.t("settings.sendShortcut.title")}</ItemTitle>
-                <ItemDescription>{i18n.t("settings.sendShortcut.description")}</ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <SendShortcutSelect
-                  value={props.value.sendShortcut}
-                  onChange={(mode) => props.onUpdateSetting("sendShortcut", mode)}
-                  devicePlatform={props.platform ?? "darwin"}
-                  mount={props.selectMount}
-                />
-              </ItemActions>
-            </Item>
+            <SendShortcutRow
+              rowKey="settings.sendShortcut.title"
+              value={props.value.sendShortcut}
+              devicePlatform={props.platform ?? "darwin"}
+              mount={props.selectMount}
+              onChange={update("sendShortcut")}
+            />
             <Item data-settings-row="sidebar.order.title" class="settings-modal-row">
               <ItemContent>
                 <ItemTitle>{i18n.t("sidebar.order.title")}</ItemTitle>
@@ -119,14 +128,21 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
             <SwitchField
               data-settings-row="settings.showAgentSteps.title"
               checked={props.value.showAgentSteps}
-              onChange={(checked) => props.onUpdateSetting("showAgentSteps", checked)}
+              onChange={update("showAgentSteps")}
               label={i18n.t("settings.showAgentSteps.title")}
               description={i18n.t("settings.showAgentSteps.description")}
             />
             <SwitchField
+              data-settings-row="settings.showAcpNotes.title"
+              checked={showAcpNotes()}
+              onChange={setShowAcpNotes}
+              label={i18n.t("settings.showAcpNotes.title")}
+              description={i18n.t("settings.showAcpNotes.description")}
+            />
+            <SwitchField
               data-settings-row="settings.compactMessageActions.title"
               checked={props.value.compactMessageActions}
-              onChange={(checked) => props.onUpdateSetting("compactMessageActions", checked)}
+              onChange={update("compactMessageActions")}
               label={i18n.t("settings.compactMessageActions.title")}
               description={i18n.t("settings.compactMessageActions.description")}
             />
@@ -140,10 +156,17 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
                   target={props.value.externalLinkTarget}
                   platform={props.platform}
                   mount={props.selectMount}
-                  onChange={(target) => props.onUpdateSetting("externalLinkTarget", target)}
+                  onChange={update("externalLinkTarget")}
                 />
               </ItemActions>
             </Item>
+            <SwitchField
+              data-settings-row="settings.linkSource.title"
+              checked={linkSourceShown()}
+              onChange={setLinkSourceShown}
+              label={i18n.t("settings.linkSource.title")}
+              description={i18n.t("settings.linkSource.description")}
+            />
           </ItemGroup>
         </SettingsSection>
 
@@ -154,15 +177,7 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
         </SettingsSection>
 
         <SettingsSection title={i18n.t("settings.permissions.title")}>
-          <ItemGroup class="settings-modal-card">
-            <SwitchField
-              data-settings-row="settings.analytics.title"
-              checked={props.value.productAnalytics}
-              onChange={(checked) => props.onUpdateSetting("productAnalytics", checked)}
-              label={i18n.t("settings.analytics.title")}
-              description={i18n.t("settings.analytics.description")}
-            />
-          </ItemGroup>
+          <PermissionRows {...props} />
         </SettingsSection>
       </Show>
 
@@ -173,7 +188,7 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
               <SwitchField
                 data-settings-row="settings.launchAtLogin.title"
                 checked={props.value.launchAtLogin === true}
-                onChange={(checked) => props.onUpdateSetting("launchAtLogin", checked)}
+                onChange={update("launchAtLogin")}
                 label={i18n.t("settings.launchAtLogin.title")}
                 description={i18n.t("settings.launchAtLogin.description")}
               />
@@ -181,14 +196,14 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
             <SwitchField
               data-settings-row="settings.restoreWorkspace.title"
               checked={props.value.restoreLastWorkspace}
-              onChange={(checked) => props.onUpdateSetting("restoreLastWorkspace", checked)}
+              onChange={update("restoreLastWorkspace")}
               label={i18n.t("settings.restoreWorkspace.title")}
               description={i18n.t("settings.restoreWorkspace.description")}
             />
             <SwitchField
               data-settings-row="settings.keepRemoteSessions.title"
               checked={props.value.keepRemoteSessions}
-              onChange={(checked) => props.onUpdateSetting("keepRemoteSessions", checked)}
+              onChange={update("keepRemoteSessions")}
               label={i18n.t("settings.keepRemoteSessions.title")}
               description={i18n.t("settings.keepRemoteSessions.description")}
             />
@@ -227,7 +242,7 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
               <SwitchField
                 data-settings-row="settings.useGpu.title"
                 checked={props.value.useGpu === true}
-                onChange={(checked) => props.onUpdateSetting("useGpu", checked)}
+                onChange={update("useGpu")}
                 label={i18n.t("settings.useGpu.title")}
                 description={i18n.t("settings.useGpu.description")}
               />
@@ -244,16 +259,26 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
                 <SwitchField
                   data-settings-row={backgroundRow().title}
                   checked={props.value.keepRunningInBackground === true}
-                  onChange={(checked) => props.onUpdateSetting("keepRunningInBackground", checked)}
+                  onChange={update("keepRunningInBackground")}
                   label={i18n.t(backgroundRow().title)}
                   description={i18n.t(backgroundRow().description)}
+                />
+              </Show>
+              <Show when={props.value.showInDock !== null}>
+                <SwitchField
+                  data-settings-row="settings.showInDock.title"
+                  checked={props.value.showInDock === true}
+                  disabled={props.value.keepRunningInBackground !== true}
+                  onChange={update("showInDock")}
+                  label={i18n.t("settings.showInDock.title")}
+                  description={i18n.t("settings.showInDock.description")}
                 />
               </Show>
               <Show when={props.value.keepAwake !== null}>
                 <SwitchField
                   data-settings-row="settings.keepAwake.title"
                   checked={props.value.keepAwake === true}
-                  onChange={(checked) => props.onUpdateSetting("keepAwake", checked)}
+                  onChange={update("keepAwake")}
                   label={i18n.t("settings.keepAwake.title")}
                   description={i18n.t("settings.keepAwake.description")}
                 />
@@ -261,7 +286,7 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
                   data-settings-row="settings.keepAwakeOnBattery.title"
                   checked={props.value.keepAwakeOnBattery === true}
                   disabled={props.value.keepAwake !== true}
-                  onChange={(checked) => props.onUpdateSetting("keepAwakeOnBattery", checked)}
+                  onChange={update("keepAwakeOnBattery")}
                   label={i18n.t("settings.keepAwakeOnBattery.title")}
                   description={i18n.t("settings.keepAwakeOnBattery.description")}
                 />
@@ -277,12 +302,12 @@ export function SettingsGeneralTab(props: SettingsGeneralTabProps) {
 function GpuRestartRow() {
   const i18n = useI18n();
   const { errorMessage } = useText();
+  const updates = useUpdates();
   const [restarting, setRestarting] = createSignal(false);
   async function restart(): Promise<void> {
     setRestarting(true);
     try {
-      const update = updatesPort().update;
-      await update.restartWhenIdle(idleRestartTarget(await update.getStatus()));
+      await updates.restartWhenIdle();
     } catch (error) {
       toast.error(errorMessage(error, i18n.t("update.idleRestart.requestFailed")), { error });
     } finally {
@@ -304,6 +329,83 @@ function GpuRestartRow() {
   );
 }
 
+function PermissionRows(props: SettingsGeneralTabProps) {
+  const i18n = useI18n();
+  const { errorMessage } = useText();
+  const [telemetryRowShown, setTelemetryRowShown] = createSignal(false);
+  const [confirmOpen, setConfirmOpen] = createSignal(false);
+  const [saving, setSaving] = createSignal(false);
+  const telemetryOff = () => props.telemetry?.off === true;
+
+  function revealOnAltClick(card: HTMLDivElement): void {
+    card.addEventListener(
+      "click",
+      (event) => {
+        if (!event.altKey || !props.telemetry || !(event.target instanceof Node)) return;
+        const analyticsRow = card
+          .querySelector('[data-settings-row="settings.analytics.title"]')
+          ?.closest(".ui-switch-field");
+        if (!analyticsRow?.contains(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setTelemetryRowShown(true);
+      },
+      { capture: true },
+    );
+  }
+
+  async function saveTelemetryOff(off: boolean): Promise<void> {
+    const telemetry = props.telemetry;
+    if (!telemetry || saving()) return;
+    setTelemetryRowShown(true);
+    setSaving(true);
+    try {
+      await telemetry.setOff(off);
+    } catch (error) {
+      toast.error(errorMessage(error, i18n.t("settings.preferences.saveFailed")), { error });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ItemGroup ref={revealOnAltClick} class="settings-modal-card">
+      <SwitchField
+        data-settings-row="settings.analytics.title"
+        checked={props.value.productAnalytics && !telemetryOff()}
+        disabled={telemetryOff()}
+        onChange={(checked) => props.onUpdateSetting("productAnalytics", checked)}
+        label={i18n.t("settings.analytics.title")}
+        description={i18n.t("settings.analytics.description")}
+      />
+      <Show when={props.telemetry && (telemetryRowShown() || telemetryOff())}>
+        <SwitchField
+          checked={telemetryOff()}
+          disabled={saving()}
+          onChange={(checked) => (checked ? setConfirmOpen(true) : void saveTelemetryOff(false))}
+          label={i18n.t("settings.telemetryOff.title")}
+          description={i18n.t("settings.telemetryOff.description")}
+        />
+      </Show>
+      <ConfirmDialog
+        open={confirmOpen()}
+        tone="destructive"
+        icon={<EyeOff />}
+        confirmIcon={<EyeOff aria-hidden="true" />}
+        initialFocus="cancel"
+        title={i18n.t("settings.telemetryOff.confirmTitle")}
+        description={i18n.t("settings.telemetryOff.confirmDescription")}
+        confirmLabel={i18n.t("settings.telemetryOff.confirm")}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => {
+          setConfirmOpen(false);
+          void saveTelemetryOff(true);
+        }}
+      />
+    </ItemGroup>
+  );
+}
+
 function AppearanceRows(props: SettingsGeneralTabProps) {
   const i18n = useI18n();
   const appearance = useAppearanceChoice();
@@ -312,6 +414,7 @@ function AppearanceRows(props: SettingsGeneralTabProps) {
   const interfaceSize = useInterfaceSizeChoice();
   const glassContrast = useGlassContrastChoice();
   const installedFonts = useInstalledFonts();
+  const textStyle = useTextStyle();
   const interfaceFontTitleId = `settings-interface-font-${createUniqueId()}`;
   const codeFontTitleId = `settings-code-font-${createUniqueId()}`;
   const { format, errorMessage } = useText();
@@ -489,6 +592,7 @@ function AppearanceRows(props: SettingsGeneralTabProps) {
               />
             </ItemActions>
           </Item>
+          <TextStyleRows value={textStyle()} onChange={setTextStyle} mount={props.selectMount} />
         </ItemGroup>
       </SettingsSection>
       <SettingsSection title={i18n.t("settings.motion.title")}>

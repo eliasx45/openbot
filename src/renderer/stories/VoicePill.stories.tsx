@@ -1,9 +1,9 @@
 import { nextSpeechSpeed } from "@openbot/contracts/ipc";
 import { Button } from "@openbot/ui";
 import { defaultTalkKey } from "@openbot/ui/features/conversation/talk-key";
-import { VoicePill } from "@openbot/ui/features/conversation/VoicePill";
+import { VoicePill, type VoiceTalkMode } from "@openbot/ui/features/conversation/VoicePill";
 import { useText } from "@openbot/ui/text";
-import { createSignal, Show, untrack } from "solid-js";
+import { createSignal, createStore, Show, untrack } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import { STORY_AGENT } from "./fixtures";
@@ -13,21 +13,24 @@ const SPEECH = [
   0, 0, 0.05, 0.3, 0.55, 0.4, 0.7, 0.5, 0.2, 0.05, 0, 0, 0.1, 0.45, 0.8, 0.6, 0.35, 0.6, 0.9, 0.5, 0.25, 0.4, 0.65, 0.5,
 ];
 
+function microphone(talkMode: VoiceTalkMode, talking = false) {
+  return { talkMode, talking, muted: talkMode === "push" && !talking };
+}
+
 const meta = {
   title: "Conversation/VoicePill",
   component: VoicePill,
   args: {
     agent: STORY_AGENT,
     phase: "listening",
-    muted: false,
     levels: QUIET,
     error: null,
     onToggleMute: fn(),
-    talkMode: "push",
-    onTalkModeChange: fn(),
-    talking: false,
-    onTalkStart: fn(),
-    onTalkEnd: fn(),
+    ...microphone("push"),
+    muted: false,
+    onTalkModeChange: fn().mockName("selectTalkMode"),
+    onTalkStart: fn().mockName("pressTalkButton"),
+    onTalkEnd: fn().mockName("releaseTalkButton"),
     onTalkCancel: fn(),
     talkKey: { key: defaultTalkKey("darwin"), platform: "darwin" },
     onInterrupt: fn(),
@@ -37,9 +40,26 @@ const meta = {
   },
   render: (args) => {
     const { t } = useText();
-    const [muted, setMuted] = createSignal(untrack(() => args.muted));
-    const [talkMode, setTalkMode] = createSignal(untrack(() => args.talkMode));
-    const [talking, setTalking] = createSignal(untrack(() => args.talking));
+    const [input, setInput] = createStore(
+      untrack(() => ({
+        talkMode: args.talkMode,
+        talking: args.talking,
+        muted: args.muted,
+      })),
+    );
+    function selectMode(mode: VoiceTalkMode) {
+      setInput((draft) => {
+        Object.assign(draft, microphone(mode));
+      });
+      args.onTalkModeChange(mode);
+    }
+    function hold(talking: boolean, notify: () => void) {
+      setInput((draft) => {
+        draft.talking = talking;
+        if (draft.talkMode === "push") draft.muted = !talking;
+      });
+      notify();
+    }
     const [speed, setSpeed] = createSignal(untrack(() => args.speed ?? 1));
     const [open, setOpen] = createSignal(true);
     const [shown, setShown] = createSignal(true);
@@ -67,29 +87,19 @@ const meta = {
               setOpen(false);
               args.onEnd();
             }}
-            muted={muted()}
+            muted={input.muted}
             onToggleMute={() => {
-              setMuted(!muted());
+              setInput((draft) => {
+                draft.muted = !draft.muted;
+              });
               args.onToggleMute();
             }}
-            talkMode={talkMode()}
-            onTalkModeChange={(mode) => {
-              setTalkMode(mode);
-              args.onTalkModeChange(mode);
-            }}
-            talking={talking()}
-            onTalkStart={() => {
-              setTalking(true);
-              args.onTalkStart();
-            }}
-            onTalkEnd={() => {
-              setTalking(false);
-              args.onTalkEnd();
-            }}
-            onTalkCancel={() => {
-              setTalking(false);
-              args.onTalkCancel();
-            }}
+            talkMode={input.talkMode}
+            talking={input.talking}
+            onTalkModeChange={selectMode}
+            onTalkStart={() => hold(true, args.onTalkStart)}
+            onTalkEnd={() => hold(false, args.onTalkEnd)}
+            onTalkCancel={() => hold(false, args.onTalkCancel)}
             speed={speed()}
             onCycleSpeed={
               args.onCycleSpeed
@@ -114,9 +124,9 @@ export const Starting: Story = { args: { phase: "starting" } };
 
 export const DownloadingVoiceModel: Story = { args: { phase: "starting", downloadProgress: 42 } };
 
-export const PushToTalk: Story = { args: { muted: true } };
+export const PushToTalk: Story = { args: microphone("push") };
 
-export const Talking: Story = { args: { talking: true, levels: SPEECH } };
+export const Talking: Story = { args: { ...microphone("push", true), levels: SPEECH } };
 
 export const PushToTalkWindows: Story = {
   args: { muted: true, talkKey: { key: defaultTalkKey("win32"), platform: "win32" } },
@@ -129,11 +139,11 @@ export const PushToTalkCustomKey: Story = {
   },
 };
 
-export const Listening: Story = { args: { talkMode: "open" } };
+export const Listening: Story = { args: microphone("open") };
 
-export const Hearing: Story = { args: { talkMode: "open", levels: SPEECH } };
+export const Hearing: Story = { args: { ...microphone("open"), levels: SPEECH } };
 
-export const Muted: Story = { args: { talkMode: "open", muted: true } };
+export const Muted: Story = { args: { ...microphone("open"), muted: true } };
 
 export const Thinking: Story = { args: { phase: "thinking" } };
 
@@ -151,6 +161,15 @@ export const NotUnderstood: Story = {
     error:
       "OpenBot could not understand this recording. Speak again, or check the language and the speech recognition model in Settings → Voice.",
     onOpenVoiceSettings: fn(),
+  },
+};
+
+export const CallEnded: Story = {
+  args: {
+    phase: "ended",
+    muted: true,
+    error: "Call ended. Your unsent words are in the message box.",
+    onCycleSpeed: undefined,
   },
 };
 

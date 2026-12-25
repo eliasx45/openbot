@@ -58,7 +58,11 @@ async function refused<A, E>(effect: Effect.Effect<AgentDatabaseCheck<A>, E>): P
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "openbot-collections-"));
-  tables = new AgentTables({ sharedRoot: root, supervisor: new AgentDatabaseSupervisor({ spawnHost: stdioHost }) });
+  tables = new AgentTables({
+    sharedRoot: root,
+    agentExists: (id) => id === "agent-a" || id === "agent-b",
+    supervisor: new AgentDatabaseSupervisor({ spawnHost: stdioHost }),
+  });
   store = new CollectionsStore(tables);
   tables.onChanged((change) => changes.push(change));
 });

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { ChatMessage } from "@/features/chat/model/chat-messages";
+import { answersAbovePlacedFiles, type ChatMessage } from "@/features/chat/model/chat-messages";
 
 const ENTRANCE_FRESH_MS = 3000;
 
@@ -36,7 +36,8 @@ function nextArrivals(
     let byId: Map<string, ChatMessage> | undefined;
     const previousThinking = previous.findLast((item) => item.kind === "thinking");
     const newestStep = previousThinking?.kind === "thinking" ? previousThinking.steps.at(-1)?.id : undefined;
-    const previousTail = previous.at(-1)?.id;
+    const placedFiles = answersAbovePlacedFiles(messages);
+    const previousTail = previous.findLast((item) => !placedFiles.has(item.id))?.id;
     const tailIndex = !previousTail
       ? -1
       : messages[previous.length - 1]?.id === previousTail

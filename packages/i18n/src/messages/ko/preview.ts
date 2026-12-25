@@ -7,7 +7,7 @@ export const messages = {
   "preview.panel.copy": "파일 텍스트 복사",
   "preview.panel.openExternally": "외부 앱에서 파일 열기",
   "preview.panel.download": "파일 다운로드",
-  "preview.panel.reveal": "Finder에서 파일 보기",
+  "preview.panel.reveal": "폴더에서 파일 보기",
   "preview.panel.transfer.title": "서버에서 다운로드 중",
   "preview.panel.transfer.speed": "{size}/초",
   "preview.panel.transfer.timeLeft": "{time} 남음",
@@ -32,6 +32,9 @@ export const messages = {
   "preview.spreadsheet.tooLarge":
     "이 스프레드시트는 너무 커서 미리 볼 수 없어요. 전체를 보려면 파일을 열거나 다운로드하세요.",
   "preview.spreadsheet.truncated": "처음 {rows}행, {columns}열까지만 미리 볼 수 있어요.",
+  "preview.spreadsheet.editCell": "{cell} 셀 편집",
+  "preview.spreadsheet.readCellFailed": "이 셀을 읽을 수 없습니다.",
+  "preview.spreadsheet.saveCellFailed": "이 셀을 저장할 수 없습니다.",
   "preview.document.readFailed": "이 문서를 읽을 수 없어요.",
   "preview.document.empty": "이 문서에는 표시할 텍스트가 없어요.",
   "preview.document.truncated": "문서의 앞부분까지만 미리 볼 수 있어요.",

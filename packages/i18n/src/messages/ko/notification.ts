@@ -9,6 +9,7 @@ export const messages = {
   "notification.needsApprovalFor": "승인이 필요해요: {action}",
   "notification.finished": "작업을 마쳤어요.",
   "notification.failed": "오류로 중단됐어요.",
+  "notification.workStopped": "작업이 끝나기 전에 중단됐어요. 계속하거나 다시 배정하세요.",
   "notification.subagentFailed": "하위 에이전트가 오류로 중단됐어요.",
   "notification.subagentFailedFor": "하위 에이전트가 오류로 중단됐어요: {task}",
   "notification.subagentFinished": "하위 에이전트가 작업을 마쳤어요.",

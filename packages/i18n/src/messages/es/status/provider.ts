@@ -14,6 +14,11 @@ export const messages = {
   "status.provider.retryUnreachableAgain": "{provider} no puede conectarse a su servidor y lo intenta de nuevo.",
   "status.provider.retryServerErrorAgain":
     "El servidor de {provider} está ocupado o tiene un error. {provider} lo intenta de nuevo.",
+  "status.provider.retryNow": "Reintentando con {provider}…",
+  "status.provider.retryEmptyAnswer":
+    "El modelo envió a {provider} una respuesta vacía. Reintento {attempt} de {maxAttempts}.",
+  "status.provider.retryEmptyAnswerAgain":
+    "El modelo envió a {provider} una respuesta vacía. {provider} lo intenta de nuevo.",
   "status.provider.modelRetryUnreachable":
     "{provider} no puede conectarse al proveedor del modelo. Lo intenta de nuevo: intento {attempt}.",
   "status.provider.modelRetryServerError":
@@ -47,6 +52,10 @@ export const messages = {
     "Claude respondió a la velocidad estándar. Claude Code no pudo usar el modo rápido en este turno.",
   "status.provider.claudeOwnApiKey":
     "Claude Code está configurado para usar una clave de API de Anthropic. Anthropic cobra cada solicitud al crédito de API de la clave, no a tu plan de Claude. Para usar tu plan, quita la clave de la configuración de Claude Code o de las variables de entorno y luego reinicia OpenBot.",
+  "status.provider.claudeCustomApiHost":
+    "Claude Code envía las solicitudes de esta cuenta a {host}, no a Anthropic. Los ajustes de Claude Code o las variables de entorno definen esta dirección.",
+  "status.provider.codexAccountShared":
+    "Esta cuenta de {provider} también está conectada en otra fila ({account}), así que ambas filas usan los mismos límites del plan. Para usar otra cuenta aquí, elige Desconectar, cierra la sesión de chatgpt.com en tu navegador y luego elige Volver a iniciar sesión.",
   "status.provider.accountRemovesAfterTurn":
     "OpenBot quita esta cuenta cuando terminan los turnos en curso. Sus agentes usan entonces otras cuentas.",
 } as const satisfies PartialTranslation<typeof source>;

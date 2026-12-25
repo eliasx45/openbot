@@ -8,9 +8,11 @@ import {
   SPEECH_VOICES,
   type SpeechAudio,
   type SpeechInput,
+  type SpeechKeyProvider,
   type SpeechLanguage,
   type SpeechModelStatus,
   type SpeechSettings,
+  type SpeechSpeed,
   type SpeechVoice,
   speechVoiceGender,
   VOICE_KEY_PROVIDER_NAMES,
@@ -22,7 +24,7 @@ import { createOpenBotLogger } from "@openbot/logging";
 import { Effect, Exit, Scope, Semaphore } from "effect";
 import type { SpeechPreferenceStore } from "./speech-preference-store";
 import { savedKeyError, type VoiceApiKeyStore } from "./voice-api-key-store";
-import { type SpeechFetch, speakInCloud } from "./voice-cloud-speech";
+import { type CloudSpeechRequest, type SpeechFetch, speakInCloud } from "./voice-cloud-speech";
 import {
   SPEECH_HOST_THREADS,
   SPEECH_SESSION_CONFIG,
@@ -36,6 +38,9 @@ const logger = createOpenBotLogger("voice-speech-service");
 
 const SPEECH_TIMEOUT_MS = 120_000;
 const HOST_IDLE_MS = 60_000;
+const FREQUENT_USE_IDLE_MS = 10 * 60_000;
+const FREQUENT_USE_WINDOW_MS = 10 * 60_000;
+const FREQUENT_USE_READINGS = 3;
 
 const ELEVENLABS_VOICES_BY_GENDER = {
   female: ["alice", "jessica", "sarah"],
@@ -76,6 +81,7 @@ class HostFailure extends Error {
 
 interface LocalSpeechInput extends SpeechInput {
   language: SpeechLanguage;
+  selectionSpeed?: SpeechSpeed;
 }
 
 interface PendingRequest {
@@ -94,8 +100,12 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
   readonly #requests = Semaphore.makeUnsafe(1);
   #host: VoiceSpeechHostProcess | null = null;
   #pending: PendingRequest | null = null;
+  #localModelRequests = 0;
   #nextRequestId = 1;
   #idleTimer: NodeJS.Timeout | null = null;
+  #keepLoaded = false;
+  #modelReady = false;
+  #recentReadings: number[] = [];
 
   constructor(options: VoiceSpeechServiceOptions) {
     super();
@@ -112,7 +122,21 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     });
     this.#model.on("status", (status) => {
       if (this.#preferences.get().modelId === SPEECH_MODEL_ID) this.emit("modelStatus", status);
+      const becameReady = status.phase === "ready" && !this.#modelReady;
+      this.#modelReady = status.phase === "ready";
+      if (becameReady) this.#loadIfKept();
     });
+  }
+
+  noteSelectionReading(): void {
+    this.#recentReadings = [...this.#recentReadings, Date.now()].slice(-FREQUENT_USE_READINGS);
+  }
+
+  setKeepLoaded(keepLoaded: boolean): void {
+    if (this.#keepLoaded === keepLoaded) return;
+    this.#keepLoaded = keepLoaded;
+    if (keepLoaded) this.#loadIfKept();
+    else if (!this.#pending) this.#scheduleIdleStop();
   }
 
   getSettings(): SpeechSettings {
@@ -126,7 +150,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     const before = this.#preferences.get().modelId;
     const saved = yield* this.#preferences.set(settings);
     if (saved.modelId !== before) {
-      if (before === SPEECH_MODEL_ID) yield* this.#model.cancel();
+      if (before === SPEECH_MODEL_ID && !this.#localModelRequests) yield* this.#model.cancel();
       yield* this.announceStatus();
     }
     return saved;
@@ -152,6 +176,27 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
     return yield* this.announceStatus();
   }).bind(this);
 
+  readonly prepareLocalModel = Effect.fn("VoiceSpeech.prepareLocalModel")(function* (
+    this: VoiceSpeechService,
+    onDownload: () => void,
+  ) {
+    if (this.#runtimeMissing()) return "runtime" as const;
+    const local = yield* this.#model.getStatus();
+    if (local.phase === "ready") return "ready" as const;
+    onDownload();
+    const status = yield* Effect.acquireUseRelease(
+      Effect.sync(() => {
+        this.#localModelRequests++;
+      }),
+      () => this.#model.prepare(),
+      () =>
+        Effect.sync(() => {
+          this.#localModelRequests--;
+        }),
+    );
+    return status.phase === "ready" ? ("ready" as const) : ("model" as const);
+  }).bind(this);
+
   readonly downloadModel = Effect.fn("VoiceSpeech.downloadModel")(function* (this: VoiceSpeechService) {
     return this.#cloudStatus() ?? this.#runtimeMissing() ?? (yield* this.#model.prepare());
   }).bind(this);
@@ -171,45 +216,61 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
       return yield* new VoiceOperationError({ cause: new Error(sourceText("error.voice.speech.failed")) });
     const cloud = cloudSpeechModel(settings.modelId);
     if (cloud) {
-      const key = this.#apiKeys[cloud.provider].get();
-      if (!key)
-        return yield* new VoiceOperationError({
-          cause: new Error(
-            sourceText("error.voice.cloud.keyRequired", { provider: VOICE_KEY_PROVIDER_NAMES[cloud.provider] }),
-          ),
-        });
-      const startedAt = Date.now();
-      return yield* speakInCloud(this.#fetch, {
+      return yield* this.speakCloud({
         model: cloud,
-        key,
         text: input.text,
         language: input.language,
         elevenLabsVoice: input.voice
           ? voiceForGender(ELEVENLABS_VOICES_BY_GENDER, input.voice)
           : settings.elevenLabsVoice,
         xaiVoice: input.voice ? voiceForGender(XAI_VOICES_BY_GENDER, input.voice) : settings.xaiVoice,
-      }).pipe(
-        Effect.tapError(() =>
-          Effect.sync(() =>
-            logger.warn(
-              `${cloud.provider} speech of ${input.text.length} characters failed after ${Date.now() - startedAt}ms.`,
-            ),
-          ),
-        ),
-      );
+      });
     }
     const { language } = input;
     if (language === null)
       return yield* new VoiceOperationError({ cause: new Error(sourceText("error.voice.speech.failed")) });
-    const speakerId = SPEECH_VOICES.indexOf(input.voice ?? settings.voice);
+    return yield* this.speakLocal({ ...input, language });
+  }).bind(this);
+
+  savedKeys(): Record<SpeechKeyProvider, boolean> {
+    return { elevenlabs: Boolean(this.#apiKeys.elevenlabs.get()), xai: Boolean(this.#apiKeys.xai.get()) };
+  }
+
+  readonly speakCloud = Effect.fn("VoiceSpeech.speakCloud")(function* (
+    this: VoiceSpeechService,
+    input: Omit<CloudSpeechRequest, "key">,
+  ) {
+    const { provider } = input.model;
+    const key = this.#apiKeys[provider].get();
+    if (!key)
+      return yield* new VoiceOperationError({
+        cause: new Error(sourceText("error.voice.cloud.keyRequired", { provider: VOICE_KEY_PROVIDER_NAMES[provider] })),
+      });
+    const startedAt = Date.now();
+    return yield* speakInCloud(this.#fetch, { ...input, key }).pipe(
+      Effect.tapError(() =>
+        Effect.sync(() =>
+          logger.warn(
+            `${provider} speech of ${input.text.length} characters failed after ${Date.now() - startedAt}ms.`,
+          ),
+        ),
+      ),
+    );
+  }).bind(this);
+
+  readonly speakLocal = Effect.fn("VoiceSpeech.speakLocal")(function* (
+    this: VoiceSpeechService,
+    input: LocalSpeechInput,
+  ) {
+    const speakerId = SPEECH_VOICES.indexOf(input.voice ?? this.#preferences.get().voice);
     const startedAt = Date.now();
     const speech = Effect.gen({ self: this }, function* () {
-      const status = yield* this.getModelStatus();
+      const status = this.#runtimeMissing() ?? (yield* this.#model.getStatus());
       if (status.phase !== "ready")
         return yield* new VoiceOperationError({
           cause: new Error(status.message ?? sourceText("error.voice.speech.modelRequired")),
         });
-      return yield* this.#request({ ...input, language }, speakerId).pipe(
+      return yield* this.#request(input, speakerId).pipe(
         Effect.mapError((error) => {
           logger.error(
             `Speech of ${input.text.length} characters failed after ${Date.now() - startedAt}ms.`,
@@ -233,11 +294,14 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
   }).bind(this);
 
   readonly warm = Effect.fn("VoiceSpeech.warm")(function* (this: VoiceSpeechService) {
-    if (this.#preferences.get().modelId !== SPEECH_MODEL_ID) return;
+    if (this.#preferences.get().modelId === SPEECH_MODEL_ID) yield* this.#load();
+  }).bind(this);
+
+  readonly #load = Effect.fn("VoiceSpeech.load")(function* (this: VoiceSpeechService) {
     const startedAt = Date.now();
     yield* this.#requests.withPermit(
       Effect.gen({ self: this }, function* () {
-        const status = yield* this.getModelStatus();
+        const status = this.#runtimeMissing() ?? (yield* this.#model.getStatus());
         if (status.phase !== "ready") return;
         yield* this.#request({ text: "", language: "en" }, 0, true).pipe(
           Effect.tap(() => Effect.sync(() => logger.info(`Speech model loaded in ${Date.now() - startedAt}ms.`))),
@@ -279,7 +343,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
       progress: null,
       message: sourceText("error.voice.speech.runtimeUnavailable"),
     };
-    this.emit("modelStatus", status);
+    if (this.#preferences.get().modelId === SPEECH_MODEL_ID) this.emit("modelStatus", status);
     return status;
   }
 
@@ -307,6 +371,7 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
         text: input.text,
         language: input.language,
         startOfVoiceReply: input.startOfVoiceReply === true,
+        ...(input.selectionSpeed !== undefined ? { selectionSpeed: input.selectionSpeed } : {}),
         speakerId,
         loadOnly,
         numThreads: SPEECH_HOST_THREADS,
@@ -314,15 +379,22 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
       });
       return Effect.sync(() => {
         if (this.#pending?.id === id) this.#pending = null;
-        if (!settled) this.#stopHost();
+        if (!settled && input.selectionSpeed === undefined) this.#stopHost();
       });
     }).pipe(
       Effect.timeoutOrElse({
         duration: SPEECH_TIMEOUT_MS,
-        orElse: () =>
-          Effect.fail(new VoiceOperationError({ cause: new Error(sourceText("error.voice.speech.timedOut")) })),
+        orElse: () => {
+          this.#stopHost();
+          return Effect.fail(new VoiceOperationError({ cause: new Error(sourceText("error.voice.speech.timedOut")) }));
+        },
       }),
-      Effect.ensuring(Effect.sync(() => this.#scheduleIdleStop())),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (this.#host || loadOnly) this.#scheduleIdleStop();
+          else this.#loadIfKept();
+        }),
+      ),
     );
   }
 
@@ -354,9 +426,18 @@ export class VoiceSpeechService extends EventEmitter<VoiceSpeechEvents> {
 
   #scheduleIdleStop(): void {
     this.#cancelIdleStop();
-    if (!this.#host) return;
-    this.#idleTimer = setTimeout(() => this.#stopHost(), HOST_IDLE_MS);
+    if (!this.#host || this.#keepLoaded) return;
+    this.#idleTimer = setTimeout(() => this.#stopHost(), this.#usedOften() ? FREQUENT_USE_IDLE_MS : HOST_IDLE_MS);
     this.#idleTimer.unref();
+  }
+
+  #usedOften(): boolean {
+    const since = Date.now() - FREQUENT_USE_WINDOW_MS;
+    return this.#recentReadings.filter((startedAt) => startedAt >= since).length >= FREQUENT_USE_READINGS;
+  }
+
+  #loadIfKept(): void {
+    if (this.#keepLoaded) void Effect.runPromise(this.#load()).catch(() => undefined);
   }
 
   #cancelIdleStop(): void {

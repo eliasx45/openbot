@@ -5,7 +5,7 @@ import {
 } from "@openbot/contracts/marketplace-links";
 import { BRAND_PAGE_UPDATED_AT, BRAND_ROUTE } from "../lib/brand-page";
 import { changelogUrl } from "../lib/changelog";
-import { CHANGELOG_UPDATED_AT } from "../lib/changelog-releases";
+import { CHANGELOG_UPDATED_AT, changelogMonthUpdates } from "../lib/changelog-releases";
 import { CONTENT_COLLECTIONS } from "../lib/content";
 import {
   articleOgImageUrl,
@@ -18,7 +18,8 @@ import {
 import { CREDITS_PAGE_UPDATED_AT, CREDITS_ROUTE } from "../lib/credits-page";
 import { DOWNLOAD_PAGE_ORDER, DOWNLOAD_PAGES_UPDATED_AT, downloadPageUrl } from "../lib/download-pages";
 import { MARKETPLACE_APPS_ROUTE, MARKETPLACE_ROUTE, MARKETPLACE_SKILLS_ROUTE } from "../lib/marketplace-routes";
-import { PLUGINS_UPDATED_AT, pluginUrl, SITE_PLUGINS } from "../lib/plugins";
+import { pluginUrl } from "../lib/plugin-links";
+import { PLUGINS_UPDATED_AT, SITE_PLUGINS } from "../lib/plugins";
 import { PRICING_PAGE_UPDATED_AT, PRICING_ROUTE } from "../lib/pricing-page";
 import { PRIVACY_POLICY_ROUTE, PRIVACY_POLICY_UPDATED_AT } from "../lib/privacy-policy";
 import { OPENBOT_SITE_TITLE, OPENBOT_SITE_URL } from "../lib/site-metadata";
@@ -119,6 +120,10 @@ function contentSitemapXml(listings: MarketplaceSitemapListings | null): string 
     ...marketplaceSitemapEntries(listings),
     ...SITE_PLUGINS.map((plugin) => ({ loc: pluginUrl(plugin.slug), lastmod: PLUGINS_UPDATED_AT })),
     { loc: changelogUrl(), lastmod: CHANGELOG_UPDATED_AT },
+    ...changelogMonthUpdates("desktop").map(({ month, updatedAt }) => ({
+      loc: changelogUrl(OPENBOT_SITE_URL, "desktop", month),
+      lastmod: updatedAt,
+    })),
     { loc: new URL(TEAMS_ROUTE, OPENBOT_SITE_URL).toString(), lastmod: TEAMS_PAGE_UPDATED_AT },
     ...localizedSitemapEntries(TEAMS_ROUTE, TEAMS_PAGE_UPDATED_AT),
     { loc: new URL(PRICING_ROUTE, OPENBOT_SITE_URL).toString(), lastmod: PRICING_PAGE_UPDATED_AT },

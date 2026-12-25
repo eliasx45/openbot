@@ -18,7 +18,7 @@ import {
   RefreshCw,
   Search,
   Spinner,
-  Square,
+  Stop,
   Text,
   Volume2,
   X,
@@ -62,6 +62,12 @@ const SPEED_TEXT = {
   3: "settings.voice.model.speed.fast",
   4: "settings.voice.model.speed.fastest",
 } as const satisfies Record<ModelSpeed, string>;
+
+const KIND_TITLE = {
+  listen: "settings.voice.recognition.title",
+  speak: "settings.voice.replyVoice.title",
+  read: "settings.readAloud.voice.title",
+} as const satisfies Record<ModelKind | "read", string>;
 
 const SPEED_STEPS: readonly ModelSpeed[] = [1, 2, 3, 4];
 const MANY_LANGUAGES = 3;
@@ -183,8 +189,7 @@ interface VoiceModelCardProps {
 export function VoiceModelCard(props: VoiceModelCardProps) {
   const { t, format, errorMessage } = useText();
   const placeText = usePlaceText();
-  const title = () =>
-    t(props.kind === "listen" ? "settings.voice.recognition.title" : "settings.voice.replyVoice.title");
+  const title = () => t(KIND_TITLE[props.kind]);
   const changeLabel = () =>
     t(props.kind === "listen" ? "settings.voice.recognition.changeLabel" : "settings.voice.replyVoice.changeLabel");
   const phase = () => props.state?.phase ?? null;
@@ -242,7 +247,7 @@ export function VoiceModelCard(props: VoiceModelCardProps) {
                     <>
                       <DownloadMeter name={name()} progress={props.state?.progress ?? null} />
                       <Button variant="ghost" size="sm" type="button" onClick={() => props.onCancel()}>
-                        <Square aria-hidden="true" />
+                        <Stop aria-hidden="true" />
                         {t("common.cancel")}
                       </Button>
                     </>
@@ -312,7 +317,7 @@ export function VoiceModelCard(props: VoiceModelCardProps) {
 }
 
 interface VoiceModelSheetProps<Id extends string> {
-  kind: ModelKind;
+  kind: ModelKind | "read";
   models: readonly CatalogModel<Id>[];
   languages: readonly WhisperLanguage[];
   state: (id: Id) => ModelState;
@@ -331,8 +336,7 @@ export function VoiceModelSheet<Id extends string>(props: VoiceModelSheetProps<I
     filter: "all",
     open: null,
   });
-  const title = () =>
-    t(props.kind === "listen" ? "settings.voice.recognition.title" : "settings.voice.replyVoice.title");
+  const title = () => t(KIND_TITLE[props.kind]);
   const words = () => view.search.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
   const searching = () => words().length > 0;
   const shown = createMemo(() => {
@@ -348,6 +352,14 @@ export function VoiceModelSheet<Id extends string>(props: VoiceModelSheetProps<I
   const suggested = () => (searching() ? [] : shown().filter((model) => suitsLanguages(model, props.languages)));
   const other = () => shown().filter((model) => !suggested().includes(model));
   const languageList = () => format.list(props.languages.map((language) => t(VOICE_LANGUAGE_NAME[language])));
+  const weakLanguages = () =>
+    props.languages.filter((language) => !shown().some((model) => suitsLanguages(model, [language])));
+  const noSuggestedText = () => {
+    const weak = weakLanguages();
+    if (weak.length === 0) return t("settings.voice.model.noSuggested");
+    const languages = format.list(weak.map((language) => t(VOICE_LANGUAGE_NAME[language])));
+    return t("settings.voice.model.noneKnowsWell", { languages });
+  };
   const row = (model: CatalogModel<Id>) => (
     <VoiceModelSheetRow
       model={model}
@@ -442,7 +454,7 @@ export function VoiceModelSheet<Id extends string>(props: VoiceModelSheetProps<I
                   when={suggested().length > 0}
                   fallback={
                     <Text as="p" variant="body-sm" tone="secondary" class="voice-model-sheet-empty">
-                      {t("settings.voice.model.noSuggested")}
+                      {noSuggestedText()}
                     </Text>
                   }
                 >
@@ -572,7 +584,7 @@ function VoiceModelSheetRow(props: VoiceModelSheetRowProps) {
               when={phase() !== "downloading"}
               fallback={
                 <Button variant="ghost" size="sm" type="button" onClick={() => props.onCancel()}>
-                  <Square aria-hidden="true" />
+                  <Stop aria-hidden="true" />
                   {t("common.cancel")}
                 </Button>
               }

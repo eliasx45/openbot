@@ -9,57 +9,51 @@ import {
   parsePushInboxRecord,
 } from "./push-notification-inbox-model";
 
-const INBOX_FOLDER = "push-notification-inbox";
+function inboxDirectory() {
+  return appGroupDirectory("push-notification-inbox");
+}
+
+function consumeInbox(remove: (entry: PushInboxRecord | null) => boolean, discardUnreadable = false): void {
+  const inbox = inboxDirectory();
+  if (!inbox?.exists) return;
+  for (const file of inbox.list()) {
+    if (!(file instanceof File && file.name.endsWith(".json"))) continue;
+    let discard = discardUnreadable;
+    try {
+      discard = remove(parsePushInboxRecord(file.textSync()));
+    } catch {}
+    if (discard) {
+      try {
+        file.delete();
+      } catch {}
+    }
+  }
+}
 
 export function drainPushNotificationInbox(secret: Uint8Array): PushNotificationPreview[] {
-  const directory = appGroupDirectory(INBOX_FOLDER);
-  if (!directory?.exists) return [];
-  const records: PushInboxRecord[] = [];
-  for (const entry of directory.list()) {
-    if (!(entry instanceof File) || !entry.name.endsWith(".json")) continue;
-    try {
-      const record = parsePushInboxRecord(entry.textSync());
-      if (record) records.push(record);
-    } catch {}
-    try {
-      entry.delete();
-    } catch {}
-  }
-  if (!records.length) return [];
-  return openPushInboxEntries(records, (serverId) =>
-    pushNotificationKeys(liveActivityHostKeys(secret, serverId).secret),
-  );
+  const pending: PushInboxRecord[] = [];
+  consumeInbox((entry) => {
+    if (entry) pending.push(entry);
+    return true;
+  }, true);
+  return openPushInboxEntries(pending, (id) => {
+    const host = liveActivityHostKeys(secret, id);
+    return pushNotificationKeys(host.secret);
+  });
 }
 
 export function clearPushNotificationInbox(): void {
-  const directory = appGroupDirectory(INBOX_FOLDER);
-  if (!directory?.exists) return;
   try {
-    directory.delete();
+    const inbox = inboxDirectory();
+    if (inbox?.exists) inbox.delete();
   } catch {}
 }
 
 export function removePushNotificationInboxForServer(serverId: string): void {
-  const directory = appGroupDirectory(INBOX_FOLDER);
-  if (!directory?.exists) return;
-  for (const entry of directory.list()) {
-    if (!(entry instanceof File) || !entry.name.endsWith(".json")) continue;
-    try {
-      const record = parsePushInboxRecord(entry.textSync());
-      if (record?.serverId === serverId) entry.delete();
-    } catch {}
-  }
+  consumeInbox((entry) => entry?.serverId === serverId);
 }
 
 export function retainPushNotificationInboxServers(ids: readonly string[]): void {
-  const kept = new Set(ids);
-  const directory = appGroupDirectory(INBOX_FOLDER);
-  if (!directory?.exists) return;
-  for (const entry of directory.list()) {
-    if (!(entry instanceof File) || !entry.name.endsWith(".json")) continue;
-    try {
-      const record = parsePushInboxRecord(entry.textSync());
-      if (!record || !kept.has(record.serverId)) entry.delete();
-    } catch {}
-  }
+  const active = new Set(ids);
+  consumeInbox((entry) => entry === null || !active.has(entry.serverId));
 }

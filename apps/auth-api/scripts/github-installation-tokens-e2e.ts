@@ -322,12 +322,12 @@ async function streamMint(response: ServerResponse, text: string) {
     response.end(text);
     return;
   }
+  fake.stats.mintTailsDelayed += 1;
   const head = text.slice(0, 200);
   for (let start = 0; start < head.length; start += MINT_HEAD_PIECE) {
     response.write(head.slice(start, start + MINT_HEAD_PIECE));
     await new Promise((done) => setImmediate(done));
   }
-  fake.stats.mintTailsDelayed += 1;
   await new Promise((done) => setTimeout(done, MINT_TAIL_DELAY_MS));
   if (closed || response.destroyed) {
     fake.stats.mintsClosedEarly += 1;

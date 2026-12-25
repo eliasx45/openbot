@@ -11,13 +11,20 @@ import { Effect, Exit, Schema } from "effect";
 import { strFromU8, zipSync } from "fflate";
 import { isPathInside } from "../backend/path-containment";
 import { type ArchiveOperationError, archiveCall, archiveFailure, archiveResult, archiveSync } from "./archive-effects";
-import { inspectArchive, isUnsafeArchivePath, MAX_BYTES as SKILL_MAX_BYTES } from "./skill-package";
+import {
+  expandedTooLargeText,
+  inspectArchive,
+  isUnsafeArchivePath,
+  quotedSkillMarkdown,
+  MAX_BYTES as SKILL_MAX_BYTES,
+} from "./skill-package";
 
 export interface ArchiveLimits {
   files: number;
   bytes?: { limit: number; tooLarge: string };
   expandedTooLarge: string;
   invalid: string;
+  skipDriveLetterPaths?: boolean;
 }
 
 export interface ArchiveEntry {
@@ -35,6 +42,7 @@ export interface ArchiveFile {
   entries: Map<string, ArchiveEntry>;
   fingerprint: string;
   skipped: number;
+  driveLetterPathsSkipped: number;
 }
 
 const END = 0x06054b50;
@@ -62,7 +70,7 @@ export const readArchiveEffect = Effect.fn("Archive.readArchive")(function* (
   return yield* withArchive(path, (handle) =>
     Effect.gen(function* () {
       const directory = yield* readDirectoryEffect(handle, info.size, limits);
-      const { entries, skipped } = yield* Effect.try({
+      const { entries, skipped, driveLetterPathsSkipped } = yield* Effect.try({
         try: () => directoryEntries(directory, limits),
         catch: (error) =>
           archiveFailure(
@@ -70,13 +78,15 @@ export const readArchiveEffect = Effect.fn("Archive.readArchive")(function* (
               ? new Error(
                   error.entry ? sourceText("error.import.unsafeFile", { name: error.entry }) : limits.expandedTooLarge,
                 )
-              : error instanceof EmptyArchive
-                ? new Error(sourceText("error.import.empty"))
-                : new Error(limits.invalid),
+              : error instanceof OnlyFullPaths
+                ? new Error(sourceText("error.import.onlyFullPaths"))
+                : error instanceof EmptyArchive
+                  ? new Error(sourceText("error.import.empty"))
+                  : new Error(limits.invalid),
           ),
       });
       const fingerprint = createHash("sha256").update(`${info.size}\0`).update(directory).digest("hex");
-      return { path, entries, fingerprint, skipped };
+      return { path, entries, fingerprint, skipped, driveLetterPathsSkipped };
     }),
   );
 });
@@ -117,13 +127,18 @@ export const readSkillEffect = Effect.fn("Archive.readSkill")(function* (
   files: ReadonlyArray<readonly [string, ArchiveEntry]>,
 ): Effect.fn.Return<{ files: Array<readonly [string, Uint8Array]>; slug: string }, ArchiveOperationError> {
   if (files.reduce((total, [, entry]) => total + entry.size, 0) > SKILL_MAX_BYTES)
-    return yield* archiveFailure(new Error(sourceText("error.skill.expandedTooLarge")));
+    return yield* archiveFailure(new Error(expandedTooLargeText()));
   const data = yield* readEntriesEffect(
     archive,
     files.map(([, entry]) => entry.name),
     SKILL_MAX_BYTES,
   );
-  const read = files.map(([name, entry]) => [name, data[entry.name] ?? new Uint8Array()] as const);
+  const read = yield* archiveSync(() =>
+    files.map(([name, entry]) => {
+      const bytes = data[entry.name] ?? new Uint8Array();
+      return [name, name === "SKILL.md" ? (quotedSkillMarkdown(bytes) ?? bytes) : bytes] as const;
+    }),
+  );
   const slug = yield* archiveSync(() => inspectArchive(zipSync(Object.fromEntries(read))).slug);
   return { files: read, slug };
 });
@@ -193,10 +208,11 @@ const readDirectoryEffect = Effect.fn("Archive.readDirectory")(function* (
 function directoryEntries(
   directory: Buffer,
   limits: ArchiveLimits,
-): { entries: Map<string, ArchiveEntry>; skipped: number } {
+): { entries: Map<string, ArchiveEntry>; skipped: number; driveLetterPathsSkipped: number } {
   const entries = new Map<string, ArchiveEntry>();
   let expanded = 0;
   let skipped = 0;
+  let driveLetterPathsSkipped = 0;
   let offset = 0;
   while (offset < directory.length) {
     if (offset + 46 > directory.length || directory.readUInt32LE(offset) !== CENTRAL) throw new Error("Invalid.");
@@ -226,6 +242,10 @@ function directoryEntries(
       skipped += 1;
       continue;
     }
+    if (limits.skipDriveLetterPaths && hasDrivePart(name)) {
+      driveLetterPathsSkipped += 1;
+      continue;
+    }
     if (isUnsafeEntry(name)) throw new UnsafeEntry(name);
     if ((flags & 1) !== 0 || (method !== 0 && method !== 8)) throw new Error("Invalid.");
     expanded += sizes.size;
@@ -238,8 +258,8 @@ function directoryEntries(
       executable: (system === 3 || system === 19) && (mode & 0o111) !== 0,
     });
   }
-  if (!entries.size) throw new EmptyArchive();
-  return { entries, skipped };
+  if (!entries.size) throw driveLetterPathsSkipped ? new OnlyFullPaths() : new EmptyArchive();
+  return { entries, skipped, driveLetterPathsSkipped };
 }
 
 function zip64Sizes(
@@ -333,11 +353,17 @@ export const readAtEffect = Effect.fn("Archive.readAt")(function* (
   return buffer;
 });
 
+export function hasDrivePart(name: string): boolean {
+  return name.split("/").some((part) => /^[a-z]:$/iu.test(part));
+}
+
 export function isUnsafeEntry(name: string): boolean {
   return isUnsafeArchivePath(name) || name.split("/").some((part) => /^[a-z]:/iu.test(part));
 }
 
 class EmptyArchive extends Schema.TaggedError<EmptyArchive>()("EmptyArchive", {}) {}
+
+class OnlyFullPaths extends Schema.TaggedError<OnlyFullPaths>()("OnlyFullPaths", {}) {}
 
 class UnsafeEntry extends Schema.TaggedError<UnsafeEntry>()("UnsafeEntry", {
   entry: Schema.NullOr(Schema.String),

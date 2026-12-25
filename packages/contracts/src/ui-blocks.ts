@@ -30,6 +30,7 @@ export const UI_BLOCK_LIMITS = {
   holdMinMs: 400,
   holdMaxMs: 3_000,
   timestamp: 160,
+  archiveThreads: INPUT_LIMITS.agentTasks,
   /** Fork: the pause notes on one clip of a form field. */
   clipNotes: 20,
   /** Fork: the videos and images a block shows under its title (`UiBlockMedia`). */
@@ -344,6 +345,7 @@ export const UI_BLOCK_STATUSES = [
 export interface UiBlockAutoAnswer {
   actionId: string;
   at: string;
+  allowed?: boolean;
   done?: boolean;
 }
 
@@ -382,6 +384,11 @@ export interface UiBlockVaultRequest {
   saved?: UiVaultSavedItem;
 }
 
+export interface UiArchiveThread {
+  id: string;
+  title: string;
+  updatedAt: string;
+}
 export interface ConversationUiBlock {
   version: typeof UI_BLOCK_VERSION;
   blockId: string;
@@ -391,6 +398,8 @@ export interface ConversationUiBlock {
   apiKey?: true;
   location?: true;
   health?: UiBlockHealthRequest;
+  adminActionIds?: string[];
+  archiveThreads?: UiArchiveThread[];
 }
 
 export const UI_API_KEY_SCOPE_FIELD_ID = "scope";
@@ -936,6 +945,8 @@ function readAutoAnswer(spec: UiBlockSpec, value: unknown): UiBlockAutoAnswer {
   const at = readString(record.at, UI_BLOCK_LIMITS.timestamp);
   check(Number.isFinite(Date.parse(at)));
   const autoAnswer: UiBlockAutoAnswer = { actionId, at };
+  const allowed = readOptionalBoolean(record.allowed);
+  if (allowed !== undefined) autoAnswer.allowed = allowed;
   const done = readOptionalBoolean(record.done);
   if (done !== undefined) autoAnswer.done = done;
   return autoAnswer;
@@ -972,6 +983,18 @@ function readVaultRequest(spec: UiBlockSpec, value: unknown): UiBlockVaultReques
   return request;
 }
 
+function parseArchiveThreads(input: unknown): UiArchiveThread[] {
+  const threads = readArray(input, UI_BLOCK_LIMITS.archiveThreads, 1).map((item) => {
+    const { id, title, updatedAt } = readRecord(item);
+    check(isIdentifier(id));
+    const at = readString(updatedAt, UI_BLOCK_LIMITS.timestamp);
+    check(Number.isFinite(Date.parse(at)));
+    return { id, title: readString(title, INPUT_LIMITS.agentTaskTitle), updatedAt: at };
+  });
+  checkUnique(threads.map((thread) => thread.id));
+  return threads;
+}
+
 function readConversationUiBlock(value: unknown): ConversationUiBlock {
   const record = readRecord(value);
   check(record.version === UI_BLOCK_VERSION);
@@ -987,6 +1010,16 @@ function readConversationUiBlock(value: unknown): ConversationUiBlock {
   if (record.location === true && spec.type === "form") block.location = true;
   const health = spec.type === "form" ? parseHealthRequest(record.health) : null;
   if (health) block.health = health;
+  if (spec.type === "confirm" && Array.isArray(record.adminActionIds)) {
+    const listed: readonly unknown[] = record.adminActionIds;
+    const adminActionIds = spec.actions.flatMap(({ id }) => (listed.includes(id) ? [id] : []));
+    if (adminActionIds.length > 0) block.adminActionIds = adminActionIds;
+  }
+  if (spec.type === "confirm" && record.archiveThreads !== undefined) {
+    const archiveThreads = attempt(() => parseArchiveThreads(record.archiveThreads));
+    if (archiveThreads) block.archiveThreads = archiveThreads;
+  }
+
   return block;
 }
 

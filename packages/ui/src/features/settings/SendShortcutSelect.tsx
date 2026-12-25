@@ -1,57 +1,77 @@
-import type { AppTextKey } from "@openbot/i18n";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@openbot/ui";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
 import { useText } from "../../text";
-import { SEND_SHORTCUT_MODES, type SendShortcutMode } from "../conversation/send-shortcut";
+import {
+  SEND_SHORTCUT_MODES,
+  type SendShortcutMode,
+  type ShortcutPlatform,
+  sendShortcutLabel,
+} from "../conversation/send-shortcut";
 
-interface SendShortcutOption {
-  readonly id: SendShortcutMode;
-  readonly labelKey: AppTextKey;
-}
-
-function sendShortcutOption(id: SendShortcutMode, devicePlatform: "darwin" | "win32" | "linux"): SendShortcutOption {
-  return {
-    id,
-    labelKey:
-      id === "enter"
-        ? "settings.sendShortcut.enter"
-        : devicePlatform === "darwin"
-          ? "settings.sendShortcut.modEnterMac"
-          : "settings.sendShortcut.modEnterWin",
-  };
-}
+const choices = [...SEND_SHORTCUT_MODES];
+const titleKey = "settings.sendShortcut.title";
 
 export interface SendShortcutSelectProps {
+  devicePlatform: ShortcutPlatform;
   value: SendShortcutMode;
-  onChange: (value: SendShortcutMode) => void;
-  devicePlatform: "darwin" | "win32" | "linux";
   disabled?: boolean;
   mount?: HTMLElement | undefined;
+  onChange(mode: SendShortcutMode): void;
 }
 
 export function SendShortcutSelect(props: SendShortcutSelectProps): JSX.Element {
   const { t } = useText();
-  const options = () => SEND_SHORTCUT_MODES.map((id) => sendShortcutOption(id, props.devicePlatform));
-  const selected = () => sendShortcutOption(props.value, props.devicePlatform);
-
+  const label = (mode: SendShortcutMode) => t(sendShortcutLabel(mode, props.devicePlatform));
+  const select = (mode: SendShortcutMode | null) => {
+    if (mode && mode !== props.value) props.onChange(mode);
+  };
   return (
-    <Select<SendShortcutOption>
-      class="settings-modal-select"
-      options={options()}
-      optionValue="id"
-      optionTextValue={(option) => t(option.labelKey)}
-      value={selected()}
+    <Select<SendShortcutMode>
+      options={choices}
+      value={props.value}
+      optionTextValue={label}
+      onChange={select}
       disabled={props.disabled ?? false}
-      onChange={(option) => option && props.onChange(option.id)}
       placement="bottom-end"
-      itemComponent={(itemProps) => (
-        <SelectItem item={itemProps.item}>{t(itemProps.item.rawValue.labelKey)}</SelectItem>
-      )}
+      class="settings-modal-select"
+      itemComponent={(entry) => <SelectItem item={entry.item}>{label(entry.item.rawValue)}</SelectItem>}
     >
-      <SelectTrigger size="sm" aria-label={t("settings.sendShortcut.title")}>
-        <SelectValue<SendShortcutOption>>{(state) => t(state.selectedOption().labelKey)}</SelectValue>
+      <SelectTrigger aria-label={t(titleKey)} size="sm">
+        <SelectValue<SendShortcutMode>>{(selection) => label(selection.selectedOption())}</SelectValue>
       </SelectTrigger>
       <SelectContent mount={props.mount} />
     </Select>
+  );
+}
+
+export function SendShortcutRow(props: SendShortcutSelectProps & { rowKey?: string }) {
+  const { t } = useText();
+  return (
+    <Item class="settings-modal-row" data-settings-row={props.rowKey}>
+      <ItemContent>
+        <ItemTitle>{t(titleKey)}</ItemTitle>
+        <ItemDescription>{t("settings.sendShortcut.description")}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <SendShortcutSelect
+          value={props.value}
+          onChange={(mode) => props.onChange(mode)}
+          devicePlatform={props.devicePlatform}
+          mount={props.mount}
+          disabled={props.disabled ?? false}
+        />
+      </ItemActions>
+    </Item>
   );
 }

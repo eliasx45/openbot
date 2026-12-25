@@ -19,12 +19,13 @@ export interface LiveActivityDismissals {
   dismissed: LiveActivityFailure[];
   shownUnread: { unread: LiveActivityUnread[]; startedAt: number } | null;
   dismissedUnread: LiveActivityUnread[];
+  notifiedUnread: LiveActivityUnread[];
 }
 
 const FILE_NAME = "live-activity-dismissals.json";
 
 export function emptyLiveActivityDismissals(): LiveActivityDismissals {
-  return { shown: null, dismissed: [], shownUnread: null, dismissedUnread: [] };
+  return { shown: null, dismissed: [], shownUnread: null, dismissedUnread: [], notifiedUnread: [] };
 }
 
 export function loadLiveActivityDismissals(): LiveActivityDismissals {
@@ -46,6 +47,7 @@ export function loadLiveActivityDismissals(): LiveActivityDismissals {
           ? { unread: shownUnread.unread.filter(isUnread), startedAt: shownUnread.startedAt }
           : null,
       dismissedUnread: Array.isArray(saved.dismissedUnread) ? saved.dismissedUnread.filter(isUnread) : [],
+      notifiedUnread: Array.isArray(saved.notifiedUnread) ? saved.notifiedUnread.filter(isUnread) : [],
     };
   } catch {
     return emptyLiveActivityDismissals();
@@ -59,7 +61,8 @@ export function saveLiveActivityDismissals(dismissals: LiveActivityDismissals): 
       !dismissals.shown &&
       dismissals.dismissed.length === 0 &&
       !dismissals.shownUnread &&
-      dismissals.dismissedUnread.length === 0;
+      dismissals.dismissedUnread.length === 0 &&
+      dismissals.notifiedUnread.length === 0;
     if (empty) {
       if (file.exists) file.delete();
       return;
@@ -86,15 +89,29 @@ export function unreadAllDismissed(
   dismissed: readonly LiveActivityUnread[],
   current: readonly LiveActivityUnread[],
 ): boolean {
-  return (
-    current.length > 0 &&
-    current.every((entry) =>
-      dismissed.some(
+  return current.length > 0 && withoutUnread(current, dismissed).length === 0;
+}
+
+export function withoutUnread(
+  current: readonly LiveActivityUnread[],
+  known: readonly LiveActivityUnread[],
+): LiveActivityUnread[] {
+  return current.filter(
+    (entry) =>
+      !known.some(
         (other) =>
           sameUnreadAgent(other, entry) && other.firstMessageId === entry.firstMessageId && other.count >= entry.count,
       ),
-    )
   );
+}
+
+export function withNotifiedUnread(
+  known: readonly LiveActivityUnread[],
+  current: readonly LiveActivityUnread[],
+  notified: ReadonlySet<string>,
+): LiveActivityUnread[] {
+  const added = withoutUnread(current, known).filter((entry) => notified.has(entry.agentId));
+  return [...known.filter((entry) => !added.some((other) => sameUnreadAgent(other, entry))), ...added];
 }
 
 function sameUnreadAgent(left: LiveActivityUnread, right: LiveActivityUnread): boolean {

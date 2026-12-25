@@ -8,11 +8,12 @@ import {
   channelBrowserAgent,
 } from "@openbot/contracts/ipc";
 import { channelLimitWaits } from "@openbot/team-client/channel-limit-waits";
+import { sideThreadSummary } from "@openbot/team-client/channel-notifications";
 import type { AgentMessage } from "@openbot/ui/data";
 import { unloadedHistory } from "@openbot/ui/features/conversation/ChatScrollRail";
 import type { MediaApprovalControls } from "@openbot/ui/features/conversation/MediaApprovalCard";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { agentMessagesEqual } from "../../app-message-projection";
 import { channelAwaitingReplies } from "../../awaiting-replies";
@@ -55,9 +56,12 @@ import {
   setChannelFeedChosen,
 } from "./channel-feed";
 import { useChannels } from "./channels-context";
+import type { ChannelsController } from "./channels-controller";
 
 export interface ChannelConversationEnvironment {
   channelId: string;
+  parentId?: string | undefined;
+  channels?: ChannelsController | undefined;
   isOwnSender: (senderId: string) => boolean;
   connectionReady: () => boolean;
   routines: ChannelRoutineHost;
@@ -72,14 +76,21 @@ export interface ChannelConversationEnvironment {
 }
 
 export function createChannelConversation(env: ChannelConversationEnvironment) {
-  const channels = useChannels();
+  const channels = env.channels ?? useChannels();
   const { t, errorDetails, errorMessage, sourceText } = useText();
   const channelId = env.channelId;
+  const parentId = env.parentId ?? untrack(() => channels.parentOf(channelId)) ?? undefined;
   const page = () => {
     const current = channels.state.page;
     return current?.channel.id === channelId ? current : null;
   };
-  const summary = () => channels.state.channels.find((channel) => channel.id === channelId);
+  const summary = createMemo(() => {
+    const listed = channels.state.channels.find((channel) => channel.id === (parentId ?? channelId));
+    if (!parentId || !listed) return listed;
+    const thread = channels.state.threads.find((entry) => entry.id === channelId);
+    return thread ? sideThreadSummary(listed, thread) : undefined;
+  });
+  const parentName = () => channels.state.channels.find((channel) => channel.id === parentId)?.name;
   const threads = () => summary()?.threads;
   const readOnly = () => page()?.channel.archived === true;
   const memberThreadIds = createMemo(() => new Set(threads()?.map((thread) => thread.threadId)));
@@ -118,13 +129,13 @@ export function createChannelConversation(env: ChannelConversationEnvironment) {
   createEffect(feedShown, (shown) => {
     if (!shown) setOpenRoot(null);
   });
-  const limitWaits = createMemo(() => {
+  const heldByLimit = createMemo(() => {
     const current = page();
-    if (!current) return [];
+    return current ? channelLimitWaits(current, new Map(Object.entries(env.usageLimits?.() ?? {}))) : [];
+  });
+  const limitWaits = createMemo(() => {
     const cardAgentId = env.usageLimitCardAgentId?.();
-    return channelLimitWaits(current, new Map(Object.entries(env.usageLimits?.() ?? {}))).filter(
-      (wait) => wait.agentId !== cardAgentId,
-    );
+    return heldByLimit().filter((wait) => wait.agentId !== cardAgentId);
   });
 
   let rowsById = new Map<string, AgentMessage>();
@@ -202,18 +213,17 @@ export function createChannelConversation(env: ChannelConversationEnvironment) {
     return channels.agents().find((agent) => agent.id === speakerId);
   });
 
+  const selected = () => channels.state.selectedId === channelId;
+  const settingsOpen = () => channels.state.editing === "settings" && selected();
   let settingsNonce = 0;
   const settingsRequest = createMemo<AgentSettingsRequest | null>((previous) => {
-    if (channels.state.editing !== "settings" || channels.state.selectedId !== channelId) return previous ?? null;
+    if (!settingsOpen()) return previous ?? null;
     settingsNonce += 1;
     return { agentId: channelId, nonce: settingsNonce };
   });
-  createEffect(
-    () => channels.state.editing === "settings" && channels.state.selectedId === channelId,
-    (requested) => {
-      if (requested) channels.closeEditor();
-    },
-  );
+  createEffect(settingsOpen, (requested) => {
+    if (requested) channels.closeEditor();
+  });
 
   async function sendMessage(
     body: string,
@@ -305,8 +315,9 @@ export function createChannelConversation(env: ChannelConversationEnvironment) {
   const feedEnvironment = env.feed;
   const source: ConversationChannelSource = {
     id: channelId,
-    loading: () => channels.state.selectedId === channelId && channels.state.loading,
-    name: () => page()?.channel.name ?? summary()?.name ?? "",
+    parentId,
+    loading: () => selected() && channels.state.loading,
+    name: () => parentName() ?? page()?.channel.name ?? summary()?.name ?? "",
     readOnly,
     ownMessage: ownRow,
     author: (message) => {
@@ -339,6 +350,7 @@ export function createChannelConversation(env: ChannelConversationEnvironment) {
         tasks: current.tasks,
         agents: channels.agents(),
         name: (id) => (id ? agentName(id) : t("sidebar.section.unassigned")),
+        limitWaits: heldByLimit(),
       });
     },
     stopAwaitingReply: (taskId) => {
@@ -357,6 +369,8 @@ export function createChannelConversation(env: ChannelConversationEnvironment) {
         <ChannelHeaderTitle
           channelId={channelId}
           onOpenSettings={props.onOpenSettings}
+          onOpenChat={props.onOpenChat}
+          selected={props.selected}
           settingsLocked={env.canEditSettings?.() === false}
         />
         <Show when={env.feed && feedWindowWide()}>
@@ -369,7 +383,7 @@ export function createChannelConversation(env: ChannelConversationEnvironment) {
     ),
     SettingsPane: (props) => (
       <ChannelSettingsPane
-        channelId={channelId}
+        channelId={parentId ?? channelId}
         routines={env.routines}
         maxWidth={props.maxWidth}
         onWidthChange={props.onWidthChange}
@@ -500,3 +514,5 @@ export function createChannelConversation(env: ChannelConversationEnvironment) {
     canDeleteMessage,
   };
 }
+
+export type ChannelConversation = ReturnType<typeof createChannelConversation>;

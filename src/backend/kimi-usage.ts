@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Option, Schema } from "effect";
+import { UsageSignInExpired } from "./agent/account-usage";
 import { kimiCodeHomeDirectory, kimiHomeDirectory } from "./process-confinement";
 import {
   type AccountRateLimitsReadResult,
@@ -9,6 +10,7 @@ import {
   getArray,
   getRecord,
 } from "./protocol";
+import { type UsageFetch, withUsageFetch } from "./usage-fetch";
 
 const KIMI_CODE_BASE_URL = "https://api.kimi.com/coding/v1";
 const KIMI_USAGE_TIMEOUT_MS = 10_000;
@@ -108,23 +110,29 @@ export const readKimiSavedSignIn = Effect.fn("Kimi.readSavedSignIn")(function* (
   });
 });
 
+export function kimiSignInExpired(signIn: KimiSavedSignIn): boolean {
+  return signIn.expiresAt !== null && signIn.expiresAt * 1_000 <= Date.now();
+}
+
 export const readKimiUsage = Effect.fn("Kimi.readUsage")(function* (python: boolean, env: NodeJS.ProcessEnv) {
   const signIn = yield* readKimiSavedSignIn(python, env);
   if (Option.isNone(signIn)) return NO_USAGE;
-  if (signIn.value.expiresAt !== null && signIn.value.expiresAt * 1_000 <= Date.now())
-    return yield* new KimiUsageFailed({ cause: new Error("The Kimi sign-in token has expired.") });
-  const usage = yield* getUsages(`${signIn.value.apiUrl}/usages`, signIn.value.accessToken);
+  if (kimiSignInExpired(signIn.value))
+    return yield* new KimiUsageFailed({ cause: new UsageSignInExpired("The Kimi sign-in token has expired.") });
+  const usage = yield* withUsageFetch(`${signIn.value.apiUrl}/usages`, (fetch) =>
+    getUsages(signIn.value.accessToken, fetch),
+  );
   return usage === null ? NO_USAGE : kimiRateLimits(usage);
 });
 
-const getUsages = Effect.fn("Kimi.getUsages")(function* (url: string, accessToken: string) {
+const getUsages = Effect.fn("Kimi.getUsages")(function* (accessToken: string, fetch: UsageFetch) {
   return yield* Effect.acquireUseRelease(
     Effect.sync(() => new AbortController()),
     (controller) =>
       Effect.gen(function* () {
         const response = yield* Effect.tryPromise({
           try: () =>
-            fetch(url, {
+            fetch({
               headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
               redirect: "error",
               signal: AbortSignal.any([controller.signal, AbortSignal.timeout(KIMI_USAGE_TIMEOUT_MS)]),

@@ -1,7 +1,11 @@
 import type { AgentTemplatePreview, AgentTemplatePublication } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { isString } from "@openbot/contracts/runtime-values";
-import { AGENT_PUBLISH_CAPABILITY, AGENT_PUBLISH_ROUTES } from "@openbot/contracts/team-protocol/agent-publish-v1";
+import {
+  AGENT_PUBLISH_CAPABILITY,
+  AGENT_PUBLISH_PREVIEW_SKILLS,
+  AGENT_PUBLISH_ROUTES,
+} from "@openbot/contracts/team-protocol/agent-publish-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { redactText } from "@openbot/logging";
 import { runCauseEffect } from "../../backend/effect-boundary";
@@ -65,26 +69,26 @@ function publishInput(body: DynamicRecord) {
   }
 }
 
-function previewBody({ avatarUrl: _avatarUrl, avatarImage, publication, ...preview }: AgentTemplatePreview) {
+function previewBody({ avatarUrl: _avatarUrl, publication, ...preview }: AgentTemplatePreview) {
   return {
     ...preview,
     name: redactText(preview.name),
     title: redactText(preview.title),
     description: redactText(preview.description),
-    skills: preview.skills.map((skill) =>
-      skill.kind === "embedded"
-        ? { ...skill, name: redactText(skill.name), markdown: redactText(skill.markdown) }
-        : { ...skill, name: redactText(skill.name) },
-    ),
+    skills: preview.skills
+      .slice(0, AGENT_PUBLISH_PREVIEW_SKILLS)
+      .map((skill) =>
+        skill.kind === "embedded"
+          ? { ...skill, name: redactText(skill.name), markdown: redactText(skill.markdown) }
+          : { ...skill, name: redactText(skill.name) },
+      ),
     routines: preview.routines.map((routine) => ({
       ...routine,
       name: redactText(routine.name),
       instruction: redactText(routine.instruction),
     })),
     skillsError: preview.skillsError === null ? null : redactText(preview.skillsError),
-    avatarImage: avatarImage
-      ? { mimeType: avatarImage.mimeType, data: Buffer.from(avatarImage.bytes).toString("base64") }
-      : null,
+    avatarImage: null,
     publication: publication ? publicationBody(publication) : null,
   };
 }

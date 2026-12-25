@@ -1,4 +1,5 @@
 import { itemTypeCountsAsUnread } from "@openbot/contracts/conversation-read";
+import { CUSTOM_WIDGET_EVENT_ITEM_TYPE_PREFIX } from "@openbot/contracts/custom-widgets";
 import { GOOGLE_APPS_STOP_ITEM_TYPE_PREFIX } from "@openbot/contracts/google-apps-stop-events";
 import type {
   ConversationMessageAuthor,
@@ -16,6 +17,7 @@ import {
   ROUTINE_RUN_EVENT_ITEM_TYPE_PREFIX,
   SETTING_LINK_ITEM_TYPE_PREFIX,
   SKILL_EVENT_ITEM_TYPE_PREFIX,
+  USAGE_READING_ITEM_TYPE,
 } from "@openbot/contracts/ipc";
 import type { AgentMessage } from "@openbot/ui/data";
 
@@ -33,7 +35,9 @@ export function isRoutineEventItem(message: { itemType?: string | undefined }): 
     message.itemType?.startsWith(SETTING_LINK_ITEM_TYPE_PREFIX) === true ||
     message.itemType?.startsWith(GOOGLE_APPS_STOP_ITEM_TYPE_PREFIX) === true ||
     message.itemType?.startsWith(DASHBOARD_PAGE_EVENT_ITEM_TYPE_PREFIX) === true ||
+    message.itemType?.startsWith(CUSTOM_WIDGET_EVENT_ITEM_TYPE_PREFIX) === true ||
     message.itemType?.startsWith(MODEL_SWITCH_ITEM_TYPE_PREFIX) === true ||
+    message.itemType === USAGE_READING_ITEM_TYPE ||
     message.itemType === CONTEXT_RESET_ITEM_TYPE
   );
 }

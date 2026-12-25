@@ -72,6 +72,10 @@ export class ProviderAccountsHost {
     return accountModels(this.#dependencies.service.getStatus());
   }
 
+  speeds() {
+    return accountSpeeds(this.#dependencies.service.getStatus());
+  }
+
   pools() {
     return accountPools(this.#dependencies.service.getStatus());
   }
@@ -255,6 +259,11 @@ function accountChangeKeys(
     pools: JSON.stringify(pooled.map(({ provider, pool }) => [provider, pool.leftOut, pool.inUse])),
     poolStrategies: JSON.stringify(pooled.map(({ provider, pool }) => [provider, pool.strategy ?? "fillFirst"])),
     liveVoice: JSON.stringify(liveVoiceAccount),
+    speeds: JSON.stringify(
+      rows.flatMap(({ row, accounts }) =>
+        accounts.flatMap(({ id, modelSpeeds }) => (modelSpeeds ? [[row.id, id, modelSpeeds]] : [])),
+      ),
+    ),
   };
 }
 
@@ -264,7 +273,7 @@ function accountList(status: AgentStatus, agentList: readonly AgentSummary[]) {
       ? [
           {
             provider: row.id,
-            accounts: row.accounts.map(({ models: _models, ...account }) => ({
+            accounts: row.accounts.map(({ models: _models, modelSpeeds: _speeds, ...account }) => ({
               ...account,
               message: account.message?.slice(0, PROVIDER_ACCOUNTS_MESSAGE_LIMIT) ?? null,
             })),
@@ -293,6 +302,16 @@ function accountModels(status: AgentStatus) {
             },
           ]
         : [],
+    );
+    return accounts.length ? [{ provider: row.id, accounts }] : [];
+  });
+  return { providers };
+}
+
+function accountSpeeds(status: AgentStatus) {
+  const providers = (status.providers ?? []).flatMap((row) => {
+    const accounts = (row.accounts ?? []).flatMap(({ id, modelSpeeds }) =>
+      modelSpeeds ? [{ accountId: id, models: modelSpeeds.slice(0, PROVIDER_ACCOUNT_MODELS_LIMIT) }] : [],
     );
     return accounts.length ? [{ provider: row.id, accounts }] : [];
   });

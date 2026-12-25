@@ -2,7 +2,9 @@ import type {
   AgentApproval,
   AgentContextState,
   AgentEvent,
+  AgentFailedModel,
   AgentModelChoice,
+  AgentRuntimeWorkItem,
   AgentWaitsSnapshot,
   CreditsHold,
   CreditsHoldAction,
@@ -25,10 +27,11 @@ import {
 } from "./features/agents/agent-runtime-snapshot";
 import { useAgents } from "./features/agents/agents-context";
 import { agentConversationKey, promptRequestKey } from "./features/conversation/conversation-keys";
-import type { PromptAnswerOptions } from "./features/conversation/conversation-types";
+import type { ApprovalAnswerOptions, PromptAnswerOptions } from "./features/conversation/conversation-types";
 import type { TurnStepLines } from "./features/conversation/turn-step-lines";
 import { useDynamicIsland } from "./features/dynamic-island/dynamic-island-context";
 import { useServers } from "./features/servers/servers-context";
+import { noteLateCardAnswer } from "./features/speech/speech-replies";
 import { cancelQueueEdit, type QueueEdit, queueWithEdit, reorderQueueEdit, steerQueueEdit } from "./queue-optimistic";
 import { queuedDeliveriesInOrder } from "./queue-reconciliation";
 import { isQuietSteerRefusal } from "./quiet-steer-refusal";
@@ -46,8 +49,10 @@ const Turns = createSimpleContext({
     const { dynamicIslandCoordinator } = useDynamicIsland();
     const { activeAgent, activeAgentId, agentList, agentListSettled, agentStatus, appendUiError } = useAgents();
     const scopeIsCurrent = createScopeGuard();
-    const agentPhase = createMemo(() => agentStatus().phase);
-    const connectionSequence = createMemo(() => activeServer()?.connectionSequence);
+    const connection = createMemo(() => ({ serverId: activeServerId(), phase: agentStatus().phase }), {
+      equals: (a, b) => a.phase === b.phase && a.serverId === b.serverId,
+    });
+    const refreshSequence = createMemo(() => activeServer()?.connectionSequence);
 
     const scopeServerId = untrack(activeServerId);
     const seed = dynamicIslandCoordinator.serverState(scopeServerId);
@@ -72,6 +77,10 @@ const Turns = createSimpleContext({
     const [backgroundWork, setBackgroundWork] = createSignal<Record<string, number>>({});
     const [usageLimitedModels, setUsageLimitedModels] = createSignal<AgentModelChoice[]>([]);
     const [failedModels, setFailedModels] = createSignal<AgentModelChoice[]>([]);
+    const [agentFailedModels, setAgentFailedModels] = createSignal<AgentFailedModel[]>([]);
+    const [agentsWithPoolRoom, setAgentsWithPoolRoom] = createSignal<string[]>([]);
+    const [workingAgentIds, setWorkingAgentIds] = createSignal<string[]>([]);
+    const [workElsewhere, setWorkElsewhere] = createSignal<AgentRuntimeWorkItem[]>([]);
     const [waitedUsageLimits, setWaitedUsageLimits] = createSignal<Record<string, number | null>>({});
     const [queues, setQueues] = createSignal<Record<string, QueueSnapshot>>(seed?.queues ?? {});
     const [waits, setWaits] = createSignal<Record<string, AgentWaitsSnapshot>>({});
@@ -112,6 +121,7 @@ const Turns = createSimpleContext({
     const [approvals, setApprovals] = createSignal<AgentApproval[]>(
       Object.values(seed?.pendingApprovals ?? {}).filter((approval) => approval !== undefined),
     );
+    const [approvalsComplete, setApprovalsComplete] = createSignal(false);
     const pendingApprovals = createMemo(() =>
       Object.fromEntries(approvals().map((approval) => [approval.agentId, approval] as const)),
     );
@@ -176,18 +186,22 @@ const Turns = createSimpleContext({
         .catch(() => undefined);
     }
 
-    function loadQueue(agentId: string): void {
-      const queueRequest = (queueSnapshotRequests.get(agentId) ?? 0) + 1;
-      queueSnapshotRequests.set(agentId, queueRequest);
+    function requestQueue(agentId: string) {
+      const version = 1 + (queueSnapshotRequests.get(agentId) ?? 0);
+      queueSnapshotRequests.set(agentId, version);
+      return version;
+    }
+
+    async function refreshQueue(agentId: string) {
+      const version = requestQueue(agentId);
       const loaded = startExtrasLoad(`queue:${agentId}`);
-      void turnsPort()
+      const queue = await turnsPort()
         .agent.listQueue(agentId)
-        .then((queue) => {
-          if (!scopeIsCurrent() || queueSnapshotRequests.get(agentId) !== queueRequest) return;
-          setQueues((current) => ({ ...current, [agentId]: queue }));
-        })
-        .catch(() => undefined)
+        .catch(() => null)
         .finally(loaded);
+      if (queue && scopeIsCurrent() && queueSnapshotRequests.get(agentId) === version) {
+        setQueues((current) => ({ ...current, [agentId]: queue }));
+      }
     }
 
     function loadWaits(agentId: string): void {
@@ -205,32 +219,22 @@ const Turns = createSimpleContext({
     }
 
     createEffect(
-      () => ({
-        agentId: activeAgentId(),
-        agentPhase: agentPhase(),
-        serverId: activeServerId(),
-        connectionSequence: connectionSequence(),
-      }),
-      ({ agentId, serverId }) => {
-        if (!agentId) return;
-        refreshRoutineIds(agentId, serverId);
-        loadQueue(agentId);
-        loadWaits(agentId);
+      () => ({ agent: activeAgentId(), session: connection(), revision: refreshSequence() }),
+      ({ agent, session }) => {
+        if (agent) {
+          refreshRoutineIds(agent, session.serverId);
+          void refreshQueue(agent);
+          loadWaits(agent);
+        }
       },
     );
 
     function loadQueues(agentIds: string[]): void {
       const opened = untrack(activeAgentId);
-      if (opened && agentIds.includes(opened)) loadQueue(opened);
+      if (opened && agentIds.includes(opened)) void refreshQueue(opened);
       const rows = agentIds.filter((agentId) => agentId !== opened);
       if (rows.length === 0) return;
-      const requests = new Map(
-        rows.map((agentId) => {
-          const queueRequest = (queueSnapshotRequests.get(agentId) ?? 0) + 1;
-          queueSnapshotRequests.set(agentId, queueRequest);
-          return [agentId, queueRequest] as const;
-        }),
-      );
+      const requests = new Map(rows.map((id) => [id, requestQueue(id)] as const));
       void readQueues(rows).then((queues) => {
         if (!scopeIsCurrent()) return;
         const active = untrack(activeAgentId);
@@ -267,21 +271,14 @@ const Turns = createSimpleContext({
               .map((agent) => agent.id)
               .join("\0")
           : "",
-        agentPhase: agentPhase(),
-        serverId: activeServerId(),
+        session: connection(),
       }),
       (next, previous) => {
-        if (
-          previous &&
-          next.agentIds === previous.agentIds &&
-          next.agentPhase === previous.agentPhase &&
-          next.serverId === previous.serverId
-        ) {
+        if (previous && next.agentIds === previous.agentIds && next.session === previous.session) {
           return;
         }
         if (!next.agentIds) return;
-        const activeLoads =
-          !previous?.agentIds || next.agentPhase !== previous.agentPhase || next.serverId !== previous.serverId;
+        const activeLoads = !previous?.agentIds || next.session !== previous.session;
         const active = activeLoads ? untrack(activeAgentId) : null;
         loadQueues(next.agentIds.split("\0").filter((agentId) => agentId !== active));
       },
@@ -324,6 +321,7 @@ const Turns = createSimpleContext({
         ...current,
         [mark]: promptRequestKey(prompt.turnId, prompt.requestId) ?? undefined,
       }));
+      const forgetLateAnswer = options?.skipped ? () => {} : noteLateCardAnswer({ serverId, agentId }, prompt.turnId);
       try {
         await turnsPort().agent.respondToPrompt({
           requestId: prompt.requestId,
@@ -336,6 +334,7 @@ const Turns = createSimpleContext({
         });
         return true;
       } catch (error) {
+        forgetLateAnswer();
         setSubmittedPromptRequests((current) => ({ ...current, [mark]: undefined }));
         analytics.track("agent_input_action", {
           kind: "prompt",
@@ -353,7 +352,7 @@ const Turns = createSimpleContext({
       agentId: string,
       requestId: string | number,
       decision: "accept" | "decline",
-      options?: PromptAnswerOptions,
+      options?: ApprovalAnswerOptions,
     ): Promise<boolean> {
       const serverId = activeServerId();
       const approval = approvals().find(
@@ -365,6 +364,7 @@ const Turns = createSimpleContext({
         await turnsPort().agent.respondToApproval({
           requestId: approval.requestId,
           decision,
+          ...(options?.scope ? { scope: options.scope } : {}),
         });
         forgetApproval(agentId, approval.requestId);
         analytics.track("agent_input_action", { kind: "approval", decision, result: "succeeded" });
@@ -458,11 +458,14 @@ const Turns = createSimpleContext({
       if (event?.type !== "browser-takeover-requested" || String(event.request.requestId) !== String(requestId))
         return false;
       const serverId = activeServerId();
+      const forgetLateAnswer =
+        decision === "complete" ? noteLateCardAnswer({ serverId, agentId }, event.request.turnId) : () => {};
       try {
         await turnsPort().agent.respondToBrowserTakeover({ requestId: event.request.requestId, decision });
         setPendingPrompts((current) => ({ ...current, [key]: undefined }));
         return true;
       } catch (error) {
+        forgetLateAnswer();
         if (options?.onError) options.onError(error);
         else appendUiError(agentId, error, currentText().t("app.errorStatus.browserTakeover"), serverId);
         return false;
@@ -493,7 +496,7 @@ const Turns = createSimpleContext({
     function rollBackQueueEdit(shown: ShownQueueEdit | null): void {
       if (shown === null || !scopeIsCurrent()) return;
       if (!queueEditUntouched(shown)) {
-        loadQueue(shown.agentId);
+        void refreshQueue(shown.agentId);
         return;
       }
       setQueues((current) => {
@@ -680,6 +683,15 @@ const Turns = createSimpleContext({
         });
     }
 
+    function stopBackgroundWork() {
+      const agent = activeAgent();
+      if (!agent) return;
+      const serverId = activeServerId();
+      void turnsPort()
+        .agent.stopBackgroundWork(agent.id)
+        .catch((error) => appendUiError(agent.id, error, currentText().t("app.errorStatus.stop"), serverId));
+    }
+
     const activeQueue = createMemo(() => {
       const agent = activeAgent();
       return agent ? queues()[agent.id] : undefined;
@@ -726,6 +738,14 @@ const Turns = createSimpleContext({
       setUsageLimitedModels,
       failedModels,
       setFailedModels,
+      agentFailedModels,
+      setAgentFailedModels,
+      agentsWithPoolRoom,
+      setAgentsWithPoolRoom,
+      workingAgentIds,
+      setWorkingAgentIds,
+      workElsewhere,
+      setWorkElsewhere,
       waitedUsageLimits,
       setWaitedUsageLimits,
       queues,
@@ -741,6 +761,8 @@ const Turns = createSimpleContext({
       setSubmittedPromptRequests,
       approvals,
       setApprovals,
+      approvalsComplete,
+      setApprovalsComplete,
       pendingApprovals,
       approvalOfThread,
       forgetApproval,
@@ -769,6 +791,7 @@ const Turns = createSimpleContext({
       updateQueuedMessage,
       reorderQueue,
       stopActiveTurn,
+      stopBackgroundWork,
       stoppableSubagentTurn,
     };
   },

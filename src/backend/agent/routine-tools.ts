@@ -54,6 +54,18 @@ export function routineToolPolicies(args: DynamicRecord): {
   };
 }
 
+const ONE_TIME_LIMIT_POLICY_NOTE =
+  'limitPolicy "skip" was not saved. A one-time routine always uses "wait", so a usage limit does not skip it. Tell the user.';
+
+export function routineSavedByTool<Saved extends { trigger: { schedule: RoutineSchedule } }>(
+  routine: Saved,
+  args: DynamicRecord,
+): Saved & { limitPolicyNote?: string } {
+  return routine.trigger.schedule.kind === "once" && args.limitPolicy === "skip"
+    ? { ...routine, limitPolicyNote: ONE_TIME_LIMIT_POLICY_NOTE }
+    : routine;
+}
+
 export function routineToolRunPlace(args: DynamicRecord): { runIn?: RoutineRunPlace } {
   const { runIn } = args;
   if (runIn === undefined) return {};
@@ -83,15 +95,52 @@ export function routineToolCheckScript(args: DynamicRecord): { checkScript?: str
   return { checkScript: checkScriptName(checkScript) };
 }
 
+export const COMPLETE_ROUTINE_TOOL = "complete_routine";
+
+const ROUTINE_END_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+function endTimeValue(value: unknown): string {
+  if (!isString(value) || !ROUTINE_END_TIME_PATTERN.test(value) || Number.isNaN(Date.parse(value))) {
+    throw new RoutineInputError(
+      "endsAt must be an ISO 8601 date and time with an offset, for example 2026-12-24T18:00:00+01:00.",
+    );
+  }
+  return value;
+}
+
+export function routineToolCreatedEndTime(args: DynamicRecord): { endsAt?: string } {
+  return args.endsAt === undefined || args.endsAt === null || args.endsAt === ""
+    ? {}
+    : { endsAt: endTimeValue(args.endsAt) };
+}
+
+export function routineToolEndTime(args: DynamicRecord): { endsAt?: string | null } {
+  const { endsAt } = args;
+  if (endsAt === undefined) return {};
+  if (endsAt === null || endsAt === "") return { endsAt: null };
+  return { endsAt: endTimeValue(endsAt) };
+}
+
 export function siteToolString(value: unknown, field: string, limit: number): string {
   if (!isString(value) || !value.trim()) throw new Error(`${field} is required.`);
   if (value.length > limit) throw new Error(`${field} is too long.`);
   return value.trim();
 }
 
-export function routineToolSchedule(value: unknown): RoutineSchedule {
-  if (!isRoutineSchedule(value)) {
-    const detail = routineScheduleProblem(value);
+export type RoutineToolTimezonePlace = "beside-schedule" | "saved-on-routine";
+
+type RoutineScheduleParse = ReturnType<typeof routineScheduleZodSchema.safeParse>;
+
+const MISPLACED_TIMEZONE_HINT: Record<RoutineToolTimezonePlace, string> = {
+  "beside-schedule": "Give timezone as its own argument next to schedule, not inside schedule.",
+  "saved-on-routine":
+    "This tool has no timezone argument: the routine keeps its saved timezone, so give the time in that timezone.",
+};
+
+export function routineToolSchedule(value: unknown, timezonePlace: RoutineToolTimezonePlace): RoutineSchedule {
+  const parsed = routineScheduleZodSchema.safeParse(value);
+  if (!isRoutineSchedule(value) || hasUnknownScheduleKeys(parsed)) {
+    const detail = routineScheduleProblem(parsed, timezonePlace);
     if (detail === null) throw new RoutineInputError(sourceText("error.backend.routineScheduleInvalid"));
     throw new RoutineInputError(sourceText("error.agent.routineScheduleArgumentsInvalid", { detail }));
   }
@@ -112,8 +161,20 @@ export function routineToolSchedule(value: unknown): RoutineSchedule {
   return structuredClone(value);
 }
 
-function routineScheduleProblem(value: unknown): string | null {
-  const parsed = routineScheduleZodSchema.safeParse(value);
+function hasUnknownScheduleKeys(parsed: RoutineScheduleParse): boolean {
+  return !parsed.success && parsed.error.issues.some((issue) => issue.code === "unrecognized_keys");
+}
+
+function hasTimezoneInsideSchedule(parsed: RoutineScheduleParse): boolean {
+  return (
+    !parsed.success &&
+    parsed.error.issues.some(
+      (issue) => issue.code === "unrecognized_keys" && issue.path.length === 0 && issue.keys.includes("timezone"),
+    )
+  );
+}
+
+function routineScheduleProblem(parsed: RoutineScheduleParse, timezonePlace: RoutineToolTimezonePlace): string | null {
   const problems = parsed.success
     ? // The schema checks the format of these values; `isRoutineSchedule` also checks that they exist.
       parsed.data.kind === "interval"
@@ -124,7 +185,8 @@ function routineScheduleProblem(value: unknown): string | null {
     : parsed.error.issues.map((issue) => `${["schedule", ...issue.path.map(String)].join(".")}: ${issue.message}`);
   if (problems.length === 0) return null;
   const detail = `${problems.join("; ")}.`;
-  return detail.length > 600 ? `${detail.slice(0, 597)}...` : detail;
+  const shortDetail = detail.length > 600 ? `${detail.slice(0, 597)}...` : detail;
+  return hasTimezoneInsideSchedule(parsed) ? `${shortDetail} ${MISPLACED_TIMEZONE_HINT[timezonePlace]}` : shortDetail;
 }
 
 function intervalMinutes(amount: number, unit: "minutes" | "hours" | "days"): number {
@@ -144,21 +206,15 @@ export interface OpenBotToolResponse {
   contentItems: Array<{ type: "inputText"; text: string }>;
 }
 
-const ROUTINE_LIST_INSTRUCTION_PREVIEW = 1_000;
+const ROUTINE_LIST_INSTRUCTION_LIMIT = 1_000;
 
-export const ROUTINE_LIST_TRUNCATION_NOTE =
-  "A routine with instructionTruncated shows only the start of its instruction. Before you change that instruction, call list_routines with its routineId to get the full text: instruction in update_routine replaces the full saved text.";
+export const ROUTINE_LIST_OMITTED_NOTE =
+  "A routine with instructionLength and no instruction has a long instruction. To read or change it, call list_routines with its routineId: instruction in update_routine replaces the full saved text.";
 
 export function routineListInstruction(instruction: string) {
-  if (instruction.length <= ROUTINE_LIST_INSTRUCTION_PREVIEW) return { instruction };
-  const end = /[\uD800-\uDBFF]/.test(instruction.charAt(ROUTINE_LIST_INSTRUCTION_PREVIEW - 1))
-    ? ROUTINE_LIST_INSTRUCTION_PREVIEW - 1
-    : ROUTINE_LIST_INSTRUCTION_PREVIEW;
-  return {
-    instruction: instruction.slice(0, end),
-    instructionTruncated: true,
-    instructionLength: instruction.length,
-  } as const;
+  return instruction.length <= ROUTINE_LIST_INSTRUCTION_LIMIT
+    ? { instruction }
+    : { instructionLength: instruction.length };
 }
 
 export function openBotToolResult(value: unknown): OpenBotToolResponse {
@@ -168,7 +224,10 @@ export function openBotToolResult(value: unknown): OpenBotToolResponse {
   };
 }
 
-export function openBotToolFailure(message: string, details?: Readonly<Record<string, number>>): OpenBotToolResponse {
+export function openBotToolFailure(
+  message: string,
+  details?: Readonly<Record<string, number | boolean>>,
+): OpenBotToolResponse {
   return {
     success: false,
     contentItems: [{ type: "inputText", text: JSON.stringify({ ...details, error: message }) }],

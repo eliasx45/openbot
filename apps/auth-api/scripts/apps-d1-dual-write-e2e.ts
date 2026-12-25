@@ -4,9 +4,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Schema } from "effect";
 import { zipSync } from "fflate";
+import { applyLocalD1Migrations } from "../../../scripts/local-worker-storage.ts";
 import { APPS_D1_TABLES } from "../src/server/apps-d1-tables";
 import { checkAppsD1 } from "./apps-d1-check";
 import { freePort } from "./local-ports";
+import { holdLongTimers, PROBE_CLOCK_SOURCE, passHeldTimers } from "./probe-clock";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const OUT = join(ROOT, ".openbot-build", "apps-d1-dual-write");
@@ -36,6 +38,7 @@ const SQL_PATH = "/__apps-dual/sql";
 const MODE_PATH = "/__apps-dual/mode";
 const DIFF_PATH = "/__apps-dual/diff";
 const SCHEDULED_PATH = "/__apps-dual/scheduled";
+const CLOCK_PATH = "/__apps-dual/clock";
 const MIXED_PATH = "/__apps-dual/mixed";
 const BUNDLE_PATH = "/__apps-dual/bundle";
 const SKILL_BUNDLE_KEY = `skills/${SKILL_ID}/versions/${SKILL_VERSION_ID}.zip`;
@@ -48,6 +51,7 @@ const APPS_TABLE_PATTERN = `\\\\b(${APPS_D1_TABLES.map((entry) => entry.name).jo
 
 const PROBE_SOURCE = `import { env as globalEnv } from "cloudflare:workers";
 import worker from "./index.js";
+${PROBE_CLOCK_SOURCE}
 import { appsD1 } from "./${GUARD_MODULE}";
 export * from "./index.js";
 
@@ -256,6 +260,8 @@ async function diff(env) {
 export default {
   ...worker,
   async fetch(request, env, ctx) {
+    const clocked = await probeClock(request, "${CLOCK_PATH}");
+    if (clocked) return clocked;
     const path = new URL(request.url).pathname;
     if (path === "${CONTROL_PATH}") {
       const body = await request.json();
@@ -497,7 +503,7 @@ async function prepareConfigs(app: string, vars: Record<string, string>) {
   const configs = new Map<Mode, string>();
   for (const mode of modes) {
     const config = join(directory, `worker-${mode}.json`);
-    const modeVars = { ...vars, APPS_D1_MODE: mode };
+    const modeVars = { ...vars, HOST_D1_MODE: "off", APPS_D1_MODE: mode };
     await writeFile(
       config,
       JSON.stringify({
@@ -653,6 +659,7 @@ interface Step {
   name: string;
   status: number;
   counts: Counts;
+  heldWaitsPassed?: number;
 }
 
 interface Session {
@@ -795,23 +802,7 @@ async function scenario(app: string) {
   };
   try {
     for (const binding of ["DB", "APPS_DB"]) {
-      await run(
-        "bunx",
-        [
-          "wrangler",
-          "d1",
-          "migrations",
-          "apply",
-          binding,
-          "--local",
-          "--persist-to",
-          state,
-          "--config",
-          configs.config("off"),
-        ],
-        app,
-        { ...process.env, CI: "1" },
-      );
+      await applyLocalD1Migrations({ config: configs.config("off"), persistTo: state, database: binding });
     }
     let worker = await startWorker(app, configs.config("off"), configs.gatewayConfig, state);
     const switchMode = async (mode: Mode) => {
@@ -1017,6 +1008,7 @@ async function scenario(app: string) {
       };
       const burst = async (label: string, description: string) => {
         await takeCounts(worker);
+        await holdLongTimers(`${worker.origin}${CLOCK_PATH}`, true);
         const scheduled = fetch(`${worker.origin}${SCHEDULED_PATH}?cron=${encodeURIComponent(COPY_CRON)}`).then(
           async (response) => {
             await response.arrayBuffer();
@@ -1039,6 +1031,8 @@ async function scenario(app: string) {
             })),
           ),
         );
+        const heldWaitsPassed = await passHeldTimers(`${worker.origin}${CLOCK_PATH}`, scheduled);
+        await holdLongTimers(`${worker.origin}${CLOCK_PATH}`, false);
         const tickStatus = await scheduled;
         const counts = await takeCounts(worker);
         steps.push({
@@ -1046,6 +1040,7 @@ async function scenario(app: string) {
           name: `${label} (cron with ${writers.length} template publishes)`,
           status: tickStatus,
           counts,
+          heldWaitsPassed,
         });
         return { tickStatus, results };
       };

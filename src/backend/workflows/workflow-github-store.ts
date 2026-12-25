@@ -49,6 +49,7 @@ export interface WaitingGitHubDelivery {
   item: WorkflowGitHubItem;
   payload: string;
   causedByBot: boolean;
+  receivedAt: string;
 }
 
 export interface NewGitHubRun {
@@ -136,7 +137,13 @@ export class WorkflowGitHubStore {
   ) {
     workflowTransaction(this.#database, () => {
       const db = this.#database.connection;
+      const createdAt = db.prepare("SELECT created_at FROM workflows WHERE workflow_id = ?");
       for (const trigger of triggers) {
+        const workflow = databaseRow(createdAt.get(trigger.workflowId));
+        const madeAt = workflow ? Date.parse(requiredStringColumn(workflow, "created_at")) : 0;
+        const madeInGap = madeAt > from.getTime();
+        if (madeInGap && to.getTime() - madeAt <= OFFLINE_MERGE_MS) continue;
+        const start = madeInGap ? new Date(madeAt) : from;
         const newest = databaseRow(
           db
             .prepare(
@@ -148,7 +155,7 @@ export class WorkflowGitHubStore {
         if (
           newest &&
           optionalStringColumn(newest, "reason") === "offline" &&
-          from.getTime() - Date.parse(requiredStringColumn(newest, "received_at")) <= OFFLINE_MERGE_MS
+          start.getTime() - Date.parse(requiredStringColumn(newest, "received_at")) <= OFFLINE_MERGE_MS
         ) {
           db.prepare(
             "UPDATE workflow_github_deliveries SET received_at = ? WHERE workflow_id = ? AND node_id = ? AND delivery_id = ?",
@@ -158,7 +165,7 @@ export class WorkflowGitHubStore {
         this.addDelivery({
           workflowId: trigger.workflowId,
           nodeId: trigger.nodeId,
-          deliveryId: `offline:${from.toISOString()}`,
+          deliveryId: `offline:${start.toISOString()}`,
           event: trigger.event,
           item: null,
           receivedAt: to.toISOString(),
@@ -354,6 +361,27 @@ export class WorkflowGitHubStore {
       });
   }
 
+  allWaiting(workflowId: string): WaitingGitHubDelivery[] {
+    return databaseRows(
+      this.#database.connection.prepare(`${WAITING_SELECT} ORDER BY d.received_at, d.delivery_id`).all(workflowId),
+    ).map(toWaiting);
+  }
+
+  waitingByKey(workflowId: string, nodeId: string, deliveryId: string): WaitingGitHubDelivery | null {
+    const row = databaseRow(
+      this.#database.connection
+        .prepare(`${WAITING_SELECT} AND d.node_id = ? AND d.delivery_id = ? LIMIT 1`)
+        .get(workflowId, nodeId, deliveryId),
+    );
+    return row ? toWaiting(row) : null;
+  }
+
+  clearWaiting(workflowId: string): number {
+    const items = this.allWaiting(workflowId);
+    for (const item of items) this.endWaiting(item, { reason: "refused" });
+    return items.length;
+  }
+
   waitingWorkflows(): string[] {
     return databaseRows(
       this.#database.connection
@@ -442,6 +470,7 @@ function toWaiting(row: DynamicRecord): WaitingGitHubDelivery {
     item: toItem(row),
     payload: requiredStringColumn(row, "payload"),
     causedByBot: requiredNumberColumn(row, "caused_by_bot") === 1,
+    receivedAt: requiredStringColumn(row, "received_at"),
   };
 }
 

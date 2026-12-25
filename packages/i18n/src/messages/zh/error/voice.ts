@@ -15,6 +15,8 @@ export const messages = {
   "error.voice.modelUnavailable": "暂时无法使用语音模型。",
   "error.voice.transcriptionTimedOut": "语音转写等待超时。",
   "error.voice.prepareRequired": "暂时无法进行本地语音转写。请先运行 `bun run voice:prepare`，然后重启 OpenBot。",
+  "error.voice.runtimeLoadFailed":
+    "本地语音转写无法启动。请更新 OpenBot，或在“设置 → 语音”中选择云端听写模型或语音服务器。",
   "error.voice.transcriptionFailed": "OpenBot 没能转写这段录音。",
   "error.voice.notUnderstood": "OpenBot 没能听懂这段录音。请再说一次，或在“设置 → 语音”中检查语言和语音识别模型。",
   "error.voice.videoModelMissing": "尚未在“设置 → 语音”中设置用于录音的语音识别模型。",
@@ -34,7 +36,7 @@ export const messages = {
   "error.voice.speech.failed": "OpenBot 无法朗读这条回复。",
   "error.voice.speech.providerRefused": "{provider} 拒绝生成音频：{reason}",
   "error.voice.recordingNotKept": "OpenBot 无法保留这段语音录音。",
-  "error.voice.live.timedOut": "Codex 实时语音未能及时启动。请重试。",
+  "error.voice.live.timedOut": "Codex 实时语音未能及时启动。检查网络连接后重试，或在 设置 中关闭实时语音以用语音对话。",
   "error.voice.live.failed": "实时语音已停止：{reason}",
   "error.voice.live.disconnected": "实时语音已断开。",
   "error.voice.live.connectionLost": "实时语音连接已中断。取消麦克风静音以重新开始。",
@@ -57,4 +59,7 @@ export const messages = {
   "error.voice.geminiLive.connectionLost": "Gemini 实时语音连接已中断。取消麦克风静音以重新开始。",
   "error.voice.server.modelUnsupported":
     "{host} 无法使用 {model} 转写。请在 设置 → 语音 中为语音服务器选择其他听写模型。",
+  "error.voice.server.speechModelUnsupported":
+    "{host} 无法使用 {model} 朗读回复。请在 设置 → 语音 中为语音服务器选择其他朗读回复模型。",
+  "error.voice.server.noModels": "{host} 没有可用于听写或朗读回复的模型。请检查地址。",
 } as const satisfies PartialTranslation<typeof source>;

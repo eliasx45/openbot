@@ -1,4 +1,11 @@
-import type { Routine, RoutineResultDelivery, RoutineResultDestination, RoutineRun } from "@openbot/contracts/ipc";
+import type {
+  Routine,
+  RoutineModelChoice,
+  RoutineResultDelivery,
+  RoutineResultDestination,
+  RoutineRun,
+} from "@openbot/contracts/ipc";
+import { sourceText } from "@openbot/i18n/source";
 import { onCleanup } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
@@ -72,7 +79,36 @@ function RoutinesStory(props: {
   return (
     <main style={{ width: "380px", height: "720px", overflow: "auto", background: "var(--openbot-bg-canvas)" }}>
       <AgentRoutinesSettings
-        port={agentRoutinesPort("chief", undefined, props.localHost === true, mock.api.agent)}
+        port={agentRoutinesPort("chief", { localHost: props.localHost, api: mock.api.agent })}
+        onCountChange={fn()}
+        onBack={fn()}
+        onClose={fn()}
+      />
+    </main>
+  );
+}
+
+function RoutineModelStory(props: { model: RoutineModelChoice | null }) {
+  const previousApi = window.openbot;
+  const mock = createMockOpenBot({
+    routines: { chief: storyRoutines },
+    routineModels: props.model ? { [morningBrief.id]: props.model } : {},
+  });
+  window.openbot = mock.api;
+  onCleanup(() => {
+    mock.dispose();
+    window.openbot = previousApi;
+  });
+  return (
+    <main style={{ width: "380px", height: "720px", overflow: "auto", background: "var(--openbot-bg-canvas)" }}>
+      <AgentRoutinesSettings
+        port={agentRoutinesPort("chief", { localHost: true, api: mock.api.agent })}
+        modelPicker={{
+          agent: storyRuntimeSettings(STORY_AGENT),
+          agentStatus: STORY_AGENT_STATUS,
+          modelOptions: STORY_MODELS,
+        }}
+        selectionRequest={{ nonce: 1, routineId: morningBrief.id, routineName: morningBrief.name }}
         onCountChange={fn()}
         onBack={fn()}
         onClose={fn()}
@@ -182,7 +218,7 @@ function FullSettingsPanelStory() {
 const meta = {
   title: "Settings/Agent Routines",
   component: AgentRoutinesSettings,
-  args: { port: agentRoutinesPort("chief", undefined, false, createMockOpenBot().api.agent), onCountChange: fn() },
+  args: { port: agentRoutinesPort("chief", { api: createMockOpenBot().api.agent }), onCountChange: fn() },
   parameters: { layout: "centered", a11y: { test: "error" } },
 } satisfies Meta<typeof AgentRoutinesSettings>;
 
@@ -221,10 +257,31 @@ export const RunHistoryStatuses: Story = {
         instruction: morningBrief.instruction,
         deliveryId: `delivery-${status}`,
         status,
-        error: status === "failed" ? "Example failure" : null,
+        error: status === "failed" ? sourceText("error.provider.routineNoReport", { provider: "ChatGPT" }) : null,
+        ...(status === "succeeded" ? { quiet: true } : {}),
         createdAt: new Date(Date.now() - index * 3_600_000).toISOString(),
         updatedAt: new Date().toISOString(),
       }))}
+    />
+  ),
+};
+
+export const LinkedAgentFailed: Story = {
+  render: () => (
+    <RoutinesStory
+      localHost
+      routines={[morningBrief]}
+      runs={[
+        {
+          ...storyRun("run-linked-reason", "succeeded", "scheduled", 1),
+          linkedFailure: { agentId: "agent-mail", agentName: "Mail", error: "The mail server refused the sign-in." },
+        },
+        {
+          ...storyRun("run-linked-unfinished", "succeeded", "scheduled", 25),
+          linkedFailure: { agentId: "agent-mail", agentName: "Mail", error: null },
+        },
+        storyRun("run-linked-done", "succeeded", "scheduled", 49),
+      ]}
     />
   ),
 };
@@ -324,6 +381,33 @@ export const CheckScript: Story = {
       localHost
       routines={[{ ...morningBrief, checkScript: "check-new-mail.sh" }, weeklyPlanning]}
       runs={[storyRun("run-today", "succeeded", "scheduled", 0)]}
+    />
+  ),
+};
+
+export const ModelOfAgent: Story = {
+  render: () => <RoutineModelStory model={null} />,
+};
+
+export const OwnModel: Story = {
+  render: () => <RoutineModelStory model={{ provider: "claude", model: "claude-opus-5-5", reasoningEffort: "high" }} />,
+};
+
+export const EndTimes: Story = {
+  render: () => (
+    <RoutinesStory
+      localHost
+      routines={[
+        { ...morningBrief, endsAt: "2026-08-29T15:00:00.000Z" },
+        { ...weeklyPlanning, ended: { at: "2026-08-27T09:30:00.000Z", reason: "done" } },
+        {
+          ...weeklyPlanning,
+          id: "routine-release-watch",
+          name: "Release watch",
+          endsAt: "2026-08-26T18:00:00.000Z",
+          ended: { at: "2026-08-26T18:00:00.000Z", reason: "cutoff" },
+        },
+      ]}
     />
   ),
 };

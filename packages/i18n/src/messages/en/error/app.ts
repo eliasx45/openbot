@@ -12,4 +12,6 @@ export const messages = defineMessages("error.app", {
   "error.app.finishLocalTest": "Finish the local test before switching displays.",
   "error.app.windowBlockedBySecuritySoftware":
     "Security software on this computer probably stopped the OpenBot window. In your security software, for example Kaspersky, add OpenBot.exe as a trusted application. Then start OpenBot again.",
+  "error.app.fileWindowUnavailable":
+    "OpenBot cannot open a file window, because this Linux desktop cannot load pictures for it. Install or repair bubblewrap, and install a desktop portal with a file chooser, for example xdg-desktop-portal-gtk. Then restart OpenBot.",
 });

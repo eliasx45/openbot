@@ -14,9 +14,11 @@ import {
   Tooltip,
 } from "@openbot/ui";
 import { createEffect, createSignal, createStore, For, onCleanup, Show } from "solid-js";
+import { createVerticalDragScroll } from "../../components/createDragScroll";
 import { createScrollFades } from "../../components/createScrollFades";
 import { createVerticalDragPreview } from "../../components/createVerticalDragPreview";
 import { useText } from "../../text";
+import { cx } from "../../utils";
 import { type ServerActionCallbacks, ServerActionItems, serverMuteDescription } from "./ServerActionItems";
 import { ServerPlanCount, serverPlanDaysLeft, serverPlanStatusLabels } from "./ServerPlanEnd";
 
@@ -49,6 +51,16 @@ export function serverStatusLabels(
     ...(sleep ? [t(HOSTED_SLEEP_LABELS[sleep])] : []),
     ...(sleep || server.state === "online" ? [] : [t(SERVER_STATE_LABELS[server.state])]),
   ];
+}
+
+type ServerPlace = Pick<ServerSummary, "kind" | "thisComputer">;
+
+function runsOnThisComputer(server: ServerPlace): boolean {
+  return server.kind === "local" || server.thisComputer === true;
+}
+
+export function serverMarkedThisComputer(server: ServerPlace, listed: readonly ServerPlace[]): boolean {
+  return runsOnThisComputer(server) && listed.some((other) => !runsOnThisComputer(other));
 }
 
 export function addServerLabel(props: {
@@ -194,15 +206,19 @@ export function ServerRail(props: ServerRailProps) {
   let remoteList: HTMLUListElement | undefined;
   let dragSlots: DragSlot[] = [];
   let dragStartScrollTop = 0;
-  let lastDragClientY = 0;
-  let autoScrollVelocity = 0;
-  let autoScrollFrame: number | null = null;
+  const dragScroll = createVerticalDragScroll(
+    () => (draggedId() ? railList : undefined),
+    (y) => {
+      updateDragTarget(y);
+      scrollFades.measure();
+    },
+  );
   const dragPreview = createVerticalDragPreview();
   const localServers = () => props.servers.filter((server) => server.kind === "local");
   const remoteServers = () => props.servers.filter((server) => server.kind === "remote");
 
   onCleanup(() => {
-    stopAutoScroll();
+    dragScroll.stop();
     dragPreview.stop();
     scrollFades.stop();
   });
@@ -261,60 +277,6 @@ export function ServerRail(props: ServerRailProps) {
     return closest.id;
   }
 
-  function scrollRailOnce(): boolean {
-    if (!railList) return false;
-    const previousScrollTop = railList.scrollTop;
-    railList.scrollTop += autoScrollVelocity;
-    if (railList.scrollTop !== previousScrollTop) {
-      updateDragTarget(lastDragClientY);
-      scrollFades.measure();
-    }
-    return railList.scrollTop !== previousScrollTop;
-  }
-
-  function runAutoScroll(): void {
-    autoScrollFrame = null;
-    if (!railList || !draggedId() || autoScrollVelocity === 0) return;
-    if (!scrollRailOnce()) {
-      autoScrollVelocity = 0;
-      return;
-    }
-    autoScrollFrame = window.requestAnimationFrame(runAutoScroll);
-  }
-
-  function updateAutoScroll(clientY: number): void {
-    if (!railList) return;
-    lastDragClientY = clientY;
-    const bounds = railList.getBoundingClientRect();
-    const edgeSize = Math.min(36, bounds.height / 3);
-    const topDistance = clientY - bounds.top;
-    const bottomDistance = bounds.bottom - clientY;
-    const maxSpeed = 8;
-
-    if (topDistance < edgeSize) {
-      autoScrollVelocity = -Math.min(maxSpeed, Math.max(2, Math.ceil((1 - topDistance / edgeSize) * maxSpeed)));
-    } else if (bottomDistance < edgeSize) {
-      autoScrollVelocity = Math.min(maxSpeed, Math.max(2, Math.ceil((1 - bottomDistance / edgeSize) * maxSpeed)));
-    } else {
-      autoScrollVelocity = 0;
-    }
-
-    if (autoScrollVelocity !== 0 && autoScrollFrame === null && scrollRailOnce()) {
-      autoScrollFrame = window.requestAnimationFrame(runAutoScroll);
-    }
-    if (autoScrollVelocity === 0 && autoScrollFrame !== null) {
-      window.cancelAnimationFrame(autoScrollFrame);
-      autoScrollFrame = null;
-    }
-  }
-
-  function stopAutoScroll(): void {
-    autoScrollVelocity = 0;
-    if (autoScrollFrame === null) return;
-    window.cancelAnimationFrame(autoScrollFrame);
-    autoScrollFrame = null;
-  }
-
   function moveServer(serverId: string, direction: -1 | 1): void {
     const ids = remoteServerIds();
     const index = ids.indexOf(serverId);
@@ -344,7 +306,7 @@ export function ServerRail(props: ServerRailProps) {
   function stopDragging(): void {
     setDraggedId(null);
     setDragOverId(null);
-    stopAutoScroll();
+    dragScroll.stop();
     dragPreview.stop();
   }
 
@@ -358,7 +320,7 @@ export function ServerRail(props: ServerRailProps) {
         if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
         dragPreview.move(event.clientY);
         updateDragTarget(event.clientY);
-        updateAutoScroll(event.clientY);
+        dragScroll.update(event.clientY);
       }}
       onDrop={(event) => {
         event.preventDefault();
@@ -393,6 +355,7 @@ export function ServerRail(props: ServerRailProps) {
               onSetMuted={props.onSetMuted}
               onOpenNotificationSettings={props.onOpenNotificationSettings}
               deleteAt={props.planDeletesAt?.(server().id) ?? null}
+              thisComputer={serverMarkedThisComputer(server(), props.servers)}
             />
           )}
         </For>
@@ -448,6 +411,7 @@ export function ServerRail(props: ServerRailProps) {
                     onSetMuted={props.onSetMuted}
                     onOpenNotificationSettings={props.onOpenNotificationSettings}
                     deleteAt={props.planDeletesAt?.(server().id) ?? null}
+                    thisComputer={server().thisComputer === true}
                     onMove={(direction) => moveServer(server().id, direction)}
                   />
                 </li>
@@ -573,6 +537,7 @@ function ServerRailButton(
   props: ServerActionCallbacks & {
     server: ServerSummary;
     deleteAt: number | null;
+    thisComputer: boolean;
     onSelect: (serverId: string) => void;
     onMove?: (direction: -1 | 1) => void;
   },
@@ -583,6 +548,7 @@ function ServerRailButton(
   const buttonLabel = () =>
     [
       t("server.rail.buttonLabel", { name: props.server.name }),
+      ...(props.thisComputer ? [t("server.rail.thisComputer")] : []),
       ...serverStatusLabels(props.server, t),
       ...planLabels(),
     ].join(", ");
@@ -692,7 +658,7 @@ function ServerRailButton(
       <Tooltip.Portal>
         <Tooltip.Content class="server-rail-tooltip">
           {props.server.name}
-          {props.server.thisComputer ? ` · ${t("server.rail.thisComputer")}` : ""}
+          {props.thisComputer ? ` · ${t("server.rail.thisComputer")}` : ""}
           {sleepLabel() ? ` · ${sleepLabel()}` : ""}
           {props.server.notificationsMuted ? ` · ${muteDescription()}` : ""}
           {planLabels().length > 0 ? ` · ${planLabels().join(", ")}` : ""}
@@ -702,7 +668,10 @@ function ServerRailButton(
   );
 }
 
-export function ServerMark(props: { server: Pick<ServerSummary, "id" | "logoUrl" | "appearance"> }) {
+export function ServerMark(props: {
+  server: Pick<ServerSummary, "id" | "logoUrl" | "appearance">;
+  class?: string | undefined;
+}) {
   const [failed, setFailed] = createSignal(false);
   createEffect(
     () => props.server.logoUrl,
@@ -713,9 +682,17 @@ export function ServerMark(props: { server: Pick<ServerSummary, "id" | "logoUrl"
   return (
     <Show
       when={!failed() ? props.server.logoUrl : null}
-      fallback={<ServerPlushLogo seed={props.server.id} appearance={props.server.appearance} />}
+      fallback={<ServerPlushLogo class={props.class} seed={props.server.id} appearance={props.server.appearance} />}
     >
-      {(url) => <img class="server-rail-logo" src={url()} alt="" draggable={false} onError={() => setFailed(true)} />}
+      {(url) => (
+        <img
+          class={props.class ? cx("ui-server-plush-logo", "server-uploaded-logo", props.class) : "server-rail-logo"}
+          src={url()}
+          alt=""
+          draggable={false}
+          onError={() => setFailed(true)}
+        />
+      )}
     </Show>
   );
 }

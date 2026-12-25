@@ -2,6 +2,7 @@ import { providerDisplayName } from "@openbot/contracts/agent-providers";
 import { expandAttachmentReferences } from "@openbot/contracts/attachment-references";
 import { expandChatTagReferences } from "@openbot/contracts/chat-tag-references";
 import type { QueueDelivery, QueueHold, QueueSteerFallback } from "@openbot/contracts/ipc";
+import { type QueueWait, queuedMessageRunsInNewThread } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
 import { Button, ConfirmDialog, LabelTooltip, LabelTooltipTrigger, Plus } from "@openbot/ui";
 import { MOTION } from "@openbot/ui/motion-tokens";
@@ -12,6 +13,7 @@ import type { ComposerAgent, ComposerSkill } from "../../data";
 import { useText } from "../../text";
 import { fileBadge } from "./AttachmentCards";
 import { EditIcon, QueueIcon, SteerIcon, TrashIcon } from "./ConversationIcons";
+import { createSmoothHeightResize } from "./createSmoothHeightResize";
 
 interface QueuePanelProps {
   deliveries: QueueDelivery[];
@@ -22,12 +24,14 @@ interface QueuePanelProps {
   canSteer: boolean;
   onSteer?: ((deliveryId: string) => void) | undefined;
   sendsNow?: boolean | undefined;
+  wait?: QueueWait | null | undefined;
+  routineThread?: boolean | undefined;
   routineRuns?: boolean | undefined;
   agentRequestRuns?: boolean | undefined;
   onRunAsTask?: ((deliveryId: string) => void) | undefined;
   /** Fork (docs/fork/FEATURES.md #132): resolves false when the host kept the message, so its row comes back. */
   onCancel: (deliveryId: string) => unknown;
-  onEdit: (delivery: QueueDelivery) => void;
+  onEdit?: ((delivery: QueueDelivery) => void) | undefined;
   /** Fork (docs/fork/FEATURES.md #132): resolves false when the host kept the old order. */
   onReorder: (deliveryIds: string[]) => unknown;
   /** Fork (docs/fork/FEATURES.md #132): rows of sends the host has not listed yet; they wait without actions. */
@@ -52,6 +56,7 @@ export function QueuePanel(props: QueuePanelProps) {
   const [removingIds, setRemovingIds] = createSignal<ReadonlySet<string>>(new Set());
   const [editingExitId, setEditingExitId] = createSignal<string | null>(null);
   const [hiddenEditingId, setHiddenEditingId] = createSignal<string | null>(null);
+  let queueResizeContainer: HTMLDivElement | undefined;
   let queueList: HTMLDivElement | undefined;
   let dragSlots: DragSlot[] = [];
   let dragStartScrollTop = 0;
@@ -283,6 +288,12 @@ export function QueuePanel(props: QueuePanelProps) {
     for (const timer of animationTimers) clearTimeout(timer);
   });
 
+  createSmoothHeightResize({
+    container: () => queueResizeContainer,
+    content: () => queueList,
+    skip: () => Boolean(queueList?.querySelector(".agent-queue-item-removing")),
+  });
+
   function scheduleAnimationCleanup(callback: () => void, delay: number) {
     const timer = setTimeout(() => {
       animationTimers.delete(timer);
@@ -501,7 +512,7 @@ export function QueuePanel(props: QueuePanelProps) {
           )}
         </Show>
         {/* Fork (perf F9): the list's height changes once per row (no height animation); rows fade and slide. */}
-        <div class="agent-queue-panel-resize">
+        <div class="agent-queue-panel-resize" ref={(el) => (queueResizeContainer = el)}>
           <div class="agent-queue-panel-list" ref={(element) => (queueList = element)}>
             <For each={visibleDeliveries()} keyed={(delivery) => stableRowKey(delivery.id)}>
               {(delivery) => {
@@ -592,7 +603,16 @@ export function QueuePanel(props: QueuePanelProps) {
                       <Show when={editing()}>
                         <span class="agent-queue-editing-badge">{t("queue.item.editing")}</span>
                       </Show>
-                      <Show when={!editing() && delivery().status === "queued" && delivery().steerFallback}>
+                      <Show
+                        when={
+                          !editing() &&
+                          delivery().status === "queued" &&
+                          (delivery().steerFallback ??
+                            (props.wait?.marksUserMessages && delivery().sender.kind === "user"
+                              ? ("steer-failed" as const)
+                              : undefined))
+                        }
+                      >
                         {(fallback) => {
                           // Fork (docs/fork/FEATURES.md #185): the row says why it did not steer and that it
                           // sends after this turn, not only "Not steered"; the tooltip has the full reason.
@@ -600,9 +620,9 @@ export function QueuePanel(props: QueuePanelProps) {
                           const busy = () =>
                             fallback() !== "steer-failed"
                               ? undefined
-                              : props.routineRuns
+                              : props.wait?.cause === "routine" || props.routineRuns
                                 ? "routineRun"
-                                : props.agentRequestRuns
+                                : props.wait?.cause === "agent" || props.agentRequestRuns
                                   ? "agentRequest"
                                   : undefined;
                           const reason = () =>
@@ -641,10 +661,12 @@ export function QueuePanel(props: QueuePanelProps) {
                         </span>
                       </Show>
                       <Show when={!pending()}>
-                        <Show when={props.onSteer}>
+                        <Show when={!(props.routineThread && delivery().sender.kind === "routine") && props.onSteer}>
                           {(steer) => {
                             const steerWaitsForRoutine = () =>
-                              !props.sendsNow && Boolean(props.routineRuns) && !props.canSteer;
+                              !props.sendsNow &&
+                              Boolean(props.wait?.cause === "routine" || props.routineRuns) &&
+                              !props.canSteer;
                             const steerTooltip = () =>
                               t(
                                 props.sendsNow
@@ -660,9 +682,7 @@ export function QueuePanel(props: QueuePanelProps) {
                             const steerContent = () => (
                               <>
                                 <SteerIcon />
-                                <span>
-                                  {props.sendsNow ? t("queue.item.sendNow") : t("queue.item.steer")}
-                                </span>
+                                <span>{props.sendsNow ? t("queue.item.sendNow") : t("queue.item.steer")}</span>
                               </>
                             );
                             return (
@@ -705,7 +725,7 @@ export function QueuePanel(props: QueuePanelProps) {
                             );
                           }}
                         </Show>
-                        <Show when={props.onRunAsTask}>
+                        <Show when={queuedMessageRunsInNewThread(delivery()) && props.onRunAsTask}>
                           {(runAsTask) => (
                             <LabelTooltip content={t("queue.item.runAsTask")}>
                               <LabelTooltipTrigger
@@ -743,19 +763,22 @@ export function QueuePanel(props: QueuePanelProps) {
                             <TrashIcon />
                           </LabelTooltipTrigger>
                         </LabelTooltip>
-                        <LabelTooltip content={t("queue.item.editTooltip")}>
-                          <LabelTooltipTrigger
-                            as={Button}
-                            variant="ghost"
-                            type="button"
-                            class="agent-queue-icon-button agent-queue-edit"
-                            disabled={!actionable()}
-                            aria-label={t("queue.item.editLabel", { position: delivery().position ?? "" })}
-                            onClick={() => props.onEdit(delivery())}
-                          >
-                            <EditIcon />
-                          </LabelTooltipTrigger>
-                        </LabelTooltip>
+                        <Show when={props.onEdit}>
+                          {" "}
+                          <LabelTooltip content={t("queue.item.editTooltip")}>
+                            <LabelTooltipTrigger
+                              as={Button}
+                              variant="ghost"
+                              type="button"
+                              class="agent-queue-icon-button agent-queue-edit"
+                              disabled={!actionable()}
+                              aria-label={t("queue.item.editLabel", { position: delivery().position ?? "" })}
+                              onClick={() => props.onEdit?.(delivery())}
+                            >
+                              <EditIcon />
+                            </LabelTooltipTrigger>
+                          </LabelTooltip>
+                        </Show>
                       </Show>
                     </div>
                   </fieldset>

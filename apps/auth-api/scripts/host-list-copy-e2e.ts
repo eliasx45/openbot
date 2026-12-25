@@ -2,9 +2,10 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import type { HostKeyHandover } from "@openbot/contracts/host-key-handover";
 import { type Unstable_DevWorker, unstable_dev } from "wrangler";
+import { applyLocalD1Migrations } from "../../../scripts/local-worker-storage.ts";
 import type { AuthUser } from "../src/server/types";
 import type { ProbeRequest, ProbeResult } from "./host-list-copy-worker";
 
@@ -16,7 +17,8 @@ const MIGRATIONS = join(APP, "migrations");
 const WRANGLER = join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
 const OUT = join(ROOT, ".openbot-build", "host-list-copy-e2e");
 const FAR_FUTURE = 4_102_444_800_000;
-const REVOKE_LIMIT_MS = 60_000;
+const REVOKE_LIMIT_MS = 130_000;
+const COPY_KEPT_MS = 100_000;
 const REVOKE_POLL_MS = 2_000;
 const TICKET_KEY_ID = "ticket-copy-1";
 const HOST_A = "host-copy-a";
@@ -170,7 +172,7 @@ async function startProbe(mode: "on" | "off"): Promise<Unstable_DevWorker> {
   );
   const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
   const wrangler = (args: string[]) => run(WRANGLER, args, { cwd: work, env, maxBuffer: 64 * 1024 * 1024 });
-  await wrangler(["d1", "migrations", "apply", "openbot-auth", "--local", "--persist-to", state, "-c", config]);
+  await applyLocalD1Migrations({ config, persistTo: state, database: "openbot-auth" });
   const seed = join(work, "seed.sql");
   await writeFile(seed, seedSql());
   await wrangler(["d1", "execute", "openbot-auth", "--local", "--persist-to", state, "-c", config, "--file", seed]);
@@ -213,10 +215,6 @@ interface Queries {
   other: number;
   object: number;
   sql: string[];
-}
-
-function wait(milliseconds: number): Promise<void> {
-  return new Promise((resolveWait) => setTimeout(resolveWait, milliseconds));
 }
 
 class Probe {
@@ -314,6 +312,12 @@ async function onMode(offBody: string): Promise<void> {
   currentMode = "on";
   const probe = new Probe(await startProbe("on"));
   try {
+    const order = await probe.mutate({ op: "ordered-reads", user: authUser("alice"), hostId: HOST_A });
+    check(
+      "a late host list cannot replace the list for a newer bookmark or cause an extra read",
+      isDeepStrictEqual(order, { reads: 2, joined: true, original: true, recent: true, cached: true, repeated: true }),
+      order,
+    );
     const first = await probe.list("alice");
     const firstQueries = await probe.queries("alice");
     check("the list answers", first.status === 200, { status: first.status });
@@ -429,16 +433,21 @@ async function onMode(offBody: string): Promise<void> {
     await probe.mutate({ op: "revoke-member-silently", membershipId: `${HOST_A}:dave` });
     const daveKept = await probe.list("dave");
     let goneAfter: number | null = null;
-    while (Date.now() - revokedAt <= REVOKE_LIMIT_MS) {
+    for (let offsetMs = 0; Date.now() - revokedAt + offsetMs <= REVOKE_LIMIT_MS; offsetMs += REVOKE_POLL_MS) {
+      await probe.mutate({ op: "set-clock-offset", userId: "dave", offsetMs });
       if (host(await probe.list("dave"), HOST_A) === undefined) {
-        goneAfter = Date.now() - revokedAt;
+        goneAfter = Date.now() - revokedAt + offsetMs;
         break;
       }
-      await wait(REVOKE_POLL_MS);
     }
     check(
       "with no notice, the copy keeps the host until it is too old",
       host(daveBefore, HOST_A) !== undefined && host(daveKept, HOST_A) !== undefined,
+    );
+    check(
+      `with no notice, the copy keeps the host for more than ${COPY_KEPT_MS / 1000} s`,
+      goneAfter === null || goneAfter > COPY_KEPT_MS,
+      { goneAfter },
     );
     check(
       `with no notice, a removed member loses the host in ${REVOKE_LIMIT_MS / 1000} s or less`,

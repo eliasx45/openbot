@@ -21,6 +21,10 @@ const home = join(root, "home");
 const claudeConfig = join(home, ".claude");
 const projectsDir = join(claudeConfig, "projects", "stand-in");
 const holdMarker = join(root, "holding");
+const steerHoldMarker = join(root, "steer-holding");
+const steerRelease = join(root, "steer-release");
+const checkMarker = join(root, "checking");
+const CHECKED = "-checked";
 const claudeExecutable = join(root, "claude");
 const CLAUDE_MODEL = defaultProviderModel("claude");
 const OLD_ANSWER = "Answer of the running turn.";
@@ -63,6 +67,14 @@ const save = (entry) => {
   parentUuid = entry.uuid;
 };
 const frame = (message) => ({ ...message, parent_tool_use_id: null, session_id: sessionId });
+const useTool = (message) => {
+  const id = "toolu_" + message.uuid;
+  const input = { command: "run the job", description: "Run the job" };
+  write(frame({ type: "assistant", uuid: randomUUID(), user_message_uuid: message.uuid, message: { id: "msg_tool_" + message.uuid,
+    type: "message", role: "assistant", model: ${JSON.stringify(CLAUDE_MODEL)}, content: [{ type: "tool_use", id, name: "Bash", input }],
+    stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } } }));
+  write(frame({ type: "user", uuid: randomUUID(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } }));
+};
 const begin = (message, text) => {
   save({ type: "user", uuid: message.uuid, message: message.message });
   write(frame({ type: "stream_event", uuid: randomUUID(), user_message_uuid: message.uuid, user_message_uuids: [message.uuid],
@@ -81,18 +93,35 @@ const finish = (message, text) => {
     permission_denials: [] }));
 };
 let held = null;
+let suffix = "";
 const turn = (message) => {
+  if (JSON.stringify(message.message).includes("OpenBot finish check")) {
+    fs.writeFileSync(${JSON.stringify(checkMarker)}, message.uuid);
+    setTimeout(() => finish(message, JSON.stringify({ verdict: "continue", missing: "Run the job again." })), 20_000);
+    return;
+  }
   if (held) {
     finish(held, ${JSON.stringify(OLD_ANSWER)});
     held = null;
-    begin(message, ${JSON.stringify(STEERED_ANSWER)});
-    finish(message, ${JSON.stringify(STEERED_ANSWER)});
+    const steeredTurn = () => {
+      if (suffix && !fs.existsSync(${JSON.stringify(checkMarker)})) return setTimeout(steeredTurn, 25);
+      begin(message, ${JSON.stringify(STEERED_ANSWER)});
+      fs.writeFileSync(${JSON.stringify(steerHoldMarker)} + suffix, message.uuid);
+      const release = setInterval(() => {
+        if (!fs.existsSync(${JSON.stringify(steerRelease)} + suffix)) return;
+        clearInterval(release);
+        finish(message, ${JSON.stringify(STEERED_ANSWER)});
+      }, 25);
+    };
+    steeredTurn();
     return;
   }
   if (JSON.stringify(message.message).includes("late-steer")) {
+    suffix = JSON.stringify(message.message).includes("slow-check") ? ${JSON.stringify(CHECKED)} : "";
+    if (suffix) useTool(message);
     begin(message, ${JSON.stringify(OLD_ANSWER)});
     held = message;
-    fs.writeFileSync(${JSON.stringify(holdMarker)}, message.uuid);
+    fs.writeFileSync(${JSON.stringify(holdMarker)} + suffix, message.uuid);
     return;
   }
   begin(message, "Done.");
@@ -196,10 +225,13 @@ interface StoredAnswer {
 
 const report: {
   steerDeliveryId?: string;
+  steeredTurnDelivery?: { status: string; turnId: string | null; sender: string; inTurn: boolean };
+  steerDeliveryAfter?: { status: string; turnId: string | null };
   live?: { old: StoredAnswer[]; steered: StoredAnswer[] };
   afterImport?: { old: StoredAnswer[]; steered: StoredAnswer[] };
   shownLive?: string[];
   shownAfterImport?: string[];
+  steeredTurnDuringCheck?: { shownAfterMs: number; answers: number; status: string };
   passed: boolean;
   error?: string;
 } = { passed: false };
@@ -247,6 +279,7 @@ function startService() {
     preferredProvider: "claude",
     offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "claude"),
     busyMessageMode: () => "steer",
+    finishCheck: true,
     clientFactory: (_provider, cli) => new ClaudeStandIn(cli),
   });
   let connection: DatabaseSync | null = null;
@@ -278,7 +311,7 @@ function startService() {
     connection?.close();
     database.close();
   };
-  return { database, store, agents, messages, answers, shown, idle, stop };
+  return { database, store, mailbox, agents, messages, answers, shown, idle, stop };
 }
 
 await writeFile(claudeExecutable, STAND_IN_CLAUDE, { mode: 0o755 });
@@ -304,8 +337,29 @@ try {
   const steerDeliveryId = receipt.deliveries[0]?.id;
   assert.ok(steerDeliveryId, "The steered message has a delivery.");
   report.steerDeliveryId = steerDeliveryId;
+  await waitFor("the stand-in to hold the steered turn", () => existsSync(steerHoldMarker));
+  const moved = await waitFor(
+    "the steered delivery to move to its own turn",
+    () =>
+      first.mailbox.getDelivery(steerDeliveryId)?.delivery.turnId === steerDeliveryId &&
+      first.mailbox.getDelivery(steerDeliveryId),
+  );
+  report.steeredTurnDelivery = {
+    status: moved.delivery.status,
+    turnId: moved.delivery.turnId,
+    sender: moved.delivery.sender.kind,
+    inTurn: first.mailbox
+      .findDeliveriesByTurn(agent.id, steerDeliveryId)
+      .some(({ delivery }) => delivery.id === steerDeliveryId && delivery.sender.kind === "user"),
+  };
+  assert.equal(report.steeredTurnDelivery.status, "running", "The steered turn runs the person's message.");
+  assert.ok(report.steeredTurnDelivery.inTurn, "The steered turn counts the person's message as its request.");
+  writeFileSync(steerRelease, "");
   await waitFor("both turns to end", () => first.answers(threadId, STEERED_ANSWER).length > 0 && first.idle(agent.id));
   report.live = { old: first.answers(threadId, OLD_ANSWER), steered: first.answers(threadId, STEERED_ANSWER) };
+  const ended = first.mailbox.getDelivery(steerDeliveryId)?.delivery;
+  report.steerDeliveryAfter = { status: ended?.status ?? "missing", turnId: ended?.turnId ?? null };
+  assert.equal(report.steerDeliveryAfter.status, "completed", "The steered turn completes the person's message.");
   assert.equal(report.live.steered.length, 1, "The live chat shows the steered answer one time.");
   assert.equal(
     report.live.steered[0]?.turnId,
@@ -316,6 +370,53 @@ try {
   assert.deepEqual(report.shownLive, SHOWN_ORDER, "The live chat shows the steered message above its own answer.");
   const sessions = first.database.listProviderSessions(threadId).map((session) => session.id);
   assert.equal(sessions.length, 1, "The chat has one Claude session.");
+
+  const checkedAgent = await runCauseEffect(
+    first.agents.createAgent({
+      name: "Late steer in a check",
+      description: "Checks a steer at the end of a Claude turn with a slow finish check.",
+      avatarSeed: "late-steer-check",
+      avatarHue: null,
+      initialMessage: "Ready.",
+      provider: "claude",
+      model: CLAUDE_MODEL,
+    }),
+  );
+  const checkedThreadId = first.store.list().find((item) => item.id === checkedAgent.id)?.threadId;
+  assert.ok(checkedThreadId, "The second agent has a chat thread.");
+  await waitFor(
+    "the first answer",
+    () => first.answers(checkedThreadId, "Done.").length > 0 && first.idle(checkedAgent.id),
+  );
+  await runCauseEffect(first.agents.sendMessage({ agentId: checkedAgent.id, text: "late-steer slow-check" }));
+  await waitFor("the stand-in to hold its checked answer", () => existsSync(holdMarker + CHECKED));
+  const checkedReceipt = await runCauseEffect(
+    first.agents.sendMessage({ agentId: checkedAgent.id, text: STEERED_MESSAGE }),
+  );
+  const checkedSteerId = checkedReceipt.deliveries[0]?.id;
+  assert.ok(checkedSteerId, "The message in the checked turn has a delivery.");
+  await waitFor("the slow finish check", () => existsSync(checkMarker));
+  const checkStartedAt = Date.now();
+  await waitFor(
+    "the chat to show the steered turn during the check",
+    () =>
+      first.agents.getRuntimeSnapshot().activeTurns.find((turn) => turn.agentId === checkedAgent.id)?.turnId ===
+      checkedSteerId,
+    5_000,
+  );
+  const shownAfterMs = Date.now() - checkStartedAt;
+  writeFileSync(steerRelease + CHECKED, "");
+  await waitFor(
+    "the checked turns to end",
+    () => first.answers(checkedThreadId, STEERED_ANSWER).length > 0 && first.idle(checkedAgent.id),
+  );
+  report.steeredTurnDuringCheck = {
+    shownAfterMs,
+    answers: first.answers(checkedThreadId, STEERED_ANSWER).length,
+    status: first.mailbox.getDelivery(checkedSteerId)?.delivery.status ?? "missing",
+  };
+  assert.equal(report.steeredTurnDuringCheck.answers, 1, "The message runs one time.");
+  assert.equal(report.steeredTurnDuringCheck.status, "completed", "The steered turn completes the message.");
   await first.stop();
   service = null;
 

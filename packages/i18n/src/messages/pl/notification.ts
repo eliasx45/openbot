@@ -11,6 +11,7 @@ export const messages = {
   "notification.workflowApproval": "Krok czeka na Twoje zatwierdzenie.",
   "notification.workflowOutput": "Przepływ pracy ma nowy wynik.",
   "notification.failed": "Zatrzymano z powodu błędu.",
+  "notification.workStopped": "Praca zatrzymała się przed ukończeniem. Kontynuuj ją lub przydziel ponownie.",
   "notification.subagentFailed": "Subagent zatrzymał się z powodu błędu.",
   "notification.subagentFailedFor": "Subagent zatrzymał się z powodu błędu: {task}",
   "notification.subagentFinished": "Subagent zakończył pracę.",

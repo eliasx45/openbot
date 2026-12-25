@@ -39,12 +39,14 @@ export interface MockVoiceOptions {
 const MOCK_SERVER_MODELS: VoiceServerModels = {
   transcription: ["Systran/faster-whisper-large-v3", "Systran/faster-distil-whisper-small.en"],
   speech: ["speaches-ai/Kokoro-82M-v1.0-ONNX"],
+  other: [],
   voices: ["af_heart", "af_sky", "am_adam", "bm_george"],
 };
 
 const MOCK_SPEECH_ONLY_MODELS: VoiceServerModels = {
   transcription: [],
   speech: ["kokoro"],
+  other: [],
   voices: ["af_heart", "af_bella", "am_michael", "bf_emma"],
 };
 
@@ -319,6 +321,7 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
     stopLive: async ({ sessionId }) => {
       liveAnswerers.get(sessionId)?.close();
       liveAnswerers.delete(sessionId);
+      return undefined;
     },
     onLiveEvent: (listener) => {
       liveListeners.add(listener);

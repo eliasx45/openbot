@@ -13,6 +13,9 @@ export const messages = {
   "dashboard.card.chartUnavailable": "Le graphique ne peut pas être affiché.",
   "dashboard.card.autoUpdate": "Se met à jour automatiquement",
   "dashboard.card.autoUpdateFailed": "La dernière mise à jour automatique a échoué",
+  "dashboard.table.previous": "Page précédente",
+  "dashboard.table.next": "Page suivante",
+  "dashboard.table.range": "{first}–{last} sur {total}",
   "dashboard.stat.up": "Hausse",
   "dashboard.stat.down": "Baisse",
   "dashboard.stat.flat": "Stable",
@@ -118,10 +121,10 @@ export const messages = {
   "dashboard.doc.prompt.ask": "À propos de la page du tableau de bord « {title} » (ID de page {id}) : {request}",
   "dashboard.doc.prompt.comments":
     "Modifie la page du tableau de bord « {title} » (ID de page {id}) comme le disent ces commentaires :\n\n{comments}",
-  "dashboard.doc.prompt.comment": "Dans cette partie :\n\n{block}\n\nCommentaire : {comment}",
-  "dashboard.doc.prompt.commentQuote":
-    "Dans cette partie :\n\n{block}\n\nÀ propos de ce texte : « {quote} »\n\nCommentaire : {comment}",
-  "dashboard.doc.prompt.choice": "Dans cette partie :\n\n{block}\n\nChoix : {choice} (action {action})",
+  "dashboard.doc.prompt.part": "Dans cette partie :\n\n{block}\n\n{notes}",
+  "dashboard.doc.prompt.comment": "Commentaire : {comment}",
+  "dashboard.doc.prompt.commentQuote": "À propos de ce texte : « {quote} »\n\nCommentaire : {comment}",
+  "dashboard.doc.prompt.choice": "Choix : {choice} (action {action})",
   "dashboard.doc.prompt.notes":
     "Sur la page du tableau de bord « {title} » (ID de page {id}), fais ce que disent ces choix et commentaires. Puis réécris la page pour montrer le résultat :\n\n{notes}",
   "dashboard.doc.prompt.request": "Sur toute la page : {request}",

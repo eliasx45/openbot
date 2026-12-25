@@ -10,8 +10,8 @@ self-hosted runners with the label `openbot-ci`. The files are in
 
 | Runners | Jobs |
 | --- | --- |
-| `openbot-ci` (self-hosted, Linux VMs) | All CI jobs except `detect`, `all-checks-pass`, `mobile-runtime` and `deploy-production`, and except the overflow lanes when the self-hosted queue is long (see below). Also Changelog, and Vulnerability scan except its daily run and its `track` job |
-| `ubuntu-latest` (GitHub) | `detect`, `all-checks-pass` and `mobile-runtime` (each takes less than 20 s, and a self-hosted queue before the first and after the last job adds to each run), `deploy-production` (production secrets), CLA and Contribution policy (`pull_request_target`), the NorbiAI `authorize` job, scheduled runs, all other workflows |
+| `openbot-ci` (self-hosted, Linux VMs) | All CI jobs except `detect`, `all-checks-pass`, `mobile-runtime`, `lint`, `tests-desktop` and `deploy-production`, and except the overflow lanes when the self-hosted queue is long (see below). Also Changelog, and Vulnerability scan except its daily run and its `track` job |
+| `ubuntu-latest` (GitHub) | `detect` and `all-checks-pass` (each takes less than 20 s, and a self-hosted queue before the first and after the last job adds to each run), `mobile-runtime` (it starts only for a change to a native build input, and then does two installs), `lint` (one of the longest jobs of most runs: on 2026-12-23 it waited 193 s for a big slot and then ran for 130 s), `tests-desktop` (on 2026-12-25 all its cases took 68, 107 and 108 s there, and 97, 98 and 135 s on a big slot, after a wait of up to 214 s), `deploy-production` (production secrets), CLA and Contribution policy (`pull_request_target`), the NorbiAI `authorize` job, scheduled runs, all other workflows |
 | `self-hosted` Macs | NorbiAI review, Provider live E2E |
 
 The `detect` job in `.github/workflows/ci.yml` runs on `ubuntu-latest`. It sets the output
@@ -38,21 +38,15 @@ Macs.
 
 ## Speed
 
-- **Shards.** API runs in 5 shards, Signal E2E and Team API and reverse actions E2E in 3, and
-  Provider fakes E2E and Browser smoke in 2. Tests (desktop) runs in 1: two shards of 0.5 and 2 minutes
-  spent 30 % of their time on setup on a big slot. Each test step has `matrix.shard == <n> || matrix.shard == 0` in its `if:`; the steps were spread by
-  their measured times. Give a new test step the shard with the least time. API reads the scripts
-  of `check:api` from `package.json`: shard 1 runs the first and the last script (the typecheck and
-  the preview build) and half of the tests that use that build (`--no-build`). Shard 5 builds the
-  Worker again (`api:build:check`, about 30 s) and runs the other half: the build needs 6 GB, so
-  shards 1 and 5 use big slots. Before, shard 1 ran all four tests and took 11.9 minutes (p50), twice
-  as long as the other shards. The host truth test runs
-  in shard 4, and `load` starts that shard with its time. Shards 2 to 4 share the other
-  scripts, the longest first, by the times in `weight` (other scripts count 10 s).
+- **Shards.** CI runs only the crucial paths (see
+  [Development checks](development-checks.md#check-coverage)), so each sharded job runs in 1 shard. Browser smoke mostly waits, so it runs 6 Electron processes at the same time in one job. Before
+  2026-12-16 CI ran about 380 test steps in 23 jobs; the API job alone needed 7 shards. Each test
+  step of a sharded job has `matrix.shard == 1 || matrix.shard == 0` in its `if:`. The API step runs a fixed list of
+  scripts on a big slot, because `api:build:check` needs 6 GB. `bun run check:api` still runs all
+  API tests locally.
   Artifact names end in the shard number, except `cloudflare-preview`, which only shard 1 uploads.
   On `ubuntu-latest` (forks, Dependabot, `CI_SELF_HOSTED=false`) the matrix is `[0]`, and each
-  condition is `matrix.shard == <n> || matrix.shard == 0`, so one job runs all steps, as before the
-  shards. The API step stops when a part of `check:api` is not `bun run <name>`.
+  condition is `matrix.shard == <n> || matrix.shard == 0`, so one job runs all steps.
   `bun run check:ci-shards` (in the Check job) fails when a step after the setup of a sharded
   job does not use `matrix.shard`, because such a step runs in each shard, and its artifact upload
   fails in all shards but one. `bun run check:ci-shards --fix` gives each such step the shard with
@@ -62,17 +56,21 @@ Macs.
 - **Overflow to GitHub.** The repository is public, so `ubuntu-latest` costs nothing, and the
   organization can run 20 such jobs at the same time. `detect` counts the self-hosted jobs that
   wait and the GitHub-hosted jobs (every job without an `openbot-ci`, `openbot-ci-big` or `self-hosted` label, such as release builds on macOS or Windows) that run or wait in the other runs of all workflows (step "Choose the runner of the
-  overflow lanes", output `overflow_runner`). When 4 or more self-hosted jobs wait and the 8 jobs of
+  overflow lanes", output `overflow_runner`). When a self-hosted job waits and the 6 jobs of
   the overflow lanes still fit under 18 GitHub-hosted jobs, the overflow lanes of this run use
-  `ubuntu-latest`: Signal E2E and Team API and reverse actions E2E (3 shards each, the largest small
-  lanes), and Tests (desktop) and Storybook build (big slots, which wait the longest). They keep
+  `ubuntu-latest`: Signal E2E and Team API and reverse actions E2E (the largest small lanes before
+  2026-12-16), and Check, API, Cloudflare deployments and Storybook build (big slots, which wait the longest). They keep
   their shards. The step summary gives the counts. When the step fails, the lanes stay on
   `ci_runner`. Change `BACKLOG_MIN`, `GITHUB_MAX` or `OVERFLOW_JOBS` in the step to tune it.
   These lanes take the same time on GitHub as on the self-hosted slots, or less (6 hours on
   2026-12-04, p50: Signal E2E 4.2 and 4.2 minutes, Team API and reverse actions E2E 3.9 and 4.4,
   Tests (desktop) 2.4 and 2.4, Storybook build 1.2 and 1.4). `BACKLOG_MIN` went from 8 to 4 that
   day: at 42 runs an hour all hosts were 79 to 87 % busy, small jobs waited 3.0 minutes and big jobs
-  4.8 minutes (p90), and GitHub ran about 5 jobs at a time. `GITHUB_MAX` stays at 18, so `detect`
+  4.8 minutes (p90), and GitHub ran about 5 jobs at a time. It went to 1 on
+  2026-12-25, when Check and API became overflow lanes: in 19 runs with a big job that waited more than 20 s,
+  4 found 11 and 1 found 13, and GitHub ran at most 9 jobs at a time.
+  Check runs its typecheck and build before its other checks: all of them at the same time stopped
+  a 7 GB VM in 3 of 3 runs, and saved 2 to 6 s on `ubuntu-latest`. `GITHUB_MAX` stays at 18, so `detect`
   and the other GitHub-hosted jobs of each run still start at once.
 - **Pre-boot (`PREBOOT=1`).** A host with this config value runs `preboot-slot.sh` for each slot (`slot.sh`
   starts it). It keeps two VMs, in two lanes (ports `ocitap<n>` and `ocitap<n + 128>`, addresses
@@ -98,14 +96,20 @@ Macs.
 - **Skip what already passed.** In a pull request from a branch of this repository that Dependabot
   did not open, `detect` computes a key for each job: the lane flags and a hash of all files except
   Markdown in the head commit of the pull request (`HEAD^2` of the merge commit; `check` uses its
-  whole tree). The lane path rules are not used for this, because a job runs files outside its
-  lane (Signal E2E runs `apps/auth-api/scripts`). Pull requests from forks cannot save or use these
+  whole tree). The jobs of the `browser`, `provider`, `remote` and `schema` lanes hash only the files of
+  their lane, so a change to other files does not run them again. Pull requests from forks cannot save or use these
   entries. The key does not use the merge
   commit: `main` changes many times each hour, so a merge-commit key almost never repeats. Thus a
-  skipped job does not test the newest `main` again; each push to `main` runs all jobs. A job that
+  skipped job does not test the newest `main` again; the push to `main` does, except for the three
+  jobs below, which `main` can skip until the next UTC day. A job that
   passes saves an empty cache entry `ci-pass-<job>-<hash>-<shard>` (`.github/actions/ci-pass`).
   On the next push, `detect` lists these entries and skips each job that has an entry for each
-  shard. A push to `main` runs all jobs. When the lookup fails, no job is skipped.
+  shard. A push to `main` runs all jobs except `released-schemas`, `browser` and `signal-e2e` when
+  they already passed on `main` on the same UTC day with the same files of their lanes and the same
+  `v*` tags. From 2026-12-21 to 2026-12-24, 93%, 55% and 64% of their runs on `main` repeated the
+  inputs of an earlier run. The day in the key gives at least one real run each day that has a push.
+  When the lookup fails, no job is skipped. Add a job to this list only when `check:ci-lanes`
+  compares its lane with the imports of its tests.
 - **Warm image.** The image has Node from `.nvmrc` in `/opt/hostedtoolcache`, the Bun version of
   `setup-bun`, a Bun package cache and the Electron cache from a `bun install` of `main`, Google
   Chrome, the Docker CLI with the compose plugin, and a clone of the repository at
@@ -129,7 +133,7 @@ There are two VM sizes. Slots 1 to `BIG_SLOTS` have `BIG_MEMORY_MB` (7 GB) and o
 `openbot-ci-big`, so other jobs cannot take them; the other slots have `MEMORY_MB` (4 GB). Three
 hosts have big slots, so one host down does not stop the big jobs. The memory a job used (`vm stats`,
 with the guest file cache) decides its size: API shard 1 (typecheck and build) 7.0 GB, Storybook
-6.6 GB, Check 5.9 GB and Tests (desktop) 4.5 GB ask for `openbot-ci-big`; all other jobs used at
+6.6 GB and Check 5.9 GB ask for `openbot-ci-big`; all other jobs used at
 most 3.5 GB. The host keeps the node or validator peak plus 50 % and 4 GB, and `SLICE_MEMORY_MAX`
 is the rest. The slots can ask for more than `SLICE_MEMORY_MAX`, because VMs seldom use all their
 memory at the same time: the highest slice use plus the full size of each added VM must stay below
@@ -259,7 +263,7 @@ finish. `ci-host.sh check` fails on a host with `needrestart` and without this f
   each slot. A VM can open connections to the internet only. It cannot reach the host, private
   address ranges, Docker networks, or another VM. IPv6 is off on the bridge. When Docker is
   installed, `DOCKER-USER` also sends VM traffic to the same rules.
-- `openbot-ci-image.timer` builds a new base image each Sunday with the newest GitHub Actions
+- `openbot-ci-image.timer` builds a new base image each day with the newest GitHub Actions
   runner. `provision-image.sh` runs in the build VM, and the build keeps the image only when the
   script completes. The build VM uses the isolated port `ocitap0` (address `.250`), so the same
   firewall applies to the dependency scripts that run in it. A running VM keeps its old base image. The build keeps the two newest images and each

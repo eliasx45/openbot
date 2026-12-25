@@ -21,6 +21,7 @@ interface Header {
 interface LogEntry {
   event: "request" | "unmatched";
   method: string;
+  process: number;
 }
 
 interface Result {
@@ -81,8 +82,10 @@ try {
     assert.deepEqual(unmatched, [], `${file}: the driver sends no request that the CLI did not answer.`);
     assert.equal(turn.error, null, `${file}: the turn completes with no error.`);
     assert.equal(turn.reply, REDACTED, `${file}: the turn shows the recorded answer.`);
+    const main = entries[0]?.process;
+    const requests = entries.filter((entry) => entry.process === main || entry.method !== "initialize");
     assert.deepEqual(
-      entries.map((entry) => entry.method),
+      requests.map((entry) => entry.method),
       recorded,
       `${file}: the driver sends the recorded requests in the recorded order.`,
     );

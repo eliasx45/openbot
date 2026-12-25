@@ -13,4 +13,6 @@ export const messages = {
   "error.app.finishLocalTest": "请先完成本地测试，再切换显示器。",
   "error.app.windowBlockedBySecuritySoftware":
     "这台电脑上的安全软件可能停止了 OpenBot 窗口。请在安全软件（例如 Kaspersky）中将 OpenBot.exe 添加为受信任的应用程序，然后重新启动 OpenBot。",
+  "error.app.fileWindowUnavailable":
+    "OpenBot 无法打开文件窗口，因为这个 Linux 桌面无法加载该窗口的图片。请安装或修复 bubblewrap，并安装带文件选择器的桌面门户，例如 xdg-desktop-portal-gtk，然后重新启动 OpenBot。",
 } as const satisfies PartialTranslation<typeof source>;

@@ -290,7 +290,6 @@ async function host(): Promise<void> {
     );
     await must("docker", ["build", "--quiet", "--tag", testImage, build]);
     version = (await must("docker", ["run", "--rm", "--entrypoint", "openbot", testImage, "version"])).trim();
-    check("image", true, `${image}, OpenBot ${version}`);
 
     const installed = await asOpenBot(
       `curl -fsSL https://bun.sh/install | bash -s bun-v${BUN_VERSION} >/dev/null 2>&1
@@ -325,7 +324,6 @@ async function host(): Promise<void> {
       phases.includes("downloading 100") && phases.includes("finishing") && final.includes('"phase":"ready"'),
       `${phases.join(", ")} -> ${final}`,
     );
-    check("hermes install", true, installed.stdout.trim().split("\n").at(-1) ?? "");
 
     await must("docker", [
       "run",

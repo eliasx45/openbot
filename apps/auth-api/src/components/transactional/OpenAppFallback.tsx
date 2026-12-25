@@ -2,6 +2,7 @@ import { Portal } from "@solidjs/web";
 import { type Accessor, createSignal, createUniqueId, onCleanup, Show } from "solid-js";
 import { detectDownloadPlatform } from "../../lib/download-platforms";
 import { OPENBOT_DOWNLOAD_LINKS } from "../../lib/landing-links";
+import { LandingIcon } from "../landing/LandingIcon";
 import { Button } from "../ui/button";
 import type { OpenAppFallbackText } from "./page-text";
 
@@ -18,25 +19,23 @@ export function createOpenAppFallback(): OpenAppFallback {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const cancel = () => {
-    if (timer !== undefined) clearTimeout(timer);
+    if (timer === undefined) return;
+    clearTimeout(timer);
     timer = undefined;
+    window.removeEventListener("pagehide", cancel);
+    document.removeEventListener("visibilitychange", cancelWhenHidden);
+  };
+  const cancelWhenHidden = () => {
+    if (document.visibilityState === "hidden") cancel();
   };
   onCleanup(cancel);
 
   const arm = () => {
     cancel();
-    const stop = () => {
-      cancel();
-      window.removeEventListener("pagehide", stop);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") stop();
-    };
-    window.addEventListener("pagehide", stop);
-    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", cancel);
+    document.addEventListener("visibilitychange", cancelWhenHidden);
     timer = setTimeout(() => {
-      stop();
+      cancel();
       setOpen(true);
     }, OPEN_APP_HINT_DELAY_MS);
   };
@@ -44,7 +43,17 @@ export function createOpenAppFallback(): OpenAppFallback {
   return { arm, open, close: () => setOpen(false) };
 }
 
-export function OpenAppFallbackDialog(props: { fallback: OpenAppFallback; text: OpenAppFallbackText }) {
+export interface OpenAppLinkCopy {
+  link: string;
+  label: string;
+  copied: string;
+}
+
+export function OpenAppFallbackDialog(props: {
+  fallback: OpenAppFallback;
+  text: OpenAppFallbackText;
+  copy?: OpenAppLinkCopy | undefined;
+}) {
   const titleId = createUniqueId();
   let dialog: HTMLDialogElement | undefined;
   const platform = () => detectDownloadPlatform(globalThis.navigator ?? {}) ?? "macos";
@@ -71,12 +80,43 @@ export function OpenAppFallbackDialog(props: { fallback: OpenAppFallback; text: 
             <button class="plugin-dialog-dismiss" type="button" onClick={() => dialog?.close()}>
               {props.text.dismiss}
             </button>
-            <Button autofocus href={OPENBOT_DOWNLOAD_LINKS[platform()]} variant="primary" size="sm" icon="download">
+            <Show when={props.copy}>{(copy) => <CopyAppLinkButton copy={copy()} />}</Show>
+            <Button
+              autofocus={!props.copy}
+              href={OPENBOT_DOWNLOAD_LINKS[platform()]}
+              variant={props.copy ? "secondary" : "primary"}
+              size="sm"
+              icon="download"
+            >
               {props.text.download[platform()]}
             </Button>
           </div>
         </dialog>
       </Portal>
     </Show>
+  );
+}
+
+function CopyAppLinkButton(props: { copy: OpenAppLinkCopy }) {
+  const [copied, setCopied] = createSignal(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(props.copy.link);
+    } catch {
+      return;
+    }
+    setCopied(true);
+  };
+  const icon = () => (copied() ? "check" : "copy");
+  return (
+    <button
+      type="button"
+      autofocus
+      class="landing-button landing-button-primary landing-button-sm"
+      onClick={() => void copy()}
+    >
+      <LandingIcon name={icon()} />
+      {copied() ? props.copy.copied : props.copy.label}
+    </button>
   );
 }

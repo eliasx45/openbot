@@ -6,18 +6,22 @@ import type { AgentAccess, Routine, RoutineRun } from "@openbot/contracts/ipc";
 import { redactText } from "@openbot/logging";
 import { Effect } from "effect";
 import { ConversationRuntime } from "../src/backend/agent/conversation-runtime";
-import { ROUTINE_CHECK_SCRIPT_FOLDER, runRoutineCheckScript } from "../src/backend/agent/routine-check-script";
-import { RoutineScheduler } from "../src/backend/agent/routine-scheduler";
+import {
+  ROUTINE_CHECK_SCRIPT_FOLDER,
+  routineCheckScriptLaunch,
+  runRoutineCheckScript,
+} from "../src/backend/agent/routine-check-script";
+import type { RoutineScheduler } from "../src/backend/agent/routine-scheduler";
 import { AgentRoutineStore } from "../src/backend/agent-routine-store";
 import { AgentStore } from "../src/backend/agent-store";
-import { AgentWaitStore } from "../src/backend/agent-waits/agent-wait-store";
-import { AgentWaits } from "../src/backend/agent-waits/agent-waits";
+import { AgentThreadStore } from "../src/backend/agent-threads/agent-thread-store";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import { MailboxStore } from "../src/backend/mailbox-store";
 import { OpenBotDatabase } from "../src/backend/openbot-database";
 import { canConfineProcesses } from "../src/backend/process-confinement";
 import type { DynamicToolCallParams } from "../src/backend/protocol";
-import { RoutineTimer } from "../src/backend/routine-timer";
+import { startTestScheduler } from "./routine-scheduler-fixture";
+import { routineTestThreads } from "./routine-test-threads";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, ".openbot-build", "routine-check-script-e2e");
@@ -55,7 +59,7 @@ interface CaseResult {
 const ownedRoots: string[] = [];
 const cases: CaseResult[] = [];
 
-async function openFixture(access: AgentAccess = "full"): Promise<Fixture> {
+async function openFixture(access: AgentAccess = "full", limited = false): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), "openbot-routine-check-script-"));
   ownedRoots.push(root);
   const database = new OpenBotDatabase(join(root, "state"));
@@ -78,48 +82,16 @@ async function openFixture(access: AgentAccess = "full"): Promise<Fixture> {
     () => {},
     () => store.list(),
   );
-  const timer = new RoutineTimer(
-    () => [],
-    () => false,
-    (code) => errors.push(code),
-  );
-  const waits = new AgentWaits({
-    store: new AgentWaitStore({ database }),
-    mailbox,
-    hooks: {
-      emit: () => {},
-      ownsRoutine: () => true,
-      hasRoutine: () => true,
-      requireKnownAgent: () => {},
-      isSideThread: () => false,
-    },
-  });
   const counter = { scriptRuns: 0 };
   const deletingAgents = new Set<string>();
   const forkedRuns: Promise<void>[] = [];
-  const scheduler = new RoutineScheduler({
-    store,
-    mailbox,
-    conversation,
-    timer,
-    waits,
-    timezone: () => "UTC",
-    hooks: {
-      emit: () => {},
+  const { timer, scheduler } = startTestScheduler(
+    { store, mailbox, conversation },
+    {
       emitError: (code) => errors.push(code),
-      emitQueue: () => {},
-      scheduleDrain: () => {},
-      interrupt: () => Effect.void,
-      awaitDrain: () => undefined,
-      syncMailboxMessages: () => {},
-      listAgents: () => store.list(),
       excludedAgents: () => deletingAgents,
-      isRunning: () => false,
-      usageLimited: () => false,
-      routineThread: () => null,
-      waitThread: () => null,
-      queueHold: () => null,
-      routineDeleted: () => Effect.void,
+      usageLimited: () => limited,
+      routineThread: routineTestThreads(store, mailbox, conversation),
       checkScriptSkips: (run, checkScript) => {
         const owner = store.list().find((candidate) => candidate.id === run.agentId);
         if (!owner) return Effect.succeed(false);
@@ -136,7 +108,7 @@ async function openFixture(access: AgentAccess = "full"): Promise<Fixture> {
         forkedRuns.push(Effect.runPromise(run));
       },
     },
-  });
+  );
   return {
     root,
     store,
@@ -172,7 +144,11 @@ function scriptsFolder(fixture: Fixture): string {
   return join(fixture.workspacePath, ROUTINE_CHECK_SCRIPT_FOLDER);
 }
 
-function everyFiveMinutes(fixture: Fixture, checkScript?: string): Routine {
+function everyFiveMinutes(
+  fixture: Fixture,
+  checkScript?: string,
+  options: { sideThreadId?: string; skipAtLimit?: boolean } = {},
+): Routine {
   return fixture.scheduler.create(
     {
       agentId: fixture.agentId,
@@ -181,10 +157,10 @@ function everyFiveMinutes(fixture: Fixture, checkScript?: string): Routine {
       active: true,
       timezone: "UTC",
       schedule: { kind: "custom", expression: "*/5 * * * *" },
-      limitPolicy: "wait",
+      limitPolicy: options.skipAtLimit ? "skip" : "wait",
       ...(checkScript === undefined ? {} : { checkScript }),
     },
-    { recordConversationEvent: false },
+    options.sideThreadId ? { sideThreadId: options.sideThreadId } : { recordConversationEvent: false },
   );
 }
 
@@ -219,6 +195,7 @@ async function scheduledRun(fixture: Fixture, routine: Routine): Promise<Routine
 function assertSkipped(run: RoutineRun): void {
   assert.equal(run.deliveryId, null, "A skipped run sends nothing to the agent.");
   assert.equal(run.status, "succeeded", "A skipped run ends as succeeded.");
+  assert.equal(run.quiet, true, "History marks a skipped run as nothing new.");
 }
 
 function assertWoke(run: RoutineRun): void {
@@ -283,6 +260,34 @@ async function wakeOnFailure(): Promise<CaseDetails> {
   }
 }
 
+async function powerShellScript(): Promise<CaseDetails> {
+  const fixture = await openFixture();
+  try {
+    const script = await writeScript(scriptsFolder(fixture), "feed-check.ps1", `echo '${SKIP_LINE}'`);
+    const windowsScript = "C:\\Work\\scripts\\feed-check.PS1";
+    assert.deepEqual(routineCheckScriptLaunch(windowsScript, { SystemRoot: "D:\\Windows" }, "win32"), {
+      command: "D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", windowsScript],
+      windowsVerbatimArguments: false,
+    });
+    assert.deepEqual(routineCheckScriptLaunch(script, process.env, "linux"), {
+      command: script,
+      args: [],
+      windowsVerbatimArguments: false,
+    });
+    const run = await scheduledRun(fixture, everyFiveMinutes(fixture, "feed-check.ps1"));
+    assertSkipped(run);
+    assert.deepEqual(fixture.errors, []);
+    return details(
+      fixture,
+      run,
+      `A .ps1 script ran on ${process.platform}; Windows starts it with Windows PowerShell.`,
+    );
+  } finally {
+    fixture.close();
+  }
+}
+
 async function wakeOnMissingScript(): Promise<CaseDetails> {
   const fixture = await openFixture();
   try {
@@ -330,11 +335,80 @@ async function refusePathNames(): Promise<CaseDetails> {
         },
         fixture.agentId,
         () => false,
+        () => "not_person",
       ),
     );
     assert.ok(result && JSON.stringify(result).includes("scripts"), "The agent tool refuses a path.");
     assert.equal(fixture.scheduler.getRecord(fixture.agentId, routine.id)?.checkScript, undefined);
     return { outcome: "woke", runStatus: "none", scriptRuns: fixture.scriptRuns };
+  } finally {
+    fixture.close();
+  }
+}
+
+async function refuseMisplacedScheduleKeys(): Promise<CaseDetails> {
+  const fixture = await openFixture();
+  try {
+    const call = async (tool: string, args: DynamicToolCallParams["arguments"]) => {
+      const result = await runCauseEffect(
+        fixture.scheduler.handleTool(
+          {
+            threadId: "check-script-thread",
+            turnId: "check-script-turn",
+            callId: "check-script-call",
+            namespace: null,
+            tool,
+            arguments: args,
+          },
+          fixture.agentId,
+          () => false,
+          () => "not_person",
+        ),
+      );
+      return { success: result?.success === true, text: JSON.stringify(result) };
+    };
+    const reminder = { name: "Reminder", instruction: "Remind the user to send the report." };
+    const inside = await call("create_routine", {
+      ...reminder,
+      schedule: { kind: "once", date: "2099-01-01", time: "09:00", timezone: "UTC" },
+    });
+    assert.equal(inside.success, false, "A timezone inside the schedule is refused.");
+    assert.ok(inside.text.includes("next to schedule"), "The error tells the agent where the timezone goes.");
+    assert.equal(fixture.scheduler.list(fixture.agentId).length, 0, "No routine was created.");
+    const nested = await call("create_routine", {
+      ...reminder,
+      schedule: {
+        kind: "advanced",
+        months: [1],
+        days: { kind: "every-day", tz: "UTC" },
+        time: { kind: "at-time", time: "09:00" },
+      },
+    });
+    assert.equal(nested.success, false, "An unknown key in a nested schedule object is refused.");
+    assert.ok(nested.text.includes("schedule.days"), "The error names the nested object.");
+    const beside = await call("create_routine", {
+      ...reminder,
+      timezone: "UTC",
+      schedule: { kind: "once", date: "2099-01-01", time: "09:00" },
+    });
+    assert.equal(beside.success, true, beside.text);
+    const [created] = fixture.scheduler.list(fixture.agentId);
+    assert.ok(created, "The routine was created.");
+    assert.equal(created.timezone, "UTC");
+    assert.equal(created.trigger.nextRunAt, "2099-01-01T09:00:00.000Z", "The run time uses the given timezone.");
+    const update = await call("update_routine", {
+      routineId: created.id,
+      schedule: { kind: "once", date: "2099-01-02", time: "09:00", timezone: "Europe/Warsaw" },
+    });
+    assert.equal(update.success, false, "update_routine refuses a timezone inside the schedule.");
+    assert.ok(update.text.includes("keeps its saved timezone"), "The error says that the saved timezone stays.");
+    assert.equal(currentRoutine(fixture, created.id).trigger.nextRunAt, "2099-01-01T09:00:00.000Z");
+    return {
+      outcome: "woke",
+      runStatus: "none",
+      scriptRuns: fixture.scriptRuns,
+      note: "Misplaced schedule keys are refused.",
+    };
   } finally {
     fixture.close();
   }
@@ -358,6 +432,7 @@ async function agentToolSetsAndRemoves(): Promise<CaseDetails> {
           },
           fixture.agentId,
           () => false,
+          () => "not_person",
         ),
       );
     await update("feed-check.sh");
@@ -405,6 +480,7 @@ async function otherAgentCannotSetScript(): Promise<CaseDetails> {
           },
           other.id,
           () => false,
+          () => "not_person",
         ),
       );
     const updated = await call("update_routine", {
@@ -461,6 +537,41 @@ async function slowScriptDoesNotHoldOtherRoutines(): Promise<CaseDetails> {
   }
 }
 
+function releaseThread(fixture: Fixture): string {
+  return new AgentThreadStore(fixture.store.database).create({
+    agentId: fixture.agentId,
+    title: "Releases",
+    origin: "user",
+    titleSource: "auto",
+  }).threadId;
+}
+
+function assertCancelledInThread(fixture: Fixture, run: RoutineRun, threadId: string): void {
+  const cards = (id: string) =>
+    fixture.store.database
+      .readConversation(fixture.agentId, id)
+      .messages.filter((message) => message.routine?.runId === run.id);
+  assert.equal(cards(threadId).length, 1);
+  assert.equal(cards(fixture.store.ensureThreadIdNow(fixture.agentId)).length, 0);
+}
+
+async function skipAtLimit(): Promise<CaseDetails> {
+  const fixture = await openFixture("full", true);
+  try {
+    const side = releaseThread(fixture);
+    const routine = everyFiveMinutes(fixture, undefined, { skipAtLimit: true });
+    const run = await runCauseEffect(
+      fixture.scheduler.test({ agentId: fixture.agentId, routineId: routine.id }, { sideThreadId: side }),
+    );
+    assert.equal(run.status, "cancelled");
+    assert.equal(run.deliveryId, null);
+    assertCancelledInThread(fixture, run, side);
+    return details(fixture, run, "The usage limit cancelled the run in its source thread.");
+  } finally {
+    fixture.close();
+  }
+}
+
 async function stopWhileScriptRuns(): Promise<CaseDetails> {
   const fixture = await openFixture();
   try {
@@ -470,7 +581,8 @@ async function stopWhileScriptRuns(): Promise<CaseDetails> {
       "slow-check.sh",
       [`while [ ! -f '${gate}' ]; do sleep 0.05; done`, `echo '${SKIP_LINE}'`].join("\n"),
     );
-    const routine = everyFiveMinutes(fixture, "slow-check.sh");
+    const side = releaseThread(fixture);
+    const routine = everyFiveMinutes(fixture, "slow-check.sh", { sideThreadId: side });
     await runCauseEffect(fixture.scheduler.processDue(new Date(routine.trigger.nextRunAt)));
     const waiting = latestRun(fixture, routine);
     assert.equal(waiting.status, "queued", "The run waits while its script runs.");
@@ -481,6 +593,7 @@ async function stopWhileScriptRuns(): Promise<CaseDetails> {
     await fixture.settleForkedRuns();
     const run = latestRun(fixture, routine);
     assert.equal(run.status, "cancelled", "A skip after a stop keeps the run cancelled.");
+    assertCancelledInThread(fixture, run, side);
     assert.equal(run.deliveryId, null);
     assert.deepEqual(fixture.errors, []);
     return details(fixture, run, "The person stopped the run while its script ran; it stays cancelled.");
@@ -585,13 +698,16 @@ const CASES: [string, () => Promise<CaseDetails>][] = [
   ["a script that finds nothing new skips the model", skipWhenNothingIsNew],
   ["other output wakes the agent", wakeOnOtherOutput],
   ["a failed script wakes the agent", wakeOnFailure],
+  ["a .ps1 script runs and can skip the model", powerShellScript],
   ["a missing script wakes the agent", wakeOnMissingScript],
   ["a link out of the scripts folder wakes the agent", wakeOnLinkOutOfFolder],
   ["path names are refused", refusePathNames],
+  ["schedule keys in the wrong place are refused", refuseMisplacedScheduleKeys],
   ["the agent tool sets and removes the script", agentToolSetsAndRemoves],
   ["another agent cannot set a check script", otherAgentCannotSetScript],
   ["a slow script does not hold other routines", slowScriptDoesNotHoldOtherRoutines],
   ["a stop while the script runs keeps the run cancelled", stopWhileScriptRuns],
+  ["a usage limit cancels the run only in the source thread", skipAtLimit],
   ["a deletion while the script runs does not wake the agent", deleteWhileScriptRuns],
   ["a test run always wakes the agent", testRunAlwaysWakes],
   ["a workspace-only agent's script is confined", workspaceOnlyAgent],

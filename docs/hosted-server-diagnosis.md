@@ -46,6 +46,9 @@ This works also when the main process does not respond.
   journal has. Not confirmed in the code.
 - A real stop: `journalctl -u openbot.service _PID=1` shows the systemd stop, and main logs
   `Quitting: <reason>.` (for example a member that asked the server to restart).
+- A failed start: `The server is offline because its start failed: <reason>`, once for each new
+  reason, while the server tries again about once a minute. Then `The server is online after a failed
+  start.`
 - A Signal outage: `Host Signal socket closed with code 1006` or `1013`, then `Host Signal move failed`.
 - `logs/resources.ndjson` has one sample each minute (`cpuPct`, `mainLoopMs`, `database`). A gap of
   more than 5 minutes is a stop of OpenBot or of the machine. "Random restarts" are often idle stops.

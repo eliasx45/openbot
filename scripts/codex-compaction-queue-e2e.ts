@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -114,12 +115,13 @@ const answer = (message) => {
       return;
     }
     case "thread/compact/start": {
-      const { compactionMs, ignoreInterrupt, compactionStatus, editMemory, estimate } = control();
+      const { compactionMs, ignoreInterrupt, compactionStatus, editMemory, estimate, retry } = control();
       const turnId = "compact-turn-" + (++turns);
       const item = { type: "contextCompaction", id: "compact-item-" + turnId };
       write({ id: message.id, result: {} });
       write({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turnId } } });
       write({ method: "item/started", params: { threadId: params.threadId, turnId, item } });
+      if (retry) write({ method: "error", params: { threadId: params.threadId, turnId, willRetry: true, error: { message: "Reconnecting... 1/5" } } });
       const finish = (status) => {
         if (compacting.get(params.threadId)?.turnId !== turnId) return;
         compacting.delete(params.threadId);
@@ -276,7 +278,20 @@ const agents = new AgentService({
   contextCompactionSize: () => compactionSize,
 });
 let stopped = false;
+const compactionTimeline: string[] = [];
+let timelineAgentId: string | null = null;
+function recordCompaction(event: AgentEvent): void {
+  if (timelineAgentId === null) return;
+  if (event.type === "error" && event.agentId === timelineAgentId) compactionTimeline.push(event.code);
+  if (event.type !== "runtime-snapshot") return;
+  const running = event.snapshot.threadContextStates?.some(
+    (state) => state.agentId === timelineAgentId && state.compaction?.status === "running",
+  );
+  const step = running ? "running" : "not running";
+  if (compactionTimeline.at(-1) !== step) compactionTimeline.push(step);
+}
 agents.on("event", (event: AgentEvent) => {
+  recordCompaction(event);
   if (event.type === "error") errors.push({ code: event.code, ...(event.agentId ? { agentId: event.agentId } : {}) });
 });
 
@@ -503,29 +518,36 @@ try {
   assert.equal(sideThread.mainCompactStarts, 0, "side thread: the agent's own chat compacted");
   assert.ok(sideThread.mainContextUnchanged, "side thread: the agent's own context changed");
 
-  await writeFile(controlPath, JSON.stringify({ compactionMs: 5_000, ignoreInterrupt: false }));
-  const deleted = await runCauseEffect(agents.startTask({ agentId: owner.id, text: "Thread message." }));
-  const deletedSession = await waitFor(
-    "the deleted thread's session",
-    () => store.database.activeProviderSession(deleted.threadId, "codex")?.externalSessionId,
-  );
-  await waitFor("the deleted thread's compaction", () =>
-    protocol().some((line) => line.method === "thread/compact/start" && line.threadId === deletedSession),
-  );
-  await runCauseEffect(agents.deleteTask({ agentId: owner.id, taskId: deleted.id }));
-  const ownReceipt = await runCauseEffect(agents.sendMessage({ agentId: owner.id, text: "Own chat message." }));
-  const ownDeliveryId = ownReceipt.deliveries[0]?.id;
-  assert.ok(ownDeliveryId, "deleted thread: no delivery");
-  const ownStatus = () => mailbox.getDelivery(ownDeliveryId)?.delivery.status ?? "missing";
-  const deletedThread = {
-    ownChatStatus: await waitFor(
-      "the own chat message after the delete",
-      () => (["completed", "failed", "interrupted"].includes(ownStatus()) ? ownStatus() : null),
+  async function deleteDuringCompaction(agentId: string) {
+    const timing = { ignoreInterrupt: false, compactionMs: 5000 };
+    await writeFile(controlPath, JSON.stringify(timing));
+    const { id: taskId, threadId } = await runCauseEffect(agents.startTask({ agentId, text: "Thread message." }));
+    const session = await waitFor(
+      "a side thread with an active session",
+      () => store.database.activeProviderSession(threadId, "codex")?.externalSessionId,
+    );
+    await waitFor("the side thread to start compaction", () =>
+      protocol().find((entry) => entry.threadId === session && entry.method === "thread/compact/start"),
+    );
+    await runCauseEffect(agents.deleteTask({ taskId, agentId }));
+    const receipt = await runCauseEffect(agents.sendMessage({ text: "Own chat message.", agentId }));
+    const delivery = receipt.deliveries[0];
+    assert.ok(delivery, "The main chat must accept the message.");
+    const status = () => mailbox.getDelivery(delivery.id)?.delivery.status ?? "missing";
+    const terminal = new Set(["completed", "interrupted", "failed"]);
+    const ownChatStatus = await waitFor(
+      "the main chat after thread deletion",
+      () => {
+        const current = status();
+        return terminal.has(current) ? current : null;
+      },
       30_000,
-    ).catch(() => ownStatus()),
-  };
-  Object.assign(report, { deletedThread });
-  assert.equal(deletedThread.ownChatStatus, "completed", "deleted thread: the agent's own chat stayed held");
+    ).catch(status);
+    return { ownChatStatus };
+  }
+  const afterDeletion = await deleteDuringCompaction(owner.id);
+  Object.assign(report, { deletedThread: afterDeletion });
+  assert.equal(afterDeletion.ownChatStatus, "completed", "Deleting the side thread must release the main chat.");
 
   await writeFile(
     controlPath,
@@ -672,6 +694,62 @@ try {
   assert.equal(contextSizes.modelLimit.autoCompactAt, 0.8, "context size: the model limit share");
   assert.ok(contextSizes.capped.compactStarts > 0, "context size: 110K of a 100K size started no compaction");
   assert.equal(contextSizes.capped.autoCompactAt, 0.1, "context size: the capped share");
+
+  await writeFile(
+    controlPath,
+    JSON.stringify({ compactionMs: 400, ignoreInterrupt: false, usedTokens: 30_000, retry: true }),
+  );
+  const member = await runCauseEffect(
+    agents.createAgent({
+      name: "Channel member",
+      description: "Checks the retry warning of a channel compaction.",
+      avatarSeed: "compaction-channel",
+      avatarHue: null,
+      initialMessage: "First message.",
+    }),
+  );
+  const channelId = randomUUID();
+  const channelActor = { id: "local", name: "Alex" };
+  const draft = {
+    name: "compaction",
+    title: "",
+    instructions: "Answer each request.",
+    members: [{ agentId: member.id }],
+    leadAgentId: member.id,
+  };
+  await runCauseEffect(
+    agents.channels.command({ type: "save", operationId: randomUUID(), channelId, draft }, channelActor),
+  );
+  await runCauseEffect(
+    agents.channels.command(
+      {
+        type: "send",
+        operationId: randomUUID(),
+        channelId,
+        text: "Channel message.",
+        recipientAgentId: member.id,
+        replyToMessageId: null,
+        attachmentDraftIds: [],
+      },
+      channelActor,
+    ),
+  );
+  await waitFor("the channel turn to end", () => {
+    const tasks = agents.channels.store.tasks(channelId);
+    return tasks.length > 0 && tasks.every((task) => !["queued", "running", "waiting"].includes(task.state));
+  });
+  timelineAgentId = member.id;
+  await runCauseEffect(agents.compactChannelContext(channelId));
+  await waitFor("the channel compaction to end", () => compactionTimeline.at(-1) === "not running", 5_000).catch(
+    () => null,
+  );
+  timelineAgentId = null;
+  Object.assign(report, { channelCompaction: compactionTimeline });
+  assert.deepEqual(
+    compactionTimeline,
+    ["running", "context_compaction_retrying", "not running"],
+    "channel compaction: the clients cannot see when the compaction of the retry warning ends",
+  );
 
   await writeFile(controlPath, JSON.stringify({ compactionMs: 200, ignoreInterrupt: false, usageOnStop: true }));
   const lateErrors: string[] = [];

@@ -383,6 +383,25 @@ export const AgentRunning: Story = {
   render: () => <RunningAgentGallery />,
 };
 
+export const AgentWaitsForProvider: Story = {
+  name: "Agent, provider did not start",
+  render: () => (
+    <NodeGallery
+      status={{ retried: "running", held: "running", again: "running" }}
+      startWait={{
+        retried: { provider: "ChatGPT", retryAt: todayAt(14, 20) },
+        held: { provider: "ChatGPT", retryAt: null },
+        again: { provider: "ChatGPT", retryAt: todayAt(14, 20) },
+      }}
+      results={{ again: [{ id: "earlier-result", at: todayAt(9, 14), value: RESULT }] }}
+    >
+      <AgentNode id="retried" agentId={AGENT} task={TASK} />
+      <AgentNode id="held" agentId={AGENT} task={TASK} />
+      <AgentNode id="again" agentId={AGENT} task={TASK} />
+    </NodeGallery>
+  ),
+};
+
 export const Llm: Story = {
   name: "LLM",
   render: () => (
@@ -1050,4 +1069,83 @@ export const Locked: Story = {
       <NoteNode id="note" text="Locked so that nobody moves the sources by mistake." />
     </NodeGallery>
   ),
+};
+
+export const RunsDrawer: Story = {
+  name: "Runs drawer",
+  render: () => {
+    const base = competitorWatch();
+    const withRuns: StoryWorkflow = {
+      ...base,
+      runs: {
+        runs: [
+          {
+            run: {
+              id: "story-run-7",
+              workflowId: base.id,
+              number: 7,
+              triggerNodeId: "trigger",
+              source: "email",
+              status: "running",
+              error: null,
+              startedAt: secondsAgo(42),
+              endedAt: null,
+              item: "Order #4824",
+            },
+            steps: [],
+          },
+          {
+            run: {
+              id: "story-run-6",
+              workflowId: base.id,
+              number: 6,
+              triggerNodeId: "trigger",
+              source: "email",
+              status: "approval",
+              error: null,
+              startedAt: secondsAgo(95),
+              endedAt: null,
+              item: "Order #4823",
+            },
+            steps: [],
+          },
+          {
+            run: {
+              id: "story-run-5",
+              workflowId: base.id,
+              number: 5,
+              triggerNodeId: "trigger",
+              source: "email",
+              status: "done",
+              error: null,
+              startedAt: secondsAgo(1800),
+              endedAt: secondsAgo(1765),
+              item: "Order #4822",
+            },
+            steps: [],
+          },
+        ],
+        soloSteps: [],
+        nextBefore: null,
+        queued: [
+          {
+            id: "story-q-1",
+            nodeId: "trigger",
+            source: "email",
+            item: "Order #4825",
+            receivedAt: secondsAgo(18),
+          },
+          {
+            id: "story-q-2",
+            nodeId: "trigger",
+            source: "email",
+            item: "Order #4826",
+            receivedAt: secondsAgo(9),
+          },
+        ],
+        queuedTotal: 2,
+      },
+    };
+    return <WorkflowStory workflows={[withRuns]} features={STORY_ALL_FEATURES} defaultRunsOpen />;
+  },
 };

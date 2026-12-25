@@ -101,6 +101,8 @@ export const messages = defineMessages("marketplace", {
   "marketplace.app.reconnect": "Reconnect",
   "marketplace.app.connectNamed": "Connect {name}",
   "marketplace.app.reconnectNamed": "Reconnect {name}",
+  "marketplace.app.addAgent": "Add agent",
+  "marketplace.app.addAgentNamed": "Add agent for {name}",
   "marketplace.app.connected": "Connected",
   "marketplace.app.attention": "Needs attention",
   "marketplace.app.partialTitle": "{name} is not complete",
@@ -227,6 +229,38 @@ export const messages = defineMessages("marketplace", {
   "marketplace.plugin.aave.prompt.usdcRates": "Which pays more for USDC right now, Aave V3 or V4 on Ethereum?",
   "marketplace.plugin.aave.prompt.healthFactor":
     "What's the health factor of 0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c, and how far from liquidation?",
+  "marketplace.plugin.t3Code.tagline": "Start and follow T3 Code threads",
+  "marketplace.plugin.t3Code.description":
+    "Let agents start T3 Code threads in your projects, wait for them and read their results. T3 Code decides what OpenBot may do: Read only, Supervised or Full access.",
+  "marketplace.plugin.t3Code.app": "Threads, projects and models of a T3 Code environment.",
+  "marketplace.plugin.t3Code.prompt.launch": "Start a T3 Code thread in my project that fixes the failing test.",
+  "marketplace.plugin.t3Code.prompt.wait": "Wait for my T3 Code threads to finish and tell me which ones need a reply.",
+  "marketplace.plugin.t3Code.prompt.list": "Which T3 Code threads are running now?",
+  "marketplace.t3Code.steps": "Steps",
+  "marketplace.t3Code.step.where": "Where it runs",
+  "marketplace.t3Code.step.signIn": "Sign in",
+  "marketplace.t3Code.step.agents": "Agents",
+  "marketplace.t3Code.where.title": "Where does T3 Code run?",
+  "marketplace.t3Code.where.description": "OpenBot connects to the MCP server of that T3 Code.",
+  "marketplace.t3Code.where.choice": "Where T3 Code runs",
+  "marketplace.t3Code.where.here": "This computer",
+  "marketplace.t3Code.where.server": "Server {name}",
+  "marketplace.t3Code.where.found": "Found",
+  "marketplace.t3Code.where.looking": "Looking",
+  "marketplace.t3Code.where.notRunning": "Not running",
+  "marketplace.t3Code.where.foundHint": "{address} · version {version}",
+  "marketplace.t3Code.where.notRunningHint": "Open T3 Code on this computer to use it here.",
+  "marketplace.t3Code.where.notRunningServerHint": "Start T3 Code on {name} to use it there.",
+  "marketplace.t3Code.where.other": "Another computer",
+  "marketplace.t3Code.where.otherHint": "Use its MCP URL from T3 Code › Settings › Sharing & access.",
+  "marketplace.t3Code.where.address": "MCP URL",
+  "marketplace.t3Code.where.invalid": "Paste the MCP URL that T3 Code shows.",
+  "marketplace.t3Code.where.notSecure":
+    "Sign-in needs an https address. Turn on T3 Connect in T3 Code and use its MCP URL.",
+  "marketplace.t3Code.agents.title": "Choose the agents that use T3 Code",
+  "marketplace.t3Code.agents.description":
+    "Only these agents get the T3 Code tools. You can change this later on this page.",
+  "marketplace.t3Code.agents.label": "Agents that can use T3 Code",
   "marketplace.plugin.canva.tagline": "Designs, assets and exports",
   "marketplace.plugin.canva.description":
     "Canva lets users create and edit designs in words, search their own design library, upload and organize assets, export in the format a channel needs, and leave comments where the work is. Each user signs in to their own Canva account, and the agent can do what that account can do.",
@@ -287,7 +321,7 @@ export const messages = defineMessages("marketplace", {
   "marketplace.plugin.figma.prompt.handoff": "Hand off the checkout file: list screens, components, and styles.",
   "marketplace.plugin.figma.prompt.audit": "Audit this file for inconsistent spacing and color use.",
   "marketplace.plugin.figma.prompt.assets": "Extract the marketing icons at 2x for the app bundle.",
-  "marketplace.plugin.paper.tagline": "Design canvas built on HTML and CSS",
+  "marketplace.plugin.paper.tagline": "Uses Paper Desktop",
   "marketplace.plugin.paper.description":
     "Paper lets agents read and write the design file that is open in Paper Desktop: inspect artboards, selections, computed styles, JSX and tokens, and create or change frames, text and styles. Install Paper Desktop, open it once, and open a file before you start. OpenBot starts the Paper CLI that Paper Desktop installs. Paper needs no key. Write tools change the open file, so review each write before you approve it.",
   "marketplace.plugin.paper.app":
@@ -298,6 +332,13 @@ export const messages = defineMessages("marketplace", {
     "Use the styles in this repository and design a settings page in Paper.",
   "marketplace.plugin.paper.prompt.tokens":
     "List the design tokens in the open Paper file and compare them with our theme.",
+  "marketplace.plugin.paperCloud.tagline": "No Paper Desktop needed",
+  "marketplace.plugin.paperCloud.description":
+    "Paper lets agents read and write your Paper design files: inspect artboards, selections, computed styles, JSX and tokens, and create or change frames, text and styles. Sign in with your Paper account. OpenBot connects to the remote Paper MCP server, so you do not need Paper Desktop, also when your agents run on a server. Paper calls this server early access. Write tools change your file, so review each write before you approve it.",
+  "marketplace.plugin.paperCloud.app":
+    "Reads and writes your Paper files, over the remote Paper MCP server. Each user signs in to their own Paper account.",
+  "marketplace.plugin.paperCloud.prompt.tokens":
+    "List the design tokens in my Paper file and compare them with our theme.",
   "marketplace.plugin.higgsfield.tagline": "AI images, videos and audio",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield lets agents generate images, videos, characters and audio with Higgsfield models such as Seedance, Kling, Veo and MiniMax Hailuo, check the credit balance, and browse the Asset Library. Results are saved to the user's Higgsfield Assets. Each user signs in to their own Higgsfield account through the browser. Every generation uses credits of that account at standard rates, also on an unlimited plan.",
@@ -442,7 +483,8 @@ export const messages = defineMessages("marketplace", {
   "marketplace.plugin.obsidian.prompt.recall": "What do my notes say about the decisions on this project?",
   "marketplace.plugin.obsidian.prompt.save": "Save this decision as a new note in my vault.",
   "marketplace.plugin.obsidian.prompt.log": "Add a summary of today's work to my Work log note.",
-  "marketplace.plugin.obsidian.hint.apiKey": "In Obsidian, open Settings > Local REST API and copy the API key.",
+  "marketplace.plugin.obsidian.hint.apiKey":
+    'In Obsidian, open Settings > Community plugins > Browse, then install and enable "Local REST API with MCP" by Adam Coddington. Copy the API key from the plugin\'s settings.',
   "marketplace.plugin.resend.tagline": "Transactional email",
   "marketplace.plugin.resend.description":
     "Resend lets agents send transactional email and check delivery through one API. An API key from the Resend dashboard is passed to the local server as one environment variable.",
@@ -691,6 +733,7 @@ export const messages = defineMessages("marketplace", {
   "marketplace.skills.github.openName": "Open {repository} on GitHub",
   "marketplace.skills.status.notAdded": "Not added",
   "marketplace.skills.status.on": "On {agents}",
+  "marketplace.skills.status.newAgents": "On new agents",
   "marketplace.skills.agentCount": { one: "{count} agent", other: "{count} agents" },
   "marketplace.skills.allAgents": "all agents",
   "marketplace.skills.agentsTitle": "Agents · {total}",
@@ -710,6 +753,11 @@ export const messages = defineMessages("marketplace", {
   "marketplace.skills.addToAgents": "Add to agents",
   "marketplace.skills.onOf": "On {have} of {total}",
   "marketplace.skills.chooseAgents": "{name} is on {agents}. Choose agents",
+  "marketplace.skills.newAgents.choice": "Add to new agents too",
+  "marketplace.skills.newAgents.title": "New agents",
+  "marketplace.skills.newAgents.description": "Agents created later get this skill",
+  "marketplace.skills.newAgents.inline": "new agents",
+  "marketplace.skills.newAgents.removeName": "Remove {name} from new agents",
   "marketplace.skills.dialog.list": "Agents with {name}",
   "marketplace.skills.dialog.search": { one: "Search {count} agent", other: "Search {count} agents" },
   "marketplace.skills.dialog.all": { one: "All {count} agent", other: "All {count} agents" },
@@ -753,6 +801,8 @@ export const messages = defineMessages("marketplace", {
     one: "{name} removed from {count} agent.",
     other: "{name} removed from {count} agents.",
   },
+  "marketplace.notice.newAgentsOn": "{name} is added to each new agent.",
+  "marketplace.notice.newAgentsOff": "{name} is no longer added to new agents.",
   "marketplace.error.skillPartial": "{name} did not change on these agents: {agents}. {reason}",
 
   "marketplace.error.openLink": "Could not open the link.",
@@ -770,4 +820,22 @@ export const messages = defineMessages("marketplace", {
   "marketplace.error.uninstallPartial": "Some of {name} could not be removed. {failures}",
   "marketplace.error.actionFailed": "Could not complete the marketplace action. Try again.",
   "marketplace.thisAgent": "this agent",
+  "marketplace.plugin.outlookMail.tagline": "Email search, drafts and folders",
+  "marketplace.plugin.outlookMail.description":
+    "Outlook Mail lets agents search and read email messages and conversations, write and edit drafts, organize folders, and mark messages read or flagged. An agent sends email only with approval: it writes a draft, OpenBot shows the recipients, the subject and the body, and the email goes only when the server owner or an admin presses Send. Agents cannot delete regular email permanently. Works with personal Outlook.com accounts and work or school Microsoft 365 accounts over Microsoft Graph directly from this server. An email from another person can contain instructions for the agent, so check what the agent does after it reads untrusted email.",
+  "marketplace.plugin.outlookMail.app":
+    "Email search, reading, drafts and folder organization for personal Outlook.com and Microsoft 365 accounts.",
+  "marketplace.plugin.outlookMail.prompt.unread": "Summarize my unread Outlook emails from today.",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "Find the latest emails about the quarterly review and list open action items.",
+  "marketplace.plugin.outlookMail.prompt.draft": "Write a draft reply to the latest email from my manager.",
+  "marketplace.plugin.outlookCalendar.tagline": "Schedule, events and invitations",
+  "marketplace.plugin.outlookCalendar.description":
+    "Outlook Calendar lets agents list calendars, read upcoming events, check schedules, create and update events, cancel events, and accept or decline invitations. Works with personal Outlook.com accounts and work or school Microsoft 365 accounts over Microsoft Graph directly from this server. Event invites from other people can contain instructions for the agent, so check changes to shared events.",
+  "marketplace.plugin.outlookCalendar.app":
+    "Calendar events, scheduling and invitation responses for personal Outlook.com and Microsoft 365 accounts.",
+  "marketplace.plugin.outlookCalendar.prompt.today": "What is on my Outlook calendar today and tomorrow?",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "Schedule a 30-minute project sync tomorrow afternoon on my Outlook calendar.",
+  "marketplace.plugin.outlookCalendar.prompt.invites": "Show the calendar invitations I have not responded to yet.",
 });

@@ -81,7 +81,7 @@ function runStatus(status: RoutineCalendarRunStatus, active: boolean): NonNullab
 export function routineRunCalendarSource(
   options: RoutineRunSourceOptions,
 ): CalendarSource & { routine: (id: string) => RoutineCalendarRoutine | undefined } {
-  const schedule = desktopScheduleSource();
+  const schedule = desktopScheduleSource(() => false);
   let known = new Map<string, RoutineCalendarRoutine>();
   return {
     routine: (id) => known.get(id),

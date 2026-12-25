@@ -91,6 +91,8 @@ export const messages = {
   "marketplace.app.reconnect": "Neu verbinden",
   "marketplace.app.connectNamed": "{name} verbinden",
   "marketplace.app.reconnectNamed": "{name} neu verbinden",
+  "marketplace.app.addAgent": "Agenten hinzufügen",
+  "marketplace.app.addAgentNamed": "Agenten für {name} hinzufügen",
   "marketplace.app.connected": "Verbunden",
   "marketplace.app.attention": "Handlungsbedarf",
   "marketplace.app.partialTitle": "{name} ist nicht vollständig",
@@ -221,6 +223,40 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "Was zahlt gerade mehr für USDC, Aave V3 oder V4 auf Ethereum?",
   "marketplace.plugin.aave.prompt.healthFactor":
     "Wie hoch ist der Health Factor von 0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c, und wie weit ist er von der Liquidation entfernt?",
+  "marketplace.plugin.t3Code.tagline": "T3-Code-Threads starten und verfolgen",
+  "marketplace.plugin.t3Code.description":
+    "Agenten starten T3-Code-Threads in deinen Projekten, warten auf sie und lesen ihre Ergebnisse. T3 Code legt fest, was OpenBot darf: Read only, Supervised oder Full access.",
+  "marketplace.plugin.t3Code.app": "Threads, Projekte und Modelle einer T3-Code-Umgebung.",
+  "marketplace.plugin.t3Code.prompt.launch":
+    "Starte in meinem Projekt einen T3-Code-Thread, der den fehlschlagenden Test behebt.",
+  "marketplace.plugin.t3Code.prompt.wait":
+    "Warte, bis meine T3-Code-Threads fertig sind, und sag mir, welche eine Antwort brauchen.",
+  "marketplace.plugin.t3Code.prompt.list": "Welche T3-Code-Threads laufen gerade?",
+  "marketplace.t3Code.steps": "Schritte",
+  "marketplace.t3Code.step.where": "Wo es läuft",
+  "marketplace.t3Code.step.signIn": "Anmelden",
+  "marketplace.t3Code.step.agents": "Agenten",
+  "marketplace.t3Code.where.title": "Wo läuft T3 Code?",
+  "marketplace.t3Code.where.description": "OpenBot verbindet sich mit dem MCP-Server dieses T3 Code.",
+  "marketplace.t3Code.where.choice": "Wo T3 Code läuft",
+  "marketplace.t3Code.where.here": "Dieser Computer",
+  "marketplace.t3Code.where.server": "Server {name}",
+  "marketplace.t3Code.where.found": "Gefunden",
+  "marketplace.t3Code.where.looking": "Suche",
+  "marketplace.t3Code.where.notRunning": "Läuft nicht",
+  "marketplace.t3Code.where.foundHint": "{address} · Version {version}",
+  "marketplace.t3Code.where.notRunningHint": "Öffne T3 Code auf diesem Computer, um es hier zu nutzen.",
+  "marketplace.t3Code.where.notRunningServerHint": "Starte T3 Code auf {name}, um es dort zu nutzen.",
+  "marketplace.t3Code.where.other": "Anderer Computer",
+  "marketplace.t3Code.where.otherHint": "Nutze seine MCP-URL aus T3 Code › Settings › Sharing & access.",
+  "marketplace.t3Code.where.address": "MCP-URL",
+  "marketplace.t3Code.where.invalid": "Füge die MCP-URL ein, die T3 Code anzeigt.",
+  "marketplace.t3Code.where.notSecure":
+    "Die Anmeldung braucht eine https-Adresse. Schalte T3 Connect in T3 Code ein und nutze seine MCP-URL.",
+  "marketplace.t3Code.agents.title": "Wähle die Agenten, die T3 Code nutzen",
+  "marketplace.t3Code.agents.description":
+    "Nur diese Agenten bekommen die T3-Code-Tools. Du kannst das später auf dieser Seite ändern.",
+  "marketplace.t3Code.agents.label": "Agenten, die T3 Code nutzen können",
   "marketplace.plugin.canva.tagline": "Designs, Assets und Exporte",
   "marketplace.plugin.canva.description":
     "Mit Canva erstellst und bearbeitest du Designs mit Worten, durchsuchst deine eigene Designbibliothek, lädst Assets hoch und organisierst sie, exportierst im Format, das ein Kanal braucht, und hinterlässt Kommentare direkt an der Arbeit. Jeder Nutzer meldet sich bei seinem eigenen Canva-Konto an, und der Agent kann alles, was dieses Konto kann.",
@@ -294,7 +330,7 @@ export const messages = {
   "marketplace.plugin.figma.prompt.handoff": "Übergib die Checkout-Datei: Liste Screens, Komponenten und Stile auf.",
   "marketplace.plugin.figma.prompt.audit": "Prüfe diese Datei auf uneinheitliche Abstände und Farbverwendung.",
   "marketplace.plugin.figma.prompt.assets": "Exportiere die Marketing-Icons in 2x für das App-Bundle.",
-  "marketplace.plugin.paper.tagline": "Design-Canvas auf Basis von HTML und CSS",
+  "marketplace.plugin.paper.tagline": "Nutzt Paper Desktop",
   "marketplace.plugin.paper.description":
     "Mit Paper lesen und schreiben Agenten die Designdatei, die in Paper Desktop geöffnet ist: Sie prüfen Artboards, Auswahlen, berechnete Stile, JSX und Tokens und erstellen oder ändern Frames, Text und Stile. Installiere Paper Desktop, öffne es einmal und öffne eine Datei, bevor du beginnst. OpenBot startet die Paper CLI, die Paper Desktop installiert. Paper braucht keinen Schlüssel. Schreibwerkzeuge ändern die geöffnete Datei, prüfe also jeden Schreibvorgang, bevor du ihn genehmigst.",
   "marketplace.plugin.paper.app":
@@ -305,6 +341,13 @@ export const messages = {
     "Verwende die Stile in diesem Repository und gestalte eine Einstellungsseite in Paper.",
   "marketplace.plugin.paper.prompt.tokens":
     "Liste die Design-Tokens in der geöffneten Paper-Datei auf und vergleiche sie mit unserem Theme.",
+  "marketplace.plugin.paperCloud.tagline": "Ohne Paper Desktop",
+  "marketplace.plugin.paperCloud.description":
+    "Mit Paper lesen und schreiben Agenten deine Paper-Designdateien: Sie prüfen Artboards, Auswahlen, berechnete Stile, JSX und Tokens und erstellen oder ändern Frames, Text und Stile. Melde dich mit deinem Paper-Konto an. OpenBot verbindet sich mit dem Remote-MCP-Server von Paper, du brauchst also kein Paper Desktop, auch wenn deine Agenten auf einem Server laufen. Paper nennt diesen Server Early Access. Schreibwerkzeuge ändern deine Datei, prüfe also jeden Schreibvorgang, bevor du ihn genehmigst.",
+  "marketplace.plugin.paperCloud.app":
+    "Liest und schreibt deine Paper-Dateien über den Remote-MCP-Server von Paper. Jeder Nutzer meldet sich mit seinem eigenen Paper-Konto an.",
+  "marketplace.plugin.paperCloud.prompt.tokens":
+    "Liste die Design-Tokens in meiner Paper-Datei auf und vergleiche sie mit unserem Theme.",
   "marketplace.plugin.higgsfield.tagline": "KI-Bilder, -Videos und -Audio",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield lässt Agenten Bilder, Videos, Charaktere und Audio mit Higgsfield-Modellen wie Seedance, Kling, Veo und MiniMax Hailuo erzeugen, das Guthaben an Credits prüfen und die Asset Library durchsuchen. Ergebnisse werden in den Higgsfield Assets des Nutzers gespeichert. Jeder Nutzer meldet sich im Browser bei seinem eigenen Higgsfield-Konto an. Jede Generierung verbraucht Credits dieses Kontos zum Standardpreis, auch mit einem Unlimited-Tarif.",
@@ -462,7 +505,7 @@ export const messages = {
   "marketplace.plugin.obsidian.prompt.log":
     "Füge eine Zusammenfassung der heutigen Arbeit zu meiner Notiz Arbeitsprotokoll hinzu.",
   "marketplace.plugin.obsidian.hint.apiKey":
-    "Öffne in Obsidian Settings > Local REST API und kopiere den API-Schlüssel.",
+    "Öffne in Obsidian Einstellungen > Community-Erweiterungen > Durchsuchen. Installiere und aktiviere dort „Local REST API with MCP“ von Adam Coddington. Kopiere dann den API-Schlüssel aus den Einstellungen der Erweiterung.",
   "marketplace.plugin.resend.tagline": "Transaktions-E-Mails",
   "marketplace.plugin.resend.description":
     "Mit Resend senden Agenten Transaktions-E-Mails und prüfen die Zustellung über eine API. Ein API-Schlüssel aus dem Resend-Dashboard wird dem lokalen Server als eine Umgebungsvariable übergeben.",
@@ -739,6 +782,7 @@ export const messages = {
   "marketplace.skills.github.openName": "{repository} auf GitHub öffnen",
   "marketplace.skills.status.notAdded": "Nicht hinzugefügt",
   "marketplace.skills.status.on": "Aktiv bei {agents}",
+  "marketplace.skills.status.newAgents": "Bei neuen Agenten",
   "marketplace.skills.agentCount": { one: "{count} Agent", other: "{count} Agenten" },
   "marketplace.skills.allAgents": "allen Agenten",
   "marketplace.skills.agentsTitle": "Agenten · {total}",
@@ -758,6 +802,11 @@ export const messages = {
   "marketplace.skills.addToAgents": "Zu Agenten hinzufügen",
   "marketplace.skills.onOf": "Aktiv bei {have} von {total}",
   "marketplace.skills.chooseAgents": "{name} ist bei {agents}. Agenten wählen",
+  "marketplace.skills.newAgents.choice": "Auch zu neuen Agenten hinzufügen",
+  "marketplace.skills.newAgents.title": "Neue Agenten",
+  "marketplace.skills.newAgents.description": "Später erstellte Agenten erhalten diese Fähigkeit",
+  "marketplace.skills.newAgents.inline": "neuen Agenten",
+  "marketplace.skills.newAgents.removeName": "{name} von neuen Agenten entfernen",
   "marketplace.skills.dialog.list": "Agenten mit {name}",
   "marketplace.skills.dialog.search": { one: "{count} Agent durchsuchen", other: "{count} Agenten durchsuchen" },
   "marketplace.skills.dialog.all": { one: "{count} Agent", other: "Alle {count} Agenten" },
@@ -806,6 +855,8 @@ export const messages = {
     one: "{name} von {count} Agenten entfernt.",
     other: "{name} von {count} Agenten entfernt.",
   },
+  "marketplace.notice.newAgentsOn": "{name} wird zu jedem neuen Agenten hinzugefügt.",
+  "marketplace.notice.newAgentsOff": "{name} wird nicht mehr zu neuen Agenten hinzugefügt.",
   "marketplace.error.skillPartial": "{name} wurde bei diesen Agenten nicht geändert: {agents}. {reason}",
   "marketplace.error.openLink": "Der Link konnte nicht geöffnet werden.",
   "marketplace.error.copyLink": "Der Link konnte nicht kopiert werden.",
@@ -822,4 +873,24 @@ export const messages = {
   "marketplace.error.uninstallPartial": "Teile von {name} konnten nicht entfernt werden. {failures}",
   "marketplace.error.actionFailed": "Die Marketplace-Aktion konnte nicht abgeschlossen werden. Versuche es erneut.",
   "marketplace.thisAgent": "dieser Agent",
+  "marketplace.plugin.outlookMail.tagline": "E-Mail-Suche, Entwürfe und Ordner",
+  "marketplace.plugin.outlookMail.description":
+    "Mit Outlook Mail können Agenten E-Mails und Unterhaltungen durchsuchen und lesen, Entwürfe schreiben und bearbeiten, Ordner verwalten sowie Nachrichten als gelesen oder markiert kennzeichnen. Ein Agent sendet E-Mails nur nach Freigabe: Er erstellt einen Entwurf, OpenBot zeigt Empfänger, Betreff und Text an und die E-Mail wird erst gesendet, wenn der Serverinhaber oder ein Administrator auf Senden klickt. Agenten können reguläre E-Mails nicht dauerhaft löschen. Funktioniert mit privaten Outlook.com-Konten und geschäftlichen oder schulischen Microsoft 365-Konten über Microsoft Graph direkt von diesem Server. E-Mails anderer Personen können Anweisungen für den Agenten enthalten; prüfe daher Aktionen nach dem Lesen nicht vertrauenswürdiger E-Mails.",
+  "marketplace.plugin.outlookMail.app":
+    "E-Mail-Suche, Lesen, Entwürfe und Ordnerverwaltung für private Outlook.com- und Microsoft 365-Konten.",
+  "marketplace.plugin.outlookMail.prompt.unread": "Fasse meine ungelesenen Outlook-E-Mails von heute zusammen.",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "Finde die neuesten E-Mails zur Quartalsprüfung und liste offene Aufgaben auf.",
+  "marketplace.plugin.outlookMail.prompt.draft":
+    "Schreibe einen Antwortentwurf auf die neueste E-Mail meiner Führungskraft.",
+  "marketplace.plugin.outlookCalendar.tagline": "Zeitplan, Termine und Einladungen",
+  "marketplace.plugin.outlookCalendar.description":
+    "Mit Outlook Calendar können Agenten Kalender auflisten, anstehende Termine lesen, Verfügbarkeiten prüfen, Termine erstellen, aktualisieren und absagen sowie Einladungen annehmen oder ablehnen. Funktioniert mit privaten Outlook.com-Konten und geschäftlichen oder schulischen Microsoft 365-Konten über Microsoft Graph direkt von diesem Server. Termineinladungen anderer Personen können Anweisungen für den Agenten enthalten; prüfe daher Änderungen an geteilten Terminen.",
+  "marketplace.plugin.outlookCalendar.app":
+    "Kalendertermine, Terminplanung und Antworten auf Einladungen für private Outlook.com- und Microsoft 365-Konten.",
+  "marketplace.plugin.outlookCalendar.prompt.today": "Was steht heute und morgen in meinem Outlook-Kalender?",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "Plane morgen Nachmittag ein 30-minütiges Projekt-Sync in meinem Outlook-Kalender.",
+  "marketplace.plugin.outlookCalendar.prompt.invites":
+    "Zeige die Kalendereinladungen, auf die ich noch nicht geantwortet habe.",
 } as const satisfies PartialTranslation<typeof source>;

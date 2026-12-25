@@ -130,6 +130,25 @@ export function withdrawSettledWebAgentNotifications(hostId: string, snapshot: A
   for (const key of settledRequestKeys(hostId, snapshot, requestNotifications.keys())) withdrawRequestNotification(key);
 }
 
+export function showWebFollowUpNotification(
+  hostId: string,
+  translate: AppTranslate,
+  onOpen: (hostId: string) => void,
+): void {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted" || browserFocused()) return;
+  try {
+    const notification = new Notification(translate("followUps.title"), {
+      body: translate("followUps.alert"),
+      tag: `follow-ups-${hostId}`,
+    });
+    notification.addEventListener("click", () => {
+      window.focus();
+      notification.close();
+      onOpen(hostId);
+    });
+  } catch {}
+}
+
 export function showWebAgentNotification(options: {
   hostId: string;
   event: AgentEvent;
@@ -155,6 +174,7 @@ export function showWebAgentNotification(options: {
   if (!content) return;
   const key = notificationRequestKey(options.hostId, options.event);
   try {
+    const openedChannelId = content.channelId && (options.channel?.sideThreadId ?? content.channelId);
     const notification = new Notification(content.title, { body: content.body });
     if (key) {
       requestNotifications.get(key)?.close();
@@ -170,10 +190,10 @@ export function showWebAgentNotification(options: {
     notification.addEventListener("click", () => {
       window.focus();
       notification.close();
-      options.onOpen(content.agentId, content.channelId);
+      options.onOpen(content.agentId, openedChannelId);
     });
     const ownThreadId = options.agents.find((agent) => agent.id === content.agentId)?.threadId ?? null;
-    if (content.channelId) trackChatNotification(options.hostId, { channelId: content.channelId }, notification);
+    if (openedChannelId) trackChatNotification(options.hostId, { channelId: openedChannelId }, notification);
     else if (ownThreadId === null || ownThreadId === content.threadId)
       trackChatNotification(options.hostId, { agentId: content.agentId }, notification);
   } catch {}
@@ -188,7 +208,8 @@ export function showWebChannelNotifications(options: {
 }): void {
   if (typeof Notification === "undefined" || Notification.permission !== "granted" || browserFocused()) return;
   for (const reply of options.replies) {
-    const key = `${options.hostId}\n${reply.channelId}`;
+    const channelId = reply.sideThreadId ?? reply.channelId;
+    const key = `${options.hostId}\n${channelId}`;
     try {
       const notification = new Notification(reply.title, { body: reply.body });
       channelNotifications.get(key)?.close();
@@ -199,9 +220,9 @@ export function showWebChannelNotifications(options: {
       notification.addEventListener("click", () => {
         window.focus();
         notification.close();
-        options.onOpen(reply.channelId);
+        options.onOpen(channelId);
       });
-      trackChatNotification(options.hostId, { channelId: reply.channelId }, notification);
+      trackChatNotification(options.hostId, { channelId }, notification);
     } catch {}
   }
 }

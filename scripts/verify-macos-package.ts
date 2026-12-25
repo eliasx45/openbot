@@ -8,6 +8,7 @@ import { FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { createOpenBotLogger } from "@openbot/logging";
 import { isMissingFileError } from "../src/backend/file-errors";
+import { verifyPackagedLibraries } from "./packaged-archive";
 
 const logger = createOpenBotLogger("verify-macos-package");
 
@@ -70,6 +71,7 @@ await Promise.all([
   access(sourceIconPath),
   access(resolve(resourcesPath, "licenses/Electron-LICENSE")),
   access(resolve(resourcesPath, "licenses/LICENSES.chromium.html")),
+  access(resolve(resourcesPath, "licenses/THIRD-PARTY-LICENSES.txt")),
   access(resolve(resourcesPath, "licenses/sherpa-onnx-LICENSE")),
   access(resolve(resourcesPath, "licenses/onnxruntime-LICENSE")),
   access(resolve(resourcesPath, "licenses/NVIDIA-Parakeet-TDT-0.6B-v3-LICENSE")),
@@ -122,6 +124,7 @@ await assertAbsent(resolve(resourcesPath, "cloudflared"));
 await assertAbsent(
   resolve(resourcesPath, `app.asar.unpacked/node_modules/@anthropic-ai/claude-agent-sdk-darwin-${architecture}`),
 );
+await verifyPackagedLibraries(resolve(resourcesPath, "app.asar"));
 
 const plist = JSON.parse(run("plutil", ["-convert", "json", "-o", "-", plistPath]));
 if (!isDynamicRecord(plist)) throw new Error("Info.plist is not a JSON object.");
@@ -188,6 +191,7 @@ if (
     "voice/qwen3-asr-0.6b-int8-2026-03-25",
     "voice/sense-voice-small-int8-2024-07-17",
     "voice/zipformer-thai-2024-06-20",
+    "voice/lomasub-open-int8",
     "voice/supertonic-3-int8",
   ].some((path) => existsSync(resolve(resourcesPath, path))) ||
   ["encoder.int8.onnx", "turbo-encoder.int8.onnx", "vocoder.int8.onnx"].some((name) =>

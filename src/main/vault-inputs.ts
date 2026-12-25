@@ -7,15 +7,18 @@ import {
   VAULT_NOTES_LIMIT,
   VAULT_PASSWORD_LIMIT,
   VAULT_TEXT_LIMIT,
+  type VaultCardLimit,
   type VaultContactFields,
   type VaultSaveInput,
   type VaultSaveScope,
   type VaultSecretField,
   type VaultSecretRequest,
+  vaultCardLimitValid,
 } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { normalizeTwoStepKey, TWO_STEP_KEY_LIMIT } from "@openbot/contracts/two-step-code";
-import { type SourceMessages, sourceText } from "@openbot/i18n/source";
+import type { AppTextKey } from "@openbot/i18n";
+import { sourceText } from "@openbot/i18n/source";
 import { isWebProtocol, websiteUrl } from "../backend/password-vault";
 import { isObject } from "./ipc/validation";
 
@@ -29,8 +32,10 @@ function isInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value);
 }
 
-function userError(key: Extract<keyof SourceMessages, `error.vault.${string}`>): Error {
-  return new Error(sourceText(key));
+export class VaultInputError extends Error {}
+
+function userError(key: Extract<AppTextKey, `error.vault.${string}`>): VaultInputError {
+  return new VaultInputError(sourceText(key));
 }
 
 function rawText(value: unknown, field: string, limit: number): string {
@@ -105,6 +110,15 @@ function siteList(value: unknown): string[] {
   return value.map((site) => rawText(site, "fillSites", VAULT_TEXT_LIMIT));
 }
 
+function cardLimit(value: unknown): VaultCardLimit | null {
+  if (value === null) return null;
+  if (!isObject(value) || !isInteger(value.paymentCents) || !isInteger(value.dayCents))
+    throw new Error("limit is invalid.");
+  const limit = { paymentCents: value.paymentCents, dayCents: value.dayCents };
+  if (!vaultCardLimitValid(limit)) throw new Error("limit is invalid.");
+  return limit;
+}
+
 function vaultTwoStepKey(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   const key = text(value, "twoStepKey", TWO_STEP_KEY_LIMIT);
@@ -156,6 +170,7 @@ function decodeItem(value: DynamicRecord): VaultSaveInput {
       if (securityCode && !/^\d{3,4}$/u.test(securityCode)) throw userError("error.vault.securityCodeInvalid");
       const billingContactId = value.billingContactId === null ? null : id(value.billingContactId);
       const fillSites = value.fillSites === undefined ? undefined : siteList(value.fillSites);
+      const limit = value.limit === undefined ? undefined : cardLimit(value.limit);
       return {
         kind: "card",
         id: itemId,
@@ -166,6 +181,7 @@ function decodeItem(value: DynamicRecord): VaultSaveInput {
         number,
         securityCode,
         ...(fillSites === undefined ? {} : { fillSites }),
+        ...(limit === undefined ? {} : { limit }),
       };
     }
     case "contact":

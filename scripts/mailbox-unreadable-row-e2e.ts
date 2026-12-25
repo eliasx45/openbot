@@ -87,7 +87,6 @@ try {
   first.database.close();
 
   const second = await openMailbox();
-  check("the mailbox opens with one unreadable message row", true);
   check("the readable message stays queued", queuedTexts(second.mailbox).join("|") === "Readable message", {
     queued: queuedTexts(second.mailbox),
   });

@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { watchTicketProofMessage } from "@openbot/contracts/signal-protocol/watch-relay";
 import { Schema } from "effect";
+import { applyLocalD1Migrations } from "../../../scripts/local-worker-storage.ts";
 import { freePort } from "./local-ports";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -31,6 +32,7 @@ const down = new Set();
 let failChanges = false;
 let depth = 0;
 let patched = false;
+let rawAll = null;
 const directFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -106,6 +108,7 @@ function patch(env) {
     statements.set(bound, statements.get(this));
     return bound;
   };
+  rawAll = statementProto.all;
   for (const method of ["first", "all", "run", "raw"]) {
     statementProto[method] = guarded(statementProto[method], (self) => countStatement(self));
   }
@@ -250,6 +253,11 @@ async function ageEntry(key, ms) {
   return true;
 }
 
+async function dropEntry(key) {
+  const cache = await caches.open("auth-sessions");
+  return await cache.delete(await entryRequest(key));
+}
+
 async function breakChanges(on) {
   failChanges = on;
   const cache = await caches.open("auth-sessions");
@@ -271,6 +279,15 @@ export default {
       counts = emptyCounts();
       return Response.json(result);
     }
+    if (url.pathname === "${PROBE_PREFIX}/sql") {
+      const { sql } = await request.json();
+      try {
+        const { results } = await rawAll.call(env.DB.prepare(sql));
+        return Response.json([{ results }]);
+      } catch (error) {
+        return new Response(String(error?.stack ?? error), { status: 500 });
+      }
+    }
     if (url.pathname === "${PROBE_PREFIX}/changes") {
       const body = await request.json();
       await breakChanges(body.on);
@@ -279,6 +296,10 @@ export default {
     if (url.pathname === "${PROBE_PREFIX}/age") {
       const body = await request.json();
       return Response.json({ found: await ageEntry(body.key, body.ms) });
+    }
+    if (url.pathname === "${PROBE_PREFIX}/drop") {
+      const body = await request.json();
+      return Response.json({ found: await dropEntry(body.key) });
     }
     if (url.pathname === "${PROBE_PREFIX}/object") {
       const body = await request.json();
@@ -315,14 +336,37 @@ export default {
 `;
 
 type Mode = "off" | "shadow" | "compare" | "read";
-type Stage = Mode | "object" | "rollback";
+type Stage = Mode | "object" | "rollback" | "sweep";
 
 function stageVars(stage: Stage): Record<string, string> {
   if (stage === "object")
-    return { SESSION_TRUTH_MODE: "read", SESSION_TRUTH_SOURCE: "object", SESSION_DIRECTORY_FILL: "on" };
+    return {
+      SESSION_TRUTH_MODE: "read",
+      SESSION_TRUTH_SOURCE: "object",
+      ACTIVITY_TRUTH_MODE: "object",
+      SESSION_DIRECTORY_FILL: "on",
+    };
+  if (stage === "sweep")
+    return {
+      SESSION_TRUTH_MODE: "shadow",
+      SESSION_TRUTH_SOURCE: "d1",
+      ACTIVITY_TRUTH_MODE: "off",
+      SESSION_DIRECTORY_FILL: "off",
+      SESSION_TRUTH_SWEEP_USERS: "300",
+    };
   if (stage === "rollback")
-    return { SESSION_TRUTH_MODE: "read", SESSION_TRUTH_SOURCE: "d1", SESSION_DIRECTORY_FILL: "on" };
-  return { SESSION_TRUTH_MODE: stage, SESSION_TRUTH_SOURCE: "d1", SESSION_DIRECTORY_FILL: "on" };
+    return {
+      SESSION_TRUTH_MODE: "read",
+      SESSION_TRUTH_SOURCE: "d1",
+      ACTIVITY_TRUTH_MODE: "object",
+      SESSION_DIRECTORY_FILL: "on",
+    };
+  return {
+    SESSION_TRUTH_MODE: stage,
+    SESSION_TRUTH_SOURCE: "d1",
+    ACTIVITY_TRUTH_MODE: "off",
+    SESSION_DIRECTORY_FILL: "on",
+  };
 }
 
 interface Worker {
@@ -529,25 +573,14 @@ async function stopWorker(worker: Worker): Promise<void> {
 }
 
 async function d1(worker: Worker, sql: string): Promise<readonly Record<string, Json>[]> {
-  const output = await run(
-    "bunx",
-    [
-      "wrangler",
-      "d1",
-      "execute",
-      "DB",
-      "--local",
-      "--persist-to",
-      worker.state,
-      "--config",
-      worker.config,
-      "--json",
-      "--command",
-      sql,
-    ],
-    worker.app,
-  );
-  return decodeRows(output.slice(output.indexOf("["))).flatMap((entry) => entry.results);
+  const response = await fetch(`${worker.origin}${PROBE_PREFIX}/sql`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sql }),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`SQL through the probe failed with ${response.status}: ${text.slice(0, 4_000)}`);
+  return decodeRows(text).flatMap((entry) => entry.results);
 }
 
 async function request(
@@ -610,7 +643,8 @@ async function scheduled(worker: Worker, cron: string, time = Date.now()): Promi
 }
 
 async function startEmail(worker: Worker, email: string) {
-  await d1(worker, "UPDATE email_login_challenges SET created_at = created_at - 120000; DELETE FROM auth_rate_limits");
+  await d1(worker, "UPDATE email_login_challenges SET created_at = created_at - 120000");
+  await d1(worker, "DELETE FROM auth_rate_limits");
   const response = await request(worker, "/v1/auth/email/start", { method: "POST", json: { email } });
   if (response.status !== 200) throw new Error(`The email sign-in did not start: ${JSON.stringify(response)}`);
   return decodeEmailStarted(response.body);
@@ -1424,6 +1458,15 @@ async function ageCachedAnswer(worker: Worker, key: string, ms: number): Promise
   return decodeFound(await response.text()).found;
 }
 
+async function dropCachedAnswer(worker: Worker, key: string): Promise<boolean> {
+  const response = await fetch(`${worker.origin}${PROBE_PREFIX}/drop`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key }),
+  });
+  return decodeFound(await response.text()).found;
+}
+
 function busy(answer: { status: number; body: Json }): boolean {
   return answer.status === 503 && JSON.stringify(answer.body).includes("session_check_unavailable");
 }
@@ -1604,8 +1647,10 @@ async function phaseObject(start: (stage: Stage, keepCache?: boolean) => Promise
 
   const healthy = await flushedCounters(worker);
   check(
-    "object: the object answered the reads, with no failed object call",
-    added(healthy, "object.valid") >= 4 && Object.keys(healthy).every((kind) => !kind.startsWith("object.failed")),
+    "object: the object answered the reads, with no failed object call, and each auth read counts its path",
+    added(healthy, "object.valid") >= 4 &&
+      Object.keys(healthy).every((kind) => !kind.startsWith("object.failed")) &&
+      Object.keys(healthy).some((kind) => kind.startsWith("answer.auth.") && added(healthy, kind) > 0),
     healthy,
   );
 
@@ -1658,6 +1703,71 @@ async function phaseObject(start: (stage: Stage, keepCache?: boolean) => Promise
     { statuses: recovered, watch: watchStatus ?? null, counters: afterOutage },
   );
 
+  const d4 = await signIn(outage, "truth-d@example.test");
+  const d4Access = await accessToken(outage, d4.token);
+  const d4Hash = await tokenHashOf(d4.token);
+  const beforeLink = await flushedCounters(outage);
+  const linking = await start("object", true);
+  const dropped = await dropCachedAnswer(linking, `token:${d4Hash}`);
+  const linked = await measure(linking, "object mode: session-token read from the session copy", [d.userId], () =>
+    request(linking, "/v1/me/deletion", { token: d4.token }),
+  );
+  const afterLink = await flushedCounters(linking);
+  const linkCount = (kind: string) => (afterLink[kind] ?? 0) - (beforeLink[kind] ?? 0);
+  const tokenMisses = Object.keys(afterLink).filter(
+    (kind) => kind.startsWith("answer.auth.miss.token") && linkCount(kind) > 0,
+  );
+  check(
+    "object: a session token with no cached answer uses the cached answer of its session, with no object read",
+    dropped &&
+      linked.value.status === 200 &&
+      linkCount("answer.cached.linked") === 1 &&
+      tokenMisses.length === 0 &&
+      linked.action.d1Writes === 0,
+    { dropped, status: linked.value.status, tokenMisses, action: { ...linked.action } },
+  );
+  const linkedLogout = await request(linking, "/v1/auth/logout", { method: "POST", token: d4.token });
+  const afterLinkedLogout = [
+    (await request(linking, "/v1/me", { token: d4.token })).status,
+    (await request(linking, "/v1/me", { token: d4Access })).status,
+  ];
+  check(
+    "object: after a sign-out, a session token that used the answer of its session stops at once",
+    linkedLogout.status === 204 && afterLinkedLogout.every((status) => status === 401),
+    { signOut: linkedLogout.status, after: afterLinkedLogout },
+  );
+
+  const phones = [];
+  for (const name of ["Signed out iPhone", "Removed iPhone"]) {
+    const token = await signInMobile(linking, "truth-d@example.test", name);
+    await accessToken(linking, token);
+    phones.push({ token, id: await sessionIdOf(linking, token) });
+  }
+  const [signedOutPhone, removedPhone] = phones;
+  if (!signedOutPhone || !removedPhone) throw new Error("A phone session is missing.");
+  const phoneEnds = [
+    (await request(linking, "/v1/mobile-auth/session", { method: "DELETE", token: signedOutPhone.token })).status,
+    (
+      await request(linking, `/v1/mobile-auth/devices/${removedPhone.id}?includeDesktop=true`, {
+        method: "DELETE",
+        token: d.token,
+      })
+    ).status,
+  ];
+  const phoneCopies = [];
+  const phoneAfter = [];
+  for (const phone of phones) {
+    phoneCopies.push(await dropCachedAnswer(linking, `session:${phone.id}`));
+    phoneAfter.push((await request(linking, "/v1/me", { token: phone.token })).status);
+  }
+  check(
+    "object: a phone sign-out and a removed phone leave no cached answer of the session",
+    phoneEnds.every((status) => status < 300) &&
+      phoneCopies.every((found) => !found) &&
+      phoneAfter.every((status) => status === 401),
+    { ends: phoneEnds, copies: phoneCopies, after: phoneAfter },
+  );
+
   const rollback = await start("rollback");
   const rolledBack = [
     (await request(rollback, "/v1/me", { token: d.token })).status,
@@ -1689,6 +1799,94 @@ async function phaseObject(start: (stage: Stage, keepCache?: boolean) => Promise
   );
 }
 
+async function addSweepUsers(worker: Worker, prefix: string, users: number, sessions: number): Promise<string[]> {
+  const created = Date.now() - 3 * DAY_MS;
+  const expires = Date.now() + 30 * DAY_MS;
+  await d1(
+    worker,
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${users})
+     INSERT INTO users(id, identity_key, email, name, created_at, updated_at)
+     SELECT '${prefix}-' || i, '${prefix}-key-' || i, '${prefix}-' || i || '@example.test', '${prefix} ' || i,
+       ${created}, ${created} FROM n`,
+  );
+  await d1(
+    worker,
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${users}),
+       k(j) AS (SELECT 1 UNION ALL SELECT j + 1 FROM k WHERE j < ${sessions})
+     INSERT INTO auth_sessions(id, user_id, token_hash, expires_at, created_at, last_used_at)
+     SELECT '${prefix}-' || i || '-s' || j, '${prefix}-' || i, '${prefix}-hash-' || i || '-' || j,
+       ${expires}, ${created} + j, ${created} + j FROM n, k`,
+  );
+  return Array.from({ length: users }, (_, index) => `${prefix}-${index + 1}`);
+}
+
+async function sweepAll(
+  worker: Worker,
+): Promise<{ readonly swept: number; readonly batches: number; readonly singles: number }> {
+  await scheduled(worker, MINUTE_CRON);
+  await d1(worker, "DELETE FROM session_truth_progress WHERE name = 'sweep'");
+  const [row] = await d1(worker, "SELECT COUNT(DISTINCT user_id) AS users FROM auth_sessions");
+  await settle(worker);
+  await scheduled(worker, MINUTE_CRON);
+  const { sql } = await settle(worker);
+  const snapshots = sql.filter((text) => text.includes("FROM auth_sessions a LEFT JOIN mobile_auth_sessions m"));
+  const batches = snapshots.filter((text) => text.includes("json_each")).length;
+  return { swept: Number(row?.users), batches, singles: snapshots.length - batches };
+}
+
+async function sweptRight(worker: Worker, userIds: readonly string[], sessions: number): Promise<string[]> {
+  const wrong: string[] = [];
+  for (const userId of userIds) {
+    const state = await objectState(worker, userId);
+    const own = state.sessions.every((row) => row.id.startsWith(`${userId}-s`));
+    if (state.sessions.length !== sessions || !own || state.profile?.name !== userId.replace(/-(\d+)$/u, " $1")) {
+      wrong.push(userId);
+    }
+  }
+  return wrong;
+}
+
+async function phaseSweep(worker: Worker, users: Users) {
+  const many = await addSweepUsers(worker, "sweepmany", 60, 2);
+  const over = await addSweepUsers(worker, "sweepover", 1, 501);
+  const first = await sweepAll(worker);
+  const manyWrong = await sweptRight(worker, many, 2);
+  const overWrong = await sweptRight(worker, over, 500);
+  const overRows = (await objectState(worker, "sweepover-1")).sessions.map((row) => row.id);
+  const phone = await sessionIds(worker, users.o.userId, true);
+  const phoneRows = (await objectState(worker, users.o.userId)).sessions;
+  check(
+    "sweep: 50 users share one D1 read, and only the user over the session limit is read alone",
+    first.swept > 60 && first.batches === Math.ceil(first.swept / 50) && first.singles === 1,
+    { ...first },
+  );
+  check("sweep: each user object gets only its own sessions and profile", manyWrong.length === 0, manyWrong);
+  check(
+    "sweep: a user over the session limit gets the newest 500 sessions",
+    overWrong.length === 0 && !overRows.includes("sweepover-1-s1") && overRows.includes("sweepover-1-s501"),
+    overWrong,
+  );
+  check(
+    "sweep: a phone session keeps its device",
+    phone.every((id) => phoneRows.find((row) => row.id === id)?.device_id != null),
+    phone,
+  );
+
+  await d1(worker, "DELETE FROM auth_sessions WHERE id = 'sweepmany-1-s1'");
+  const heavy = await addSweepUsers(worker, "sweepheavy", 5, 450);
+  const second = await sweepAll(worker);
+  const heavyWrong = await sweptRight(worker, heavy, 450);
+  const repaired = await sweptRight(worker, ["sweepmany-1"], 1);
+  check(
+    "sweep: a batch with more than 2,000 sessions is read user by user",
+    heavyWrong.length === 0 && second.singles >= heavy.length,
+    { ...second, wrong: heavyWrong },
+  );
+  check("sweep: a session that D1 no longer has is deleted from the object", repaired.length === 0, repaired);
+  const [queued] = await d1(worker, "SELECT COUNT(*) AS count FROM session_truth_outbox");
+  check("sweep: no user waits for a retry", queued?.count === 0, queued ?? null);
+}
+
 async function main() {
   const build = !process.argv.includes("--no-build");
   await mkdir(OUT, { recursive: true });
@@ -1709,14 +1907,7 @@ async function main() {
     if (!keepCache) await rm(join(state, "v3", "cache"), { recursive: true, force: true });
     const config = await prepareConfig(app, directory, mode, vars);
     if (!migrated) {
-      const databases: { binding: string }[] = JSON.parse(await readFile(config, "utf8")).d1_databases;
-      for (const { binding } of databases) {
-        await run(
-          "bunx",
-          ["wrangler", "d1", "migrations", "apply", binding, "--local", "--persist-to", state, "--config", config],
-          app,
-        );
-      }
+      await applyLocalD1Migrations({ config, persistTo: state });
       migrated = true;
     }
     current = await startWorker(app, config, state, mode);
@@ -1732,6 +1923,7 @@ async function main() {
     const compare = await phaseCompare(await start("compare"), users);
     await phaseRead(await start("read"), users);
     await phaseObject(start, users);
+    await phaseSweep(await start("sweep"), users);
     check(
       "budget: shadow adds no D1 write to sign-in, read and sign-out",
       shadow.shadowSignIn.d1Writes === users.offSignIn.d1Writes &&

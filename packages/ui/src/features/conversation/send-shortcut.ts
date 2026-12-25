@@ -1,56 +1,76 @@
 import type { AppTextKey } from "@openbot/i18n";
 
-export type SendShortcutMode = "enter" | "mod-enter";
+export const SEND_SHORTCUT_MODES = ["enter", "mod-enter"] as const;
+export type SendShortcutMode = (typeof SEND_SHORTCUT_MODES)[number];
+export type ShortcutPlatform = "darwin" | "linux" | "win32";
 
-export type SendShortcut = "enter" | "meta-enter" | "ctrl-enter";
+const shortcuts = {
+  enter: {
+    aria: "Enter",
+    send: "composer.send.hint.enter",
+    save: "composer.save.hint.enter",
+    setting: "settings.sendShortcut.enter",
+  },
+  "ctrl-enter": {
+    aria: "Control+Enter",
+    send: "composer.send.hint.modEnterWin",
+    save: "composer.save.hint.modEnterWin",
+    setting: "settings.sendShortcut.modEnterWin",
+  },
+  "meta-enter": {
+    aria: "Meta+Enter",
+    send: "composer.send.hint.modEnterMac",
+    save: "composer.save.hint.modEnterMac",
+    setting: "settings.sendShortcut.modEnterMac",
+  },
+} as const;
 
-export const SEND_SHORTCUT_MODES: readonly SendShortcutMode[] = ["enter", "mod-enter"];
+export type SendShortcut = keyof typeof shortcuts;
+
+const modifiedEnter: Record<ShortcutPlatform, SendShortcut> = {
+  darwin: "meta-enter",
+  linux: "ctrl-enter",
+  win32: "ctrl-enter",
+};
 
 export function parseSendShortcutMode(value: unknown): SendShortcutMode {
-  return value === "mod-enter" ? "mod-enter" : "enter";
+  return SEND_SHORTCUT_MODES.find((mode) => mode === value) ?? SEND_SHORTCUT_MODES[0];
 }
 
-export function resolveSendShortcut(
-  mode: SendShortcutMode,
-  devicePlatform: "darwin" | "win32" | "linux",
-): SendShortcut {
-  if (mode !== "mod-enter") return "enter";
-  return devicePlatform === "darwin" ? "meta-enter" : "ctrl-enter";
+export function resolveSendShortcut(mode: SendShortcutMode, platform: ShortcutPlatform): SendShortcut {
+  return mode === "mod-enter" ? modifiedEnter[platform] : "enter";
 }
 
-interface SendShortcutKey {
-  readonly key: string;
-  readonly metaKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly shiftKey: boolean;
-  readonly altKey: boolean;
+type EnterKey = Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">;
+
+export function isSendShortcutKey(event: EnterKey, shortcut: SendShortcut): boolean {
+  const { key, altKey, shiftKey, ctrlKey, metaKey } = event;
+  return (
+    key === "Enter" &&
+    !altKey &&
+    !shiftKey &&
+    ctrlKey === (shortcut === "ctrl-enter") &&
+    metaKey === (shortcut === "meta-enter")
+  );
 }
 
-export function isSendShortcutKey(event: SendShortcutKey, shortcut: SendShortcut): boolean {
-  if (event.key !== "Enter" || event.shiftKey || event.altKey) return false;
-  if (shortcut === "enter") return !event.metaKey && !event.ctrlKey;
-  if (shortcut === "meta-enter") return event.metaKey && !event.ctrlKey;
-  return event.ctrlKey && !event.metaKey;
+export function submitsOnEnter(
+  event: EnterKey,
+  shortcut: SendShortcut = "enter",
+  field: "single" | "multi" = "multi",
+): boolean {
+  if (shortcut === "enter") return event.key === "Enter" && (field === "single" || !event.shiftKey);
+  return isSendShortcutKey(event, shortcut);
 }
 
-export function sendShortcutAriaKey(shortcut: SendShortcut): "Enter" | "Meta+Enter" | "Control+Enter" {
-  if (shortcut === "meta-enter") return "Meta+Enter";
-  if (shortcut === "ctrl-enter") return "Control+Enter";
-  return "Enter";
+export function sendShortcutAriaKey(shortcut: SendShortcut) {
+  return shortcuts[shortcut].aria;
 }
-
-const SEND_HINT_KEYS = {
-  enter: "composer.send.hint.enter",
-  "meta-enter": "composer.send.hint.modEnterMac",
-  "ctrl-enter": "composer.send.hint.modEnterWin",
-} as const satisfies Record<SendShortcut, AppTextKey>;
-
-const SAVE_HINT_KEYS = {
-  enter: "composer.save.hint.enter",
-  "meta-enter": "composer.save.hint.modEnterMac",
-  "ctrl-enter": "composer.save.hint.modEnterWin",
-} as const satisfies Record<SendShortcut, AppTextKey>;
 
 export function sendShortcutHintKey(shortcut: SendShortcut, action: "send" | "save"): AppTextKey {
-  return action === "send" ? SEND_HINT_KEYS[shortcut] : SAVE_HINT_KEYS[shortcut];
+  return shortcuts[shortcut][action];
+}
+
+export function sendShortcutLabel(mode: SendShortcutMode, platform: ShortcutPlatform): AppTextKey {
+  return shortcuts[resolveSendShortcut(mode, platform)].setting;
 }

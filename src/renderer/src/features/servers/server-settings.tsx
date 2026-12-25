@@ -12,6 +12,7 @@ import type {
 } from "@openbot/contracts/ipc";
 import { accountRestartsServer } from "@openbot/ui/features/servers/ServerActionItems";
 import { currentText } from "@openbot/ui/text";
+import type { UserErrorDetails } from "@openbot/user-errors";
 import { createEffect, createMemo, createSignal, flush, onCleanup } from "solid-js";
 import { desktopAnalytics } from "../../analytics";
 import { createSimpleContext } from "../../simple-context";
@@ -53,7 +54,7 @@ const ServerSettings = createSimpleContext({
     const [serverSettingsMembers, setServerSettingsMembers] = createSignal<TeamPresenceMember[]>([]);
     const [serverSettingsInvites, setServerSettingsInvites] = createSignal<TeamInviteSummary[]>([]);
     const [serverSettingsLoading, setServerSettingsLoading] = createSignal(false);
-    const [serverSettingsError, setServerSettingsError] = createSignal<string | null>(null);
+    const [serverSettingsError, setServerSettingsError] = createSignal<UserErrorDetails | null>(null);
     let serverSettingsRequest = 0;
     let serverSettingsRestoreTarget: HTMLElement | null = null;
 
@@ -77,7 +78,7 @@ const ServerSettings = createSimpleContext({
       () => servers().find((server) => server.id === restartRequest()?.serverId) ?? null,
     );
     createEffect(
-      () => restartRequest() !== null && restartConfirmServer() === null,
+      () => restartRequest() !== null && (restartConfirmServer() === null || signedInAccount() === null),
       (gone) => {
         if (gone) setRestartRequest(null);
       },
@@ -105,10 +106,16 @@ const ServerSettings = createSimpleContext({
       const request = ++serverSettingsRequest;
       setServerSettingsLoading(true);
       setServerSettingsError(null);
+      const showLoadError = (error: unknown): undefined => {
+        if (request !== serverSettingsRequest || serverSettingsTargetId() !== serverId) return;
+        const text = currentText();
+        setServerSettingsError(text.errorDetails(error, text.t("server.settings.loadFailed")));
+        setServerSettingsLoading(false);
+      };
       try {
         let server = servers().find((item) => item.id === serverId);
         if (!server) throw new Error(currentText().t("server.settings.unavailable"));
-        let identityError: string | null = null;
+        let identityError: UserErrorDetails | null = null;
         if (server.kind === "remote") {
           try {
             const refreshed = await serversPort().servers.refreshIdentity(serverId);
@@ -116,7 +123,7 @@ const ServerSettings = createSimpleContext({
             server = refreshed;
           } catch (error) {
             const text = currentText();
-            identityError = text.errorMessage(error, text.t("server.settings.identityRefreshFailed"));
+            identityError = text.errorDetails(error, text.t("server.settings.identityRefreshFailed"));
           }
         }
         const canManage = server.kind === "local" ? hostStatus().configured : serverRoleCanAdminister(server);
@@ -124,25 +131,24 @@ const ServerSettings = createSimpleContext({
         const admin = serverAdminPort(server);
         const [presence, members, invites] = await Promise.all([
           admin.getPresence(),
-          canManage && canUseNetwork ? admin.listMembers() : Promise.resolve(null),
-          canManage && canUseNetwork ? admin.listInvites() : Promise.resolve([]),
+          canManage && canUseNetwork ? admin.listMembers().catch(showLoadError) : null,
+          canManage && canUseNetwork ? admin.listInvites().catch(showLoadError) : [],
         ]);
         if (request !== serverSettingsRequest || serverSettingsTargetId() !== serverId) return;
         const presenceById = new Map(presence.members.map((member) => [member.id, member]));
+        const shownMembers = serverSettingsMembers();
+        const keepShownMembers = members === undefined && shownMembers.length > 0;
         setServerSettingsMembers(
-          (members ?? presence.members).map((member) => ({
+          (keepShownMembers ? shownMembers : (members ?? presence.members)).map((member) => ({
             ...member,
             online: presenceById.get(member.id)?.online ?? false,
             typingAgentId: presenceById.get(member.id)?.typingAgentId ?? null,
           })),
         );
-        setServerSettingsInvites(invites);
-        if (identityError) setServerSettingsError(identityError);
+        if (invites) setServerSettingsInvites(invites);
+        if (identityError && members !== undefined && invites) setServerSettingsError(identityError);
       } catch (error) {
-        if (request === serverSettingsRequest && serverSettingsTargetId() === serverId) {
-          const text = currentText();
-          setServerSettingsError(text.errorMessage(error, text.t("server.settings.loadFailed")));
-        }
+        showLoadError(error);
       } finally {
         if (request === serverSettingsRequest) setServerSettingsLoading(false);
       }
@@ -245,6 +251,13 @@ const ServerSettings = createSimpleContext({
       setServers(await serversPort().servers.list());
     }
 
+    async function startNewServer(): Promise<void> {
+      if (serverSettingsTarget()?.kind !== "local") return;
+      setHostStatus(await serversPort().host.startNewIdentity());
+      setServers(await serversPort().servers.list());
+      await refreshServerSettings();
+    }
+
     async function setServerPublished(published: boolean): Promise<void> {
       if (serverSettingsTarget()?.kind !== "local")
         throw new Error(currentText().t("server.settings.publicationLocalOnly"));
@@ -261,7 +274,10 @@ const ServerSettings = createSimpleContext({
         if (published && !hostStatus().configured)
           setHostStatus(await serversPort().host.configure({ serverName: generatedServerName(signedInAccount()) }));
         const status = published ? await serversPort().host.start() : await serversPort().host.stop();
-        if (published && status.phase !== "online") throw new Error("publish_failed");
+        if (published && status.phase !== "online") {
+          const message = status.phase === "error" ? status.message?.trim() : null;
+          throw new Error(message || currentText().t("error.host.publishFailed"));
+        }
         analytics.track("team_action", { action, result: "succeeded", server_kind: "local" });
         operationSucceeded = true;
         setHostStatus(status);
@@ -448,6 +464,7 @@ const ServerSettings = createSimpleContext({
       saveServerAppearance,
       recheckScreenRecording,
       rotateHostKey,
+      startNewServer,
       setServerPublished,
       publishLocalServer: () => setLocalServerPublished(true),
       createServerInvite,

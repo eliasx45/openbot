@@ -64,12 +64,10 @@ export class RemoteAttachmentCache {
   readonly #downloads = new Map<string, Semaphore.Semaphore>();
   readonly #generations = new Map<string, number>();
   #epoch = 0;
-  readonly #now: () => number;
   readonly #limits: RemoteAttachmentCacheLimits;
   #bytes = 0;
 
-  constructor(now: () => number = () => performance.now(), limits: RemoteAttachmentCacheLimits = FILE_LIMITS) {
-    this.#now = now;
+  constructor(limits: RemoteAttachmentCacheLimits = FILE_LIMITS) {
     this.#limits = limits;
   }
 
@@ -86,7 +84,7 @@ export class RemoteAttachmentCache {
     const entry = this.#entries.get(key);
     if (entry) {
       this.#delete(key, entry);
-      this.#entries.set(key, { ...entry, storedAt: this.#now() });
+      this.#entries.set(key, { ...entry, storedAt: performance.now() });
       this.#bytes += entry.attachment.bytes.byteLength;
       return entry.attachment;
     }
@@ -189,7 +187,7 @@ export class RemoteAttachmentCache {
   }
 
   #removeExpired(): void {
-    const now = this.#now();
+    const now = performance.now();
     for (const [key, entry] of this.#entries) {
       if (now - entry.storedAt < this.#limits.ttlMs) break;
       this.#delete(key, entry);
@@ -206,7 +204,7 @@ export class RemoteAttachmentCache {
       if (this.#bytes + size <= this.#limits.bytes) break;
       this.#delete(oldestKey, oldest);
     }
-    this.#entries.set(key, { serverId, attachment, storedAt: this.#now() });
+    this.#entries.set(key, { serverId, attachment, storedAt: performance.now() });
     this.#bytes += size;
   }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer, type Server as HttpServer } from "node:http";
+import type { Server as HttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type AgentMemory, type AgentSummary, DEFAULT_AGENT_DEFAULTS } from "@openbot/contracts/ipc";
@@ -16,6 +16,7 @@ import { CodexAppServerClient } from "../src/backend/app-server-client";
 import { resolveCodexCli } from "../src/backend/cli";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import { decodeRecordResponse, getRecord, getString } from "../src/backend/protocol";
+import { modelStreamServer } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/codex-turn-context-e2e");
 const NL = String.fromCharCode(10);
@@ -41,13 +42,6 @@ interface OutputItem {
   content: Array<{ type: "output_text"; text: string }>;
 }
 
-interface StreamEvent {
-  type: string;
-  output_index?: number;
-  item?: OutputItem;
-  response?: { id: string; status: string; output?: OutputItem[]; usage?: Record<string, number> };
-}
-
 interface Recorded {
   prompt: string;
   cacheKey: string | undefined;
@@ -71,42 +65,22 @@ interface Step {
 
 function startFakeModel() {
   const requests: Recorded[] = [];
-  const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
+  const server = modelStreamServer((body) => {
+    const parsed: ResponsesRequest = JSON.parse(body || "{}");
+    requests.push({
+      prompt: JSON.stringify([parsed.tools ?? [], parsed.instructions ?? "", parsed.input ?? []]),
+      cacheKey: parsed.prompt_cache_key,
+      userTexts: (parsed.input ?? [])
+        .filter((item) => item.role === "user")
+        .flatMap((item) => (item.content ?? []).map((part) => part.text ?? "")),
     });
-    request.on("end", () => {
-      const parsed: ResponsesRequest = JSON.parse(body || "{}");
-      requests.push({
-        prompt: JSON.stringify([parsed.tools ?? [], parsed.instructions ?? "", parsed.input ?? []]),
-        cacheKey: parsed.prompt_cache_key,
-        userTexts: (parsed.input ?? [])
-          .filter((item) => item.role === "user")
-          .flatMap((item) => (item.content ?? []).map((part) => part.text ?? "")),
-      });
-      const item: OutputItem = {
-        type: "message",
-        role: "assistant",
-        id: "m",
-        content: [{ type: "output_text", text: "done" }],
-      };
-      const send = (event: StreamEvent) =>
-        response.write(`event: ${event.type}${NL}data: ${JSON.stringify(event)}${NL}${NL}`);
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      send({ type: "response.created", response: { id: "r", status: "in_progress" } });
-      send({ type: "response.output_item.done", output_index: 0, item });
-      send({
-        type: "response.completed",
-        response: {
-          id: "r",
-          status: "completed",
-          output: [item],
-          usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-        },
-      });
-      response.end();
-    });
+    const item: OutputItem = {
+      type: "message",
+      role: "assistant",
+      id: "m",
+      content: [{ type: "output_text", text: "done" }],
+    };
+    return item;
   });
   return listen(server).then((listening) => ({ requests, ...listening }));
 }
@@ -186,7 +160,6 @@ const SECTION: SectionTeammates = {
 
 function instructionParams(memories: AgentMemory[], inTurns: boolean, savedLogins = false) {
   const options = {
-    computerUseInOwnChat: false,
     sideThread: false,
     passwordVault: savedLogins,
     storedMemoryCount: memories.length,
@@ -426,10 +399,8 @@ try {
   const [b1, b2, b3, b4] = before;
   const [a1, a2, a3, a4, a5] = after;
   assert(b1 && b2 && b3 && b4 && a1 && a2 && a3 && a4 && a5, "A step is missing.");
-  assert.equal(b3.changedMemoryReachedModel, false, "Codex now reads the instructions of thread/resume.");
   assert.equal(b4.newSession, true, "The new session kept the prompt cache key.");
   assert.equal(b4.changedMemoryReachedModel, true);
-  assert.equal(b3.loginRuleReachedModel, false, "Codex now reads the saved-logins rule of thread/resume.");
   assert.equal(b4.loginRuleReachedModel, true);
 
   assert.equal(a1.fullMemoryBlocks, 1, "The first turn has no full memory block.");

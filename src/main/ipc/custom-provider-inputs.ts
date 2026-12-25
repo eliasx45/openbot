@@ -5,16 +5,20 @@ import type {
   CustomProviderHeaderInput,
   CustomProviderModel,
   DeleteCustomProviderInput,
+  RemoveUnreadableCustomProviderInput,
   SaveCustomProviderInput,
   UpdateCustomProviderInput,
 } from "@openbot/contracts/ipc";
 import {
   CUSTOM_PROVIDER_LIMITS,
   composedCustomModelId,
+  customModelOutputFitsWindow,
   isAgentModel,
+  isCustomProviderApiKeyText,
   isCustomProviderContextWindow,
   isCustomProviderHarness,
   isCustomProviderHeaderName,
+  isCustomProviderHeaderValueText,
   isCustomProviderId,
   isCustomProviderInputs,
   isCustomProviderMaxOutput,
@@ -52,6 +56,24 @@ export function parseBaseUrl(value: unknown): string {
   return text;
 }
 
+function modelLimits(contextWindow: unknown, maxOutput: unknown) {
+  const limits: Pick<CustomProviderModel, "contextWindow" | "maxOutput"> = {};
+  const { contextWindowMin, contextWindowMax, maxOutputMin, maxOutputMax } = CUSTOM_PROVIDER_LIMITS;
+  if (contextWindow !== undefined) {
+    if (!isCustomProviderContextWindow(contextWindow))
+      throw new Error(
+        sourceText("error.provider.contextWindowInvalid", { min: contextWindowMin, max: contextWindowMax }),
+      );
+    limits.contextWindow = contextWindow;
+  }
+  if (maxOutput !== undefined) {
+    if (!isCustomProviderMaxOutput(maxOutput))
+      throw new Error(sourceText("error.provider.maxOutputInvalid", { min: maxOutputMin, max: maxOutputMax }));
+    limits.maxOutput = maxOutput;
+  }
+  return limits;
+}
+
 function parseModels(providerId: string, value: unknown): CustomProviderModel[] {
   if (!Array.isArray(value) || value.length === 0) throw new Error(sourceText("error.provider.modelsRequired"));
   if (value.length > CUSTOM_PROVIDER_LIMITS.models) throw new Error(sourceText("error.provider.modelsTooMany"));
@@ -65,29 +87,8 @@ function parseModels(providerId: string, value: unknown): CustomProviderModel[] 
     if (seen.has(listed)) throw new Error(sourceText("error.provider.modelIdDuplicate"));
     seen.add(listed);
     const name = requireString(entry.name, "Model name", INPUT_LIMITS.modelName);
-    const model: CustomProviderModel = { id, name };
-    if (entry.contextWindow !== undefined) {
-      if (!isCustomProviderContextWindow(entry.contextWindow)) {
-        throw new Error(
-          sourceText("error.provider.contextWindowInvalid", {
-            min: CUSTOM_PROVIDER_LIMITS.contextWindowMin,
-            max: CUSTOM_PROVIDER_LIMITS.contextWindowMax,
-          }),
-        );
-      }
-      model.contextWindow = entry.contextWindow;
-    }
-    if (entry.maxOutput !== undefined) {
-      if (!isCustomProviderMaxOutput(entry.maxOutput)) {
-        throw new Error(
-          sourceText("error.provider.maxOutputInvalid", {
-            min: CUSTOM_PROVIDER_LIMITS.maxOutputMin,
-            max: CUSTOM_PROVIDER_LIMITS.maxOutputMax,
-          }),
-        );
-      }
-      model.maxOutput = entry.maxOutput;
-    }
+    const model: CustomProviderModel = { id, name, ...modelLimits(entry.contextWindow, entry.maxOutput) };
+    checkModelOutputFitsWindow(model);
     if (entry.reasoningEfforts !== undefined) {
       if (!isCustomProviderModelEfforts(entry.reasoningEfforts))
         throw new Error(sourceText("error.provider.reasoningEffortsInvalid"));
@@ -102,6 +103,10 @@ function parseModels(providerId: string, value: unknown): CustomProviderModel[] 
   return models;
 }
 
+export function checkModelOutputFitsWindow(model: CustomProviderModel): void {
+  if (!customModelOutputFitsWindow(model)) throw new Error(sourceText("error.provider.maxOutputAboveWindow"));
+}
+
 export function parseHeaders(value: unknown): CustomProviderHeader[] {
   return parseHeaderList(value, parseHeaderValue);
 }
@@ -114,6 +119,7 @@ function parseHeaderValue(value: unknown): string {
   if (!isString(value) || value.length > CUSTOM_PROVIDER_LIMITS.apiKey) {
     throw new Error(sourceText("error.provider.headerValueInvalid"));
   }
+  if (!isCustomProviderHeaderValueText(value)) throw new Error(sourceText("error.provider.headerValueCharacter"));
   return value;
 }
 
@@ -144,6 +150,7 @@ export function parseApiKey(value: unknown): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (trimmed.length > CUSTOM_PROVIDER_LIMITS.apiKey) throw new Error(sourceText("error.provider.apiKeyTooLong"));
+  if (!isCustomProviderApiKeyText(trimmed)) throw new Error(sourceText("error.provider.keyInvalidCharacters"));
   return trimmed;
 }
 
@@ -188,4 +195,9 @@ export function parseUpdateCustomProvider(input: unknown): UpdateCustomProviderI
 export function parseDeleteCustomProvider(input: unknown): DeleteCustomProviderInput {
   if (!isObject(input)) throw new Error("Invalid endpoint.");
   return { id: parseSavedProviderId(input.id) };
+}
+
+export function parseRemoveUnreadableCustomProvider(input: unknown): RemoveUnreadableCustomProviderInput {
+  if (!isObject(input)) throw new Error("Invalid endpoint.");
+  return { key: requireString(input.key, "Endpoint", INPUT_LIMITS.identifier) };
 }

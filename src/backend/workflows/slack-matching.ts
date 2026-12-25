@@ -9,7 +9,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isOneOf, isString } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
-import type { MessagingSlackMention, MessagingSlackSend } from "../messaging/messaging-threads";
+import type { MessagingSlackMention, MessagingSlackSend, MessagingTriggerFile } from "../messaging/messaging-threads";
 import { EXTERNAL_EVENT_END, EXTERNAL_EVENT_START } from "../webhook-trigger";
 import { withoutEvents } from "./github-output";
 
@@ -39,7 +39,7 @@ export function slackTriggerMatches(node: WorkflowNode, mention: MessagingSlackM
   const placeId = text(node, "placeId");
   if (placeId && placeId !== mention.channelId) return false;
   const contains = text(node, "text").toLocaleLowerCase();
-  return !contains || mention.text.toLocaleLowerCase().includes(contains);
+  return contains ? mention.text.toLocaleLowerCase().includes(contains) : !mention.linked;
 }
 
 export function workflowSlackPayload(nodeId: string, mention: MessagingSlackMention): string {
@@ -62,14 +62,19 @@ export function workflowSlackPayload(nodeId: string, mention: MessagingSlackMent
         authorId: mention.authorId,
         author: mention.authorName,
         text: mention.text,
-        attachments: mention.files.map((file) => ({ name: file.name, contentType: file.mimeType, size: file.size })),
+        attachments: mention.files.map((file) => ({
+          name: file.name,
+          contentType: file.mimeType,
+          size: file.size,
+          id: file.id,
+        })),
       },
     }),
     EXTERNAL_EVENT_END,
   ].join("\n");
 }
 
-function slackEventData(payload: string | null): DynamicRecord | null {
+function slackEvent(payload: string | null): { triggerId: unknown; data: DynamicRecord } | null {
   if (!payload?.startsWith(EXTERNAL_EVENT_START)) return null;
   const [, , json] = payload.split("\n");
   let event: unknown;
@@ -78,16 +83,31 @@ function slackEventData(payload: string | null): DynamicRecord | null {
   } catch {
     return null;
   }
-  return isDynamicRecord(event) && event.type === "slack.mention" && isDynamicRecord(event.data) ? event.data : null;
+  return isDynamicRecord(event) && event.type === "slack.mention" && isDynamicRecord(event.data)
+    ? { triggerId: event.triggerId, data: event.data }
+    : null;
 }
 
 export function slackTriggerMessage(payload: string | null): SlackTriggerMessage | null {
-  const data = slackEventData(payload);
+  const data = slackEvent(payload)?.data;
   if (!data) return null;
   const { connectionId, channelId, messageId, threadId } = data;
   return isString(connectionId) && isString(channelId) && isString(messageId) && isString(threadId)
     ? { connectionId, channelId, messageId, threadId }
     : null;
+}
+
+export function slackTriggerFiles(
+  payload: string | null,
+): { triggerId: string; connectionId: string; files: MessagingTriggerFile[] } | null {
+  const event = slackEvent(payload);
+  if (!event || !isString(event.triggerId)) return null;
+  const { triggerId, data } = event;
+  if (!isString(data.connectionId) || !Array.isArray(data.attachments)) return null;
+  const files = data.attachments
+    .filter(isDynamicRecord)
+    .flatMap((file) => (isString(file.id) && isString(file.name) ? [{ id: file.id, name: file.name }] : []));
+  return files.length ? { triggerId, connectionId: data.connectionId, files } : null;
 }
 
 export type SlackOutputPlan = { connectionId: string; send: MessagingSlackSend } | { error: string };

@@ -118,7 +118,9 @@ export async function routeFiles(
     }
     if (sharedFileAllowed && !sharedFileAllowed(sharedPath))
       throw new HttpError(404, sourceText("error.team.attachmentNotFound"));
-    const sharedFile = await runCauseEffect(agents.resolveSharedFile(sharedPath)).catch(rethrowWorkspacePathError);
+    const sharedFile = await runCauseEffect(
+      agents.resolveSharedFile(sharedPath, { followLinks: canAdministerServer(member.role) }),
+    ).catch(rethrowWorkspacePathError);
     if (sharedFile.size > ATTACHMENT_LIMITS.fileBytes) {
       throw new HttpError(413, sourceText("error.team.sharedFileTooLarge"));
     }

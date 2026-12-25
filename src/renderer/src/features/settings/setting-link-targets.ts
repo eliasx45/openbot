@@ -1,7 +1,7 @@
 import type { AppInfo, SettingLinkId } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
 import type { AgentSettingLinkId } from "@openbot/ui/features/conversation/agent-setting-links";
-import { type SettingsTab, settingsTabShown } from "./settings-tabs";
+import { navItem, type SettingsTab, settingsRowShown, settingsTabShown } from "./settings-tabs";
 
 type CreditsSettingLinkId = "credits.explainer";
 
@@ -26,7 +26,9 @@ const TARGETS: Record<Exclude<AppSettingLinkId, "island.show">, AppSettingLinkTa
   "appearance.chat-color": { tab: "appearance", row: "settings.chatColor.title" },
   "appearance.bubble-style": { tab: "appearance", row: "settings.bubbleStyle.title" },
   "appearance.chat-background": { tab: "appearance", row: "settings.chatBackground.title" },
+  "appearance.chat-backdrop": { tab: "appearance", row: "settings.chatBackdrop.title" },
   "appearance.logo-color": { tab: "appearance", row: "settings.logoColor.title" },
+  "proactivity.enabled": { tab: "proactivity", row: "followUps.title" },
   "notifications.desktop": { tab: "notifications", row: "settings.desktopNotifications.title" },
   "notifications.preview": { tab: "notifications", row: "settings.notificationPreview.title" },
   "notifications.task-sound": { tab: "notifications", row: "settings.taskSound.title" },
@@ -64,12 +66,14 @@ export function appSettingLinkTarget(
 }
 
 export function appSettingRowOpener(
-  surface: () => { platform: AppInfo["platform"] | undefined; chatWindow: boolean },
+  surface: () => { platform: AppInfo["platform"] | undefined; chatWindow: boolean; proactivity?: boolean },
   openRow: (tab: SettingsTab, row: AppTextKey) => void,
 ): (settingId: AppSettingLinkId) => (() => void) | undefined {
   return (settingId) => {
     const current = surface();
     const target = appSettingLinkTarget(settingId, current.platform);
-    return settingsTabShown(target.tab, current) ? () => openRow(target.tab, target.row) : undefined;
+    const row = navItem(target.tab).rows.find((candidate) => candidate.titleKey === target.row);
+    const rowShown = row === undefined || settingsRowShown(row, current.platform);
+    return settingsTabShown(target.tab, current) && rowShown ? () => openRow(target.tab, target.row) : undefined;
   };
 }

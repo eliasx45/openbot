@@ -193,6 +193,7 @@ async function startHost(agents: AgentQueueRouteDependencies["agents"]): Promise
       { agentId: agentId ?? "", action: action.join("/") },
       {
         agents,
+        channelRequestView: () => [],
       },
     )
       .then((outcome) => {

@@ -1,5 +1,5 @@
 import { type MarkdownListEdit, markdownListLineBreak } from "@openbot/contracts/markdown-lists";
-import { editMentionDraft } from "./chat-mentions";
+import { editMentionDraft, mentionDraft } from "./chat-mentions";
 
 export function markdownListReturn(previous: string, next: string, caret: number): MarkdownListEdit | null {
   if (caret < 0 || next !== `${previous.slice(0, caret)}\n${previous.slice(caret)}`) return null;
@@ -7,15 +7,32 @@ export function markdownListReturn(previous: string, next: string, caret: number
 }
 
 export function applyMarkdownListEdit(source: string, previous: string, caret: number, edit: MarkdownListEdit): string {
-  let result = source;
-  let visible = previous;
-  for (const replacement of edit.replacements?.toReversed() ?? []) {
-    const next = visible.slice(0, replacement.start) + replacement.text + visible.slice(replacement.end);
-    result = editMentionDraft(result, next);
-    visible = next;
+  const { mentions } = mentionDraft(source);
+  if (!mentions.length) return edit.text;
+  const changes = edit.replacements ?? [];
+  if (!changes.length) return editMentionDraft(source, edit.text);
+
+  const newline = previous.indexOf("\n", caret);
+  const end = edit.caret > caret ? caret : newline < 0 ? previous.length : newline;
+  const start = Math.min(caret, edit.caret);
+  let shift = edit.caret - end;
+  let index = 0;
+  let copied = 0;
+  let result = "";
+  for (const mention of mentions) {
+    if (mention.start < end && mention.end > start) continue;
+    while (index < changes.length) {
+      const change = changes[index];
+      if (!change || change.end > mention.start) break;
+      shift += change.text.length - (change.end - change.start);
+      index += 1;
+    }
+    const offset = mention.end <= start ? 0 : shift;
+    const left = mention.start + offset;
+    const right = mention.end + offset;
+    if (edit.text.slice(left, right) !== previous.slice(mention.start, mention.end)) continue;
+    result += edit.text.slice(copied, left) + mention.wire;
+    copied = right;
   }
-  if (edit.caret <= caret) return editMentionDraft(result, edit.text);
-  const insert = edit.text.slice(caret, edit.caret);
-  const next = visible.slice(0, caret) + insert + visible.slice(caret);
-  return editMentionDraft(result, next);
+  return result + edit.text.slice(copied);
 }

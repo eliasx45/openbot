@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/solid-start/plugin/vite";
 import { defineConfig, type Plugin, type UserConfig } from "vite";
 import { lazyLanguageCatalogs } from "../../packages/i18n/src/vite-plugin";
+import { assertApiFiles } from "../../scripts/cloudflare-api-packages";
 import { DEVELOPMENT_APNS_PATH, developmentApnsProxy } from "./dev-apns-proxy";
 import { developmentNetworkRequestAllowed } from "./dev-network-access";
 import { rendererPreviewAlias, rendererWebAlias } from "./renderer-preview-alias";
@@ -42,7 +43,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       },
     },
     optimizeDeps: {
-      exclude: ["@norbert_bodziony/bloub", "@norbert_bodziony/bloub/plush"],
+      exclude: ["@betteroffice/xlsx", "@norbert_bodziony/bloub", "@norbert_bodziony/bloub/plush"],
     },
     // in each copy, so the minifier moves `/*!` and `@license` comments to the end of each file.
     esbuild: { legalComments: "eof" },
@@ -51,7 +52,10 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       assetsInlineLimit: (file) => (file.endsWith(".vtt") ? false : undefined),
     },
     environments: {
-      ssr: { build: { rolldownOptions: { output: { strictExecutionOrder: true } } } },
+      ssr: {
+        dev: { preTransformRequests: true },
+        build: { rolldownOptions: { output: { strictExecutionOrder: true } } },
+      },
     },
     server: {
       host: readApiHost(process.env.OPENBOT_API_HOST),
@@ -62,6 +66,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     plugins: [
       developmentLanGuard(),
       developmentApnsProxy(),
+      configuredWorkerExportTypes(),
       cloudflare({
         ...(landing ? { configPath: "../landing/wrangler.jsonc" } : {}),
         viteEnvironment: { name: "ssr" },
@@ -104,7 +109,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       }),
       solidPlugin({ ssr: true }),
       tailwindcss({ optimize: false }),
-      !account && (await import("./content-images")).contentImages(),
+      account ? accountFiles() : (await import("./content-images")).contentImages(),
     ],
   };
 });
@@ -130,6 +135,46 @@ function developmentLanGuard(): Plugin {
         response.statusCode = 404;
         response.end();
       });
+    },
+  };
+}
+
+type WorkerExportTypes = Record<string, "DurableObject">;
+
+interface ConfiguredWorker {
+  durable_objects: { bindings: { class_name: string; script_name?: string }[] };
+}
+
+interface ExportTypeSource {
+  fetchWorkerExportTypes(miniflare: unknown, worker: ConfiguredWorker): Promise<WorkerExportTypes>;
+}
+
+function readsWorkerExportTypes<T extends object>(environment: T): environment is T & ExportTypeSource {
+  return "fetchWorkerExportTypes" in environment;
+}
+
+function configuredWorkerExportTypes(): Plugin {
+  return {
+    name: "openbot-configured-worker-export-types",
+    apply: "serve",
+    configureServer(server) {
+      const { ssr } = server.environments;
+      if (!ssr || !readsWorkerExportTypes(ssr)) return;
+      ssr.fetchWorkerExportTypes = async (_miniflare, worker) =>
+        Object.fromEntries(
+          worker.durable_objects.bindings
+            .filter((binding) => binding.script_name === undefined)
+            .map((binding) => [binding.class_name, "DurableObject" as const]),
+        );
+    },
+  };
+}
+
+function accountFiles(): Plugin {
+  return {
+    name: "openbot-account-files",
+    generateBundle() {
+      assertApiFiles("The account Worker", this.getModuleIds());
     },
   };
 }

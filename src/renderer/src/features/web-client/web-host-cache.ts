@@ -35,10 +35,13 @@ function decodeHost(value: unknown): RemoteTeamHost | null {
   };
   if (isNumber(value.memberLimit)) host.memberLimit = value.memberLimit;
   if (isBoolean(value.licenseRaisesMemberLimit)) host.licenseRaisesMemberLimit = value.licenseRaisesMemberLimit;
+  if (isBoolean(value.planRaisesMemberLimit)) host.planRaisesMemberLimit = value.planRaisesMemberLimit;
+  if (value.hidden === true) host.hidden = true;
   if (isBoolean(value.hosted)) host.hosted = value.hosted;
   if (isBoolean(value.restartAvailable)) host.restartAvailable = value.restartAvailable;
   if (isNumber(value.storageGb)) host.storageGb = value.storageGb;
   if (isNumber(value.keyChangedAt)) host.keyChangedAt = value.keyChangedAt;
+  if (isString(value.unverifiedPublicKey)) host.unverifiedPublicKey = value.unverifiedPublicKey;
   return host;
 }
 

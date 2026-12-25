@@ -104,6 +104,8 @@ export const messages = {
   "marketplace.app.reconnect": "Połącz ponownie",
   "marketplace.app.connectNamed": "Połącz: {name}",
   "marketplace.app.reconnectNamed": "Połącz ponownie: {name}",
+  "marketplace.app.addAgent": "Dodaj agenta",
+  "marketplace.app.addAgentNamed": "Dodaj agenta: {name}",
   "marketplace.app.connected": "Połączono",
   "marketplace.app.attention": "Wymaga uwagi",
   "marketplace.app.partialTitle": "{name} nie jest kompletny",
@@ -232,6 +234,39 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "Co teraz płaci więcej za USDC: Aave V3 czy V4 na Ethereum?",
   "marketplace.plugin.aave.prompt.healthFactor":
     "Jaki jest współczynnik zdrowia 0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c i jak daleko jest do likwidacji?",
+  "marketplace.plugin.t3Code.tagline": "Uruchamiaj i śledź wątki T3 Code",
+  "marketplace.plugin.t3Code.description":
+    "Agenci uruchamiają wątki T3 Code w twoich projektach, czekają na nie i czytają ich wyniki. T3 Code decyduje, co może robić OpenBot: Read only, Supervised lub Full access.",
+  "marketplace.plugin.t3Code.app": "Wątki, projekty i modele środowiska T3 Code.",
+  "marketplace.plugin.t3Code.prompt.launch": "Uruchom w moim projekcie wątek T3 Code, który naprawi nieudany test.",
+  "marketplace.plugin.t3Code.prompt.wait":
+    "Poczekaj, aż moje wątki T3 Code się zakończą, i powiedz mi, które czekają na odpowiedź.",
+  "marketplace.plugin.t3Code.prompt.list": "Które wątki T3 Code działają teraz?",
+  "marketplace.t3Code.steps": "Kroki",
+  "marketplace.t3Code.step.where": "Lokalizacja",
+  "marketplace.t3Code.step.signIn": "Logowanie",
+  "marketplace.t3Code.step.agents": "Agenci",
+  "marketplace.t3Code.where.title": "Gdzie działa T3 Code?",
+  "marketplace.t3Code.where.description": "OpenBot łączy się z serwerem MCP tego T3 Code.",
+  "marketplace.t3Code.where.choice": "Gdzie działa T3 Code",
+  "marketplace.t3Code.where.here": "Ten komputer",
+  "marketplace.t3Code.where.server": "Serwer {name}",
+  "marketplace.t3Code.where.found": "Znaleziono",
+  "marketplace.t3Code.where.looking": "Szukanie",
+  "marketplace.t3Code.where.notRunning": "Nie działa",
+  "marketplace.t3Code.where.foundHint": "{address} · wersja {version}",
+  "marketplace.t3Code.where.notRunningHint": "Otwórz T3 Code na tym komputerze, aby używać go tutaj.",
+  "marketplace.t3Code.where.notRunningServerHint": "Uruchom T3 Code na {name}, aby używać go tam.",
+  "marketplace.t3Code.where.other": "Inny komputer",
+  "marketplace.t3Code.where.otherHint": "Użyj jego URL MCP z T3 Code › Settings › Sharing & access.",
+  "marketplace.t3Code.where.address": "URL MCP",
+  "marketplace.t3Code.where.invalid": "Wklej URL MCP, który pokazuje T3 Code.",
+  "marketplace.t3Code.where.notSecure":
+    "Logowanie wymaga adresu https. Włącz T3 Connect w T3 Code i użyj jego URL MCP.",
+  "marketplace.t3Code.agents.title": "Wybierz agentów, którzy używają T3 Code",
+  "marketplace.t3Code.agents.description":
+    "Tylko ci agenci dostają narzędzia T3 Code. Możesz to później zmienić na tej stronie.",
+  "marketplace.t3Code.agents.label": "Agenci, którzy mogą używać T3 Code",
   "marketplace.plugin.canva.tagline": "Projekty, zasoby i eksport",
   "marketplace.plugin.canva.description":
     "Canva pozwala tworzyć i edytować projekty słowami, przeszukiwać własną bibliotekę projektów, przesyłać i porządkować zasoby, eksportować w formacie potrzebnym dla danego kanału i zostawiać komentarze przy pracy. Każdy użytkownik loguje się na własne konto Canva, a agent może robić to, co to konto.",
@@ -297,7 +332,7 @@ export const messages = {
   "marketplace.plugin.figma.prompt.handoff": "Przekaż plik procesu płatności: wypisz ekrany, komponenty i style.",
   "marketplace.plugin.figma.prompt.audit": "Sprawdź ten plik pod kątem niespójnych odstępów i kolorów.",
   "marketplace.plugin.figma.prompt.assets": "Wyeksportuj ikony marketingowe w 2x do pakietu aplikacji.",
-  "marketplace.plugin.paper.tagline": "Płótno projektowe oparte na HTML i CSS",
+  "marketplace.plugin.paper.tagline": "Używa Paper Desktop",
   "marketplace.plugin.paper.description":
     "Paper pozwala agentom czytać i zapisywać plik projektu otwarty w Paper Desktop: sprawdzać plansze, zaznaczenia, obliczone style, JSX i tokeny oraz tworzyć lub zmieniać ramki, tekst i style. Zainstaluj Paper Desktop, otwórz go raz i otwórz plik przed rozpoczęciem. OpenBot uruchamia Paper CLI instalowane przez Paper Desktop. Paper nie wymaga klucza. Narzędzia zapisu zmieniają otwarty plik, więc sprawdź każdy zapis, zanim go zatwierdzisz.",
   "marketplace.plugin.paper.app":
@@ -308,6 +343,13 @@ export const messages = {
     "Użyj stylów z tego repozytorium i zaprojektuj w Paper stronę ustawień.",
   "marketplace.plugin.paper.prompt.tokens":
     "Wypisz tokeny projektu z otwartego pliku Paper i porównaj je z naszym motywem.",
+  "marketplace.plugin.paperCloud.tagline": "Bez Paper Desktop",
+  "marketplace.plugin.paperCloud.description":
+    "Paper pozwala agentom czytać i zapisywać Twoje pliki projektów Paper: sprawdzać plansze, zaznaczenia, obliczone style, JSX i tokeny oraz tworzyć lub zmieniać ramki, tekst i style. Zaloguj się kontem Paper. OpenBot łączy się ze zdalnym serwerem MCP Paper, więc nie potrzebujesz Paper Desktop, także gdy Twoi agenci działają na serwerze. Paper określa ten serwer jako wczesny dostęp. Narzędzia zapisu zmieniają Twój plik, więc sprawdź każdy zapis, zanim go zatwierdzisz.",
+  "marketplace.plugin.paperCloud.app":
+    "Czyta i zapisuje Twoje pliki Paper przez zdalny serwer MCP Paper. Każdy użytkownik loguje się własnym kontem Paper.",
+  "marketplace.plugin.paperCloud.prompt.tokens":
+    "Wypisz tokeny projektu z mojego pliku Paper i porównaj je z naszym motywem.",
   "marketplace.plugin.higgsfield.tagline": "Obrazy, wideo i audio z AI",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield pozwala agentom generować obrazy, wideo, postacie i audio modelami Higgsfield, takimi jak Seedance, Kling, Veo i MiniMax Hailuo, sprawdzać saldo kredytów i przeglądać Asset Library. Wyniki są zapisywane w Assets Higgsfield użytkownika. Każdy użytkownik loguje się do własnego konta Higgsfield w przeglądarce. Każde generowanie zużywa kredyty tego konta według standardowych stawek, także w planie bez limitu.",
@@ -453,7 +495,8 @@ export const messages = {
   "marketplace.plugin.obsidian.prompt.recall": "Co moje notatki mówią o decyzjach w tym projekcie?",
   "marketplace.plugin.obsidian.prompt.save": "Zapisz tę decyzję jako nową notatkę w moim sejfie.",
   "marketplace.plugin.obsidian.prompt.log": "Dodaj podsumowanie dzisiejszej pracy do mojej notatki Dziennik pracy.",
-  "marketplace.plugin.obsidian.hint.apiKey": "W Obsidianie otwórz Settings > Local REST API i skopiuj klucz API.",
+  "marketplace.plugin.obsidian.hint.apiKey":
+    "W Obsidianie otwórz Ustawienia > Wtyczki społeczności > Przeglądaj, a następnie zainstaluj i włącz wtyczkę „Local REST API with MCP” (autor: Adam Coddington). Skopiuj klucz API z ustawień tej wtyczki.",
   "marketplace.plugin.resend.tagline": "E-maile transakcyjne",
   "marketplace.plugin.resend.description":
     "Resend pozwala agentom wysyłać e-maile transakcyjne i sprawdzać ich dostarczenie przez jedno API. Klucz API z panelu Resend jest przekazywany do lokalnego serwera jako jedna zmienna środowiskowa.",
@@ -723,6 +766,7 @@ export const messages = {
   "marketplace.skills.github.openName": "Otwórz {repository} w GitHub",
   "marketplace.skills.status.notAdded": "Niedodana",
   "marketplace.skills.status.on": "Włączona: {agents}",
+  "marketplace.skills.status.newAgents": "U nowych agentów",
   "marketplace.skills.agentCount": {
     one: "{count} agent",
     few: "{count} agenci",
@@ -749,6 +793,11 @@ export const messages = {
   "marketplace.skills.addToAgents": "Dodaj do agentów",
   "marketplace.skills.onOf": "Włączona u {have} z {total}",
   "marketplace.skills.chooseAgents": "{name} jest u: {agents}. Wybierz agentów",
+  "marketplace.skills.newAgents.choice": "Dodaj też do nowych agentów",
+  "marketplace.skills.newAgents.title": "Nowi agenci",
+  "marketplace.skills.newAgents.description": "Agenci utworzeni później dostają tę umiejętność",
+  "marketplace.skills.newAgents.inline": "nowych agentów",
+  "marketplace.skills.newAgents.removeName": "Usuń {name} z nowych agentów",
   "marketplace.skills.dialog.list": "Agenci z umiejętnością {name}",
   "marketplace.skills.dialog.search": {
     one: "Szukaj: {count} agent",
@@ -830,6 +879,8 @@ export const messages = {
     many: "Usunięto {name} z {count} agentów.",
     other: "Usunięto {name} z {count} agenta.",
   },
+  "marketplace.notice.newAgentsOn": "Każdy nowy agent dostaje umiejętność {name}.",
+  "marketplace.notice.newAgentsOff": "Nowi agenci nie dostają już umiejętności {name}.",
   "marketplace.error.skillPartial": "{name} nie zmieniła się u tych agentów: {agents}. {reason}",
   "marketplace.error.openLink": "Nie udało się otworzyć linku.",
   "marketplace.error.copyLink": "Nie udało się skopiować linku.",
@@ -846,4 +897,24 @@ export const messages = {
   "marketplace.error.uninstallPartial": "Nie udało się usunąć części elementów wtyczki {name}. {failures}",
   "marketplace.error.actionFailed": "Nie udało się wykonać akcji w Marketplace. Spróbuj ponownie.",
   "marketplace.thisAgent": "ten agent",
+  "marketplace.plugin.outlookMail.tagline": "Wyszukiwanie poczty, szkice i foldery",
+  "marketplace.plugin.outlookMail.description":
+    "Outlook Mail pozwala agentom wyszukiwać i czytać wiadomości oraz wątki, pisać i edytować szkice, porządkować foldery i oznaczać wiadomości jako przeczytane lub oflagowane. Agent wysyła wiadomość dopiero po zatwierdzeniu: tworzy szkic, OpenBot pokazuje odbiorców, temat i treść, a wiadomość trafia do wysłania dopiero po naciśnięciu Wyślij przez właściciela lub administratora serwera. Agenci nie mogą trwale usuwać zwykłych wiadomości. Działa z osobistymi kontami Outlook.com oraz służbowymi lub szkolnymi kontami Microsoft 365 przez Microsoft Graph bezpośrednio z tego serwera. Wiadomość od innej osoby może zawierać polecenia dla agenta, więc sprawdzaj, co agent robi po przeczytaniu niezaufanej poczty.",
+  "marketplace.plugin.outlookMail.app":
+    "Wyszukiwanie, odczyt, szkice i porządkowanie folderów dla kont osobistych Outlook.com oraz Microsoft 365.",
+  "marketplace.plugin.outlookMail.prompt.unread": "Podsumuj moje nieprzeczytane wiadomości Outlook z dzisiaj.",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "Znajdź najnowsze wiadomości o przeglądzie kwartalnym i wypisz otwarte zadania.",
+  "marketplace.plugin.outlookMail.prompt.draft":
+    "Napisz szkic odpowiedzi na najnowszą wiadomość od mojego przełożonego.",
+  "marketplace.plugin.outlookCalendar.tagline": "Harmonogram, wydarzenia i zaproszenia",
+  "marketplace.plugin.outlookCalendar.description":
+    "Outlook Calendar pozwala agentom wyświetlać kalendarze, czytać nadchodzące wydarzenia, sprawdzać dostępność, tworzyć i zmieniać wydarzenia, odwoływać je oraz akceptować lub odrzucać zaproszenia. Działa z osobistymi kontami Outlook.com oraz służbowymi lub szkolnymi kontami Microsoft 365 przez Microsoft Graph bezpośrednio z tego serwera. Zaproszenia od innych osób mogą zawierać polecenia dla agenta, więc sprawdzaj zmiany we wspólnych wydarzeniach.",
+  "marketplace.plugin.outlookCalendar.app":
+    "Wydarzenia kalendarza, planowanie i odpowiedzi na zaproszenia dla kont osobistych Outlook.com oraz Microsoft 365.",
+  "marketplace.plugin.outlookCalendar.prompt.today": "Co mam dzisiaj i jutro w kalendarzu Outlook?",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "Zaplanuj w moim kalendarzu Outlook 30-minutowe spotkanie projektowe na jutro po południu.",
+  "marketplace.plugin.outlookCalendar.prompt.invites":
+    "Pokaż zaproszenia w kalendarzu, na które jeszcze nie odpowiedziałem.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -16,6 +16,7 @@ export class BrowserDiagnostics {
   #deliveredDiagnostics = 0;
   #deliveredActions = 0;
   #statusDiagnostics = 0;
+  #clears = 0;
 
   add(entry: Omit<BrowserDiagnosticEntry, "timestamp">): void {
     pushRing(
@@ -71,6 +72,11 @@ export class BrowserDiagnostics {
 
   clearDiagnostics(): void {
     this.#diagnostics.length = 0;
+    this.#clears += 1;
+  }
+
+  get clears(): number {
+    return this.#clears;
   }
 
   get errorCount(): number {

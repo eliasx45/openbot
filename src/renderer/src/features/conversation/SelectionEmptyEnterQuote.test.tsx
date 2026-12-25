@@ -1,4 +1,5 @@
-import { DataTable, type DataTableBlock } from "@openbot/ui/features/conversation/DataTable";
+import { type DataTableBlock, dataTableMarkdown } from "@openbot/ui/features/conversation/DataTable";
+import { MarkdownMessageText } from "@openbot/ui/features/conversation/MarkdownMessageText";
 import { MessageSelectionActions } from "@openbot/ui/features/conversation/SelectionActions";
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +22,15 @@ function renderReplyTable(options: { quote?: boolean } = {}) {
   const onQueueNote = vi.fn((_messageId: string, _text: string, _note: string) => true);
   render(() => (
     <>
-      <DataTable table={table} selectionMessageId="message-1" />
+      <div data-selection-message-id="message-1">
+        <MarkdownMessageText
+          body={dataTableMarkdown(table)}
+          agents={[]}
+          onSelectAgent={vi.fn()}
+          onOpenLink={vi.fn()}
+          agentReply
+        />
+      </div>
       <MessageSelectionActions
         contextKey="chat"
         disabled={false}

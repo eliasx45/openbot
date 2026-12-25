@@ -4,10 +4,16 @@ import type { messages as source } from "../en/computerUse";
 export const messages = {
   "computerUse.permission.screenRecording.title": "Запись экрана",
   "computerUse.permission.screenRecording.description": "Даёт OpenBot возможность видеть окна приложений.",
+  "computerUse.permission.screenRecording.stillMissing":
+    "Если переключатель уже включён, удалите OpenBot из «Записи экрана и системного аудио» кнопкой − и добавьте его снова. Затем перезапустите OpenBot.",
   "computerUse.permission.screenRecording.pane": "Запись экрана и системного аудио",
   "computerUse.permission.accessibility.title": "Универсальный доступ",
   "computerUse.permission.accessibility.description": "Позволяет OpenBot нажимать и вводить текст.",
+  "computerUse.permission.accessibility.stillMissing":
+    "Если переключатель уже включён, удалите OpenBot из «Универсального доступа» кнопкой − и добавьте его снова.",
   "computerUse.permission.accessibility.pane": "Универсальный доступ",
+  "computerUse.permission.accessibility.newName":
+    "В macOS 27 раздел «Универсальный доступ» называется «Обход защиты системы и приложений».",
   "computerUse.error.check": "OpenBot не удалось проверить управление компьютером.",
   "computerUse.error.openSettings": "OpenBot не смог открыть системные настройки.",
   "computerUse.error.startDriver": "OpenBot не удалось запустить драйвер управления компьютером.",
@@ -16,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "Управление компьютером ещё недоступно",
   "computerUse.permissions.title": "Разрешения системы",
   "computerUse.permissions.description": "Разрешения настраиваются в macOS.",
+  "computerUse.browserProfileAccess.title": "Использовать профили браузера с активным входом",
+  "computerUse.browserProfileAccess.description":
+    "Все агенты, которым разрешено управлять этим компьютером, могут через удалённую отладку получить доступ к вашим аккаунтам в Chrome и других поддерживаемых браузерах. При изменении настройки управление компьютером перезапускается.",
   "computerUse.ready.title": "Управление компьютером настроено",
   "computerUse.ready.description":
     "OpenBot видит приложения на этом компьютере и может с ними работать. Эта система не требует дополнительных разрешений.",

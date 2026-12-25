@@ -2,6 +2,7 @@ import {
   type AgentAccessRole,
   copyMcpServerAccess,
   DEFAULT_MCP_SERVER_ACCESS,
+  GITHUB_CONNECTOR_MCP_SERVER_ID,
   type McpAccessLevel,
   type McpAccessSnapshot,
   type McpServerAccess,
@@ -67,6 +68,11 @@ export function mcpAccessSnapshot(
   }
   const revision = store.revision();
   return member.role === "member" ? { revision, mine } : { revision, mine, servers };
+}
+
+export function mcpAccessIds(mcpServers: readonly { id: string }[], coversGitHub: boolean): string[] {
+  const ids = mcpServers.map((server) => server.id);
+  return coversGitHub ? [...ids, GITHUB_CONNECTOR_MCP_SERVER_ID] : ids;
 }
 
 export interface McpAccessControl {
@@ -140,6 +146,10 @@ export class McpAccessStore {
     return copyMcpServerAccess(this.#closed ? CLOSED : (this.#servers.get(mcpServerId) ?? DEFAULT_MCP_SERVER_ACCESS));
   }
 
+  readable(): boolean {
+    return !this.#closed;
+  }
+
   allowsAgent(mcpServerId: string, agentId: string | null): boolean {
     if (this.#closed) return false;
     const agents = this.#servers.get(mcpServerId)?.agents ?? null;
@@ -154,7 +164,7 @@ export class McpAccessStore {
     const saved = yield* this.#replace((servers) => {
       if (change.revision !== this.#revision) return null;
       const next = new Map<string, McpServerAccess>();
-      for (const id of existing) {
+      for (const id of [...existing, GITHUB_CONNECTOR_MCP_SERVER_ID]) {
         const kept = this.#closed ? CLOSED : servers.get(id);
         if (kept) next.set(id, kept);
       }

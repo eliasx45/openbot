@@ -10,6 +10,7 @@ import {
 } from "@openbot/ui/components/SettingsPanel";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { useText } from "../../text";
+import { InstructionsLimit, instructionsTooLong } from "../agents/InstructionsLimit";
 import { AgentMemoriesEmpty } from "./AgentMemoriesEmpty";
 import { MemoryJournalList } from "./MemoryJournalList";
 
@@ -25,6 +26,8 @@ const GROUPS = [
   { inclusion: "searchable", title: "memory.group.relevant" },
 ] as const satisfies readonly { inclusion: Inclusion; title: AppTextKey }[];
 
+export type ArchivedMemoryEntry = MemoryEntry & { archivedAt: string };
+
 export interface AgentMemoriesViewProps {
   ownerNoun: "agent" | "channel";
   ownerLabel: string;
@@ -34,6 +37,8 @@ export interface AgentMemoriesViewProps {
   loading: boolean;
   error: string | null;
   reachedLimit: number | null;
+  archivesAtLimit?: boolean | undefined;
+  archived?: readonly ArchivedMemoryEntry[] | undefined;
   savingId: string | null;
   onBack: () => void;
   onClose: () => void;
@@ -42,6 +47,8 @@ export interface AgentMemoriesViewProps {
   onDelete: (memory: MemoryEntry) => void;
   onSetEveryChat: (memory: MemoryEntry, everyChat: boolean) => void;
   onLetAgentDecide: (memory: MemoryEntry) => void;
+  onArchive?: ((memory: MemoryEntry) => void) | undefined;
+  onRestore?: ((memory: MemoryEntry) => void) | undefined;
   onClearAll: () => void;
   /** Fork: the memory journal with Undo (docs/fork/FEATURES.md, "Memory"). Agents only. */
   journal?: readonly AgentMemoryJournalEntry[] | undefined;
@@ -64,20 +71,30 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
   const [openId, setOpenId] = createSignal<string | null>(null);
   const [editing, setEditing] = createSignal(false);
   const [adding, setAdding] = createSignal(false);
-  const current = createMemo(() => props.memories.find((memory) => memory.id === openId()));
+  const [inArchive, setInArchive] = createSignal(false);
+  const archivedMemories = () => props.archived ?? [];
+  const current = createMemo<MemoryEntry | undefined>(() =>
+    inArchive()
+      ? archivedMemories().find((memory) => memory.id === openId())
+      : props.memories.find((memory) => memory.id === openId()),
+  );
+  const currentArchivedAt = createMemo(() =>
+    inArchive() ? archivedMemories().find((memory) => memory.id === openId())?.archivedAt : undefined,
+  );
   const rows = new Map<string, HTMLButtonElement>();
   let newRow: HTMLButtonElement | undefined;
+  let archiveRow: HTMLButtonElement | undefined;
   const [query, setQuery] = createSignal("");
-  const searching = () => query().trim() !== "";
+  const [archiveQuery, setArchiveQuery] = createSignal("");
+  const searching = () => props.memories.length > 0 && query().trim() !== "";
+  const addBlocked = () => props.reachedLimit !== null && props.archivesAtLimit !== true;
+  const limitText = (limit: number) =>
+    props.archivesAtLimit === true
+      ? t("memory.limitAgentArchive", { limit })
+      : t(LIMIT_TEXT[props.ownerNoun], { limit });
 
-  const matches = createMemo(() => {
-    const words = query().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length === 0) return props.memories;
-    return props.memories.filter((memory) => {
-      const text = `${memory.text} ${memory.site ?? ""}`.toLocaleLowerCase();
-      return words.every((word) => text.includes(word));
-    });
-  });
+  const matches = createMemo(() => matching(props.memories, query()));
+  const archiveMatches = createMemo(() => matching(archivedMemories(), archiveQuery()));
 
   const groups = createMemo(() => {
     const inclusion = props.inclusion;
@@ -90,11 +107,14 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
 
   const title = () => {
     const memory = current();
-    if (!memory) return t("memory.title");
+    if (!memory) return inArchive() ? t("memory.archive.title") : t("memory.title");
     const { title, body } = splitMemory(memory);
     return body ? title : t("memory.single");
   };
-  const backLabel = () => (current() ? t("memory.backToList") : t("memory.backToSettings"));
+  const backLabel = () => {
+    if (current()) return inArchive() ? t("memory.archive.back") : t("memory.backToList");
+    return inArchive() ? t("memory.backToList") : t("memory.backToSettings");
+  };
 
   function openMemory(memory: MemoryEntry): void {
     setAdding(false);
@@ -104,6 +124,13 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
 
   function back(): void {
     const id = openId();
+    if ((current() === undefined || id === null) && inArchive()) {
+      setOpenId(null);
+      setInArchive(false);
+      setArchiveQuery("");
+      queueMicrotask(() => archiveRow?.focus());
+      return;
+    }
     if (current() === undefined || id === null) {
       setOpenId(null);
       props.onBack();
@@ -129,7 +156,19 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
     setOpenId(null);
     setEditing(false);
     props.onDelete(memory);
-    queueMicrotask(() => newRow?.focus());
+    if (!inArchive()) queueMicrotask(() => newRow?.focus());
+  }
+
+  function openArchive(): void {
+    setAdding(false);
+    setOpenId(null);
+    setInArchive(true);
+  }
+
+  function leaveMemory(action: ((memory: MemoryEntry) => void) | undefined, memory: MemoryEntry): void {
+    setOpenId(null);
+    setEditing(false);
+    action?.(memory);
   }
 
   return (
@@ -146,7 +185,7 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
           <Show when={props.reachedLimit}>
             {(limit) => (
               <p class="agent-memory-limit" role="status">
-                {t(LIMIT_TEXT[props.ownerNoun], { limit: limit() })}
+                {limitText(limit())}
               </p>
             )}
           </Show>
@@ -161,104 +200,118 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
             when={current()}
             fallback={
               <Show when={!props.loading} fallback={<p class="agent-memory-state">{t("memory.loading")}</p>}>
-                <Show
-                  when={props.memories.length > 0 || adding()}
-                  fallback={
-                    <Show when={!props.error}>
-                      <div class="agent-memories-view-empty">
-                        <AgentMemoriesEmpty
-                          ownerNoun={props.ownerNoun}
-                          ownerLabel={props.ownerLabel}
-                          addDisabled={props.reachedLimit !== null}
-                          onAdd={startAdding}
-                        />
-                      </div>
-                    </Show>
-                  }
-                >
-                  <Show when={props.memories.length > 0}>
-                    <div class="agent-memories-search">
-                      <Search class="agent-memories-search-icon" aria-hidden="true" />
-                      <Input
-                        type="search"
-                        size="sm"
-                        class="agent-memories-search-input"
-                        placeholder={t("memory.search")}
-                        aria-label={t("memory.search")}
-                        value={query()}
-                        onValueChange={setQuery}
-                        onKeyDown={(event: KeyboardEvent) => {
-                          if (event.key !== "Escape" || !query()) return;
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setQuery("");
-                        }}
-                      />
-                    </div>
-                  </Show>
+                <Show when={!inArchive()} fallback={archiveList()}>
                   <Show
-                    when={adding()}
+                    when={props.memories.length > 0 || adding() || archivedMemories().length > 0}
                     fallback={
-                      <Show when={props.reachedLimit === null}>
-                        <SettingsLinkGroup inset>
-                          <SettingsLinkRow
-                            ref={(element) => {
-                              newRow = element;
-                            }}
-                            icon={<Plus aria-hidden="true" />}
-                            label={t("memory.new")}
-                            onClick={startAdding}
+                      <Show when={!props.error}>
+                        <div class="agent-memories-view-empty">
+                          <AgentMemoriesEmpty
+                            ownerNoun={props.ownerNoun}
+                            ownerLabel={props.ownerLabel}
+                            addDisabled={addBlocked()}
+                            onAdd={startAdding}
                           />
-                        </SettingsLinkGroup>
+                        </div>
                       </Show>
                     }
                   >
-                    <MemoryEditor
-                      initial=""
-                      label={t("memory.new")}
-                      placeholder={t("memory.newPlaceholder")}
-                      saveLabel={t("memory.save")}
-                      saving={props.savingId === "new"}
-                      onSave={async (text) => {
-                        if (await props.onCreate(text)) stopAdding();
-                      }}
-                      onCancel={stopAdding}
-                    />
-                  </Show>
-                  <For each={groups()}>
-                    {(group) => (
-                      <SettingsLinkGroup inset title={group.title ?? undefined}>
-                        <For each={group.memories} keyed={(memory) => memory.id}>
-                          {(memory) => (
+                    <Show when={props.memories.length > 0}>
+                      <div class="agent-memories-search">
+                        <Search class="agent-memories-search-icon" aria-hidden="true" />
+                        <Input
+                          type="search"
+                          size="sm"
+                          class="agent-memories-search-input"
+                          placeholder={t("memory.search")}
+                          aria-label={t("memory.search")}
+                          value={query()}
+                          onValueChange={setQuery}
+                          onKeyDown={(event: KeyboardEvent) => {
+                            if (event.key !== "Escape" || !query()) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setQuery("");
+                          }}
+                        />
+                      </div>
+                    </Show>
+                    <Show
+                      when={adding()}
+                      fallback={
+                        <Show when={!addBlocked()}>
+                          <SettingsLinkGroup inset>
                             <SettingsLinkRow
                               ref={(element) => {
-                                rows.set(untrack(memory).id, element);
+                                newRow = element;
                               }}
-                              label={splitMemory(memory()).title}
-                              value={memory().site}
-                              onClick={() => openMemory(memory())}
+                              icon={<Plus aria-hidden="true" />}
+                              label={t("memory.new")}
+                              onClick={startAdding}
                             />
-                          )}
-                        </For>
+                          </SettingsLinkGroup>
+                        </Show>
+                      }
+                    >
+                      <MemoryEditor
+                        initial=""
+                        label={t("memory.new")}
+                        placeholder={t("memory.newPlaceholder")}
+                        saveLabel={t("memory.save")}
+                        saving={props.savingId === "new"}
+                        onSave={async (text) => {
+                          if (await props.onCreate(text)) stopAdding();
+                        }}
+                        onCancel={stopAdding}
+                      />
+                    </Show>
+                    <For each={groups()}>
+                      {(group) => (
+                        <SettingsLinkGroup inset title={group.title ?? undefined}>
+                          <For each={group.memories} keyed={(memory) => memory.id}>
+                            {(memory) => (
+                              <SettingsLinkRow
+                                ref={(element) => {
+                                  rows.set(untrack(memory).id, element);
+                                }}
+                                label={splitMemory(memory()).title}
+                                value={memory().site}
+                                onClick={() => openMemory(memory())}
+                              />
+                            )}
+                          </For>
+                        </SettingsLinkGroup>
+                      )}
+                    </For>
+                    <Show when={searching() && matches().length === 0}>
+                      <p class="agent-memory-state" role="status">
+                        {t("memory.noMatches")}
+                      </p>
+                    </Show>
+                    <Show when={archivedMemories().length > 0 && !searching()}>
+                      <SettingsLinkGroup inset>
+                        <SettingsLinkRow
+                          ref={(element) => {
+                            archiveRow = element;
+                          }}
+                          label={t("memory.archive.row")}
+                          value={String(archivedMemories().length)}
+                          onClick={openArchive}
+                        />
                       </SettingsLinkGroup>
-                    )}
-                  </For>
-                  <Show when={searching() && matches().length === 0}>
-                    <p class="agent-memory-state" role="status">
-                      {t("memory.noMatches")}
-                    </p>
-                  </Show>
-                  <Show when={props.memories.length > 0 && !searching()}>
-                    <div class="agent-memories-clear">
-                      <Button
-                        size="sm"
-                        variant="destructive-ghost"
-                        disabled={props.savingId !== null}
-                        onClick={props.onClearAll}
-                      >
-                        {t("memory.clearAll")}
-                      </Button>
-                    </div>
+                    </Show>
+                    <Show when={(props.memories.length > 0 || archivedMemories().length > 0) && !searching()}>
+                      <div class="agent-memories-clear">
+                        <Button
+                          size="sm"
+                          variant="destructive-ghost"
+                          disabled={props.savingId !== null}
+                          onClick={props.onClearAll}
+                        >
+                          {t("memory.clearAll")}
+                        </Button>
+                      </div>
+                    </Show>
                   </Show>
                 </Show>
               </Show>
@@ -276,6 +329,9 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
                         <Show when={memory().site}>{(site) => ` · ${site()}`}</Show>
                         {" · "}
                         {memoryDate(memory().updatedAt)}
+                        <Show when={currentArchivedAt()}>
+                          {(archivedAt) => ` · ${t("memory.archive.date", { date: memoryDate(archivedAt()) })}`}
+                        </Show>
                       </p>
                     </div>
                   }
@@ -307,7 +363,22 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
                     </SettingsLinkGroup>
                   )}
                 </Show>
-                <Show when={!editing()}>
+                <Show when={!editing() && inArchive()}>
+                  <div class="agent-memories-actions">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={props.savingId !== null}
+                      onClick={() => leaveMemory(props.onRestore, memory())}
+                    >
+                      {t("memory.restoreAction")}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => deleteMemory(memory())}>
+                      {t("memory.deleteAction")}
+                    </Button>
+                  </div>
+                </Show>
+                <Show when={!editing() && !inArchive()}>
                   <div class="agent-memories-actions">
                     <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
                       {t("memory.editAction")}
@@ -320,6 +391,16 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
                         onClick={() => props.onLetAgentDecide(memory())}
                       >
                         {t("memory.inclusion.automatic")}
+                      </Button>
+                    </Show>
+                    <Show when={props.onArchive}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={props.savingId !== null}
+                        onClick={() => leaveMemory(props.onArchive, memory())}
+                      >
+                        {t("memory.archiveAction")}
                       </Button>
                     </Show>
                     <Button size="sm" variant="ghost" onClick={() => deleteMemory(memory())}>
@@ -344,6 +425,54 @@ export function AgentMemoriesView(props: AgentMemoriesViewProps) {
     </div>
   );
 
+  function archiveList() {
+    return (
+      <>
+        <div class="agent-memories-search">
+          <Search class="agent-memories-search-icon" aria-hidden="true" />
+          <Input
+            type="search"
+            size="sm"
+            class="agent-memories-search-input"
+            placeholder={t("memory.archive.search")}
+            aria-label={t("memory.archive.search")}
+            value={archiveQuery()}
+            onValueChange={setArchiveQuery}
+            onKeyDown={(event: KeyboardEvent) => {
+              if (event.key !== "Escape" || !archiveQuery()) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setArchiveQuery("");
+            }}
+          />
+        </div>
+        <Show
+          when={archiveMatches().length > 0}
+          fallback={
+            <p class="agent-memory-state" role="status">
+              {archivedMemories().length === 0 ? t("memory.archive.empty") : t("memory.noMatches")}
+            </p>
+          }
+        >
+          <SettingsLinkGroup inset>
+            <For each={archiveMatches()} keyed={(memory) => memory.id}>
+              {(memory) => (
+                <SettingsLinkRow
+                  ref={(element) => {
+                    rows.set(untrack(memory).id, element);
+                  }}
+                  label={splitMemory(memory()).title}
+                  value={memory().site}
+                  onClick={() => openMemory(memory())}
+                />
+              )}
+            </For>
+          </SettingsLinkGroup>
+        </Show>
+      </>
+    );
+  }
+
   function memoryDate(value: string): string {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return t("memory.unknownDate");
@@ -362,9 +491,10 @@ function MemoryEditor(props: {
 }) {
   const { t } = useText();
   const [text, setText] = createSignal(props.initial);
+  const tooLong = () => instructionsTooLong(text().trim(), INPUT_LIMITS.agentMemoryText);
   const save = () => {
     const value = text().trim();
-    if (value && !props.saving) void props.onSave(value);
+    if (value && !tooLong() && !props.saving) void props.onSave(value);
   };
   return (
     <div class="agent-memories-editor">
@@ -377,10 +507,10 @@ function MemoryEditor(props: {
         }}
         class="agent-memories-field"
         rows="2"
-        maxlength={INPUT_LIMITS.agentMemoryText}
         value={text()}
         placeholder={props.placeholder}
         aria-label={props.label}
+        invalid={tooLong()}
         onValueChange={setText}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -394,14 +524,24 @@ function MemoryEditor(props: {
           }
         }}
       />
+      <InstructionsLimit text={text().trim()} limit={INPUT_LIMITS.agentMemoryText} tooLong="memory.tooLong" />
       <div class="agent-memories-editor-actions">
         <Button size="sm" variant="ghost" onClick={props.onCancel}>
           {t("common.cancel")}
         </Button>
-        <Button size="sm" disabled={!text().trim()} loading={props.saving} onClick={save}>
+        <Button size="sm" disabled={!text().trim() || tooLong()} loading={props.saving} onClick={save}>
           {props.saveLabel}
         </Button>
       </div>
     </div>
   );
+}
+
+function matching<T extends MemoryEntry>(memories: readonly T[], query: string): readonly T[] {
+  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return memories;
+  return memories.filter((memory) => {
+    const text = `${memory.text} ${memory.site ?? ""}`.toLocaleLowerCase();
+    return words.every((word) => text.includes(word));
+  });
 }

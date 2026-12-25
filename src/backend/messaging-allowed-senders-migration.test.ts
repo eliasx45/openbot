@@ -2,8 +2,9 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { CRM_TABLES_AFTER_MIGRATION } from "./crm/crm-schema";
+import { schemaVersionsThatChange } from "./migration-harness";
 import { THREAD_EVENT_COMPACTION_TABLES_AFTER_MIGRATION } from "./migrations/0065-thread-event-compaction";
-import { migrateOpenBotDatabase } from "./openbot-database-schema";
+import { LATEST_SCHEMA_VERSION, migrateOpenBotDatabase } from "./openbot-database-schema";
 
 const databases: DatabaseSync[] = [];
 afterEach(() => {
@@ -67,7 +68,12 @@ function contents(db: DatabaseSync): Contents {
 function withNoMemorySite(before: Contents): Contents {
   return {
     ...before,
-    projection_agent_memories: (before.projection_agent_memories ?? []).map((row) => ({ ...row, site: null })),
+    projection_agent_memories: (before.projection_agent_memories ?? []).map((row) => ({
+      ...row,
+      site: null,
+      archived_at: null,
+      last_used_at: null,
+    })),
   };
 }
 
@@ -76,42 +82,59 @@ function senderTables(db: DatabaseSync) {
 }
 
 function expectHealthy(db: DatabaseSync): void {
-  expect(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({ version: 79 });
+  expect(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
+    version: LATEST_SCHEMA_VERSION,
+  });
   expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
   expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   expect(db.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
 }
 
 describe("messaging allowed senders migration", () => {
-  it.each(Array.from({ length: 43 }, (_, index) => index + 8))(
-    "preserves every row from released schema %i",
-    (version) => {
-      const db = databaseAt(version);
-      seed(db, version);
-      if (version < 50) migrateUpTo(db, 50);
-      if (version < 25) seedConnection(db);
-      const before = contents(db);
-      migrateOpenBotDatabase(db);
-      expect(contents(db)).toEqual({
-        ...withNoMemorySite(before),
-        projection_messaging_allowed_senders: [],
-        projection_deleted_thread_messages: [],
-        browser_proxies: [],
-        browser_profile_proxies: [],
-        agent_usage_skill_loads: [],
-        projection_messaging_pings: [],
-        projection_messaging_history: [],
-        ...CRM_TABLES_AFTER_MIGRATION,
-        ...THREAD_EVENT_COMPACTION_TABLES_AFTER_MIGRATION,
-        thread_file_history: [],
-        projection_pinned_thread_messages: [],
-        sync_message_changes: [],
+  it.each(
+    schemaVersionsThatChange({
+      tables: [
+        "projection_agent_memories",
+        "projection_messaging_allowed_roles",
+        "projection_messaging_connections",
+        "projection_messaging_memories",
+      ],
+      from: 8,
+      through: 50,
+    }),
+  )("preserves every row from released schema %i", (version) => {
+    const db = databaseAt(version);
+    seed(db, version);
+    if (version < 50) migrateUpTo(db, 50);
+    if (version < 25) seedConnection(db);
+    const before = contents(db);
+    migrateOpenBotDatabase(db);
+    expect(contents(db)).toEqual({
+      ...withNoMemorySite(before),
+      projection_messaging_allowed_senders: [],
+      projection_deleted_thread_messages: [],
+      browser_proxies: [],
+      browser_profile_proxies: [],
+      agent_usage_skill_loads: [],
+      projection_messaging_pings: [],
+      projection_messaging_history: [],
+      ...CRM_TABLES_AFTER_MIGRATION,
+      ...THREAD_EVENT_COMPACTION_TABLES_AFTER_MIGRATION,
+      thread_file_history: [],
+      proactive_follow_ups: [],
+      proactive_assistance: [],
+      agent_routine_models: [],
+      agent_thread_models: [],
+      proactive_assistance_accounts: [],
+      projection_pinned_thread_messages: [],
+      sync_message_changes: [],
 
-        projection_mailbox_idempotency: [],
-      });
-      expectHealthy(db);
-    },
-  );
+      projection_mailbox_idempotency: [],
+
+      workflow_trigger_queue: [],
+    });
+    expectHealthy(db);
+  });
 
   it("rolls back the table and the marker after a late failure, then retries", () => {
     const db = databaseAt(50);
@@ -138,10 +161,17 @@ describe("messaging allowed senders migration", () => {
       ...CRM_TABLES_AFTER_MIGRATION,
       ...THREAD_EVENT_COMPACTION_TABLES_AFTER_MIGRATION,
       thread_file_history: [],
+      proactive_follow_ups: [],
+      proactive_assistance: [],
+      agent_routine_models: [],
+      agent_thread_models: [],
+      proactive_assistance_accounts: [],
       projection_pinned_thread_messages: [],
       sync_message_changes: [],
 
       projection_mailbox_idempotency: [],
+
+      workflow_trigger_queue: [],
     });
     expectHealthy(db);
   });
@@ -150,9 +180,10 @@ describe("messaging allowed senders migration", () => {
     const db = databaseAt(50);
     seed(db, 50);
     const before = contents(db);
-    db.exec("INSERT INTO schema_migrations VALUES(80,'now')");
+    db.prepare("INSERT INTO schema_migrations VALUES (?, 'now')").run(LATEST_SCHEMA_VERSION + 1);
     expect(() => migrateOpenBotDatabase(db)).toThrow("newer than this application supports");
-    db.exec("DELETE FROM schema_migrations WHERE version= 80; DELETE FROM schema_migrations WHERE version=20");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(LATEST_SCHEMA_VERSION + 1);
+    db.exec("DELETE FROM schema_migrations WHERE version = 20");
     expect(() => migrateOpenBotDatabase(db)).toThrow("missing version 20");
     expect(contents(db)).toEqual(before);
     expect(senderTables(db)).toEqual([]);

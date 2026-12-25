@@ -4,7 +4,7 @@ import type { messages as source } from "../en/connector";
 export const messages = {
   "connector.github.title": "GitHub",
   "connector.github.description":
-    "Все агенты на этом компьютере могут использовать ваши репозитории, задачи и пул-реквесты GitHub, а также gh и git.",
+    "Агенты на этом компьютере могут использовать ваши репозитории, задачи и пул-реквесты GitHub, а также gh и git.",
   "connector.github.connect": "Связать с GitHub",
   "connector.github.pendingTitle": "Введите код на странице GitHub",
   "connector.github.pendingDescription": "GitHub открылся в браузере. Введите там код, чтобы подключить.",
@@ -17,6 +17,8 @@ export const messages = {
   "connector.github.repositoriesTitle": "Репозитории",
   "connector.github.repositoriesDescription":
     "Агенты могут работать только с репозиториями, куда установлено приложение OpenBot GitHub App.",
+  "connector.github.agentsNote":
+    "Относится к инструментам GitHub, gh и git. Агент всё равно может найти данные входа в GitHub, сохранённые на компьютере, где он работает.",
   "connector.github.chooseRepositories": "Указать репозитории",
   "connector.github.repositoriesLoading": "Читаем репозитории из GitHub",
   "connector.github.repositoriesFailed": "OpenBot не смог прочитать репозитории из GitHub.",
@@ -55,10 +57,10 @@ export const messages = {
   "connector.github.failedTitle": "Не удалось подключить GitHub",
   "connector.github.cancelConnecting": "Отменить подключение к GitHub",
   "connector.github.connectedSummary": {
-    one: "Репозиториев: {count} · для всех агентов на этом компьютере",
-    few: "Репозиториев: {count} · для всех агентов на этом компьютере",
-    many: "Репозиториев: {count} · для всех агентов на этом компьютере",
-    other: "Репозиториев: {count} · для всех агентов на этом компьютере",
+    one: "Репозиториев: {count}",
+    few: "Репозиториев: {count}",
+    many: "Репозиториев: {count}",
+    other: "Репозиториев: {count}",
   },
   "connector.github.done": "Завершить",
   "connector.github.later": "Не сейчас",
@@ -68,17 +70,24 @@ export const messages = {
   "connector.github.disconnectEffectRevoke": "После этого откроется GitHub: там можно отозвать доступ OpenBot.",
   "connector.github.disconnectEffectKept": "На этом компьютере сохранятся чаты, файлы и память агентов.",
   "connector.github.descriptionHost":
-    "Каждый агент на сервере {host} может работать с вашими репозиториями, задачами и пул-реквестами GitHub, а также с gh и git.",
-  "connector.github.connectedSummaryHost": {
-    one: "{count} репозиторий · все агенты на сервере {host}",
-    few: "{count} репозитория · все агенты на сервере {host}",
-    many: "{count} репозиториев · все агенты на сервере {host}",
-    other: "{count} репозитория · все агенты на сервере {host}",
-  },
+    "Агенты на сервере {host} могут работать с вашими репозиториями, задачами и пул-реквестами GitHub, а также с gh и git.",
   "connector.github.disconnectConfirmDescriptionHost": "При отключении вход @{login} будет удалён с сервера {host}.",
   "connector.github.disconnectEffectKeptHost": "Чаты, файлы и память агентов останутся на сервере {host}.",
   "connector.github.keepConnected": "Оставить подключение",
   "connector.github.close": "Закрыть",
+  "connector.github.accountsTitle": "Аккаунты",
+  "connector.github.accountsDescription":
+    "Агенты используют аккаунт, у которого есть доступ к нужному репозиторию. Первый аккаунт используется по умолчанию.",
+  "connector.github.addAccount": "Добавить аккаунт",
+  "connector.github.addAccountHint":
+    "GitHub открылся в браузере. Войдите там в аккаунт, который нужно добавить, и введите код.",
+  "connector.github.removeAccount": "Удалить",
+  "connector.github.removeAccountLabel": "Удалить @{login}",
+  "connector.github.removeAccountConfirmTitle": "Удалить @{login}?",
+  "connector.github.removeAccountConfirmDescription":
+    "Агенты потеряют репозитории, к которым есть доступ только у @{login}. Другие аккаунты GitHub останутся подключены.",
+  "connector.github.disconnectAllDescription": "Отключение удаляет все аккаунты GitHub с этого компьютера.",
+  "connector.github.disconnectAllDescriptionHost": "Отключение удаляет все аккаунты GitHub с {host}.",
   "connector.dangerZone": "Опасные действия",
   "connector.statusUnknown": "Неизвестно",
   "connector.readFailed": "OpenBot не удалось прочитать состояние этого подключения.",
@@ -96,6 +105,12 @@ export const messages = {
     other: "{count} рабочей области требуют внимания",
   },
   "connector.slack.attentionDescription": "Что делать, сказано в статусе ниже.",
+  "connector.slack.noAgentTitle": {
+    one: "{count} рабочая область без агента",
+    few: "{count} рабочие области без агента",
+    many: "{count} рабочих областей без агента",
+    other: "{count} рабочей области без агента",
+  },
   "connector.slack.connect": "Связать со Slack",
   "connector.slack.addAgent": "Добавить агента",
   "connector.slack.actionFailed": "Slack отклонил изменение",
@@ -132,6 +147,7 @@ export const messages = {
   "connector.slack.connectStepReturn": "Когда Slack закончит, это окно продолжит работу",
   "connector.slack.connectInSlack": "Подключить через Slack",
   "connector.slack.connectWaiting": "Ждём Slack. Закончите установку в браузере.",
+  "connector.slack.connectFailed": "Подключение к Slack не завершено. Нажмите кнопку ниже, чтобы попробовать снова.",
   "connector.slack.agentStepTitle": "Добавьте Slack Orchestrator",
   "connector.slack.agentStepDescription":
     "Этот новый агент отвечает на всё, что люди отправляют @OpenBot в рабочей области {workspace}.",
@@ -182,6 +198,12 @@ export const messages = {
     other: "Серверов Discord, требующих внимания: {count}",
   },
   "connector.discord.attentionDescription": "Что делать, сказано в статусе ниже.",
+  "connector.discord.noAgentTitle": {
+    one: "{count} сервер Discord без агента",
+    few: "{count} сервера Discord без агента",
+    many: "{count} серверов Discord без агента",
+    other: "{count} сервера Discord без агента",
+  },
   "connector.discord.connect": "Связать с Discord",
   "connector.discord.addAgent": "Добавить агента",
   "connector.discord.actionFailed": "Discord отклонил изменение",
@@ -215,6 +237,14 @@ export const messages = {
   "connector.discord.connectStepReturn": "Когда Discord закончит, это окно продолжит работу",
   "connector.discord.connectInDiscord": "Подключить через Discord",
   "connector.discord.connectWaiting": "Ждём Discord. Завершите авторизацию в браузере.",
+  "connector.discord.connectFailed":
+    "Подключение к Discord не завершено. Нажмите кнопку ниже, чтобы попробовать снова.",
+  "connector.messaging.pasteLinkLabel": "Ссылка со страницы в браузере",
+  "connector.messaging.pasteLinkHint":
+    "OpenBot не открылся из браузера? На той странице выберите «Открыть OpenBot», затем «Копировать ссылку» и вставьте ссылку сюда.",
+  "connector.messaging.pasteLinkFinish": "Завершить подключение",
+  "connector.messaging.pasteLinkFailed":
+    "Эта ссылка не сработала. Скопируйте ссылку ещё раз со страницы в браузере или закройте это окно и подключитесь снова.",
   "connector.discord.agentStepTitle": "Добавьте Discord Orchestrator",
   "connector.discord.agentStepDescription":
     "Этот новый агент отвечает на всё, что люди отправляют @OpenBot на сервере {workspace}.",
@@ -290,6 +320,12 @@ export const messages = {
     other: "{count} чата требуют внимания",
   },
   "connector.telegram.attentionDescription": "Статус ниже подскажет, что делать.",
+  "connector.telegram.noAgentTitle": {
+    one: "{count} чат без агента",
+    few: "{count} чата без агента",
+    many: "{count} чатов без агента",
+    other: "{count} чата без агента",
+  },
   "connector.telegram.connect": "Подключить Telegram",
   "connector.telegram.addAgent": "Добавить агента",
   "connector.telegram.actionFailed": "Telegram не принял изменение",
@@ -331,10 +367,15 @@ export const messages = {
   "connector.telegram.connectTitle": "Привязка чата Telegram",
   "connector.telegram.connectDescription":
     "Добавьте бота OpenBot в группу или откройте с ним личный чат. Один бот обслуживает все ваши чаты.",
-  "connector.telegram.connectStepBrowser": "Telegram откроется в браузере",
+  "connector.telegram.connectStepBrowser": "Браузер откроет ссылку Telegram",
   "connector.telegram.connectStepPick": "Выберите группу или нажмите «Старт» в личном чате",
   "connector.telegram.connectStepReturn": "Это окно продолжит работу, когда чат будет привязан",
   "connector.telegram.connectWaiting": "Ожидание Telegram. Выберите чат в Telegram.",
+  "connector.telegram.qrLabel": "QR-код ссылки Telegram",
+  "connector.telegram.linkScan": "Telegram не открылся? Отсканируйте этот код в приложении Telegram на телефоне.",
+  "connector.telegram.copyLink": "Копировать ссылку",
+  "connector.telegram.openAgain": "Открыть снова",
+  "connector.telegram.linkExpired": "Срок действия ссылки истёк. Нажмите кнопку ниже, чтобы получить новую ссылку.",
   "connector.telegram.agentStepTitle": "Добавьте Оркестратора Telegram",
   "connector.telegram.agentStepDescription":
     "Этот новый агент отвечает на сообщения для OpenBot в {chat} и в каждом чате, который вы привяжете позже.",
@@ -362,6 +403,7 @@ export const messages = {
     "Привяжите номер WhatsApp к этому серверу. Оркестратор WhatsApp спрашивает нужного агента и отвечает.",
   "connector.whatsapp.statusConnected": "Подключено",
   "connector.whatsapp.statusAttention": "Требует внимания",
+  "connector.whatsapp.statusReconnecting": "Переподключение",
   "connector.whatsapp.summaryConnected": {
     one: "{count} номер · отвечает Оркестратор WhatsApp",
     few: "{count} номера · отвечает Оркестратор WhatsApp",
@@ -374,6 +416,7 @@ export const messages = {
     many: "{count} номеров · пока никто не отвечает",
     other: "{count} номера · пока никто не отвечает",
   },
+  "connector.whatsapp.summaryReconnecting": "OpenBot снова подключается к WhatsApp",
   "connector.whatsapp.attentionTitle": {
     one: "{count} номер требует внимания",
     few: "{count} номера требуют внимания",
@@ -381,6 +424,12 @@ export const messages = {
     other: "{count} номера требуют внимания",
   },
   "connector.whatsapp.attentionDescription": "Статус ниже подскажет, что делать.",
+  "connector.whatsapp.noAgentTitle": {
+    one: "{count} номер без агента",
+    few: "{count} номера без агента",
+    many: "{count} номеров без агента",
+    other: "{count} номера без агента",
+  },
   "connector.whatsapp.connect": "Привязать WhatsApp",
   "connector.whatsapp.addAgent": "Добавить агента",
   "connector.whatsapp.actionFailed": "WhatsApp не принял изменение",
@@ -394,6 +443,8 @@ export const messages = {
   "connector.whatsapp.helpLoggedOutHost": "WhatsApp удалил этот сервер из связанных устройств. Привяжите номер заново.",
   "connector.whatsapp.helpError":
     "OpenBot не может связаться с WhatsApp на этом номере. Переподключите или отключите номер.",
+  "connector.whatsapp.helpReconnecting":
+    "OpenBot потерял связь с WhatsApp и сам подключается снова. Сообщения агентов ждут несколько минут.",
   "connector.whatsapp.helpKeysUnreadable":
     "OpenBot не может прочитать сохранённые ключи этого номера. Привяжите номер заново.",
   "connector.whatsapp.retryAt": "WhatsApp попросил OpenBot подождать. Следующая попытка в {time}.",
@@ -407,6 +458,8 @@ export const messages = {
     "Все номера будут отключены. Связаться с вашими агентами через WhatsApp будет нельзя.",
   "connector.whatsapp.disconnectAllSummaryOrchestrator":
     "Все номера будут отключены. Оркестратор WhatsApp и его разговоры будут удалены из OpenBot.",
+  "connector.whatsapp.disconnectAllSummaryKept":
+    "Все номера будут отключены. Диалоги и Оркестратор WhatsApp останутся в OpenBot. Вы можете удалить агента, если он больше не нужен.",
   "connector.whatsapp.rowAction": "{action}: {name}",
   "connector.whatsapp.ownNumber": "Личный номер",
   "connector.whatsapp.ownNumberDescription":
@@ -417,6 +470,10 @@ export const messages = {
   "connector.whatsapp.statusReactions": "Реакции статуса",
   "connector.whatsapp.statusReactionsDescription":
     "OpenBot ставит 👀, когда приходит сообщение, и ✅, когда ответ готов. Выключите, чтобы не отправлять реакции.",
+  "connector.whatsapp.privateGroupFailures": "Отправлять уведомления об ошибках в группах лично",
+  "connector.whatsapp.privateGroupFailuresDescription":
+    "OpenBot отправляет уведомление, название группы и время в чат «Сообщение себе». Группа не получает ни уведомления, ни реакции ❌.",
+  "connector.whatsapp.failureLanguage": "Язык уведомления",
   "connector.whatsapp.orchestratorTitle": "Оркестратор WhatsApp",
   "connector.whatsapp.orchestratorDescription":
     "Этот агент получает сообщения для OpenBot со всех ваших привязанных номеров. Короткие он обрабатывает сам, остальную работу передаёт нужному агенту и отвечает в WhatsApp.",
@@ -462,6 +519,8 @@ export const messages = {
   "connector.whatsapp.failedRefused": "WhatsApp отклонил привязку. Подождите несколько минут и повторите попытку.",
   "connector.whatsapp.failedBusy": "Уже идёт другая привязка. Дождитесь её завершения и повторите попытку.",
   "connector.whatsapp.failedUnavailable": "OpenBot не может связаться с WhatsApp. Проверьте подключение к интернету.",
+  "connector.whatsapp.failedDeclined":
+    "WhatsApp не принял подключение от OpenBot. Подождите несколько минут и повторите попытку.",
   "connector.whatsapp.tryAgain": "Повторить",
   "connector.whatsapp.agentStepTitle": "Добавьте Оркестратора WhatsApp",
   "connector.whatsapp.agentStepDescription":
@@ -479,6 +538,8 @@ export const messages = {
     "OpenBot выйдет из WhatsApp на {number}. Если OpenBot был выключен, также удалите устройство в WhatsApp > Связанные устройства.",
   "connector.whatsapp.disconnectEffect": "Люди больше не смогут обращаться к вашим агентам через {number}.",
   "connector.whatsapp.removeEffectKept": "Диалоги и Оркестратор WhatsApp останутся в OpenBot.",
+  "connector.whatsapp.removeEffectKeptLast":
+    "Диалоги и Оркестратор WhatsApp останутся в OpenBot. Вы можете удалить агента, если он больше не нужен.",
   "connector.whatsapp.removeEffectDeleted":
     "Это последний номер, поэтому Оркестратор WhatsApp и его диалоги будут удалены из OpenBot.",
   "connector.whatsapp.keep": "Оставить привязанным",
@@ -521,11 +582,13 @@ export const messages = {
   "connector.whatsapp.groupAdded": "Добавлена",
   "connector.whatsapp.requestsTitle": "Запросы на {number}",
   "connector.whatsapp.requestsDescription":
-    "Эти люди написали на номер и получили код. Одобряйте человека, только если он назвал вам тот же код.",
+    "Эти люди написали на номер и получили код. Одобряйте человека, только если он назвал вам тот же код. Если вы отклоните запрос, человек может написать снова и получить новый код.",
   "connector.whatsapp.requestsEmpty": "Запросов нет.",
   "connector.whatsapp.requestDetail": "Код {code} · {number}",
   "connector.whatsapp.approve": "Одобрить",
   "connector.whatsapp.deny": "Отклонить",
+  "connector.whatsapp.deniedToast": "Запрос от {name} отклонён",
+  "connector.whatsapp.deniedToastDetail": "Если этот человек напишет снова, здесь появится новый запрос.",
   "connector.onePassword.title": "1Password",
   "connector.onePassword.description":
     "Откройте OpenBot доступ к отдельному хранилищу 1Password через сервисную учётную запись, чтобы агенты могли входить на сайты в браузере OpenBot.",

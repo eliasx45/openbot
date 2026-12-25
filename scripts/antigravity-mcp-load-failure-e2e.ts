@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { McpServerConfig } from "@openbot/contracts/ipc";
+import { GITHUB_CONNECTOR_MCP_SERVER_ID, type McpServerConfig } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { isCauseCode } from "@openbot/telemetry";
 import { visibleDynamicTools } from "../src/backend/agent/tool-catalog";
@@ -10,6 +12,7 @@ import { FAILOVER_CAUSES } from "../src/backend/agent/turn-lifecycle";
 import type { AgentClient } from "../src/backend/agent-client";
 import type { AgentCliInfo } from "../src/backend/cli";
 import { runCauseEffect } from "../src/backend/effect-boundary";
+import { GITHUB_TOOL_SERVER_NETWORK_FAILURE } from "../src/backend/mcp-probe";
 import type { McpServerDrop } from "../src/backend/mcp-provider-shapes";
 import { type AppServerRequest, getRecord, getString } from "../src/backend/protocol";
 import { requireProviderDriver } from "../src/backend/provider-drivers";
@@ -22,6 +25,11 @@ interface LogEntry {
   sessionId: string;
   names?: string[];
   failed?: string | null;
+}
+
+interface SilentEntry extends LogEntry {
+  pid: number;
+  waits?: boolean;
 }
 
 interface RefusedEntry {
@@ -45,6 +53,7 @@ interface Report {
   blingDrops?: McpServerDrop[];
   aaveDrops?: McpServerDrop[];
   openmotionDrops?: McpServerDrop[];
+  silent?: Record<string, { requests: SilentEntry[]; drops: McpServerDrop[] }>;
   error?: string;
 }
 
@@ -640,10 +649,20 @@ try {
   report.turns.toolCalledWithoutList = calledTurn;
   assert.equal(calledTurn.status, "completed", "A turn that ran an OpenBot tool completes.");
   assert.equal(calledTurn.error, null, "A turn that ran an OpenBot tool has no error.");
-  const calledLog = await readJsonl<{ method: string; listed: number | null; called?: boolean | null }>(called.log);
+  const calledLog = await readJsonl<{
+    method: string;
+    listed: number | null;
+    called?: boolean | null;
+    callContentType?: string | null;
+  }>(called.log);
   assert.ok(
     calledLog.some((entry) => entry.method === "session/prompt" && entry.called === true),
     "The fake ran an OpenBot tool over the bridge with no tool list.",
+  );
+  assert.match(
+    calledLog.find((entry) => entry.called === true)?.callContentType ?? "",
+    /^application\/json\b/iu,
+    "A tool call that asks for progress gets a JSON reply.",
   );
   assert.ok(
     calledLog.every((entry) => (entry.listed ?? 0) === 0),
@@ -657,6 +676,172 @@ try {
   const olderTurn = await runTurn(older.listClient, older.threadId, plain);
   report.turns.toolsOlderCli = olderTurn;
   assert.equal(olderTurn.status, "completed", "An older CLI's turn completes as before.");
+
+  const checkSilentServer = async (name: string, firstText: string) => {
+    const silentServer = createServer((request) => {
+      request.resume();
+      request.socket.once("close", () => silentServer.emit("tested"));
+    });
+    const tested = once(silentServer, "tested", { signal: AbortSignal.timeout(40_000) });
+    const signedOutServer = createServer((request, response) => {
+      request.resume();
+      response.writeHead(401).end();
+    });
+    const unreachableGitHub = createServer((request, response) => {
+      request.resume();
+      response.writeHead(502, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: GITHUB_TOOL_SERVER_NETWORK_FAILURE }));
+    });
+    const addressOf = async (server: ReturnType<typeof createServer>) => {
+      await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      return `http://127.0.0.1:${address.port}/mcp`;
+    };
+    try {
+      const executable = join(root, `agy-silent-${name}`, "bin", "antigravity");
+      const workspace = join(root, `silent-${name}`);
+      const log = join(root, `silent-${name}.jsonl`);
+      await mkdir(workspace, { recursive: true });
+      await installFakeAgent(executable, "antigravity-mcp-load-failure", { FAKE_LOG: log, FAKE_VERSION: "1.5.31" });
+      const servers = [
+        httpServer("silent", "silent", await addressOf(silentServer)),
+        httpServer("signed-out", "signed-out", await addressOf(signedOutServer)),
+        httpServer(GITHUB_CONNECTOR_MCP_SERVER_ID, "github", await addressOf(unreachableGitHub)),
+      ];
+      const drops: McpServerDrop[] = [];
+      const client = requireProviderDriver("antigravity").createClient(
+        { executable, version: "1.5.31", source: "managed" },
+        20_000,
+        {
+          apiKey: () => null,
+          customProviders: () => [],
+          mcpServers: () => servers,
+          reportMcpDrops: (_provider, dropped) => drops.push(...dropped),
+        },
+      );
+      clients.push(client);
+      client.start();
+      const thread = await startThread(client, { cwd: workspace });
+      const turns = [await runTurn(client, thread, { text: firstText, timeoutMs: 30_000 })];
+      await tested;
+      for (const text of ["second", "third"]) turns.push(await runTurn(client, thread, { text, timeoutMs: 30_000 }));
+      for (const turn of turns) {
+        assert.equal(turn.error, null, "A turn with a server that never answers has no error.");
+        assert.equal(turn.reply, "OK", "Each turn answers.");
+      }
+      const requests = (await readJsonl<SilentEntry>(log)).filter((entry) => entry.sessionId === thread);
+      report.silent = { ...report.silent, [name]: { requests, drops } };
+      return { requests, drops, prompts: requests.filter((entry) => entry.method === "session/prompt") };
+    } finally {
+      for (const server of [silentServer, signedOutServer, unreachableGitHub]) {
+        server.closeAllConnections();
+        server.close();
+      }
+    }
+  };
+  const checkTwoChats = async () => {
+    const waiting = new Set<ServerResponse>();
+    const server = createServer((request, response) => {
+      request.resume();
+      waiting.add(response);
+      request.socket.once("close", () => {
+        if (waiting.delete(response)) server.emit("tested");
+      });
+    });
+    const repair = () => {
+      assert.ok(waiting.size > 0, "A switch without the server tests it again.");
+      for (const response of waiting) response.writeHead(401).end(() => server.emit("answered"));
+      waiting.clear();
+    };
+    const signal = AbortSignal.timeout(60_000);
+    const tested = once(server, "tested", { signal });
+    const answered = once(server, "answered", { signal });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    try {
+      const executable = join(root, "agy-silent-two", "bin", "antigravity");
+      const workspace = join(root, "silent-two");
+      const log = join(root, "silent-two.jsonl");
+      await mkdir(workspace, { recursive: true });
+      await installFakeAgent(executable, "antigravity-mcp-load-failure", { FAKE_LOG: log, FAKE_VERSION: "1.5.31" });
+      const drops: McpServerDrop[] = [];
+      const servers = [httpServer("silent", "silent", `http://127.0.0.1:${address.port}/mcp`)];
+      const client = requireProviderDriver("antigravity").createClient(
+        { executable, version: "1.5.31", source: "managed" },
+        20_000,
+        {
+          apiKey: () => null,
+          customProviders: () => [],
+          mcpServers: () => servers,
+          reportMcpDrops: (_provider, dropped) => drops.push(...dropped),
+        },
+      );
+      clients.push(client);
+      client.start();
+      const say = async (thread: string) => {
+        const turn = await runTurn(client, thread, { text: "Reply with OK only.", timeoutMs: 30_000 });
+        assert.equal(turn.reply, "OK", "Each chat answers.");
+      };
+      const chats = [await startThread(client, { cwd: workspace }), await startThread(client, { cwd: workspace })];
+      for (const chat of chats) await say(chat);
+      await tested;
+      for (const chat of [...chats, ...chats]) await say(chat);
+      repair();
+      await answered;
+      for (const chat of chats) await say(chat);
+      const requests = await readJsonl<SilentEntry>(log);
+      report.silent = { ...report.silent, "two-chats": { requests, drops } };
+      return { drops, opens: requests.filter((entry) => chats.includes(entry.sessionId) && entry.names) };
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  };
+  const [leftOut, working, twoChats] = await Promise.all([
+    checkSilentServer("left-out", "Reply with OK only."),
+    checkSilentServer("working", "start the dev server"),
+    checkTwoChats(),
+  ]);
+  assert.deepEqual(
+    leftOut.prompts.map((entry) => entry.waits),
+    [true, false, false],
+    "Only the first message uses a process that waits for the server.",
+  );
+  const silentResumes = leftOut.requests.filter((entry) => entry.method === "session/resume");
+  assert.equal(silentResumes.length, 1, "The chat opens again once.");
+  assert.notEqual(silentResumes[0]?.pid, leftOut.prompts[0]?.pid, "The chat opens again in a new process.");
+  assert.deepEqual(
+    [leftOut.requests[0]?.names, silentResumes[0]?.names],
+    [["silent", "signed-out", "github"], ["signed-out"]],
+    "The servers that cannot be reached are left out, not the signed-out server.",
+  );
+  assert.deepEqual(
+    leftOut.drops,
+    ["silent", "github"].map((name) => ({
+      name,
+      reason: "failed_in_provider",
+      detail: sourceText("error.backend.mcpServerTimedOutInProvider", { provider: "Gemini", name }),
+    })),
+    "The report names only the servers that cannot be reached.",
+  );
+  assert.equal(
+    new Set(working.prompts.map((entry) => entry.pid)).size,
+    1,
+    "A process that still runs a command of the agent stays.",
+  );
+  assert.deepEqual(working.drops, [], "No server is left out while a command of the agent runs.");
+  const givenAgain = twoChats.opens.map((entry) => entry.names?.includes("silent"));
+  assert.ok(givenAgain.length >= 6, "A switch between two chats opens a session again.");
+  assert.deepEqual(givenAgain.slice(0, 2), [true, true], "The first start of each chat gets the server.");
+  assert.deepEqual(
+    givenAgain.slice(2, -1).filter(Boolean),
+    [],
+    "No switch between chats gets the server again while it does not answer.",
+  );
+  assert.equal(givenAgain.at(-1), true, "The server comes back after it answers.");
+  assert.deepEqual([...new Set(twoChats.drops.map((drop) => drop.name))], ["silent"], "The report names the server.");
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? (error.stack ?? error.message) : String(error);

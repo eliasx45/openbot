@@ -155,7 +155,6 @@
 .usage-rail-panel .account-usage-window-bar {
   height: var(--openbot-space-1);
   background: var(--ui-menu-edge);
-  overflow: hidden;
 }
 
 .usage-rail-panel .account-usage-window-fill {
@@ -271,10 +270,6 @@
 .usage-rail-panel .usage-rail-section + .usage-rail-section {
   border-top: 1px solid var(--ui-menu-edge);
   padding-block-start: var(--openbot-space-2);
-}
-
-.usage-rail-panel .usage-rail-section:hover .account-usage-pace-toggle {
-  opacity: 1;
 }
 
 .usage-rail-panel .usage-rail-comparison[data-columns="1"] .usage-rail-columns {

@@ -11,6 +11,9 @@ export const messages = {
   "status.messaging.failed": "OpenBot 無法完成此請求。詳情請見 OpenBot 主機。",
   "status.messaging.stalled": "代理長時間沒有進展，因此 OpenBot 結束了此請求。請再次傳送訊息。",
   "status.messaging.noAnswer": "OpenBot 已結束，但沒有文字回答。",
+  "status.messaging.answerNotPosted":
+    "助手已完成，但 OpenBot 無法確認回答已發到這裡。如果你沒有看到回答，請再次傳送訊息。",
+  "status.messaging.answerNotConfirmed": "OpenBot 無法確認這條回答已發出，所以對方可能沒有收到。",
   "status.messaging.noAgent": "這裡還沒有可以回答的助手。請在 OpenBot 中新增 Slack 排程助手。",
   "status.messaging.delegated": "一位隊友正在處理。答案會發到這裡。",
   "status.messaging.delegatedBehindOtherWork": "團隊成員完成目前工作後會開始處理，回答會發到這裡。",
@@ -44,22 +47,24 @@ export const messages = {
     "這裡還沒有助手能回答。請在 OpenBot 中開啟 市場 > 應用 > Telegram，然後點選 新增助手。",
   "status.messaging.telegramLinked": "OpenBot 已連線到此聊天。提及 {bot} 或回覆 OpenBot 的訊息，即可向助手提問。",
   "status.messaging.telegramNotLinked":
-    "OpenBot 未連線到該聊天。要連線，請開啟 OpenBot 應用，前往 市場 → 應用 → Telegram，然後選擇「加入群組」或「開啟私訊」。",
+    "OpenBot 未連線到該聊天。要連線，請開啟 OpenBot 應用，前往 市場 → 應用 → Telegram。在電腦上，先選擇「接入 Telegram」；如果已有關聯的聊天，則選擇「關聯聊天」。然後選擇「新增到群組」或「開啟私訊」。",
   "status.messaging.telegramLinkTaken":
     "另一個 OpenBot 帳戶已連線到該聊天。要將其連線到你的 OpenBot，請先在另一個帳戶中斷開連線：市場 → 應用 → Telegram →「斷開連線」。",
   "status.messaging.telegramLinkLimit":
     "該 OpenBot 伺服器的 Telegram 聊天數已達上限。要連線該聊天，請在 OpenBot 中斷開另一個聊天：市場 → 應用 → Telegram。",
   "status.messaging.telegramLinkExpired":
-    "該連結已過期或已被使用。請在 OpenBot 中前往 市場 → 應用 → Telegram，然後再次選擇「開啟私訊」或「加入群組」。",
+    "該連結已過期或已被使用。請在 OpenBot 中前往 市場 → 應用 → Telegram。在電腦上，先選擇「接入 Telegram」；如果已有關聯的聊天，則選擇「關聯聊天」。然後再次選擇「開啟私訊」或「新增到群組」。",
   "status.messaging.telegramLinkFailed":
-    "OpenBot 無法連線該聊天。請等待幾分鐘，然後在 OpenBot 中前往 市場 → 應用 → Telegram，再次選擇「加入群組」或「開啟私訊」。",
+    "OpenBot 無法連線該聊天。請等待幾分鐘，然後在 OpenBot 中前往 市場 → 應用 → Telegram。在電腦上，先選擇「接入 Telegram」；如果已有關聯的聊天，則選擇「關聯聊天」。之後再次選擇「新增到群組」或「開啟私訊」。",
   "status.messaging.telegramLinkRefusedGroup":
-    "OpenBot 無法連線該群組。可能的原因：連結已過期、OpenBot 伺服器的聊天數已達上限，或另一個 OpenBot 帳戶已連線到該群組。請在 OpenBot 中前往 市場 → 應用 → Telegram，然後再次選擇「加入群組」。",
+    "OpenBot 無法連線該群組。可能的原因：連結已過期、OpenBot 伺服器的聊天數已達上限，或另一個 OpenBot 帳戶已連線到該群組。請在 OpenBot 中前往 市場 → 應用 → Telegram。在電腦上，先選擇「接入 Telegram」；如果已有關聯的聊天，則選擇「關聯聊天」。然後再次選擇「新增到群組」。",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "在 Telegram 中回答並詢問團隊",
+  "status.messaging.whatsappGroupFailed": "我未能完成你的請求。",
   "status.messaging.whatsappNoAgent": "這裡還沒有助手能回答。請在 OpenBot 中新增 WhatsApp 排程助手。",
   "status.messaging.whatsappApprovalMenu": "回覆 1 批准，回覆 2 拒絕。",
   "status.messaging.whatsappStopMenu": "回覆「stop」即可停止。",
+  "status.messaging.whatsappQuotedMedia": "附件",
   "status.messaging.whatsappPairingCode": "該號碼只回答其所有者允許的人。請把這個程式碼交給所有者：{code}",
   "status.messaging.whatsappPairingApproved": "你現在可以向該號碼傳送請求了。",
   "status.messaging.whatsappOwnChat": "給自己發訊息",

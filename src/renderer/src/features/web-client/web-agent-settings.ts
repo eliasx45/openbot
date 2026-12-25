@@ -2,12 +2,14 @@ import {
   type AgentEvent,
   type AgentMemory,
   decodeAgentInstructionsFileFromMain,
+  FIXED_AGENT_SKILL_LIMIT,
   isAgentMemory,
   type TeamRealtimeEvent,
 } from "@openbot/contracts/ipc";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import { AGENT_INSTRUCTIONS_ROUTES } from "@openbot/contracts/team-protocol/agent-instructions-v1";
 import { AGENT_MEMORIES_CAPABILITY } from "@openbot/contracts/team-protocol/agent-memories-v1";
+import { AGENT_MEMORY_ARCHIVE_CAPABILITY } from "@openbot/contracts/team-protocol/agent-memory-archive-v1";
 import { runTeamEffect } from "@openbot/team-client";
 import {
   addAgentFolder,
@@ -16,19 +18,25 @@ import {
   browseChannelFolders,
   excludeAgentFolder,
   getHostAgentMemoryLimit,
+  getHostAgentSkillLimit,
   getRoutineResultDestination,
   includeAgentFolder,
+  listRoutineModels,
   listRoutineResultOptions,
   readAgentFolders,
   readChannelFolders,
   removeAgentFolder,
   removeChannelFolder,
+  setRoutineModel,
   setRoutineResultDestination,
 } from "@openbot/team-client/team-admin-requests";
 import {
   type AgentMemoriesRequest,
+  archiveAgentMemory,
   readAgentMemories,
   readAgentMemorySelection,
+  readArchivedAgentMemories,
+  restoreAgentMemory,
   setAgentMemoryInclusion,
   type TeamApiRequest,
 } from "@openbot/team-client/team-api-requests";
@@ -36,7 +44,7 @@ import { Effect } from "effect";
 import type { ChannelFoldersApi } from "../channels/channel-folders-port";
 import type { AgentFoldersApi, AgentInstructionsApi } from "../conversation/agent-folders-port";
 import type { AgentMemoriesApi } from "../conversation/memories-port";
-import type { RoutineResultsCalls } from "../conversation/routines-port";
+import type { RoutineModelsCalls, RoutineResultsCalls } from "../conversation/routines-port";
 
 type HostEvents = (listener: (event: AgentEvent | TeamRealtimeEvent) => void) => () => void;
 
@@ -77,6 +85,12 @@ export function webAgentMemoriesApi(
     undoMemoryChange: async () => {
       throw new Error("The memory journal is only on this computer.");
     },
+    listArchivedMemories: (agentId) =>
+      hasCapability(AGENT_MEMORY_ARCHIVE_CAPABILITY)
+        ? runTeamEffect(readArchivedAgentMemories(memoryRequest, agentId))
+        : Promise.resolve([]),
+    archiveMemory: (input) => runTeamEffect(archiveAgentMemory(memoryRequest, input)),
+    restoreMemory: (input) => runTeamEffect(restoreAgentMemory(memoryRequest, input)),
     onEvent: (listener) =>
       onHostEvent?.((event) => {
         if (event.type === "memories-changed") listener(event);
@@ -117,6 +131,13 @@ export function webAgentInstructionsApi(request: () => TeamApiRequest): AgentIns
   };
 }
 
+export function webRoutineModelsCalls(request: () => TeamApiRequest): RoutineModelsCalls {
+  return {
+    list: (input) => run(listRoutineModels(request(), input)),
+    set: (input) => run(setRoutineModel(request(), input)),
+  };
+}
+
 export function webRoutineResultsCalls(request: () => TeamApiRequest): RoutineResultsCalls {
   return {
     options: () => run(listRoutineResultOptions(request())),
@@ -127,4 +148,8 @@ export function webRoutineResultsCalls(request: () => TeamApiRequest): RoutineRe
 
 export function webAgentMemoryLimit(request: () => TeamApiRequest): () => Promise<number> {
   return async () => (await run(getHostAgentMemoryLimit(request()))).limit;
+}
+
+export async function webAgentSkillLimit(request: TeamApiRequest, supported: boolean): Promise<number> {
+  return supported ? (await run(getHostAgentSkillLimit(request))).limit : FIXED_AGENT_SKILL_LIMIT;
 }

@@ -9,13 +9,13 @@ export const messages = {
   "provider.custom.addLabel": "新增自建服务商",
   "provider.custom.installLabel": "安装自建服务商",
   "provider.endpointCount": {
-    "other": "共 {count} 个端点",
+    other: "共 {count} 个端点",
   },
   "provider.customAgentCount": {
-    "other": "共 {count} 个自定义助手",
+    other: "共 {count} 个自定义助手",
   },
   "provider.manageEndpoints": {
-    "other": "管理这 {count} 个端点",
+    other: "管理这 {count} 个端点",
   },
   "provider.refresh": "刷新",
   "provider.refreshLabel": "刷新服务商列表",
@@ -36,7 +36,8 @@ export const messages = {
   "provider.status.unavailable": "暂不可用",
   "provider.status.checking": "正在检查",
   "provider.status.off": "关闭",
-  "provider.gemini.hostSignIn": "要连接 Gemini，请在主机上打开 OpenBot，并在“服务器设置 > 服务商”中选择“连接”。Google 登录需要该主机上有浏览器，不支持远程登录。",
+  "provider.gemini.hostSignIn":
+    "要连接 Gemini，请在主机上打开 OpenBot，并在“服务器设置 > 服务商”中选择“连接”。Google 登录需要该主机上有浏览器，不支持远程登录。",
   "provider.key.free": "免费",
   "provider.action.connect": "连接",
   "provider.action.reconnect": "重新接入",
@@ -47,11 +48,15 @@ export const messages = {
   "provider.action.copyDiagnostics": "拷贝诊断信息",
   "provider.action.cancelRestart": "取消此次重启",
   "provider.restartPending": "当前任务停止后重启",
+
   "provider.endpointWait.title": "端点更改正在等待",
-  "provider.endpointWait.agents": "{agents} 的后台工作停止后，{name} 会读取你的端点更改，最多在该工作安静下来后 30 分钟。",
-  "provider.endpointWait.background": "其智能体的后台工作停止后，{name} 会读取你的端点更改，最多在该工作安静下来后 30 分钟。",
+  "provider.endpointWait.agents":
+    "{agents} 的后台工作停止后，{name} 会读取你的端点更改，最多在该工作安静下来后 30 分钟。",
+  "provider.endpointWait.background":
+    "其智能体的后台工作停止后，{name} 会读取你的端点更改，最多在该工作安静下来后 30 分钟。",
   "provider.endpointWait.restart": "重启会立即读取，并停止该工作。",
-  "provider.picker.customPendingBackground": "端点的模型尚未加载。服务商会在其智能体的后台工作停止后读取这些模型。服务器设置 > 服务商会显示是哪些智能体。",
+  "provider.picker.customPendingBackground":
+    "端点的模型尚未加载。服务商会在其智能体的后台工作停止后读取这些模型。服务器设置 > 服务商会显示是哪些智能体。",
   "provider.action.install": "安装",
   "provider.action.signIn": "去登录",
   "provider.action.apiKey": "API 密钥",
@@ -76,7 +81,7 @@ export const messages = {
   "provider.aria.use": "让 OpenBot 使用 {name}",
   "provider.use.inUseOne": "{agent} 正在使用 {name}。请先更改此助手的模型，再关闭 {name}。",
   "provider.use.inUse": {
-    "other": "有 {count} 个助手在使用 {name}。请先更改这些助手的模型，再关闭 {name}。",
+    other: "有 {count} 个助手在使用 {name}。请先更改这些助手的模型，再关闭 {name}。",
   },
   "provider.codeLogin.title": "用代码登录 {name}",
   "provider.codeLogin.description": "在手机或其他浏览器上完成。OpenBot 会在这里等待。",
@@ -97,6 +102,7 @@ export const messages = {
   "provider.codeLogin.pasteExpiresIn": "正在等你操作。此次登录将在 {time} 后停止。",
   "provider.codeLogin.linkTitle": "改在其他设备上登录 {name}",
   "provider.codeLogin.pageTitle": "登录到 {name}",
+
   "provider.codeLogin.addressDescription": "请在浏览器中完成登录。登录完成后，此窗口会自动关闭。",
   "provider.codeLogin.pageDescription": "此页面已在 {host} 的浏览器中打开。请在这里登录。",
   "provider.codeLogin.relayStarting": "正在 {host} 上开始 {name} 登录…",
@@ -104,9 +110,11 @@ export const messages = {
   "provider.codeLogin.linkStep": "登录 {name}。OpenBot 会自动继续。",
   "provider.codeLogin.thisComputerDescription": "请在这台电脑的浏览器中打开此链接。OpenBot 会在这里等待。",
   "provider.codeLogin.copyLink": "复制链接",
-  "provider.codeLogin.chatgptDeviceSetting": "在电脑上的 ChatGPT 中，打开安全设置，为 Codex 开启设备代码登录。工作账号由工作区管理员开启。",
+  "provider.codeLogin.chatgptDeviceSetting":
+    "在电脑上的 ChatGPT 中，打开安全设置，为 Codex 开启设备代码登录。工作账号由工作区管理员开启。",
   "provider.useApp.title": "请在 OpenBot 应用里连接 {name}",
-  "provider.useApp.description": "{name} 的登录会返回到发起登录的电脑，浏览器标签页无法接收。请在 OpenBot 应用中连接 {name}，应用会自动完成登录。",
+  "provider.useApp.description":
+    "{name} 的登录会返回到发起登录的电脑，浏览器标签页无法接收。请在 OpenBot 应用中连接 {name}，应用会自动完成登录。",
   "provider.useApp.download": "下载应用",
   "provider.region.title": "你的 {name} 账号在哪个站点？",
   "provider.region.description": "选择你注册 {name} 账号的站点。",
@@ -116,6 +124,9 @@ export const messages = {
   "provider.picker.customCounts": "{endpoints} · {agents}",
   "provider.picker.agentModel": "助手所用模型",
   "provider.picker.model": "模型",
+  "provider.picker.threadModel": "话题模型",
+  "provider.picker.threadOnly": "仅此话题",
+  "provider.picker.sameAsAgent": "与智能体相同",
   "provider.picker.title": "挑选助手所用模型",
   "provider.picker.providers": "模型提供方",
   "provider.picker.downloading": "下载中 {percent}",
@@ -126,15 +137,21 @@ export const messages = {
   "provider.picker.download": "下载 {name}",
   "provider.picker.search": "查找模型",
   "provider.picker.noMatches": "没有与你的搜索匹配的模型。",
-  "provider.picker.openrouterNoMatches": "没有匹配的模型。你在 openrouter.ai 上的隐私、提供商和防护设置可能会在此列表中隐藏部分模型。",
-  "provider.picker.workspaceOnlyUnavailable": "在 Windows 和 Linux 上，这些模型无法以“仅工作区”运行。要使用它们，请在助手设置中更改“权限”。",
+
+  "provider.picker.openrouterNoMatches":
+    "没有匹配的模型。你在 openrouter.ai 上的隐私、提供商和防护设置可能会在此列表中隐藏部分模型。",
+  "provider.picker.workspaceOnlyUnavailable":
+    "在 Windows 和 Linux 上，这些模型无法以“仅工作区”运行。要使用它们，请在助手设置中更改“权限”。",
   "provider.picker.olderModels": "旧版模型",
   "provider.picker.olderModelsList": "旧版 {name} 模型",
-  "provider.picker.noModels": "这里没有显示 {name} 模型。如果它们已关闭，管理员可以在“服务器设置 > 服务商 > {name} > 模型”中开启它们。",
+  "provider.picker.noModels":
+    "这里没有显示 {name} 模型。如果它们已关闭，管理员可以在“服务器设置 > 服务商 > {name} > 模型”中开启它们。",
   "provider.picker.endpointModelsInCustom": "{name} 运行你的自定义端点。它们的模型在“自定义”标签页中。",
   "provider.picker.showCustomModels": "查看模型",
-  "provider.picker.museNoModels": "Muse 没有为此账号返回任何模型。Muse 可能在此智能体运行的国家或地区不可用。请选择其他提供商的模型。",
-  "provider.picker.customEmpty": "添加兼容 OpenAI 的端点：可以是这台电脑上的模型服务器，也可以是任何有基础 URL 和密钥的服务。",
+  "provider.picker.museNoModels":
+    "Muse Code 没有为此账号返回任何模型。Muse Code 可能在此智能体运行的国家或地区不可用。请选择其他提供商的模型。",
+  "provider.picker.customEmpty":
+    "添加兼容 OpenAI 的端点：可以是这台电脑上的模型服务器，也可以是任何有基础 URL 和密钥的服务。",
   "provider.picker.customPending": "端点的模型尚未加载。当前任务结束后服务商会读取这些模型。",
   "provider.picker.customUnlisted": "{name} 未列出你的端点的模型。",
   "provider.picker.editEndpoints": "编辑端点",
@@ -144,6 +161,7 @@ export const messages = {
   "provider.picker.usageLimitResets": "{limit} · {time} 重置",
   "provider.picker.usageLimitLabel": "{name}，已达用量上限",
   "provider.picker.usageLimitResetsLabel": "{name}，已达用量上限，{time} 重置",
+  "provider.picker.thinking": "思考",
   "provider.picker.effort": "推理强度",
   "provider.picker.effortLabel": "助手的推理强度",
   "provider.picker.effortFixed": "{effort}（由 {provider} 固定）",
@@ -173,36 +191,58 @@ export const messages = {
   "provider.effort.max": "最大",
   "provider.effort.ultra": "Ultra",
   "provider.effort.persistent": "持续",
-  "provider.museKey.title": "用于 Muse 的 Meta API 密钥",
-  "provider.museKey.description": "可以在主机上保存 Meta API 密钥，也可以用 Muse CLI 登录。",
+  "provider.museKey.title": "用于 Muse Code 的 Meta API 密钥",
+  "provider.museKey.description": "可以在主机上保存 Meta API 密钥，也可以用 Muse Code CLI 登录。",
   "provider.museKey.label": "Meta API 密钥",
   "provider.geminiKey.title": "Gemini API 密钥",
-  "provider.geminiKey.description": "在这台电脑上保存 Gemini API 密钥。已保存的密钥会优先于你的 Google 账户使用。要用 Google 登录，请移除该密钥，并在 Gemini 行选择“连接”。",
-  "provider.geminiKey.descriptionHost": "在主机上保存 Gemini API 密钥。保存后会替代 Google 账号登录。若要用 Google 登录，请先移除密钥，再在 Gemini 行上选择“连接”。",
+  "provider.geminiKey.description":
+    "在这台电脑上保存 Gemini API 密钥。已保存的密钥会优先于你的 Google 账户使用。要用 Google 登录，请移除该密钥，并在 Gemini 行选择“连接”。",
+
+  "provider.geminiKey.descriptionHost":
+    "在主机上保存 Gemini API 密钥。保存后会替代 Google 账号登录。若要用 Google 登录，请先移除密钥，再在 Gemini 行上选择“连接”。",
   "provider.geminiKey.label": "Gemini API 密钥",
   "provider.claudeKey.title": "Anthropic API 密钥",
   "provider.claudeKey.label": "Anthropic API 密钥",
-  "provider.codexAccountKey.description": "Codex 将密钥保存在这台电脑上，仅供此账号使用。OpenAI 按密钥对每个请求计费，而不是按 ChatGPT 套餐。其他账号不受影响。",
-  "provider.codexAccountKey.descriptionHost": "Codex 将密钥保存在主机上，仅供此账号使用。OpenAI 按密钥对每个请求计费，而不是按 ChatGPT 套餐。其他账号不受影响。",
-  "provider.claudeAccountKey.description": "Claude 将密钥保存在这台电脑上，仅供此账号使用。Anthropic 按密钥对每个请求计费，而不是按 Claude 套餐。其他账号不受影响。",
-  "provider.claudeAccountKey.descriptionHost": "Claude 将密钥保存在主机上，仅供此账号使用。Anthropic 按密钥对每个请求计费，而不是按 Claude 套餐。其他账号不受影响。",
-  "provider.geminiAccountKey.description": "Gemini 将密钥保存在这台电脑上，仅供此账号使用。Google 按密钥对每个请求计费，而不是按 Google AI 套餐。其他账号不受影响。",
-  "provider.geminiAccountKey.descriptionHost": "Gemini 将密钥保存在主机上，仅供此账号使用。Google 按密钥对每个请求计费，而不是按 Google AI 套餐。其他账号不受影响。",
+  "provider.codexAccountKey.description":
+    "Codex 将密钥保存在这台电脑上，仅供此账号使用。OpenAI 按密钥对每个请求计费，而不是按 ChatGPT 套餐。其他账号不受影响。",
+  "provider.codexAccountKey.descriptionHost":
+    "Codex 将密钥保存在主机上，仅供此账号使用。OpenAI 按密钥对每个请求计费，而不是按 ChatGPT 套餐。其他账号不受影响。",
+  "provider.claudeAccountKey.description":
+    "Claude 将密钥保存在这台电脑上，仅供此账号使用。Anthropic 按密钥对每个请求计费，而不是按 Claude 套餐。其他账号不受影响。",
+  "provider.claudeAccountKey.descriptionHost":
+    "Claude 将密钥保存在主机上，仅供此账号使用。Anthropic 按密钥对每个请求计费，而不是按 Claude 套餐。其他账号不受影响。",
+  "provider.geminiAccountKey.description":
+    "Gemini 将密钥保存在这台电脑上，仅供此账号使用。Google 按密钥对每个请求计费，而不是按 Google AI 套餐。其他账号不受影响。",
+  "provider.geminiAccountKey.descriptionHost":
+    "Gemini 将密钥保存在主机上，仅供此账号使用。Google 按密钥对每个请求计费，而不是按 Google AI 套餐。其他账号不受影响。",
   "provider.cursorKey.title": "Cursor API 密钥",
-  "provider.cursorKey.description": "第一个之后的每个 Cursor 账号都使用 API 密钥。在 Cursor 控制台的 Integrations 中创建密钥，然后粘贴到这里。密钥保存在这台电脑上。",
-  "provider.cursorKey.descriptionHost": "第一个之后的每个 Cursor 账号都使用 API 密钥。在 Cursor 控制台的 Integrations 中创建密钥，然后粘贴到这里。密钥保存在主机上。",
+  "provider.cursorKey.description":
+    "第一个之后的每个 Cursor 账号都使用 API 密钥。在 Cursor 控制台的 Integrations 中创建密钥，然后粘贴到这里。密钥保存在这台电脑上。",
+  "provider.cursorKey.descriptionHost":
+    "第一个之后的每个 Cursor 账号都使用 API 密钥。在 Cursor 控制台的 Integrations 中创建密钥，然后粘贴到这里。密钥保存在主机上。",
   "provider.cursorKey.label": "Cursor API 密钥",
+  "provider.openCodeAccountKey.title": "添加 OpenCode Go 账号",
+  "provider.openCodeAccountKey.description":
+    "第一个之后的每个 OpenCode 账号都使用一个 OpenCode Go 密钥。在 OpenCode 控制台中创建密钥并粘贴到这里。密钥保存在这台电脑上。",
+  "provider.openCodeAccountKey.descriptionHost":
+    "第一个之后的每个 OpenCode 账号都使用一个 OpenCode Go 密钥。在 OpenCode 控制台中创建密钥并粘贴到这里。密钥保存在主机上。",
   "provider.inceptionKey.title": "Inception API 密钥",
-  "provider.inceptionKey.description": "在这台电脑上保存 Inception API 密钥后即可使用 Mercury 模型。OpenBot 会在它自己下载的 Pi CLI 中运行这些模型。",
-  "provider.inceptionKey.descriptionHost": "在主机上保存 Inception API 密钥，即可使用 Mercury 模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
+  "provider.inceptionKey.description":
+    "在这台电脑上保存 Inception API 密钥后即可使用 Mercury 模型。OpenBot 会在它自己下载的 Pi CLI 中运行这些模型。",
+  "provider.inceptionKey.descriptionHost":
+    "在主机上保存 Inception API 密钥，即可使用 Mercury 模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
   "provider.inceptionKey.label": "Inception API 密钥",
   "provider.deepseekKey.title": "DeepSeek API 密钥",
-  "provider.deepseekKey.description": "在这台电脑上保存 DeepSeek API 密钥，即可使用 DeepSeek 模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
-  "provider.deepseekKey.descriptionHost": "在主机上保存 DeepSeek API 密钥，即可使用 DeepSeek 模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
+  "provider.deepseekKey.description":
+    "在这台电脑上保存 DeepSeek API 密钥，即可使用 DeepSeek 模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
+  "provider.deepseekKey.descriptionHost":
+    "在主机上保存 DeepSeek API 密钥，即可使用 DeepSeek 模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
   "provider.deepseekKey.label": "DeepSeek API 密钥",
   "provider.openrouterKey.title": "OpenRouter API 密钥",
-  "provider.openrouterKey.description": "在这台电脑上保存 OpenRouter API 密钥，即可使用 OpenRouter 提供的模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
-  "provider.openrouterKey.descriptionHost": "在主机上保存 OpenRouter API 密钥，即可使用 OpenRouter 提供的模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
+  "provider.openrouterKey.description":
+    "在这台电脑上保存 OpenRouter API 密钥，即可使用 OpenRouter 提供的模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
+  "provider.openrouterKey.descriptionHost":
+    "在主机上保存 OpenRouter API 密钥，即可使用 OpenRouter 提供的模型。OpenBot 会在它下载的 Pi CLI 中运行这些模型。",
   "provider.openrouterKey.label": "OpenRouter API 密钥",
   "provider.openCodeKey.title": "登录到 OpenCode Go",
   "provider.openCodeKey.description": "免费模型无需账户。使用密钥可解锁付费的 Go 模型。",
@@ -218,10 +258,11 @@ export const messages = {
   "provider.openCodeKey.reconnectFailed": "重新连接失败。",
   "provider.account.add": "添加账户",
   "provider.account.addLabel": "添加另一个 {name} 账户",
+
   "provider.account.addWithCode": "用验证码添加账号",
   "provider.account.addWithKey": "用 API 密钥添加账号",
   "provider.account.count": {
-    "other": "{count} 个账户",
+    other: "{count} 个账户",
   },
   "provider.account.numbered": "账户 {number}",
   "provider.account.apiKeyNumbered": "API 密钥 {number}",
@@ -241,7 +282,7 @@ export const messages = {
   "provider.account.resetUsage": "清零用量",
   "provider.account.resetUsageTitle": "要重置 {name} 的用量吗？",
   "provider.account.resetUsageDescription": {
-    "other": "这会使用你 {count} 个用量重置额度中的 1 个。此账户已用完的用量限额会立即重新开始计算，且无法撤销。",
+    other: "这会使用你 {count} 个用量重置额度中的 1 个。此账户已用完的用量限额会立即重新开始计算，且无法撤销。",
   },
   "provider.account.resetUsagePending": "重置中…",
   "provider.account.resetUsageDone": "{name} 的用量限额已重新开始计算。",
@@ -254,7 +295,8 @@ export const messages = {
   "provider.account.poolStrategy": "账号用法",
   "provider.account.poolFillFirst": "先用满",
   "provider.account.poolSpread": "分散",
-  "provider.account.poolSpreadDescription": "助手分散到剩余用量最多的账号。只有当另一个账号的余量多很多时，助手才会换账号。",
+  "provider.account.poolSpreadDescription":
+    "助手分散到剩余用量最多的账号。只有当另一个账号的余量多很多时，助手才会换账号。",
   "provider.account.inUse": "使用中",
   "provider.account.notInPool": "不在池中",
   "provider.account.leaveOutOfPool": "移出账号池",
@@ -270,8 +312,11 @@ export const messages = {
   "provider.settings.noMatch": "没有服务商匹配“{query}”。",
   "provider.settings.noConnectedMatch": "没有已连接的服务商匹配“{query}”。",
   "provider.settings.defaultHint": "新助手会从此服务商开始。",
+  "provider.settings.defaultModel": "默认模型",
+  "provider.settings.defaultModelHint": "新助手会从此模型开始。",
+  "provider.settings.useRecommended": "使用推荐",
   "provider.settings.accountsWaiting": {
-    "other": "{accounts} · 其中 {count} 个需登录",
+    other: "{accounts} · 其中 {count} 个需登录",
   },
   "provider.settings.badge.signIn": "去登录",
   "provider.settings.badge.error": "错误",
@@ -279,11 +324,12 @@ export const messages = {
   "provider.settings.status.error": "错误",
   "provider.settings.unused": "没有任何助手在用",
   "provider.settings.usedByCount": {
-    "other": "有 {count} 个助手在用",
+    other: "有 {count} 个助手在用",
   },
   "provider.settings.defaultSubtitle": "新助手的默认值 · {use}",
   "provider.settings.accounts": "账户",
   "provider.settings.accountsDescription": "{count} / {max}。每个助手使用一个账户。",
+
   "provider.settings.accountsPooledDescription": "{count} / {max}。助手共享这些账号。",
   "provider.settings.accountBlocked": "在你重新登录之前，{agents} 无法运行。",
   "provider.settings.removeTitle": "要移除 {name} 吗？",
@@ -292,6 +338,7 @@ export const messages = {
   "provider.settings.removeCredentials": "OpenBot 会从这台电脑上删除此账户的登录信息。",
   "provider.settings.disconnectTitle": "断开 {name}？",
   "provider.settings.disconnectOthers": "在你重新连接 {provider} 之前，其他 {provider} 账号会等待。",
+  "provider.settings.disconnectBackup": "如果有可用的备用模型，{agents} 会使用它。否则，在你重新登录之前它们无法运行。",
   "provider.settings.disconnectLocal": "OpenBot 会在这台电脑上退出 {provider}。终端中的 {provider} CLI 也会退出。",
   "provider.settings.disconnectHost": "OpenBot 会在服务器上退出 {provider}。",
   "provider.settings.usageOf": "{name} 的使用情况",
@@ -302,8 +349,12 @@ export const messages = {
   "provider.settings.keyOptional": "可选。使用密钥可添加付费模型。",
   "provider.settings.keyAlternative": "或者粘贴 {name} API 密钥。",
   "provider.settings.geminiKeyInUse": "Gemini 使用此密钥，而不是你的 Google AI 套餐。不会显示该套餐的用量。",
-  "provider.settings.geminiKeyReplacesAccount": "已保存的 Gemini API 密钥代替 Google 登录使用。要使用 Google 套餐及其模型，请删除该密钥。",
-  "provider.settings.museKeyInUse": "Muse 使用此密钥，而不是你的登录。要使用你的登录，请移除该密钥。",
+  "provider.settings.geminiKeyReplacesAccount":
+    "已保存的 Gemini API 密钥代替 Google 登录使用。要使用 Google 套餐及其模型，请删除该密钥。",
+  "provider.settings.claudeKeyAlternative":
+    "或使用 Anthropic API 密钥。没有 Claude 套餐也能用，Anthropic 按密钥对每个请求计费。",
+  "provider.settings.claudePlanHint": "登录 Claude 需要包含 Claude Code 的 Claude 套餐。",
+  "provider.settings.museKeyInUse": "Muse Code 使用此密钥，而不是你的登录。要使用你的登录，请移除该密钥。",
   "provider.settings.addKey": "新增密钥",
   "provider.settings.changeKey": "更改密钥",
   "provider.settings.runtime": "运行环境",
@@ -326,33 +377,42 @@ export const messages = {
   "provider.settings.promptCacheDefault": "提供商默认值",
   "provider.settings.promptCacheLoadFailed": "无法加载此服务器的提示缓存时间。",
   "provider.settings.cacheExpiryCompaction": "在缓存过期前压缩",
-  "provider.settings.cacheExpiryCompactionDescription": "当上下文达到 10 万个令牌或更多的聊天在 1 小时缓存下处于空闲状态时，智能体会在缓存过期前压缩上下文。这样下一条消息就不会在没有缓存的情况下重新读取完整上下文。",
+  "provider.settings.cacheExpiryCompactionDescription":
+    "当上下文达到 10 万个令牌或更多的聊天在 1 小时缓存下处于空闲状态时，智能体会在缓存过期前压缩上下文。这样下一条消息就不会在没有缓存的情况下重新读取完整上下文。",
   "provider.settings.cacheExpiryCompactionLoadFailed": "无法加载此服务器的压缩设置。",
   "provider.settings.suggestions": "建议",
   "provider.settings.promptSuggestions": "建议下一条消息",
-  "provider.settings.promptSuggestionsDescription": "助手回复后，输入框可能会显示建议的下一条消息。按 Tab 键即可使用。每条建议会多使用一次简短的模型请求。",
+  "provider.settings.promptSuggestionsDescription":
+    "助手回复后，输入框可能会显示建议的下一条消息。按 Tab 键即可使用。每条建议会多使用一次简短的模型请求。",
   "provider.settings.promptSuggestionsLoadFailed": "无法加载此服务器的建议设置。",
   "provider.settings.voice": "语音",
   "provider.settings.voiceAudio": "以音频发送语音",
-  "provider.settings.voiceAudioDescription": "在语音对话中，模型会听到你的录音，而不只是转写文字。录音会和转写文字一起发送，模型可以纠正转写中的错误。",
+  "provider.settings.voiceAudioDescription":
+    "在语音对话中，模型会听到你的录音，而不只是转写文字。录音会和转写文字一起发送，模型可以纠正转写中的错误。",
   "provider.settings.voiceAudioLoadFailed": "无法加载此服务器的语音设置。",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "使用我的 Claude Code 配置",
-  "provider.settings.claudeUserSetupDescription": "智能体会从 ~/.claude 加载你的 CLAUDE.md、技能、智能体、钩子和插件。关闭后，每轮发送的提示更短。工作区文件仍会加载。",
-  "provider.settings.claudeUserSetupServerDescription": "代理会从服务器上的 ~/.claude 加载 CLAUDE.md、技能、代理、钩子和插件。关闭后，每轮发送的提示更短。工作区文件仍会加载。",
+  "provider.settings.claudeUserSetupDescription":
+    "智能体会从 ~/.claude 加载你的 CLAUDE.md、技能、智能体、钩子和插件。关闭后，每轮发送的提示更短。工作区文件仍会加载。",
+  "provider.settings.claudeUserSetupServerDescription":
+    "代理会从服务器上的 ~/.claude 加载 CLAUDE.md、技能、代理、钩子和插件。关闭后，每轮发送的提示更短。工作区文件仍会加载。",
   "provider.settings.claudeUserSetupLoadFailed": "无法加载 Claude Code 设置。",
   "provider.settings.context": "上下文",
   "provider.settings.compactWindow": "压缩聊天的大小",
-  "provider.settings.compactWindowDescription": "当聊天达到此大小时，Claude Code 会总结较早的轮次。较低可使轮次更快、更便宜。较高会保留更多细节。窗口较小的模型会在其自身上限处压缩。",
-  "provider.settings.compactWindowOpenBotDescription": "当聊天达到此大小时，OpenBot 会总结较早的轮次。较低可使轮次更快、更便宜。较高会保留更多细节。窗口较小的模型会在其自身上限处压缩。",
+  "provider.settings.compactWindowDescription":
+    "当聊天达到此大小时，Claude Code 会总结较早的轮次。较低可使轮次更快、更便宜。较高会保留更多细节。窗口较小的模型会在其自身上限处压缩。",
+  "provider.settings.compactWindowOpenBotDescription":
+    "当聊天达到此大小时，OpenBot 会总结较早的轮次。较低可使轮次更快、更便宜。较高会保留更多细节。窗口较小的模型会在其自身上限处压缩。",
   "provider.settings.compactWindowDefault": "Claude Code 默认",
   "provider.settings.compactWindowModelLimit": "模型上限",
   "provider.settings.compactWindowTokens": "{size} 个 token",
   "provider.settings.compactWindowLoadFailed": "无法加载该服务器的压缩大小。",
   "provider.settings.environment": "环境",
   "provider.settings.environmentVariables": "变量",
-  "provider.settings.environmentDescription": "{name} 的每个进程获得的 API 密钥、基础 URL 等设置。更改在当前回合结束后生效。",
-  "provider.settings.environmentCodexHint": "OPENAI_BASE_URL 配合作为密钥的 OPENAI_API_KEY，会把 ChatGPT 的模型请求发送到该地址。",
+  "provider.settings.environmentDescription":
+    "{name} 的每个进程获得的 API 密钥、基础 URL 等设置。更改在当前回合结束后生效。",
+  "provider.settings.environmentCodexHint":
+    "OPENAI_BASE_URL 配合作为密钥的 OPENAI_API_KEY，会把 ChatGPT 的模型请求发送到该地址。",
   "provider.settings.environmentShellNote": "智能体运行的命令可以读取这些值。",
   "provider.settings.environmentAdd": "添加变量",
   "provider.settings.environmentNamePlaceholder": "VARIABLE_NAME",
@@ -371,8 +431,8 @@ export const messages = {
   "provider.settings.environmentLoadFailed": "无法加载 {name} 的变量。",
   "provider.settings.models": "模型",
   "provider.settings.modelsDescription": {
-    "one": "{count} 个模型中有 {shown} 个显示在模型选择器中。",
-    "other": "{count} 个模型中有 {shown} 个显示在模型选择器中。",
+    one: "{count} 个模型中有 {shown} 个显示在模型选择器中。",
+    other: "{count} 个模型中有 {shown} 个显示在模型选择器中。",
   },
   "provider.settings.modelsSearch": "搜索模型",
   "provider.settings.modelsHideAll": "全部隐藏",
@@ -390,13 +450,14 @@ export const messages = {
   "provider.settings.useTitle": "启用 {name}",
   "provider.settings.deleteTitle": "删除 {name}",
   "provider.settings.deleteOn": "关闭 {name}，并删除 OpenBot 下载的 CLI。账户、登录和智能体会保留。",
-  "provider.settings.deleteOff": "删除 OpenBot 为 {name} 下载的 CLI（{size}）。账户、登录和智能体会保留。",
+  "provider.settings.deleteOff": "删除 OpenBot 下载的 CLI（{size}）。账户、登录和智能体会保留。",
   "provider.settings.removeDownloadFailed": "无法移除下载。",
   "provider.settings.endpoints": "端点",
   "provider.settings.noEndpoints": "暂无端点。",
   "provider.settings.endpointModels": {
-    "other": "{url} · 共 {count} 个模型",
+    other: "{url} · 共 {count} 个模型",
   },
-  "provider.settings.disconnectLocalOnly": "OpenBot 会在这台电脑上退出 {provider}。终端中的 {provider} CLI 保持自己的登录。",
+  "provider.settings.disconnectLocalOnly":
+    "OpenBot 会在这台电脑上退出 {provider}。终端中的 {provider} CLI 保持自己的登录。",
   "provider.settings.updateAll": "全部更新",
 } as const satisfies PartialTranslation<typeof source>;

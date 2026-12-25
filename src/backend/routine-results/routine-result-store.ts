@@ -107,10 +107,13 @@ export class RoutineResultStore {
         `SELECT run.run_id, run.routine_id, run.agent_id, run.routine_name, run.delivery_id, run.updated_at AS run_updated_at, destination.*
            FROM projection_routine_runs AS run
            CROSS JOIN routine_result_destinations AS destination ON destination.routine_id = run.routine_id
-           WHERE run.status IN ('succeeded', 'failed')
+           WHERE run.status IN ('succeeded', 'failed', 'interrupted')
              AND (run.status = 'succeeded'
                OR (run.status = 'failed' AND EXISTS (SELECT 1 FROM projection_deliveries AS queued
-                 WHERE queued.delivery_id = run.delivery_id AND queued.status = 'completed')))
+                 WHERE queued.delivery_id = run.delivery_id AND queued.status = 'completed'))
+               OR (run.status <> 'succeeded' AND EXISTS (SELECT 1 FROM projection_deliveries AS continued
+                 WHERE continued.delivery_id = run.delivery_id AND (continued.status = 'failed' OR continued.error IS NOT NULL)
+                   AND json_array_length(continued.delivery_json, '$.planContinuation.turnIds') > 0)))
              AND run.updated_at >= ? AND run.updated_at >= destination.updated_at
              AND NOT EXISTS (SELECT 1 FROM routine_result_deliveries AS delivery WHERE delivery.run_id = run.run_id)
            ORDER BY run.updated_at, run.run_id`,

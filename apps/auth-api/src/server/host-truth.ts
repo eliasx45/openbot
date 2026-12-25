@@ -8,14 +8,14 @@ import type {
   HostTruthHost,
   HostTruthMembership,
   HostTruthSession,
+  HostTruthSessionAnswer,
   HostTruthSnapshot,
 } from "./host-truth-object";
 import {
-  sendTruthCounts,
-  TRUTH_COUNTER_SEND_MS,
+  countTruthLater,
+  flushTruthCounts,
   type TruthCounterBindings,
   truthCounterDay,
-  truthCounterSink,
   truthCounterStatement,
 } from "./truth-counters";
 import {
@@ -78,7 +78,11 @@ export interface HostTruthStore {
   forget(hostIds: readonly string[], now: number): Effect.Effect<void>;
   acceptedCredential(hostId: string, tokenHash: string, now: number): Effect.Effect<number | null>;
   keepCredential(hostId: string, tokenHash: string, checkedAt: number): Effect.Effect<void>;
+  cachedSession(hostId: string, sessionId: string, now: number): Effect.Effect<HostTruthValidSession | null>;
+  keepSession(hostId: string, sessionId: string, answer: HostTruthValidSession, cachedAt: number): Effect.Effect<void>;
 }
+
+export type HostTruthValidSession = Extract<HostTruthSessionAnswer, { readonly state: "valid" }>;
 
 interface HostTruthTarget {
   readonly database: D1Database;
@@ -159,11 +163,6 @@ const decodeSyncEvent = Schema.decodeUnknownOption(
 const decodeSessionEnded = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ type: Schema.Literal("remote-session-ended"), hostId: Schema.String })),
 );
-
-const pendingCounts: { readonly counts: Map<string, number>; flushedAt: number | null } = {
-  counts: new Map<string, number>(),
-  flushedAt: null,
-};
 
 const repairs = new Map<string, number>();
 
@@ -521,23 +520,8 @@ const compareHost = Effect.fn("HostTruth.compare")(function* (
   });
 });
 
-function flushReadCounts(target: HostTruthTarget, now: number): Effect.Effect<void> {
-  if (pendingCounts.counts.size === 0) return Effect.void;
-  const counts = Object.fromEntries(pendingCounts.counts);
-  pendingCounts.counts.clear();
-  pendingCounts.flushedAt = now;
-  return sendTruthCounts(target.counters, target.database, "host", now, counts).pipe(
-    Effect.flatMap((counted) =>
-      counted ? Effect.void : Effect.sync(() => console.error("Host truth counter could not be written.")),
-    ),
-  );
-}
-
 function countRead(target: HostTruthTarget, now: number, kinds: readonly string[]): Effect.Effect<void> {
-  pendingCounts.flushedAt ??= now;
-  for (const kind of kinds) pendingCounts.counts.set(kind, (pendingCounts.counts.get(kind) ?? 0) + 1);
-  const flushMs = truthCounterSink(target.counters) ? TRUTH_COUNTER_SEND_MS : HOST_TRUTH_COUNT_FLUSH_MS;
-  return now - pendingCounts.flushedAt >= flushMs ? flushReadCounts(target, now) : Effect.void;
+  return countTruthLater(target.counters, target.database, "host", now, kinds, HOST_TRUTH_COUNT_FLUSH_MS);
 }
 
 function claimRepair(hostId: string, now: number): boolean {
@@ -641,6 +625,10 @@ function acceptedCredential(
   );
 }
 
+function sessionKey(hostId: string, sessionId: string): TruthAnswerKey {
+  return `hostsession:${hostId}:${sessionId}`;
+}
+
 export function hostTruthStore(
   bindings: HostTruthBindings,
   database: D1Database = bindings.DB,
@@ -674,6 +662,12 @@ export function hostTruthStore(
       answers ? acceptedCredential(target, answers, hostId, tokenHash, now) : Effect.succeed(null),
     keepCredential: (hostId, tokenHash, checkedAt) =>
       answers ? answers.store(credentialKey(hostId, tokenHash), checkedAt, checkedAt) : Effect.void,
+    cachedSession: (hostId, sessionId, now) =>
+      answers
+        ? answers.lookup<HostTruthValidSession>(sessionKey(hostId, sessionId), now, [`host:${hostId}`])
+        : Effect.succeed(null),
+    keepSession: (hostId, sessionId, answer, cachedAt) =>
+      answers ? answers.store(sessionKey(hostId, sessionId), answer, cachedAt) : Effect.void,
   };
 }
 
@@ -694,7 +688,7 @@ export const retryPendingHostTruthSyncs = Effect.fn("HostTruth.retry")(function*
 ) {
   const target = truthTarget(bindings);
   if (!target) return;
-  yield* flushReadCounts(target, now);
+  yield* flushTruthCounts(target.counters, target.database, now);
   const claimed = yield* attempt(() =>
     target.database
       .prepare(CLAIM_SYNCS)

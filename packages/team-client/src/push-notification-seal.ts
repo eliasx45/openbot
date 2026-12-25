@@ -1,7 +1,7 @@
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
-import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { LIVE_ACTIVITY_SECRET_BYTES, openLiveActivity, sealLiveActivity } from "./live-activity-seal";
 
 export interface PushNotificationKeys {
@@ -9,32 +9,40 @@ export interface PushNotificationKeys {
   tag: Uint8Array;
 }
 
-const PUSH_NOTIFICATION_KINDS: readonly PushNotificationKind[] = [
-  "reply",
-  "failed",
-  "input",
-  "approval",
-  "browser",
-  "sign-in",
-  "workflow",
-];
+export type PushNotificationKind =
+  | "reply"
+  | "failed"
+  | "input"
+  | "approval"
+  | "browser"
+  | "sign-in"
+  | "workflow"
+  | "follow-up";
 
-function isPushNotificationKind(value: unknown): value is PushNotificationKind {
-  return isString(value) && PUSH_NOTIFICATION_KINDS.some((kind) => kind === value);
+const notificationKinds = {
+  reply: true,
+  failed: true,
+  input: true,
+  approval: true,
+  browser: true,
+  "sign-in": true,
+  workflow: true,
+  "follow-up": true,
+} satisfies Record<PushNotificationKind, boolean>;
+
+function knownKind(kind: unknown): kind is PushNotificationKind {
+  return typeof kind === "string" && Object.hasOwn(notificationKinds, kind);
 }
 
-export type PushNotificationKind = "reply" | "failed" | "input" | "approval" | "browser" | "sign-in" | "workflow";
+type PreviewFields = Partial<Record<"messageId" | "createdAt" | "previewText", string>>;
 
-export interface PushNotificationContent {
+export interface PushNotificationContent extends PreviewFields {
   serverId: string;
   agentId: string;
   threadId: string | null;
   kind: PushNotificationKind;
   title: string;
   body: string;
-  messageId?: string;
-  createdAt?: string;
-  previewText?: string;
   previewTruncated?: boolean;
 }
 
@@ -52,35 +60,31 @@ export function sealPushNotification(
   return sealLiveActivity(JSON.stringify(content), keys, nonce);
 }
 
+function readNotification(value: unknown, serverId: string): PushNotificationContent | null {
+  if (!isDynamicRecord(value) || value.serverId !== serverId) return null;
+  const { agentId, title, body, kind, threadId = null } = value;
+  if (!knownKind(kind) || (threadId !== null && typeof threadId !== "string")) return null;
+  if (typeof agentId !== "string" || typeof title !== "string" || typeof body !== "string") return null;
+
+  const result: PushNotificationContent = { serverId, agentId, threadId, kind, title, body };
+  for (const field of ["messageId", "createdAt", "previewText"] as const) {
+    const text = value[field];
+    if (typeof text === "string" && text.length > 0) result[field] = text;
+  }
+  if (value.previewTruncated === true) result.previewTruncated = true;
+  return result;
+}
+
 export function openPushNotification(
   sealed: string,
   expectedServerId: string,
   keys: PushNotificationKeys,
 ): PushNotificationContent | null {
-  const plain = openLiveActivity(sealed, keys);
-  if (plain === null) return null;
-  let parsed: unknown;
+  const json = openLiveActivity(sealed, keys);
+  if (json === null) return null;
   try {
-    parsed = JSON.parse(plain);
+    return readNotification(JSON.parse(json), expectedServerId);
   } catch {
     return null;
   }
-  if (!isDynamicRecord(parsed)) return null;
-  if (parsed.serverId !== expectedServerId) return null;
-  if (!isString(parsed.agentId) || !isString(parsed.title) || !isString(parsed.body)) return null;
-  if (!isPushNotificationKind(parsed.kind)) return null;
-  if (parsed.threadId !== null && parsed.threadId !== undefined && !isString(parsed.threadId)) return null;
-  const content: PushNotificationContent = {
-    serverId: expectedServerId,
-    agentId: parsed.agentId,
-    threadId: isString(parsed.threadId) ? parsed.threadId : null,
-    kind: parsed.kind,
-    title: parsed.title,
-    body: parsed.body,
-  };
-  if (isString(parsed.messageId) && parsed.messageId) content.messageId = parsed.messageId;
-  if (isString(parsed.createdAt) && parsed.createdAt) content.createdAt = parsed.createdAt;
-  if (isString(parsed.previewText) && parsed.previewText) content.previewText = parsed.previewText;
-  if (parsed.previewTruncated === true) content.previewTruncated = true;
-  return content;
 }

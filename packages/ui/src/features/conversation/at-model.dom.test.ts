@@ -299,7 +299,7 @@ describe("task model badge formatting & sideThreadItem", () => {
   });
 
   it("preserves provider and model overrides on ThreadItem and formats concise labels", () => {
-    const task: AgentTask = { ...baseTask, provider: "codex", model: "gpt-5.4" };
+    const task: AgentTask = { ...baseTask, provider: "codex", modelOverride: "gpt-5.4" };
     const item = sideThreadItem(task, undefined, 0);
     expect(item.provider).toBe("codex");
     expect(item.model).toBe("gpt-5.4");

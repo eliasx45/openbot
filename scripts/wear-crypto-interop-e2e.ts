@@ -209,7 +209,6 @@ async function main() {
   check("raw public key restores to the same public key", sealedOut.restoredPublicKey === publicKey);
 
   const opened = await openWatchRequest(host.privateKey, hostId, ticketId, sealed);
-  check("TS opens a Kotlin-sealed request", true);
   check("request id matches", opened.id === sealedOut.id);
   check("request ts matches", opened.ts === ts);
   check("response key matches", opened.responseKey === sealedOut.responseKey);

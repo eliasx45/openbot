@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 export interface MessageActionsRequest {
   messageId: string;
   copyText: string;
+  sourceText: string;
   createdAt?: string;
   ownReaction: string | null;
   readAloudId?: string;

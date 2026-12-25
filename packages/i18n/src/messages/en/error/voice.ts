@@ -16,6 +16,8 @@ export const messages = defineMessages("error.voice", {
   "error.voice.transcriptionTimedOut": "Voice transcription timed out.",
   "error.voice.prepareRequired":
     "Local voice transcription is unavailable. Run `bun run voice:prepare` and restart OpenBot.",
+  "error.voice.runtimeLoadFailed":
+    "Local voice transcription could not start. Update OpenBot, or choose a cloud dictation model or a voice server in Settings → Voice.",
   "error.voice.transcriptionFailed": "OpenBot could not transcribe this recording.",
   "error.voice.notUnderstood":
     "OpenBot could not understand this recording. Speak again, or check the language and the speech recognition model in Settings → Voice.",
@@ -38,7 +40,8 @@ export const messages = defineMessages("error.voice", {
   "error.voice.speech.providerRefused": "{provider} refused to make the audio: {reason}",
   "error.voice.speech.providerUnreachable": "Could not connect to {provider}. Check the connection.",
   "error.voice.recordingNotKept": "OpenBot could not keep the voice recording.",
-  "error.voice.live.timedOut": "Codex live voice did not start in time. Try again.",
+  "error.voice.live.timedOut":
+    "Codex live voice did not start in time. Check the internet connection and try again, or turn off live voice in Settings to talk by voice.",
   "error.voice.live.failed": "Live voice stopped: {reason}",
   "error.voice.live.disconnected": "Live voice disconnected.",
   "error.voice.live.connectionLost": "Live voice lost its connection. Unmute the microphone to start it again.",
@@ -71,6 +74,9 @@ export const messages = defineMessages("error.voice", {
   "error.voice.server.tooLarge": "The answer from {host} is too large.",
   "error.voice.server.modelUnsupported":
     "{host} cannot transcribe with {model}. In Settings → Voice, choose a different dictation model for the voice server.",
+  "error.voice.server.speechModelUnsupported":
+    "{host} cannot read replies aloud with {model}. In Settings → Voice, choose a different spoken replies model for the voice server.",
+  "error.voice.server.noModels": "{host} lists no models for dictation or spoken replies. Check the address.",
   "error.voice.host.preparing": "The server is downloading its speech recognition model. Try again in a few minutes.",
   "error.voice.host.notSetUp":
     "Speech recognition is not set up on this server. Ask its owner to set it up in Settings → Voice.",

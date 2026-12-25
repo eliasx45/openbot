@@ -49,6 +49,7 @@ import {
   ORDER_METADATA,
 } from "@openbot/contracts/license";
 import { referralShare } from "@openbot/contracts/referral";
+import { redactText } from "@openbot/logging";
 import { type Browser, chromium } from "playwright-core";
 import { z } from "zod";
 import { readLocalRuntimeVars } from "../apps/auth-api/src/server/runtime-env";
@@ -410,9 +411,9 @@ function d1<T>(sql: string, schema: z.ZodType<T>): T[] {
     ["d1", "execute", ...target, "--json", "--command", sql],
     { cwd: join(ROOT, "apps/auth-api"), encoding: "utf8", env },
   );
-  if (result.status !== 0) {
-    const detail = result.stderr?.slice(0, 400) || result.error?.message || `exit ${String(result.status)}`;
-    throw new Error(`D1 failed: ${detail}`);
+  if (result.error || result.status !== 0) {
+    const cause = result.error?.message || result.stderr?.trim() || result.signal || String(result.status);
+    throw new Error(`D1 command failed. ${redactText(cause).slice(0, 400)}`);
   }
   return d1ResultSchema
     .parse(JSON.parse(result.stdout))
@@ -1873,6 +1874,20 @@ const scenarios: Record<Scenario, (account: Account) => Promise<void>> = {
     record("renew", "start of a server whose plan ended: 402 plan_required", woken.status === 402, {
       status: woken.status,
       code: woken.code,
+    });
+    await stripe("POST", `/v1/customers/${account.customer}`, idSchema, { address: "" });
+    if (readLocalRuntimeVars(process.env).BILLING_COUNTRY_REQUIRED !== "false") {
+      const refused = await account.checkout(server.serverId);
+      record(
+        "renew",
+        "renew of an account with no billing country: 409 billing_country_required",
+        refused.status === 409 && refused.code === "billing_country_required",
+        { status: refused.status, code: refused.code },
+      );
+    }
+    const country = await account.request("PUT", "v1/me/billing/details", { country: "PL" });
+    record("renew", "a billing country can be saved for the renewal", country.status === 200, {
+      status: country.status,
     });
     const renew = await account.checkout(server.serverId);
     record(

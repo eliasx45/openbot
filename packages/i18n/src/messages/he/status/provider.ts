@@ -11,6 +11,9 @@ export const messages = {
   "status.provider.retryServerError": "השרת של {provider} עמוס או שיש בו שגיאה. ניסיון {attempt} מתוך {maxAttempts}.",
   "status.provider.retryUnreachableAgain": "{provider} לא מצליח להתחבר לשרת שלו ומנסה שוב.",
   "status.provider.retryServerErrorAgain": "השרת של {provider} עמוס או שיש בו שגיאה. {provider} מנסה שוב.",
+  "status.provider.retryNow": "מנסה שוב את {provider}…",
+  "status.provider.retryEmptyAnswer": "המודל שלח ל-{provider} תשובה ריקה. ניסיון {attempt} מתוך {maxAttempts}.",
+  "status.provider.retryEmptyAnswerAgain": "המודל שלח ל-{provider} תשובה ריקה. {provider} מנסה שוב.",
   "status.provider.modelRetryUnreachable": "{provider} לא מצליח להתחבר לספק המודל. מנסה שוב: ניסיון {attempt}.",
   "status.provider.modelRetryServerError": "ספק המודל עמוס או שיש בו שגיאה. {provider} מנסה שוב: ניסיון {attempt}.",
   "status.provider.modelRetryOutOfMemory":
@@ -40,6 +43,10 @@ export const messages = {
     "Claude ענה במהירות הרגילה. Claude Code לא הצליח להשתמש במצב המהיר בתור הזה.",
   "status.provider.claudeOwnApiKey":
     "Claude Code מוגדר להשתמש במפתח API של Anthropic. Anthropic מחייבת כל בקשה מקרדיט ה-API של המפתח, ולא מתוכנית Claude שלך. כדי להשתמש בתוכנית שלך, הסר את המפתח מההגדרות של Claude Code או ממשתני הסביבה, ואז הפעל מחדש את OpenBot.",
+  "status.provider.claudeCustomApiHost":
+    "Claude Code שולח את הבקשות של החשבון הזה אל {host}, לא אל Anthropic. ההגדרות של Claude Code או משתני הסביבה קובעים את הכתובת הזו.",
+  "status.provider.codexAccountShared":
+    "חשבון {provider} הזה מחובר גם בשורה אחרת ({account}), ולכן שתי השורות משתמשות באותן מגבלות של התוכנית. כדי להשתמש כאן בחשבון אחר, יש לבחור ב״ניתוק״, להתנתק מ-chatgpt.com בדפדפן ואז לבחור ב״התחברות מחדש״.",
   "status.provider.accountRemovesAfterTurn":
     "OpenBot מסיר את החשבון הזה כשהתורות הפעילים מסתיימים. אז הסוכנים שלו משתמשים בחשבונות אחרים.",
 } as const satisfies PartialTranslation<typeof source>;

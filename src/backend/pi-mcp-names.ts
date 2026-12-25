@@ -3,8 +3,16 @@ import { COMPUTER_USE_MCP_SERVER_NAME } from "@openbot/contracts/ipc";
 
 export const COMPUTER_USE_GUIDE_URI = "skill://cua-driver/SKILL.md";
 
+export const PI_MCP_SERVER_VARIABLE = "OPENBOT_PI_MCP_SERVER";
+
 export function piMcpServerName(kind: "external" | "local", name: string): string {
   return `openbot_${createHash("sha256").update(`${kind}:${name}`).digest("hex").slice(0, 8)}`;
+}
+
+export const PI_OPENBOT_TOOL_PREFIX = `mcp__${piMcpServerName("local", "openbot")}__`;
+
+export function piOpenBotToolName(tool: string | null): string | null {
+  return tool?.startsWith(PI_OPENBOT_TOOL_PREFIX) ? tool.slice(PI_OPENBOT_TOOL_PREFIX.length) : null;
 }
 
 export function piComputerUseGuideStep(): string {

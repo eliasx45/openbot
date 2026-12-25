@@ -22,7 +22,13 @@ import { sourceText } from "@openbot/i18n/source";
 import { Effect, Result } from "effect";
 import { parseStoredJson, writeJsonFileAtomically } from "../backend/atomic-json-file";
 import { writeTreeEffect } from "./agent-archive";
-import type { AgentImportAgents, AgentImportSkills } from "./agent-import-service";
+import {
+  type AgentImportAgents,
+  type AgentImportSkills,
+  installedRevisionOf,
+  skillUsers,
+  withdrawUnusedSkills,
+} from "./agent-import-service";
 import { type ArchiveOperationError, archiveCall, archiveFailure } from "./archive-effects";
 import {
   displayPath,
@@ -32,6 +38,8 @@ import {
   readSkillFiles,
   routineSchedule,
 } from "./hermes-import-reader";
+import { isLocalSkillId } from "./local-skill-library";
+import type { SkillMarketplaceFailure } from "./skill-marketplace-service";
 
 const SKILL_STAGING = ".openbot/import-skills";
 const SOUL_COPY = ["imported", "hermes", "SOUL.md"] as const;
@@ -63,9 +71,22 @@ interface Staged {
   profiles: HermesProfileData[];
 }
 
-interface StoredLinks {
-  version: number;
+interface HermesImportSkills extends AgentImportSkills {
+  replaceLocal(input: {
+    agentId: string;
+    previousId: string;
+    skillId: string;
+    revision: number;
+  }): Effect.Effect<void, SkillMarketplaceFailure>;
+}
+
+interface HermesLinks {
   links: Record<string, string>;
+  skills: Record<string, Record<string, string>>;
+}
+
+interface StoredLinks extends HermesLinks {
+  version: number;
 }
 
 export class HermesImportService {
@@ -73,7 +94,7 @@ export class HermesImportService {
 
   constructor(
     private readonly agents: HermesImportAgents,
-    private readonly skills: AgentImportSkills,
+    private readonly skills: HermesImportSkills,
     private readonly linksPath: string,
     private readonly timezone: () => string = () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   ) {}
@@ -91,7 +112,7 @@ export class HermesImportService {
       profiles.push({ ...profile, directory: yield* archiveCall(() => realpath(profile.directory)) });
     const staged: Staged = { token: randomUUID(), root: real, profiles };
     this.#staged = staged;
-    const links = yield* this.#readLinks();
+    const { links } = yield* this.#readLinks();
     const agents = new Map(this.agents.listAgents().map((agent) => [agent.id, agent]));
     const mcpNames = new Set(this.agents.listMcpServers().map((server) => server.name.toLowerCase()));
     return {
@@ -125,7 +146,7 @@ export class HermesImportService {
     if (selected.length !== input.profiles.length)
       return yield* archiveFailure(new Error(sourceText("error.import.hermesProfileMissing")));
 
-    const links = yield* this.#readLinks();
+    const { links, skills } = yield* this.#readLinks();
     const existing = new Map(withoutWorkflowBuilder(this.agents.listAgents()).map((agent) => [agent.id, agent]));
     const creates = selected.filter(({ profile }) => !existing.has(links[profile.directory] ?? "")).length;
     const agentLimit = this.agents.agentLimit();
@@ -140,7 +161,10 @@ export class HermesImportService {
     for (const entry of selected) {
       const { profile, allow } = entry;
       const target = existing.get(links[profile.directory] ?? "") ?? null;
-      const imported = yield* Effect.result(this.#importProfile(profile, allow, target, warnings));
+      const skillIds = target
+        ? { ...(skills[profile.directory] ?? (yield* this.#installedByName(target.id, profile))) }
+        : {};
+      const imported = yield* Effect.result(this.#importProfile(profile, allow, target, skillIds, warnings));
       if (Result.isFailure(imported)) {
         skipped.push({ key: profile.key, name: profile.name, reason: message(imported.failure.cause) });
         continue;
@@ -148,7 +172,8 @@ export class HermesImportService {
       agents.push(imported.success);
       done.push(entry);
       links[profile.directory] = imported.success.id;
-      const saved = yield* Effect.result(this.#writeLinks(links));
+      skills[profile.directory] = skillIds;
+      const saved = yield* Effect.result(this.#writeLinks({ links, skills }));
       if (Result.isFailure(saved)) warnings.push(sourceText("error.import.hermesLinkNotSaved", { name: profile.name }));
     }
     yield* this.#addMcpServers(done, warnings);
@@ -169,6 +194,7 @@ export class HermesImportService {
     profile: HermesProfileData,
     allow: ReadonlySet<string>,
     target: AgentSummary | null,
+    skillIds: Record<string, string>,
     warnings: string[],
   ): Effect.fn.Return<AgentSummary, ArchiveOperationError> {
     const instructions = profile.soul ? personaInstructions(profile.soul) : null;
@@ -208,7 +234,11 @@ export class HermesImportService {
             for (const skill of profile.skills) {
               const allowed = allow.has(`skill:${skill.slug}`);
               if (skill.scripts && !allowed) continue;
-              const installed = yield* Effect.result(this.#installSkill(agent, skill, allowed, published));
+              const installed = yield* Effect.result(
+                this.#installSkill(agent, skill, allowed, published, skillIds, (renamed) =>
+                  warnings.push(sourceText("error.import.skillRenamed", { name: profile.name, ...renamed })),
+                ),
+              );
               if (Result.isFailure(installed))
                 warnings.push(
                   sourceText("error.import.hermesSkillSkipped", {
@@ -259,8 +289,11 @@ export class HermesImportService {
           ? Effect.void
           : Effect.gen({ self: this }, function* () {
               yield* this.agents.deleteAgent(agent.id).pipe(Effect.ignore);
-              for (const skill of published.reverse())
-                yield* this.skills.library().withdraw(skill.id, skill.revision).pipe(Effect.ignore);
+              yield* withdrawUnusedSkills(
+                this.skills,
+                this.agents.listAgents().map((item) => item.id),
+                published,
+              );
             }).pipe(Effect.orDie),
     );
   });
@@ -271,14 +304,22 @@ export class HermesImportService {
     skill: HermesProfileData["skills"][number],
     allowed: boolean,
     published: Array<{ id: string; revision: number }>,
+    skillIds: Record<string, string>,
+    onRenamed: (renamed: { skill: string; renamed: string }) => void,
   ): Effect.fn.Return<void, ArchiveOperationError> {
     const files = yield* readSkillFiles(skill.directory);
     if (!allowed && hasSkillCode(files.map(([path]) => path)))
       return yield* archiveFailure(new Error(sourceText("error.import.hermesSkillCodeAdded")));
     const library = this.skills.library();
-    const current = (yield* library.list().pipe(Effect.mapError((error) => archiveFailure(error.cause)))).find(
-      (candidate) => candidate.slug === skill.slug,
-    );
+    const recordedId = skillIds[skill.slug];
+    const sharedId = Object.entries(skillIds).some(([slug, id]) => slug !== skill.slug && id === recordedId);
+    const previousId = sharedId ? undefined : recordedId;
+    const others = this.agents.listAgents().flatMap((item) => (item.id === agent.id ? [] : [item.id]));
+    const previous = previousId
+      ? { id: previousId, revise: (yield* skillUsers(this.skills, others, previousId)).length === 0 }
+      : undefined;
+    const installedRevision = installedRevisionOf(this.skills, agent.id);
+    const publishedBefore = published.length;
     const folder = `${SKILL_STAGING}/${skill.slug}`;
     const target = join(agent.workspacePath, ...folder.split("/"));
     yield* Effect.acquireUseRelease(
@@ -286,20 +327,48 @@ export class HermesImportService {
       () =>
         Effect.gen({ self: this }, function* () {
           yield* writeTreeEffect(target, files);
-          const revision = yield* Effect.gen(function* () {
-            const revision = yield* (
-              current ? library.revise(agent.id, current.id, current.version, folder) : library.create(agent.id, folder)
-            ).pipe(Effect.mapError((error) => archiveFailure(error.cause)));
-            published.push({ id: revision.id, revision: revision.version });
-            return revision;
+          const { skill: revision, renamedFrom } = yield* Effect.gen(function* () {
+            const imported = yield* library
+              .importSkill(agent.id, folder, { installedRevision, previous, newestOnly: true })
+              .pipe(Effect.mapError((error) => archiveFailure(error.cause)));
+            if (imported.published) published.push({ id: imported.skill.id, revision: imported.skill.version });
+            return imported;
           }).pipe(Effect.uninterruptible);
-          yield* this.skills
-            .installLocal({ agentId: agent.id, skillId: revision.id, revision: revision.version })
-            .pipe(Effect.mapError((error) => archiveFailure(error.cause)))
+          const install = { agentId: agent.id, skillId: revision.id, revision: revision.version };
+          yield* (
+            previousId && previousId !== revision.id
+              ? this.skills.replaceLocal({ ...install, previousId })
+              : this.skills.installLocal({ ...install, pastLimit: true })
+          )
+            .pipe(
+              Effect.tapError(() =>
+                withdrawUnusedSkills(this.skills, [agent.id, ...others], published.slice(publishedBefore)),
+              ),
+              Effect.mapError((error) => archiveFailure(error.cause)),
+            )
             .pipe(Effect.uninterruptible);
+          skillIds[skill.slug] = revision.id;
+          if (renamedFrom && revision.id !== recordedId) onRenamed({ skill: renamedFrom, renamed: revision.name });
         }),
       () => archiveCall(() => rm(target, { recursive: true, force: true })),
     );
+  });
+
+  readonly #installedByName = Effect.fn("HermesImportService.installedByName")(function* (
+    this: HermesImportService,
+    agentId: string,
+    profile: HermesProfileData,
+  ) {
+    const skillIds: Record<string, string> = {};
+    const library = yield* this.skills
+      .library()
+      .list()
+      .pipe(Effect.orElseSucceed(() => []));
+    for (const { slug } of profile.skills) {
+      const id = library.find((skill) => skill.slug === slug)?.id;
+      if (id && (yield* skillUsers(this.skills, [agentId], id)).length > 0) skillIds[slug] = id;
+    }
+    return skillIds;
   });
 
   #addMemories(agent: AgentSummary, profile: HermesProfileData, warnings: string[]): void {
@@ -348,7 +417,7 @@ export class HermesImportService {
 
   readonly #readLinks = Effect.fn("HermesImportService.readLinks")(function* (this: HermesImportService) {
     const path = this.linksPath;
-    const empty: StoredLinks["links"] = {};
+    const empty: HermesLinks = { links: {}, skills: {} };
     const text = yield* archiveCall(() => readFile(path, "utf8").catch(() => null));
     if (!text) return empty;
     const parsed = yield* Effect.result(
@@ -359,21 +428,28 @@ export class HermesImportService {
 
   readonly #writeLinks = Effect.fn("HermesImportService.writeLinks")(function* (
     this: HermesImportService,
-    links: StoredLinks["links"],
+    links: HermesLinks,
   ) {
-    yield* writeJsonFileAtomically<StoredLinks>(this.linksPath, { version: LINKS_VERSION, links }).pipe(
+    yield* writeJsonFileAtomically<StoredLinks>(this.linksPath, { version: LINKS_VERSION, ...links }).pipe(
       Effect.mapError((error) => archiveFailure(error.cause)),
     );
   });
 }
 
-function decodeLinks(value: unknown): StoredLinks["links"] {
-  if (!isDynamicRecord(value) || value.version !== LINKS_VERSION || !isDynamicRecord(value.links)) return {};
-  const links: StoredLinks["links"] = {};
-  for (const [directory, agentId] of Object.entries(value.links))
-    if (isString(agentId) && agentId.length > 0 && agentId.length <= INPUT_LIMITS.identifier)
-      links[directory] = agentId;
-  return links;
+function decodeLinks(value: unknown): HermesLinks {
+  const decoded: HermesLinks = { links: {}, skills: {} };
+  if (!isDynamicRecord(value) || value.version !== LINKS_VERSION || !isDynamicRecord(value.links)) return decoded;
+  const stored = isDynamicRecord(value.skills) ? value.skills : {};
+  for (const [directory, agentId] of Object.entries(value.links)) {
+    if (!isString(agentId) || agentId.length === 0 || agentId.length > INPUT_LIMITS.identifier) continue;
+    decoded.links[directory] = agentId;
+    const skills = stored[directory];
+    if (!isDynamicRecord(skills)) continue;
+    decoded.skills[directory] = Object.fromEntries(
+      Object.entries(skills).flatMap(([slug, id]) => (isString(id) && isLocalSkillId(id) ? [[slug, id]] : [])),
+    );
+  }
+  return decoded;
 }
 
 function personaInstructions(soul: string): { description: string; long: boolean } {

@@ -11,6 +11,10 @@ export const messages = {
   "status.messaging.stalled":
     "L’agente non ha mostrato progressi per molto tempo, quindi OpenBot ha terminato questa richiesta. Invia di nuovo il messaggio.",
   "status.messaging.noAnswer": "OpenBot ha terminato senza una risposta scritta.",
+  "status.messaging.answerNotPosted":
+    "L’agente ha finito, ma OpenBot non ha potuto confermare che la risposta sia stata pubblicata qui. Se non la vedi, invia di nuovo il messaggio.",
+  "status.messaging.answerNotConfirmed":
+    "OpenBot non ha potuto confermare che questa risposta sia stata pubblicata, quindi la persona potrebbe non averla ricevuta.",
   "status.messaging.noAgent":
     "Qui non c’è ancora nessun agente in grado di rispondere. Aggiungi lo Slack Orchestrator da OpenBot.",
   "status.messaging.delegated": "Un membro del team ci sta lavorando. La risposta arriva qui.",
@@ -50,23 +54,25 @@ export const messages = {
   "status.messaging.telegramLinked":
     "OpenBot è collegato a questa chat. Per interpellare gli agenti, menziona {bot} oppure rispondi a un messaggio di OpenBot.",
   "status.messaging.telegramNotLinked":
-    "OpenBot non è collegato a questa chat. Per collegarlo, apri l’app OpenBot, vai su Marketplace → App → Telegram e seleziona «Aggiungi a un gruppo» o «Apri una chat diretta».",
+    "OpenBot non è collegato a questa chat. Per collegarlo, apri l’app OpenBot, vai su Marketplace → App → Telegram. Su un computer, seleziona prima «Connetti Telegram», oppure «Collega una chat» se hai già chat collegate. Poi seleziona «Aggiungi in un gruppo» o «Avvia una chat diretta».",
   "status.messaging.telegramLinkTaken":
     "Un altro account OpenBot è collegato a questa chat. Per collegarla al tuo OpenBot, prima scollegala nell’altro account: Marketplace → App → Telegram → «Disconnetti».",
   "status.messaging.telegramLinkLimit":
     "Questo server OpenBot ha il numero massimo di chat Telegram. Per collegare questa chat, scollega un’altra chat in OpenBot: Marketplace → App → Telegram.",
   "status.messaging.telegramLinkExpired":
-    "Questo link è scaduto o è già stato usato. In OpenBot, vai su Marketplace → App → Telegram e seleziona di nuovo «Apri una chat diretta» o «Aggiungi a un gruppo».",
+    "Questo link è scaduto o è già stato usato. In OpenBot, vai su Marketplace → App → Telegram. Su un computer, seleziona prima «Connetti Telegram», oppure «Collega una chat» se hai già chat collegate. Poi seleziona di nuovo «Avvia una chat diretta» o «Aggiungi in un gruppo».",
   "status.messaging.telegramLinkFailed":
-    "OpenBot non è riuscito a collegare questa chat. Attendi qualche minuto. Poi, in OpenBot, vai su Marketplace → App → Telegram e seleziona di nuovo «Aggiungi a un gruppo» o «Apri una chat diretta».",
+    "OpenBot non è riuscito a collegare questa chat. Attendi qualche minuto. Poi, in OpenBot, vai su Marketplace → App → Telegram. Su un computer, seleziona prima «Connetti Telegram», oppure «Collega una chat» se hai già chat collegate. Quindi seleziona di nuovo «Aggiungi in un gruppo» o «Avvia una chat diretta».",
   "status.messaging.telegramLinkRefusedGroup":
-    "OpenBot non è riuscito a collegare questo gruppo. Cause possibili: il link è scaduto, il server OpenBot ha il numero massimo di chat oppure un altro account OpenBot è collegato a questo gruppo. In OpenBot, vai su Marketplace → App → Telegram e seleziona di nuovo «Aggiungi a un gruppo».",
+    "OpenBot non è riuscito a collegare questo gruppo. Cause possibili: il link è scaduto, il server OpenBot ha il numero massimo di chat oppure un altro account OpenBot è collegato a questo gruppo. In OpenBot, vai su Marketplace → App → Telegram. Su un computer, seleziona prima «Connetti Telegram», oppure «Collega una chat» se hai già chat collegate. Poi seleziona di nuovo «Aggiungi in un gruppo».",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "Risponde in Telegram e interpella il team",
+  "status.messaging.whatsappGroupFailed": "Non ho potuto completare la tua richiesta.",
   "status.messaging.whatsappNoAgent":
     "Nessun agente può ancora rispondere qui. Aggiungi il WhatsApp Orchestrator in OpenBot.",
   "status.messaging.whatsappApprovalMenu": "Rispondi 1 per approvare o 2 per rifiutare.",
   "status.messaging.whatsappStopMenu": "Rispondi «stop» per interrompere.",
+  "status.messaging.whatsappQuotedMedia": "Allegato",
   "status.messaging.whatsappPairingCode":
     "Questo numero risponde solo alle persone autorizzate dal proprietario. Dai questo codice al proprietario: {code}",
   "status.messaging.whatsappPairingApproved": "Ora puoi inviare richieste a questo numero.",

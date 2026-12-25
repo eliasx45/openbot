@@ -1,28 +1,20 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ChannelRoutine, Routine } from "@openbot/contracts/ipc";
-import { redactText } from "@openbot/logging";
 import { RoutineInputError } from "@openbot/team-client/routine-schedule";
-import { Effect } from "effect";
-import { ConversationRuntime } from "../src/backend/agent/conversation-runtime";
-import { RoutineScheduler } from "../src/backend/agent/routine-scheduler";
-import { AgentRoutineStore } from "../src/backend/agent-routine-store";
-import { AgentStore } from "../src/backend/agent-store";
-import { AgentWaitStore } from "../src/backend/agent-waits/agent-wait-store";
-import { AgentWaits } from "../src/backend/agent-waits/agent-waits";
 import { ChannelRoutineStore } from "../src/backend/channel-routine-store";
 import { ChannelStore } from "../src/backend/channel-store";
 import { databaseRows, requiredStringColumn } from "../src/backend/database/database-rows";
 import { runCauseEffect } from "../src/backend/effect-boundary";
-import { MailboxStore } from "../src/backend/mailbox-store";
-import { OpenBotDatabase } from "../src/backend/openbot-database";
-import { RoutineTimer } from "../src/backend/routine-timer";
+import { fixtureText, openFixture } from "./routine-scheduler-fixture";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const NOW = new Date("2035-01-01T00:01:00.000Z");
+const clock = new Date(Date.UTC(2035, 0, 1, 0, 1));
+const firstDue = "2035-01-01T00:10:00.000Z";
+const alternate = "10,30 * * * *";
 const RELEASED_NEXT_RUN: Record<string, string> = {
   "*/10/garbage * * * *": "2035-01-01T00:20:00.000Z",
   ",10 * * * *": "2035-01-01T01:00:00.000Z",
@@ -43,6 +35,7 @@ const VALID = ["*/10 * * * *", "0,10 * * * *", "0-50/10 * * * *", "00-50/010 * *
 const SOURCES = [
   "scripts/routine-cron-syntax-e2e.ts",
   "scripts/routine-due-revalidation-e2e.ts",
+  "scripts/routine-scheduler-fixture.ts",
   "src/backend/routine-store.ts",
   "src/backend/agent-routine-store.ts",
   "src/backend/channel-routine-store.ts",
@@ -56,537 +49,323 @@ const SOURCES = [
   "packages/team-client/src/routine-schedule.ts",
 ];
 
-interface Fixture {
-  database: OpenBotDatabase;
-  store: AgentStore;
-  mailbox: MailboxStore;
-  conversation: ConversationRuntime;
-  timer: RoutineTimer;
-  scheduler: RoutineScheduler;
-  runs: AgentRoutineStore;
-  agentId: string;
-  channelId: string;
-  channelRuns: ChannelRoutineStore;
-  errors: string[];
-  close(): void;
-}
+type Fixture = Awaited<ReturnType<typeof openFixture>>;
+type Owner = "agent" | "channel";
+const operations = ["create", "update", "record create", "record update"] as const;
+type Operation = (typeof operations)[number];
+type Scenario = { expression: string; action: Operation | "valid" | "released stored" };
 
-interface CaseResult {
-  name: string;
-  passed: boolean;
-  error?: string;
-  rejected?: boolean;
-  rejection?: { name: string; message: string; domainError: boolean };
-  persistedBefore?: string;
-  persistedAfter?: string;
-  attemptedWriteCount?: number;
-  unchanged?: boolean;
-  routinesBefore?: RoutineOutcome[];
-  routinesAfter?: RoutineOutcome[];
-  loaded?: RoutineOutcome;
-  edited?: RoutineOutcome;
-  delivered?: { runId: string; deliveryId: string; scheduledFor: string; nextRunAt: string };
-  teardown?: { closed: boolean; removed: boolean; error?: string };
-}
-
-type RoutineOutcome = Pick<Routine, "id" | "name" | "instruction" | "active" | "timezone" | "trigger">;
-
-function outcome(routine: Routine | ChannelRoutine): RoutineOutcome {
-  const { id, name, instruction, active, timezone, trigger } = routine;
-  return { id, name, instruction, active, timezone, trigger };
-}
-
-function digest(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
-}
-
-const cases: CaseResult[] = [];
-const roots: string[] = [];
-const hashes: Array<{ path: string; sha256: string }> = [];
-let fatal: string | undefined;
-
-function safe(value: string): string {
-  let result = redactText(value);
-  for (const root of [...roots, ROOT, homedir()]) {
-    result = result.replaceAll(JSON.stringify(root).slice(1, -1), "[private-root]").replaceAll(root, "[private-root]");
+function* scenarios(): Generator<Scenario> {
+  for (const expression of INVALID) {
+    for (const action of operations) yield { action, expression };
   }
-  return result;
+  for (const expression of VALID) yield { action: "valid", expression };
+  for (const expression of INVALID) yield { action: "released stored", expression };
 }
 
-function message(error: unknown): string {
-  return safe(error instanceof Error ? error.message : String(error)).slice(0, 8192);
+const custom = (expression: string) => ({ kind: "custom", expression }) as const;
+const initial = {
+  instruction: "List the next scheduled checks.",
+  name: "Schedule review",
+  timezone: "UTC",
+  active: true,
+};
+
+function createScheduleChannel(database: Fixture["database"]) {
+  const store = new ChannelStore(database);
+  const channel = store.create("schedule-checks", {
+    leadAgentId: null,
+    members: [],
+    instructions: initial.instruction,
+    title: "Scheduled tasks",
+    name: "Schedule checks",
+  });
+  store.commit("add-schedule-checks", { channel, messages: [], assignments: [], tasks: [] });
+  assert.ok(store.exists(channel.id));
+  const saved = store.get(channel.id);
+  assert.equal(saved.name, channel.name);
+  return saved.id;
 }
 
-async function openFixture(root: string): Promise<Fixture> {
-  const database = new OpenBotDatabase(join(root, "state"));
-  const store = new AgentStore(join(root, "state"), join(root, "home"), database);
-  const mailbox = new MailboxStore(join(root, "state"), store.sharedRoot, database);
-  let conversation: ConversationRuntime | undefined;
-  try {
-    await runCauseEffect(store.initialize());
-    await runCauseEffect(mailbox.initialize());
-    const agent =
-      store.list()[0] ??
-      (await runCauseEffect(
-        store.createAgent({
-          name: "Schedule fixture",
-          description: "Synthetic schedule fixture",
-          avatarSeed: "routine-due",
-          avatarHue: null,
-        }),
-      ));
-    const channels = new ChannelStore(database);
-    const channel = channels.create("synthetic-cron-channel", {
-      name: "Synthetic cron channel",
-      title: "Synthetic cron fixture",
-      instructions: "Synthetic instructions",
-      members: [],
-      leadAgentId: null,
-    });
-    channels.commit("synthetic-cron-create", { channel, messages: [], tasks: [], assignments: [] });
-    assert.ok(channels.exists(channel.id));
-    assert.equal(channels.get(channel.id).name, channel.name);
-    const errors: string[] = [];
-    conversation = new ConversationRuntime(
-      store,
-      () => {},
-      () => store.list(),
-    );
-    const runtime = conversation;
-    const timer = new RoutineTimer(
-      () => [],
-      () => false,
-      (code) => errors.push(code),
-    );
-    const waits = new AgentWaits({
-      store: new AgentWaitStore({ database }),
-      mailbox,
-      hooks: {
-        emit: () => {},
-        ownsRoutine: () => true,
-        hasRoutine: () => true,
-        requireKnownAgent: () => {},
-        isSideThread: () => false,
-      },
-    });
-    const scheduler = new RoutineScheduler({
-      store,
-      mailbox,
-      conversation: runtime,
-      timer,
-      waits,
-      timezone: () => "UTC",
-      hooks: {
-        emit: () => {},
-        emitError: (code) => errors.push(code),
-        emitQueue: () => {},
-        scheduleDrain: () => {},
-        interrupt: () => Effect.void,
-        awaitDrain: () => undefined,
-        syncMailboxMessages: () => {},
-        listAgents: () => store.list(),
-        excludedAgents: () => new Set(),
-        isRunning: () => false,
-        usageLimited: () => false,
-        routineThread: () => null,
-        waitThread: () => null,
-        queueHold: () => null,
-        routineDeleted: () => Effect.void,
-        checkScriptSkips: () => Effect.succeed(false),
-        forkRun: (run) => {
-          Effect.runFork(run);
-        },
-      },
-    });
-    return {
-      database,
-      store,
-      mailbox,
-      conversation: runtime,
-      timer,
-      scheduler,
-      runs: new AgentRoutineStore(database),
-      agentId: agent.id,
-      channelId: channel.id,
-      channelRuns: new ChannelRoutineStore(database),
-      errors,
-      close() {
-        timer.dispose();
-        runtime.dispose();
-        database.close();
-      },
-    };
-  } catch (error) {
-    conversation?.dispose();
+function domain(host: Fixture, owner: Owner) {
+  const { database, runs, agentId } = host;
+  const channelId = createScheduleChannel(database);
+  const channelRuns = new ChannelRoutineStore(database);
+  const isChannel = owner === "channel";
+  const store = isChannel ? channelRuns : runs;
+  const id = isChannel ? channelId : agentId;
+
+  function create(expression: string) {
+    const data = { ...initial, schedule: custom(expression) };
+    return isChannel ? channelRuns.create({ ...data, channelId }, clock) : runs.create({ ...data, agentId }, clock);
+  }
+
+  function update(
+    routineId: string,
+    patch: { name?: string; instruction?: string; schedule?: ReturnType<typeof custom> },
+  ) {
+    const change = { ...patch, routineId };
+    return isChannel ? channelRuns.update({ ...change, channelId }, clock) : runs.update({ ...change, agentId }, clock);
+  }
+
+  function save(expression: string, routineId?: string, name = initial.name) {
+    const trigger = { kind: "schedule", schedule: custom(expression) } as const;
+    return store.saveRecord(id, routineId, { ...initial, name, trigger }, clock);
+  }
+
+  async function restore(expression: string) {
+    const saved = create("*/10 * * * *");
+    const sql = isChannel
+      ? "UPDATE projection_channel_routine_triggers SET schedule_json = ? WHERE routine_id = ?"
+      : "UPDATE projection_routine_triggers SET schedule_json = ? WHERE routine_id = ?";
+    database.connection.prepare(sql).run(JSON.stringify(custom(expression)), saved.id);
     database.close();
-    throw error;
+    await runCauseEffect(database.initialize());
+    const loaded = store.list(id).find((candidate) => candidate.id === saved.id);
+    assert.ok(loaded);
+    assert.equal(loaded.trigger.id, saved.trigger.id);
+    assert.deepEqual(loaded.trigger.schedule, custom(expression));
+    assert.equal(loaded.trigger.nextRunAt, firstDue);
+    return loaded;
   }
-}
 
-function input(fixture: Fixture, expression: string) {
   return {
-    agentId: fixture.agentId,
-    name: "Synthetic cron",
-    instruction: "Synthetic cron instruction",
-    active: true,
-    timezone: "UTC",
-    schedule: { kind: "custom", expression } as const,
+    create,
+    update,
+    save,
+    restore,
+    owner,
+    host,
+    channelRuns,
+    list: () => store.list(id),
+    get: (routineId: string) => store.get(id, routineId),
   };
 }
 
-function persisted(fixture: Fixture): string {
-  const db = fixture.database.connection;
-  const tables = databaseRows(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all());
-  return JSON.stringify(
-    tables.map((row) => {
-      const name = requiredStringColumn(row, "name");
-      const quoted = name.replaceAll('"', '""');
-      const rows = databaseRows(db.prepare(`SELECT * FROM "${quoted}"`).all()).map((value) => JSON.stringify(value));
-      return { table: name, rows: rows.sort() };
-    }),
-  );
+type Domain = ReturnType<typeof domain>;
+function describe({ id, name, instruction, active, timezone, trigger }: ChannelRoutine | Routine) {
+  return { id, name, instruction, active, timezone, trigger };
 }
 
-function totalChanges(fixture: Fixture): number {
-  const row = fixture.database.connection.prepare("SELECT total_changes() AS changes").get();
-  assert.ok(row && typeof row.changes === "number");
-  return row.changes;
+type Summary = ReturnType<typeof describe>;
+interface Result {
+  name: string;
+  passed: boolean;
+  error?: string;
+  teardown: { closed: boolean; removed: boolean; error?: string };
+  rejected?: boolean;
+  rejection?: { name: string; message: string; domainError: boolean };
+  unchanged?: boolean;
+  attemptedWriteCount?: number;
+  persistedBefore?: string;
+  persistedAfter?: string;
+  routinesBefore?: Summary[];
+  routinesAfter?: Summary[];
+  loaded?: Summary;
+  edited?: Summary;
+  delivered?: { deliveryId: string; runId: string; nextRunAt: string; scheduledFor: string };
 }
 
-type Operation = "create" | "update" | "record create" | "record update";
-const OPERATIONS: Operation[] = ["create", "update", "record create", "record update"];
+const roots = new Set<string>();
+const details = (cause: unknown) =>
+  fixtureText(cause instanceof Error ? cause.message : String(cause), roots).slice(0, 8192);
+const digest = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 
-function invalidWrite(fixture: Fixture, row: CaseResult, expression: string, operation: Operation): void {
-  const target = operation.includes("update") ? fixture.runs.create(input(fixture, VALID[0] ?? ""), NOW) : null;
-  const before = persisted(fixture);
-  row.persistedBefore = digest(before);
-  row.routinesBefore = fixture.runs.list(fixture.agentId).map(outcome);
-  const changes = totalChanges(fixture);
+function snapshot(test: Domain) {
+  const sql = test.host.database.connection;
+  const data = [];
+  const names = sql.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name");
+  for (const row of databaseRows(names.all())) {
+    const table = requiredStringColumn(row, "name");
+    const query = sql.prepare(`SELECT * FROM "${table.replaceAll('"', '""')}"`);
+    const rows = databaseRows(query.all())
+      .map((record) => JSON.stringify(record))
+      .sort();
+    data.push({ table, rows });
+  }
+  const routines = test.list().map(describe);
+  const count = sql.prepare("SELECT total_changes() AS count").get()?.count;
+  assert.ok(typeof count === "number");
+  const raw = JSON.stringify(data);
+  return { raw, count, routines, hash: digest(raw) };
+}
+
+function checkRejection(test: Domain, row: Result, expression: string, action: Operation) {
+  const id = action.endsWith("update") ? test.create("*/10 * * * *").id : undefined;
+  const before = snapshot(test);
+  row.persistedBefore = before.hash;
+  row.routinesBefore = before.routines;
   row.rejected = false;
   try {
-    const fields = input(fixture, expression);
-    if (operation === "create") fixture.runs.create(fields, NOW);
-    else if (operation === "update") {
-      assert.ok(target);
-      fixture.runs.update(
-        { agentId: fixture.agentId, routineId: target.id, name: "Must not persist", schedule: fields.schedule },
-        NOW,
-      );
-    } else {
-      fixture.runs.saveRecord(
-        fixture.agentId,
-        target?.id,
-        { ...fields, name: "Must not persist", trigger: { kind: "schedule", schedule: fields.schedule } },
-        NOW,
-      );
+    const name = "Must not persist";
+    switch (action) {
+      case "create":
+        test.create(expression);
+        break;
+      case "update":
+        assert.ok(id);
+        test.update(id, { name, schedule: custom(expression) });
+        break;
+      default:
+        test.save(expression, id, name);
     }
-  } catch (error) {
+  } catch (reason) {
     row.rejected = true;
     row.rejection = {
-      name: error instanceof Error ? error.name : "Non-error",
-      message: message(error),
-      domainError: error instanceof RoutineInputError,
+      domainError: reason instanceof RoutineInputError,
+      name: reason instanceof Error ? reason.name : "Non-error",
+      message: details(reason),
     };
   }
-  const after = persisted(fixture);
-  row.persistedAfter = digest(after);
-  row.unchanged = before === after;
-  row.routinesAfter = fixture.runs.list(fixture.agentId).map(outcome);
-  row.attemptedWriteCount = totalChanges(fixture) - changes;
-  assert.ok(row.rejected, "Invalid schedule must be rejected by the domain store.");
-  assert.ok(row.rejection?.domainError, "Rejection must be a RoutineInputError.");
-  assert.ok(row.unchanged, "Rejected input must leave all stored data unchanged.");
-  assert.equal(row.attemptedWriteCount, 0, "Rejected input must not attempt database writes.");
-}
-
-async function delivery(fixture: Fixture, row: CaseResult, routine: Routine, expectedNext: string): Promise<void> {
-  const due = routine.trigger.nextRunAt;
-  assert.equal(due, "2035-01-01T00:10:00.000Z");
-  await runCauseEffect(fixture.scheduler.processDue(new Date(due)));
-  const runs = fixture.runs.listRuns(fixture.agentId, routine.id);
-  const messages = fixture.mailbox
-    .conversationMessages(fixture.agentId)
-    .filter((entry) => entry.routine?.routineId === routine.id);
-  assert.equal(runs.length, 1);
-  assert.equal(messages.length, 1);
-  const run = runs[0];
-  assert.ok(run?.deliveryId);
-  assert.equal(run.scheduledFor, due);
-  assert.equal(run.instruction, routine.instruction);
-  assert.equal(messages[0]?.text, routine.instruction);
-  assert.ok(fixture.mailbox.queuedDeliveryIds(fixture.agentId).includes(run.deliveryId));
-  const current = fixture.runs.get(fixture.agentId, routine.id);
-  assert.equal(current?.trigger.nextRunAt, expectedNext);
-  row.delivered = { runId: run.id, deliveryId: run.deliveryId, scheduledFor: due, nextRunAt: expectedNext };
-  await runCauseEffect(fixture.scheduler.processDue(new Date(due)));
-  assert.equal(fixture.runs.listRuns(fixture.agentId, routine.id).length, 1);
+  const after = snapshot(test);
+  row.routinesAfter = after.routines;
+  row.persistedAfter = after.hash;
+  row.attemptedWriteCount = after.count - before.count;
+  row.unchanged = after.raw === before.raw;
   assert.equal(
-    fixture.mailbox.conversationMessages(fixture.agentId).filter((entry) => entry.routine?.routineId === routine.id)
-      .length,
-    1,
+    row.rejected,
+    true,
+    test.owner === "channel"
+      ? "Invalid schedule must be rejected by the channel domain store."
+      : "Invalid schedule must be rejected by the domain store.",
   );
-  assert.deepEqual(fixture.errors, []);
-}
-
-async function validControl(fixture: Fixture, row: CaseResult, expression: string): Promise<void> {
-  let routine = fixture.runs.create(input(fixture, expression), NOW);
-  routine = fixture.runs.update(
-    { agentId: fixture.agentId, routineId: routine.id, schedule: { kind: "custom", expression: "10,30 * * * *" } },
-    NOW,
-  );
-  routine = fixture.runs.update(
-    { agentId: fixture.agentId, routineId: routine.id, schedule: { kind: "custom", expression } },
-    NOW,
-  );
-  const loaded = fixture.runs.get(fixture.agentId, routine.id);
-  assert.deepEqual(loaded, routine);
-  row.loaded = outcome(routine);
-  await delivery(
-    fixture,
-    row,
-    routine,
-    expression === "0,10 * * * *" ? "2035-01-01T01:00:00.000Z" : "2035-01-01T00:20:00.000Z",
-  );
-}
-
-async function legacyControl(fixture: Fixture, row: CaseResult, expression: string): Promise<void> {
-  const routine = fixture.runs.create(input(fixture, "*/10 * * * *"), NOW);
-  fixture.database.connection
-    .prepare("UPDATE projection_routine_triggers SET schedule_json = ? WHERE routine_id = ?")
-    .run(JSON.stringify({ kind: "custom", expression }), routine.id);
-  fixture.database.close();
-  await runCauseEffect(fixture.database.initialize());
-  const loaded = fixture.runs.list(fixture.agentId).find((entry) => entry.id === routine.id);
-  assert.ok(loaded);
-  row.loaded = outcome(loaded);
-  assert.deepEqual(loaded.trigger.schedule, { kind: "custom", expression });
-  assert.equal(loaded.trigger.id, routine.trigger.id);
-  const edited = fixture.runs.update(
-    {
-      agentId: fixture.agentId,
-      routineId: routine.id,
-      name: "Edited legacy cron",
-      instruction: "Edited synthetic instruction",
-    },
-    NOW,
-  );
-  row.edited = outcome(edited);
-  assert.equal(edited.name, "Edited legacy cron");
-  assert.equal(edited.instruction, "Edited synthetic instruction");
-  assert.deepEqual(edited.trigger, loaded.trigger);
-  assert.deepEqual(fixture.runs.get(fixture.agentId, routine.id), edited);
-  const expectedNext = RELEASED_NEXT_RUN[expression];
-  assert.ok(expectedNext, "Each released stored case needs its next run.");
-  await delivery(fixture, row, edited, expectedNext);
-}
-
-function channelInput(fixture: Fixture, expression: string) {
-  const { agentId: _agentId, ...fields } = input(fixture, expression);
-  return { ...fields, channelId: fixture.channelId };
-}
-
-function invalidChannelWrite(fixture: Fixture, row: CaseResult, expression: string, operation: Operation): void {
-  const runs = fixture.channelRuns;
-  const target = operation.includes("update") ? runs.create(channelInput(fixture, VALID[0] ?? ""), NOW) : null;
-  const before = persisted(fixture);
-  row.persistedBefore = digest(before);
-  row.routinesBefore = runs.list(fixture.channelId).map(outcome);
-  const changes = totalChanges(fixture);
-  row.rejected = false;
-  try {
-    const fields = channelInput(fixture, expression);
-    if (operation === "create") runs.create(fields, NOW);
-    else if (operation === "update") {
-      assert.ok(target);
-      runs.update(
-        { channelId: fixture.channelId, routineId: target.id, name: "Must not persist", schedule: fields.schedule },
-        NOW,
-      );
-    } else {
-      runs.saveRecord(
-        fixture.channelId,
-        target?.id,
-        { ...fields, name: "Must not persist", trigger: { kind: "schedule", schedule: fields.schedule } },
-        NOW,
-      );
-    }
-  } catch (error) {
-    row.rejected = true;
-    row.rejection = {
-      name: error instanceof Error ? error.name : "Non-error",
-      message: message(error),
-      domainError: error instanceof RoutineInputError,
-    };
-  }
-  const after = persisted(fixture);
-  row.persistedAfter = digest(after);
-  row.unchanged = before === after;
-  row.attemptedWriteCount = totalChanges(fixture) - changes;
-  row.routinesAfter = runs.list(fixture.channelId).map(outcome);
-  assert.ok(row.rejected, "Invalid schedule must be rejected by the channel domain store.");
-  assert.ok(row.rejection?.domainError, "Rejection must be a RoutineInputError.");
-  assert.ok(row.unchanged, "Rejected input must leave all stored data unchanged.");
+  assert.equal(row.rejection?.domainError, true, "Rejection must be a RoutineInputError.");
+  assert.equal(row.unchanged, true, "Rejected input must leave all stored data unchanged.");
   assert.equal(row.attemptedWriteCount, 0, "Rejected input must not attempt database writes.");
 }
 
-function validChannelControl(fixture: Fixture, row: CaseResult, expression: string): void {
-  const runs = fixture.channelRuns;
-  let routine = runs.create(channelInput(fixture, expression), NOW);
-  routine = runs.update(
-    { channelId: fixture.channelId, routineId: routine.id, schedule: { kind: "custom", expression: "10,30 * * * *" } },
-    NOW,
-  );
-  routine = runs.update(
-    { channelId: fixture.channelId, routineId: routine.id, schedule: { kind: "custom", expression } },
-    NOW,
-  );
-  assert.deepEqual(runs.get(fixture.channelId, routine.id), routine);
-  row.loaded = outcome(routine);
-  assert.equal(routine.trigger.nextRunAt, "2035-01-01T00:10:00.000Z");
-  const fields = channelInput(fixture, expression);
-  const record = runs.saveRecord(
-    fixture.channelId,
-    undefined,
-    { ...fields, trigger: { kind: "schedule", schedule: fields.schedule } },
-    NOW,
-  );
-  const edited = runs.saveRecord(
-    fixture.channelId,
-    record.id,
-    { ...fields, trigger: { kind: "schedule", schedule: { kind: "custom", expression: "10,30 * * * *" } } },
-    NOW,
-  );
-  assert.equal(edited.id, record.id);
-  const loaded = runs.get(fixture.channelId, record.id);
-  assert.ok(loaded);
-  assert.deepEqual(loaded.trigger.schedule, { kind: "custom", expression: "10,30 * * * *" });
-  row.edited = outcome(loaded);
+async function checkDelivery(test: Domain, row: Result, routine: Summary, nextRunAt: string) {
+  const { agentId, mailbox, runs, scheduler, errors } = test.host;
+  const scheduledFor = routine.trigger.nextRunAt;
+  assert.equal(scheduledFor, firstDue);
+  for (let pass = 0; pass < 2; pass++) {
+    await runCauseEffect(scheduler.processDue(new Date(scheduledFor)));
+    const executions = runs.listRuns(agentId, routine.id);
+    const deliveries = mailbox
+      .taskRoutineDeliveries(agentId)
+      .filter(({ sender }) => sender.kind === "routine" && sender.routineId === routine.id);
+    assert.deepEqual([executions.length, deliveries.length], [1, 1]);
+    const [run] = executions;
+    assert.ok(run?.deliveryId);
+    assert.deepEqual(
+      { scheduledFor: run.scheduledFor, instruction: run.instruction, text: deliveries[0]?.text },
+      { scheduledFor, instruction: routine.instruction, text: routine.instruction },
+    );
+    assert.ok(mailbox.queuedDeliveryIds(agentId).includes(run.deliveryId));
+    assert.equal(test.get(routine.id)?.trigger.nextRunAt, nextRunAt);
+    const delivered: Result["delivered"] = { scheduledFor, nextRunAt, runId: run.id, deliveryId: run.deliveryId };
+    if (row.delivered) assert.deepEqual(delivered, row.delivered);
+    row.delivered = delivered;
+  }
+  assert.deepEqual(errors, []);
 }
 
-async function legacyChannelControl(fixture: Fixture, row: CaseResult, expression: string): Promise<void> {
-  const runs = fixture.channelRuns;
-  const routine = runs.create(channelInput(fixture, VALID[0] ?? ""), NOW);
-  fixture.database.connection
-    .prepare("UPDATE projection_channel_routine_triggers SET schedule_json = ? WHERE routine_id = ?")
-    .run(JSON.stringify({ kind: "custom", expression }), routine.id);
-  fixture.database.close();
-  await runCauseEffect(fixture.database.initialize());
-  const loaded = runs.list(fixture.channelId).find((entry) => entry.id === routine.id);
-  assert.ok(loaded);
-  row.loaded = outcome(loaded);
-  assert.deepEqual(loaded.trigger.schedule, { kind: "custom", expression });
-  assert.equal(loaded.trigger.id, routine.trigger.id);
-  assert.equal(loaded.trigger.nextRunAt, "2035-01-01T00:10:00.000Z");
-  const edited = runs.update(
-    {
-      channelId: fixture.channelId,
-      routineId: routine.id,
-      name: "Edited legacy cron",
-      instruction: "Edited synthetic instruction",
-    },
-    NOW,
-  );
-  row.edited = outcome(edited);
-  assert.equal(edited.name, "Edited legacy cron");
-  assert.equal(edited.instruction, "Edited synthetic instruction");
-  assert.deepEqual(edited.trigger, loaded.trigger);
-  assert.deepEqual(runs.get(fixture.channelId, routine.id), edited);
-  const due = runs.due(new Date(loaded.trigger.nextRunAt));
-  assert.equal(due.length, 1);
-  assert.equal(due[0]?.routine.id, routine.id);
-  assert.deepEqual(due[0]?.schedule, loaded.trigger.schedule);
+async function checkReleased(test: Domain, row: Result, expression: string) {
+  const existing = await test.restore(expression);
+  row.loaded = describe(existing);
+  const patch = { name: "Edited legacy cron", instruction: "Edited synthetic instruction" };
+  const changed = test.update(existing.id, patch);
+  row.edited = describe(changed);
+  assert.equal(changed.name, patch.name);
+  assert.equal(changed.instruction, patch.instruction);
+  assert.deepEqual(changed.trigger, existing.trigger);
+  assert.deepEqual(test.get(existing.id), changed);
+  if (test.owner === "channel") {
+    const due = test.channelRuns.due(new Date(firstDue));
+    assert.equal(due.length, 1);
+    assert.equal(due[0]?.routine.id, existing.id);
+    assert.deepEqual(due[0]?.schedule, existing.trigger.schedule);
+    return;
+  }
+  const expected = RELEASED_NEXT_RUN[expression];
+  assert.ok(expected, "Each released stored case needs its next run.");
+  await checkDelivery(test, row, changed, expected);
 }
 
-async function runCase(name: string, work: (fixture: Fixture, row: CaseResult) => Promise<void>): Promise<void> {
-  const row: CaseResult = { name, passed: false, teardown: { closed: false, removed: false } };
-  cases.push(row);
+async function checkValid(test: Domain, row: Result, expression: string) {
+  const created = test.create(expression);
+  const revised = test.update(created.id, { schedule: custom(alternate) });
+  const restored = test.update(revised.id, { schedule: custom(expression) });
+  assert.deepEqual(test.get(restored.id), restored);
+  assert.equal(restored.trigger.nextRunAt, firstDue);
+  row.loaded = describe(restored);
+  if (test.owner === "agent") {
+    const next = expression === "0,10 * * * *" ? "2035-01-01T01:00:00.000Z" : "2035-01-01T00:20:00.000Z";
+    await checkDelivery(test, row, restored, next);
+    return;
+  }
+  const record = test.save(expression);
+  const edit = test.save(alternate, record.id);
+  assert.equal(edit.id, record.id);
+  const read = test.get(record.id);
+  assert.ok(read);
+  assert.deepEqual(read.trigger.schedule, custom(alternate));
+  row.edited = describe(read);
+}
+
+async function run(owner: Owner, { action, expression }: Scenario) {
+  const name = `${owner === "channel" ? "channel " : ""}${action}: ${expression}`;
+  const row: Result = { name, passed: false, teardown: { removed: false, closed: false } };
   let root: string | undefined;
-  let fixture: Fixture | undefined;
+  let host: Fixture | undefined;
   try {
     root = await mkdtemp(join(tmpdir(), "openbot-cron-syntax-"));
-    roots.push(root);
-    fixture = await openFixture(root);
-    await work(fixture, row);
-    assert.equal(fixture.database.connection.prepare("PRAGMA quick_check").get()?.quick_check, "ok");
+    roots.add(root);
+    host = await openFixture(root);
+    const test = domain(host, owner);
+    if (action === "valid") await checkValid(test, row, expression);
+    else if (action === "released stored") await checkReleased(test, row, expression);
+    else checkRejection(test, row, expression, action);
+    const integrity = host.database.connection.prepare("PRAGMA quick_check").get();
+    assert.equal(integrity?.quick_check, "ok");
     row.passed = true;
-  } catch (error) {
-    row.error = message(error);
+  } catch (reason) {
+    row.error = details(reason);
   } finally {
     try {
-      fixture?.close();
-      if (row.teardown) row.teardown.closed = true;
-    } catch (error) {
-      row.passed = false;
-      if (row.teardown) row.teardown.error = message(error);
+      host?.close();
+      row.teardown.closed = true;
+    } catch (reason) {
+      row.teardown.error = details(reason);
     }
     try {
       if (root) {
-        await rm(root, { recursive: true, force: true });
-        const remaining = await stat(root).then(
-          () => true,
-          (error: NodeJS.ErrnoException) => {
-            if (error.code !== "ENOENT") throw error;
-            return false;
-          },
-        );
-        assert.equal(remaining, false);
+        await rm(root, { force: true, recursive: true });
+        await assert.rejects(stat(root), { code: "ENOENT" });
       }
-      if (row.teardown) row.teardown.removed = true;
-    } catch (error) {
-      row.passed = false;
-      if (row.teardown) row.teardown.error = message(error);
+      row.teardown.removed = true;
+    } catch (reason) {
+      row.teardown.error = details(reason);
     }
+    row.passed &&= row.teardown.closed && row.teardown.removed;
   }
   process.stdout.write(`${row.passed ? "PASS" : "FAIL"} ${name}\n`);
+  return row;
 }
 
-const phaseArgument = process.argv.find((value) => value.startsWith("--phase="));
-const requestedPhase = phaseArgument?.slice("--phase=".length) ?? "before";
-const phase = /^[a-zA-Z0-9_-]+$/.test(requestedPhase) ? requestedPhase : "invalid-phase";
-const out = join(ROOT, ".openbot-build", "routine-cron-syntax-e2e", phase);
+const argument = process.argv.find((arg) => arg.startsWith("--phase="))?.substring(8) ?? "before";
+const phase = /^[a-zA-Z0-9_-]+$/.test(argument) ? argument : "invalid-phase";
+const sources: { path: string; sha256: string }[] = [];
+const cases: Result[] = [];
+let fatal: string | undefined;
 try {
   assert.notEqual(phase, "invalid-phase", "Phase must be a folder name.");
-  for (const path of SOURCES) {
-    hashes.push({
-      path,
-      sha256: createHash("sha256")
-        .update(await readFile(join(ROOT, path)))
-        .digest("hex"),
-    });
+  for (const path of SOURCES) sources.push({ path, sha256: digest(await readFile(join(ROOT, path))) });
+  for (const scenario of scenarios()) {
+    cases.push(await run("channel", scenario));
+    cases.push(await run("agent", scenario));
   }
-  for (const expression of INVALID) {
-    for (const operation of OPERATIONS) {
-      await runCase(`channel ${operation}: ${expression}`, async (fixture, row) =>
-        invalidChannelWrite(fixture, row, expression, operation),
-      );
-      await runCase(`${operation}: ${expression}`, async (fixture, row) =>
-        invalidWrite(fixture, row, expression, operation),
-      );
-    }
-  }
-  for (const expression of VALID) {
-    await runCase(`channel valid: ${expression}`, async (fixture, row) =>
-      validChannelControl(fixture, row, expression),
-    );
-    await runCase(`valid: ${expression}`, (fixture, row) => validControl(fixture, row, expression));
-  }
-  for (const expression of INVALID) {
-    await runCase(`channel released stored: ${expression}`, (fixture, row) =>
-      legacyChannelControl(fixture, row, expression),
-    );
-    await runCase(`released stored: ${expression}`, (fixture, row) => legacyControl(fixture, row, expression));
-  }
-} catch (error) {
-  fatal = message(error);
-} finally {
-  const expectedCases = 2 * (INVALID.length * (OPERATIONS.length + 1) + VALID.length);
-  const passed = !fatal && cases.length === expectedCases && cases.every((row) => row.passed);
-  await mkdir(out, { recursive: true });
-  await writeFile(
-    join(out, "report.json"),
-    `${safe(JSON.stringify({ phase, passed, fatal, sources: hashes, expectedCases, cases }, null, 2))}\n`,
-    { mode: 0o600 },
-  );
-  process.stdout.write(`${passed ? "PASS" : "FAIL"}: .openbot-build/routine-cron-syntax-e2e/${phase}/report.json\n`);
-  if (!passed) process.exitCode = 1;
+} catch (reason) {
+  fatal = details(reason);
 }
+
+const expectedCases = (VALID.length + INVALID.length * (1 + operations.length)) * 2;
+const passed = !fatal && cases.length === expectedCases && cases.every((result) => result.passed);
+const report = { phase, passed, fatal, sources, expectedCases, cases };
+const directory = join(".openbot-build", "routine-cron-syntax-e2e", phase);
+await mkdir(join(ROOT, directory), { recursive: true });
+const output = join(directory, "report.json");
+const json = fixtureText(JSON.stringify(report, null, 2), roots);
+await writeFile(join(ROOT, output), json.concat("\n"), { mode: 0o600 });
+process.stdout.write(`${passed ? "PASS" : "FAIL"}: ${output}\n`);
+if (!passed) process.exitCode = 1;

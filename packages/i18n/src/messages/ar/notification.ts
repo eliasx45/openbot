@@ -11,6 +11,7 @@ export const messages = {
   "notification.workflowApproval": "تنتظر خطوة موافقتك.",
   "notification.workflowOutput": "يوجد لسير عمل نتيجة جديدة.",
   "notification.failed": "توقف بسبب خطأ.",
+  "notification.workStopped": "توقف العمل قبل أن يكتمل. تابعه أو أعد تعيينه.",
   "notification.subagentFailed": "توقف وكيل فرعي بسبب خطأ.",
   "notification.subagentFailedFor": "توقف وكيل فرعي بسبب خطأ: {task}",
   "notification.subagentFinished": "أنهى وكيل فرعي عمله.",

@@ -1,11 +1,10 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { withoutElectronRuntimeFlags } from "./electron-spawn-env";
+import { browserLauncher, sourceRevision } from "./browser-fixture";
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const buildRoot = await mkdtemp(join(tmpdir(), "openbot-session-cookie-restart-"));
@@ -14,31 +13,21 @@ const runId = randomUUID();
 try {
   await mkdir(dirname(reportPath), { recursive: true });
   await rm(reportPath, { force: true });
-  const entry = join(buildRoot, "browser-session-cookie-restart.mjs");
-  await run(process.execPath, [
-    "build",
-    join(projectRoot, "scripts/browser-session-cookie-restart-electron.ts"),
-    "--target=node",
-    "--format=esm",
-    "--external=electron",
-    `--outfile=${entry}`,
-  ]);
-  const sourceSha = (await output("git", ["rev-parse", "HEAD"])).trim();
+  const runner = browserLauncher({
+    timeoutMs: 120_000,
+    failure: (code, signal) => `Session cookie restart fixture failed (${code ?? signal}). See ${reportPath}.`,
+  });
+  const entry = await runner.entry("browser-session-cookie-restart", buildRoot);
+  const sourceSha = await sourceRevision("Unable to read the source SHA.");
   const fixtureRoot = join(buildRoot, "fixture");
+  const shared = [
+    `--fixture-root=${fixtureRoot}`,
+    `--report-path=${reportPath}`,
+    `--source-sha=${sourceSha}`,
+    `--run-id=${runId}`,
+  ];
   for (const stage of ["sign-in", "after-restart"]) {
-    await run(
-      join(projectRoot, "node_modules/.bin/electron"),
-      [
-        ...(process.platform === "linux" ? ["--no-sandbox"] : []),
-        entry,
-        `--fixture-root=${fixtureRoot}`,
-        `--report-path=${reportPath}`,
-        `--source-sha=${sourceSha}`,
-        `--run-id=${runId}`,
-        `--stage=${stage}`,
-      ],
-      true,
-    );
+    await runner.launch(entry, [...shared, `--stage=${stage}`]);
   }
   const report = z
     .object({
@@ -53,42 +42,4 @@ try {
   );
 } finally {
   await rm(buildRoot, { recursive: true, force: true });
-}
-
-async function run(command: string, args: string[], electron = false): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: projectRoot,
-      stdio: "inherit",
-      env: electron ? withoutElectronRuntimeFlags(process.env) : process.env,
-    });
-    let force: NodeJS.Timeout | undefined;
-    const timeout = setTimeout(() => {
-      child.kill("SIGTERM");
-      force = setTimeout(() => child.kill("SIGKILL"), 3_000);
-    }, 120_000);
-    child.once("error", (error) => {
-      clearTimeout(timeout);
-      clearTimeout(force);
-      reject(error);
-    });
-    child.once("exit", (code, signal) => {
-      clearTimeout(timeout);
-      clearTimeout(force);
-      if (code === 0 && signal === null) resolve();
-      else reject(new Error(`Session cookie restart fixture failed (${code ?? signal}). See ${reportPath}.`));
-    });
-  });
-}
-
-async function output(command: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: projectRoot, stdio: ["ignore", "pipe", "inherit"] });
-    let text = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      text += chunk.toString("utf8");
-    });
-    child.once("error", reject);
-    child.once("exit", (code) => (code === 0 ? resolve(text) : reject(new Error("Unable to read the source SHA."))));
-  });
 }

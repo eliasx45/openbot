@@ -4,6 +4,7 @@ import {
   type LiveActivityRelayPush,
 } from "@openbot/contracts/live-activity-relay";
 import {
+  NOTIFICATION_FALLBACK_BODY_LIMIT,
   NOTIFICATION_SEALED_LIMIT,
   NOTIFICATION_SOUND_FILES,
   NOTIFICATION_SOUNDS,
@@ -13,7 +14,7 @@ import {
 } from "@openbot/contracts/notification-relay";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { WATCH_WIDGET_PUSH_TOKEN_PATTERN } from "@openbot/contracts/watch-protocol";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema, type Scope } from "effect";
 import {
   APNS_PROVIDER_TOKEN_RENEW_SECONDS,
   type ApnsProviderTokenSource,
@@ -42,6 +43,7 @@ const ACTIVITY_ALERT = { title: NOTIFICATION_TITLE, body: NOTIFICATION_TITLE };
 const NOTIFICATION_LIFETIME_SECONDS = 24 * 60 * 60;
 const LIVE_ACTIVITY_END_LIFETIME_SECONDS = 60 * 60;
 const REQUEST_TIMEOUT_MS = 5_000;
+const APNS_PAYLOAD_BYTE_LIMIT = 4_096;
 const WIDGET_PUSH_LIFETIME_SECONDS = 60 * 60;
 const WIDGET_PUSH_PAYLOAD = { aps: { "content-changed": true } };
 const APNS_REASON_PATTERN = /^[A-Za-z]{1,64}$/u;
@@ -59,9 +61,11 @@ class ApnsRequestError extends Schema.TaggedError<ApnsRequestError>()("ApnsReque
 
 const ApnsReasonBody = Schema.Struct({ reason: Schema.String });
 
-function requestFailure(cause: unknown): ApnsRequestError {
-  const timeout = cause instanceof Error && cause.name === "TimeoutError";
-  return new ApnsRequestError({ cause: timeout ? "timeout" : "network" });
+function abortedAtScopeEnd(): Effect.Effect<AbortController, never, Scope.Scope> {
+  return Effect.acquireRelease(
+    Effect.sync(() => new AbortController()),
+    (request) => Effect.sync(() => request.abort()),
+  );
 }
 
 interface ApnsFailure {
@@ -143,7 +147,7 @@ export class ApnsRelaySender {
     device: { token: string; environment: "production" | "development" },
     headers: Record<string, string>,
     payload: unknown,
-  ): Effect.fn.Return<ApnsRelayResult> {
+  ): Effect.fn.Return<ApnsRelayResult, never, Scope.Scope> {
     const sandbox = device.environment === "development";
     const url = this.#config.origin
       ? `${this.#config.origin}/${sandbox ? "sandbox" : "production"}/3/device/${device.token}`
@@ -155,16 +159,24 @@ export class ApnsRelaySender {
       return result;
     };
     if (!token) return failed("unavailable", null, PROVIDER_TOKEN_UNAVAILABLE);
+    const request = yield* abortedAtScopeEnd();
+    const deadline = (yield* Clock.currentTimeMillis) + REQUEST_TIMEOUT_MS;
     const response = yield* Effect.tryPromise({
-      try: (signal) =>
+      try: () =>
         this.#fetch(url, {
           method: "POST",
           headers: { authorization: `bearer ${token.value}`, ...headers, "content-type": "application/json" },
           body: JSON.stringify(payload),
-          signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+          signal: request.signal,
         }),
-      catch: requestFailure,
-    }).pipe(Effect.catch((error) => Effect.succeed(error)));
+      catch: () => new ApnsRequestError({ cause: "network" }),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: REQUEST_TIMEOUT_MS,
+        orElse: () => Effect.fail(new ApnsRequestError({ cause: "timeout" })),
+      }),
+      Effect.catch((error) => Effect.succeed(error)),
+    );
     if (response instanceof ApnsRequestError) return failed("unavailable", null, response.cause);
     if (response.ok) return "sent";
     if (response.status === 410) return "gone";
@@ -172,6 +184,10 @@ export class ApnsRelaySender {
       try: () => response.json(),
       catch: () => new ApnsProviderError({}),
     }).pipe(
+      Effect.timeoutOrElse({
+        duration: Math.max(0, deadline - (yield* Clock.currentTimeMillis)),
+        orElse: () => Effect.fail(new ApnsProviderError({})),
+      }),
       Effect.flatMap(Schema.decodeUnknownEffect(ApnsReasonBody)),
       Effect.map((value) => (APNS_REASON_PATTERN.test(value.reason) ? value.reason : "other")),
       Effect.catch(() => Effect.succeed("")),
@@ -180,7 +196,7 @@ export class ApnsRelaySender {
     if (PROVIDER_TOKEN_REASONS.has(reason)) yield* this.#replaceRejectedToken(token);
     if (GONE_REASONS.has(reason)) return "gone";
     return failed("rejected", response.status, reason);
-  });
+  }, Effect.scoped);
 
   readonly #providerToken = Effect.fn("ApnsRelaySender.providerToken")(function* (this: ApnsRelaySender) {
     const cached = this.#token;
@@ -230,10 +246,18 @@ function soundField(sound: NotificationSound | null) {
 }
 
 function notificationPayload(push: NotificationRelayPush) {
-  return {
-    aps: { alert: { title: NOTIFICATION_TITLE }, "mutable-content": 1, ...soundField(push.sound) },
+  const payload = (alert: { title: string; body?: string }) => ({
+    aps: { alert, "mutable-content": 1, ...soundField(push.sound) },
     sealed: push.sealed,
-  };
+  });
+  const titleOnly = payload({ title: NOTIFICATION_TITLE });
+  if (push.fallbackBody === undefined) return titleOnly;
+  const withBody = payload({ title: NOTIFICATION_TITLE, body: push.fallbackBody });
+  return payloadBytes(withBody) <= APNS_PAYLOAD_BYTE_LIMIT ? withBody : titleOnly;
+}
+
+function payloadBytes(payload: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(payload)).length;
 }
 
 export function readLiveActivityRelayPush(body: DynamicRecord): LiveActivityRelayPush | null {
@@ -273,7 +297,7 @@ export function readWidgetRelayPush(body: DynamicRecord): WidgetRelayPush | null
 }
 
 export function readNotificationRelayPush(body: DynamicRecord): NotificationRelayPush | null {
-  const { token, environment, sessionId, sealed, sound, timestamp } = body;
+  const { token, environment, sessionId, sealed, sound, timestamp, fallbackBody } = body;
   if (!isString(token) || !NOTIFICATION_TOKEN_PATTERN.test(token)) return null;
   if (environment !== "production" && environment !== "development") return null;
   if (!isString(sessionId) || !sessionId || sessionId.length > 128) return null;
@@ -282,7 +306,22 @@ export function readNotificationRelayPush(body: DynamicRecord): NotificationRela
   }
   if (!isSound(sound)) return null;
   if (!isSeconds(timestamp)) return null;
-  return { token, environment, sessionId, sealed, sound, timestamp };
+  const fallback = readFallbackBody(fallbackBody);
+  return {
+    token,
+    environment,
+    sessionId,
+    sealed,
+    sound,
+    timestamp,
+    ...(fallback === null ? {} : { fallbackBody: fallback }),
+  };
+}
+
+function readFallbackBody(value: unknown): string | null {
+  if (!isString(value)) return null;
+  const text = value.trim();
+  return text && text.length <= NOTIFICATION_FALLBACK_BODY_LIMIT ? text : null;
 }
 
 function isSound(value: unknown): value is NotificationSound | null {

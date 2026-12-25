@@ -3,6 +3,8 @@ import type { AgentProfile } from "@openbot/ui/data";
 import { onCleanup } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
+import { createConversationController } from "../src/features/conversation/conversation-controller";
+import { ConversationControllerProvider } from "../src/features/conversation/conversation-controller-context";
 import { TasksView } from "../src/features/tasks/TasksView";
 import { desktopTasksSource } from "../src/features/tasks/tasks-port";
 import { PlatformProvider } from "../src/platform";
@@ -136,6 +138,7 @@ const TASKS: AgentTask[] = [
 ];
 
 const REPLIES: Record<string, string> = {
+  "task-board-update": "I have the finance notes and the product metrics. I will save the draft on your Desktop.",
   "task-hiring-loops":
     "There are three open loops for the design lead role.\n\n- **Maya Chen**: on-site done, two strong yes, one lean yes. The offer call is the next step.\n- **Jonas Ferreira**: the portfolio review is on Thursday.\n- **Priya Natarajan**: waiting for her to choose a slot for the first call.\n\nMaya is the closest to an offer. Do you want me to draft it?",
   "task-citations": "I started to read the reading list, but the citation service stopped my requests.",
@@ -165,6 +168,7 @@ function conversationOf(task: AgentTask): ConversationSnapshot {
         ? [
             {
               id: `${task.id}-reply`,
+              turnId: `${task.id}-turn`,
               author: "assistant" as const,
               source: "assistant" as const,
               text: reply,
@@ -203,21 +207,23 @@ function TasksPageStory(props: {
   });
   return (
     <PlatformProvider>
-      <div style={{ height: "100vh" }}>
-        <TasksView
-          serverId="local"
-          hostName="This computer"
-          onBack={fn()}
-          source={desktopTasksSource()}
-          agents={props.agents ?? TASK_AGENTS}
-          onOpenLink={fn()}
-          onAttachmentAction={fn()}
-          approvals={props.approvals ?? []}
-          onRespondApproval={fn(async () => true)}
-          waitsForAnswer={props.waitsForAnswer}
-          onOpenInChat={fn()}
-        />
-      </div>
+      <ConversationControllerProvider controller={createConversationController({ onTypingChange: fn() }, false)}>
+        <div style={{ height: "100vh" }}>
+          <TasksView
+            serverId="local"
+            hostName="This computer"
+            onBack={fn()}
+            source={desktopTasksSource()}
+            agents={props.agents ?? TASK_AGENTS}
+            onOpenLink={fn()}
+            onAttachmentAction={fn()}
+            approvals={props.approvals ?? []}
+            onRespondApproval={fn(async () => true)}
+            waitsForAnswer={props.waitsForAnswer}
+            onOpenInChat={fn()}
+          />
+        </div>
+      </ConversationControllerProvider>
     </PlatformProvider>
   );
 }

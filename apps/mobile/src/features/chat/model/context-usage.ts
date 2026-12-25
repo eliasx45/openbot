@@ -1,5 +1,13 @@
-import { AGENT_CONTEXT_CATEGORIES, type AgentContextCategory, type AgentContextState } from "@openbot/contracts/ipc";
+import {
+  AGENT_CONTEXT_CATEGORIES,
+  type AgentContextCategory,
+  type AgentContextState,
+  contextWindowAssumed,
+} from "@openbot/contracts/ipc";
 import type { MobileTextKey } from "@openbot/i18n/mobile";
+
+const WARNING_SHARE_OF_COMPACTION = 0.875;
+const WARNING_SHARE_WITHOUT_COMPACTION_POINT = 0.8;
 
 export interface ContextUsageView {
   usedTokens: number;
@@ -10,14 +18,29 @@ export interface ContextUsageView {
   sizeUnknown: boolean;
   compacting: boolean;
   lastCompaction: { beforeTokens: number; afterTokens: number } | null;
+  lastCompactionFellShort: boolean;
   categories: readonly { category: AgentContextCategory; tokens: number }[];
+}
+
+function warningShare(autoCompactAt: number | null): number {
+  return autoCompactAt === null ? WARNING_SHARE_WITHOUT_COMPACTION_POINT : autoCompactAt * WARNING_SHARE_OF_COMPACTION;
+}
+
+function compactionFellShort({ usage, compaction }: AgentContextState): boolean {
+  if (!usage || !compaction) return false;
+  if (compaction.status === "failed") return true;
+  return (
+    compaction.status === "completed" &&
+    compaction.afterTokens !== undefined &&
+    compaction.afterTokens / usage.windowTokens >= warningShare(usage.autoCompactAt)
+  );
 }
 
 export function contextUsageView(state: AgentContextState | undefined): ContextUsageView | undefined {
   if (!state) return undefined;
   const { usage, compaction } = state;
   if (!usage)
-    return compaction === null || compaction.status === "running"
+    return compaction === null || compaction.status === "running" || compaction.beforeTokens !== undefined
       ? {
           usedTokens: 0,
           windowTokens: 0,
@@ -25,8 +48,9 @@ export function contextUsageView(state: AgentContextState | undefined): ContextU
           nativeManaged: false,
           estimated: false,
           sizeUnknown: true,
-          compacting: compaction !== null,
+          compacting: compaction?.status === "running",
           lastCompaction: null,
+          lastCompactionFellShort: false,
           categories: [],
         }
       : undefined;
@@ -44,6 +68,7 @@ export function contextUsageView(state: AgentContextState | undefined): ContextU
       compaction.afterTokens !== undefined
         ? { beforeTokens: compaction.beforeTokens, afterTokens: compaction.afterTokens }
         : null,
+    lastCompactionFellShort: compactionFellShort(state),
     categories: usage.categories ?? [],
   };
 }
@@ -54,15 +79,19 @@ export function usedShare(usage: ContextUsageView): number {
 
 export type ContextMeterLevel = "quiet" | "normal" | "warning" | "danger";
 
+export function compactsAutomatically(usage: ContextUsageView): boolean {
+  return usage.nativeManaged || (usage.autoCompactAt !== null && !usage.lastCompactionFellShort);
+}
+
 export function contextMeterLevel(usage: ContextUsageView): ContextMeterLevel {
   const share = usedShare(usage);
   if (!usage.nativeManaged && usage.autoCompactAt === null && share >= 0.9) return "danger";
-  if (share >= (usage.autoCompactAt ?? 0.9) - 0.1) return "warning";
+  if (share >= warningShare(usage.autoCompactAt)) return "warning";
   return share < 0.5 ? "quiet" : "normal";
 }
 
 export function canCompact(usage: ContextUsageView): boolean {
-  return usage.sizeUnknown || usage.autoCompactAt !== null;
+  return usage.sizeUnknown || usage.autoCompactAt !== null || contextWindowAssumed(usage);
 }
 
 export const CONTEXT_CATEGORY_LABEL = {

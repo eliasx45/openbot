@@ -7,6 +7,7 @@
 import type { LauncherOpenItem } from "@openbot/contracts/planner-launcher";
 import { createEffect, onSettled } from "solid-js";
 import { usePlannerPreview } from "../features/planner/planner-preview-preference";
+import { useServers } from "../features/servers/servers-context";
 import { requestPlannerOpen } from "../features/undo/undo-open";
 import { useWindowPage } from "../features/window/window-page-context";
 import { useGlobalSearchSources } from "../global-search-sources";
@@ -15,7 +16,11 @@ import { useNavigation } from "../navigation";
 export function LauncherBridge() {
   const navigation = useNavigation();
   const windowPage = useWindowPage();
-  const sources = useGlobalSearchSources(() => false);
+  const { servers } = useServers();
+  const sources = useGlobalSearchSources(
+    () => false,
+    () => servers().length > 0,
+  );
   const plannerPreview = usePlannerPreview();
   const api = typeof window === "undefined" ? undefined : window.openbot?.launcher;
 

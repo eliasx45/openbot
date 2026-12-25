@@ -1,25 +1,28 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { redactText } from "@openbot/logging";
 import { Effect } from "effect";
-import { app, BrowserWindow, type WebContents, webContents } from "electron";
+import { app, type BrowserWindow, type WebContents, webContents } from "electron";
 import { BrowserHost } from "../src/backend/browser-host";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import type { DynamicToolCallParams, DynamicToolResult } from "../src/backend/protocol";
+import {
+  argument,
+  destroyFixture,
+  fixturePaths,
+  fixtureProgress,
+  hiddenFixtureWindow,
+  launchFixture,
+  listenOnLoopback,
+  writeFixtureReport,
+} from "./browser-electron-fixture";
 import { LESSONS, LessonCalendar, TARGET_LESSON } from "./browser-lesson-calendar-fixture";
 
-const argument = (name: string) => {
-  const value = process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3);
-  if (!value) throw new Error(`Missing ${name}.`);
-  return value;
-};
-const fixtureRoot = argument("fixture-root");
-const reportPath = argument("report-path");
+const { fixtureRoot, reportPath } = fixturePaths();
 const runId = argument("run-id");
 
-const cases: string[] = [];
+const { cases, phase, recordCases, currentPhase } = fixtureProgress(runId);
 const refusals: Record<string, string> = {};
 const THREAD_ID = "fixture-thread";
 const SHARED_LAYOUT_SELECTOR = 'div[data-mh="event-7"]';
@@ -35,35 +38,17 @@ const server = createServer((request, response) => {
 let browser: BrowserHost | undefined;
 let window: BrowserWindow | undefined;
 let sequence = 0;
-let currentPhase = "entry";
 
-void main().catch((error) => {
-  process.stderr.write(`${redactText(String(error))}\n`);
-  app.exit(1);
-});
+void launchFixture(fixtureRoot, main);
 
 async function main(): Promise<void> {
-  app.setPath("userData", join(fixtureRoot, "profile"));
-  app.setPath("sessionData", join(fixtureRoot, "session"));
-  if (process.platform === "darwin") app.setActivationPolicy("accessory");
   phase("entry-start");
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", resolve);
-    });
-    const address = server.address();
-    assert(address && typeof address === "object", "Fixture server address missing.");
-    const origin = `http://127.0.0.1:${address.port}`;
+    const fixturePort = await listenOnLoopback(server);
+    const origin = `http://127.0.0.1:${fixturePort}`;
     await app.whenReady();
     phase("electron-ready");
-    window = new BrowserWindow({
-      show: false,
-      width: 1280,
-      height: 900,
-      focusable: false,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
+    window = hiddenFixtureWindow(1280, 900);
     browser = new BrowserHost(window, join(fixtureRoot, "downloads"), join(fixtureRoot, "tabs.json"));
     const host = browser;
 
@@ -188,6 +173,21 @@ async function main(): Promise<void> {
       );
       const ref = intended && /ref=(\d+):(\S+)/u.exec(intended);
       assert(ref?.[1], `No candidate names the intended lesson: ${message}`);
+      const partial = refusal(
+        await call("click", { tabId, target: { kind: "ref", ref: ref[1], revision: Number(ref[1]) } }),
+      );
+      assert.match(partial, /full ref/u);
+      assert.doesNotMatch(partial, /fresh snapshot/u);
+      assert.equal(await clicks(contents), 0);
+      assert.deepEqual(calendar.registrations, []);
+      recordCases("partial-ref-sends-no-input-and-explains-how-to-retry");
+      const chromeTabRef = refusal(
+        await call("click", { tabId, target: { kind: "ref", ref: "e2", revision: Number(ref[1]) } }),
+      );
+      assert.match(chromeTabRef, /fresh snapshot/u);
+      assert.equal(await clicks(contents), 0);
+      assert.deepEqual(calendar.registrations, []);
+      recordCases("chrome-tab-ref-sends-no-input-and-asks-for-a-snapshot");
       const clicked = await call("click", {
         tabId,
         target: { kind: "ref", ref: `${ref[1]}:${ref[2]}`, revision: Number(ref[1]) },
@@ -318,19 +318,20 @@ async function main(): Promise<void> {
       scope:
         "Owned hidden native process, temporary profile, and a loopback lesson calendar. BrowserHost tool calls only. No provider calls.",
     };
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+    await writeFixtureReport(reportPath, report);
   } catch (error) {
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(
-      reportPath,
-      `${JSON.stringify({ status: "failed", runId, sourceSha: argument("source-sha"), phase: currentPhase, cases, reason: redactText(String(error)) }, null, 2)}\n`,
-    );
+    await writeFixtureReport(reportPath, {
+      status: "failed",
+      runId,
+      sourceSha: argument("source-sha"),
+      phase: currentPhase(),
+      cases,
+      reason: redactText(String(error)),
+    });
     process.exitCode = 1;
   } finally {
     phase("native-cleanup");
-    if (browser) await runCauseEffect(browser.destroy());
-    if (window && !window.isDestroyed()) window.destroy();
+    await destroyFixture(browser, window);
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     app.exit(Number(process.exitCode ?? 0));
@@ -340,19 +341,7 @@ async function main(): Promise<void> {
 async function waitUntil(check: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 10_000;
   while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`State did not change in phase ${currentPhase}.`);
+    if (Date.now() > deadline) throw new Error(`State did not change in phase ${currentPhase()}.`);
     await new Promise<void>((resolve) => setImmediate(resolve));
-  }
-}
-
-function phase(name: string): void {
-  currentPhase = name;
-  process.stdout.write(`${JSON.stringify({ runId, phase: name, status: "running" })}\n`);
-}
-
-function recordCases(...names: string[]): void {
-  for (const name of names) {
-    cases.push(name);
-    process.stdout.write(`${JSON.stringify({ runId, case: name, status: "passed" })}\n`);
   }
 }

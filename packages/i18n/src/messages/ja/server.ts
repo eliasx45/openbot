@@ -2,6 +2,7 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/server";
 
 export const messages = {
+  "server.mcp.relayHint": "リクエストと返信は OpenBot を経由します。OpenBot はそれらを保存しません。",
   "server.connection.planEnded": "{name} のプランが終了しました",
   "server.connection.wakeFailed": "{name} を起動できませんでした",
   "server.connection.startTimeout": "{name} が時間内に起動しませんでした",
@@ -31,6 +32,7 @@ export const messages = {
   "server.connection.panelsFailed": "一部のワークスペースパネルを読み込めませんでした。もう一度お試しください。",
   "server.connection.retry": "再試行",
   "server.connection.manage": "設定を開く",
+  "server.connection.switchAccount": "アカウントを切替",
   "server.connection.restored": "{name} への接続が回復しました",
   "server.connection.details": "詳細",
 
@@ -366,6 +368,14 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "オーナーと管理者に CRM ページを表示し、エージェントが CRM を読めるようにして、Stripe と同期します。オフにしてもデータは残ります。",
+  "server.settings.appStudio": "App Studio",
+  "server.settings.appStudioDescription":
+    "このサーバーのすべてのメンバーに App Studio を表示します。チャットでアプリを作れます。オフにしてもアプリは残ります。ほかのコンピューターのメンバーには、次に接続したときに反映されます。",
+  "server.settings.appStudioLoadFailed": "このサーバーの App Studio の設定を読み込めませんでした。",
+  "server.settings.backgroundCompaction": "バックグラウンド圧縮",
+  "server.settings.backgroundCompactionDescription":
+    "Claude と Pi のエージェントは作業中に圧縮を準備するため、長いチャットが圧縮を待ちません。準備した圧縮ごとにモデル呼び出しが 1 回増えます。",
+  "server.settings.backgroundCompactionLoadFailed": "このサーバーのバックグラウンド圧縮の設定を読み込めませんでした。",
   "server.settings.email": "メール",
   "server.settings.emailDescription":
     "すべてのメンバーにメールページを表示し、メールボックスの新着メールを確認します。オフにしてもアカウントは残ります。",
@@ -474,6 +484,9 @@ export const messages = {
   "server.settings.memoryReviewOff": "オフ",
   "server.settings.memoryReviewTurns": { other: "{count} ターンごと" },
   "server.settings.memoryReviewLoadFailed": "メモリーの見直しの設定を読み込めませんでした。",
+  "server.settings.skillLimit": "エージェントごとのスキル数",
+  "server.settings.skillLimitDescription": "このサーバーの各エージェントが持てるスキルの数です。",
+  "server.settings.skillLimitLoadFailed": "このサーバーのスキル数の上限を読み込めませんでした。",
   "server.settings.skillLearning": "スキル学習",
   "server.settings.skillLearningDescription": "このサーバーのエージェントが学んだことをスキルとして保存するかどうか。",
   "server.settings.skillLearningAutomatic": "自動",
@@ -489,6 +502,8 @@ export const messages = {
     "メンバーが使えるエージェントを選びます。メンバーには、全員と自分のロールのうち最も高いアクセス権が適用されます。オーナーと管理者はすべてのエージェントを使えます。",
   "server.settings.remoteOnline": "ホストはオンラインです。公開設定はオーナーが管理しています。",
   "server.settings.remoteOffline": "ホストはオフラインです。公開設定はオーナーが管理しています。",
+  "server.settings.thisComputerPublication":
+    "サインインしている間、OpenBot はこのコンピューター上のサーバーを公開します。",
   "server.settings.reachable": "オンラインでアクセスできます。招待されたユーザーのみがサインインできます。",
   "server.settings.notReachable": "オンラインでアクセスできません。既存のメンバーと招待はそのまま残ります。",
   "server.settings.notPublished": "オンラインでアクセスできません。",
@@ -505,14 +520,24 @@ export const messages = {
   "server.settings.hostKeyChanged": "最終変更",
   "server.settings.hostKeyChangedDescription": "{date}。以前のキーと新しいキーの両方がこの変更に署名しました。",
   "server.settings.hostKeyOwnerOnly": "サーバーキーを変更できるのはオーナーだけです。",
+  "server.settings.newServerTitle": "新しいサーバーにする",
+  "server.settings.newServerDescription":
+    "このコンピューターが移行アシスタントなどで別のコンピューターからコピーされ、2 台のコンピューターが互いのサーバーを表示しない場合に使います。",
+  "server.settings.newServerAction": "新しいサーバーにする",
+  "server.settings.newServerConfirmTitle": "このコンピューターを新しいサーバーにしますか？",
+  "server.settings.newServerConfirmDescription":
+    "このコンピューターに新しいサーバー ID が作成されます。エージェント、チャット、ファイルはこのコンピューターに残ります。古いサーバーは、メンバー、招待、クレジット、公開済みのサイト、Webhook リンク、他のサーバーとのリンク、Slack・Discord・Telegram との接続とともにもう一方のコンピューターに残ります。新しいサーバーでは、メンバーの招待、サイトの公開、サーバーとチャットアプリの接続をもう一度行ってください。",
+  "server.settings.newServerDone": "このコンピューターは新しいサーバーになりました",
   "server.settings.removeTitle": "サーバーを削除",
   "server.settings.removeDescription":
     "すべてのメンバーについて、このサーバーをアカウントサービスから削除します。サーバーのコンピューターが使えなくなったときに使います。",
   "server.settings.removeConfirmTitle": "{name} を削除しますか？",
   "server.settings.removeConfirmDescription":
-    "すべてのメンバーについてサーバーをアカウントサービスから削除し、リモートアクセスを終了します。そのコンピューター上のファイルとチャットはそのまま残ります。再び使うには、そのコンピューターから登録してください。",
+    "サーバーがあなたのアカウントから削除され、すべてのデバイスとすべてのメンバーで使えなくなり、リモートアクセスも終了します。そのコンピューター上のファイルとチャットはそのまま残ります。再び使うには、そのコンピューターの OpenBot アプリの「サーバーの設定」>「メンバー」で「このサーバーを公開」をオンにしてください。そのコンピューターに OpenBot のウィンドウがない場合は、そこで openbot mobile-connect を実行してください。ほかのメンバーには新しい招待が必要です。",
   "server.settings.removing": "削除中…",
   "server.settings.removedTitle": "{name} を削除しました",
+  "server.settings.removedDescription":
+    "再び使うには、そのコンピューターの OpenBot アプリの「サーバーの設定」>「メンバー」で「このサーバーを公開」をオンにしてください。そのコンピューターに OpenBot のウィンドウがない場合は、そこで openbot mobile-connect を実行してください。",
   "server.settings.leaveTitle": "サーバーから退出",
   "server.settings.leaveDescription":
     "サーバーリストからこのサーバーを削除します。サーバーと他のメンバーはそのまま残ります。",
@@ -558,7 +583,6 @@ export const messages = {
   "server.members.roleChangeDescription": "{name} はこのサーバーから切断されることがあり、その場合は再接続が必要です。",
   "server.roles.everyone": "全員",
   "server.roles.allMembers": "すべてのメンバー",
-  "server.roles.title": { other: "ロール – {count}" },
   "server.roles.create": "ロールを作成",
   "server.roles.newRole": "新しいロール",
   "server.roles.delete": "削除",
@@ -566,15 +590,27 @@ export const messages = {
   "server.roles.deleteDescription": "このロールのメンバーは、このロールで使えたエージェントを使えなくなります。",
   "server.roles.name": "ロール名",
   "server.roles.agents": "エージェント",
-  "server.roles.noAgents": "このサーバーにはエージェントがいません。",
-  "server.roles.open": "{name} を開く",
   "server.roles.memberCount": { other: "メンバー {count} 人" },
-  "server.roles.agentList": "エージェント: {names}",
   "server.roles.agentLevel": "{role} の {agent} へのアクセス",
-  "server.roles.changeInEveryone": "全員で変更",
-  "server.roles.setAll": "すべて設定",
-  "server.roles.setAllLabel": "すべて設定: {role} のすべてのエージェントへのアクセス",
   "server.roles.loadFailed": "このサーバーのロールを読み込めませんでした。",
+  "server.roles.listLabel": "ロール",
+  "server.roles.search": "ロールを検索",
+  "server.roles.noMatch": "「{query}」に一致するロールはありません。",
+  "server.roles.agentCount": { other: "エージェント {count} 件" },
+  "server.roles.agentsTitle": { other: "エージェント – {count}" },
+  "server.roles.otherAgents": { other: "その他のエージェント – {count}" },
+  "server.roles.everyoneLevel": "全員: {level}",
+  "server.roles.addAgents": "エージェントを追加",
+  "server.roles.addAgentsTo": "{role} にエージェントを追加",
+  "server.roles.addCount": { other: "{count} 件を追加" },
+  "server.roles.chooseAgents": "エージェントを選択",
+  "server.roles.levelToGive": "アクセス",
+  "server.roles.removeAgent": "{role} から {agent} を外す",
+  "server.roles.actions": "{role} の操作",
+  "server.roles.rename": "名前を変更",
+  "server.roles.deleteRole": "ロールを削除",
+  "server.roles.noRoleAgents": "このロールはどのエージェントへのアクセスも与えていません。",
+  "server.roles.noEveryoneAgents": "すべてのエージェントが既定のアクセスです。",
   "server.agentAccess.level.none": "アクセスなし",
   "server.agentAccess.level.view": "閲覧のみ",
   "server.agentAccess.level.chat": "チャット可",
@@ -605,6 +641,16 @@ export const messages = {
   "server.invite.full": {
     other: "このサーバーのメンバーは上限の {count} 人です。新しい人を招待するには、メンバーを削除してください。",
   },
+  "server.invite.planFull": {
+    other:
+      "このサーバーのプランのメンバー数は、オーナーを含めて {count} 人までです。さらに招待するには、「お支払い」でプランを変更してください。",
+  },
+  "server.invite.planFullAskOwner": {
+    other:
+      "このサーバーのプランのメンバー数は、オーナーを含めて {count} 人までです。さらに招待するには、オーナーにプランの変更を依頼してください。",
+  },
+  "server.invite.planFullLicense":
+    "ライセンスのユーザーに空きがないため、新しい人を招待するとライセンスにもユーザーが 1 人追加されます。",
   "server.invite.qrLabel": "招待の QR コード",
   "server.invite.qrDescription": "OpenBot Mobile でこのコードをスキャンすると、このサーバーに参加できます。",
   "server.invite.accepted": "招待が承諾されました",
@@ -748,6 +794,8 @@ export const messages = {
   "server.update.dialog.downloadPreparing": "ダウンロードを準備しています…",
   "server.update.dialog.downloadRunning": "{progress} · エージェントは作業を続けています。",
   "server.update.dialog.downloadDone": "ダウンロードしました。",
+  "server.update.dialog.downloadFailed":
+    "前回のダウンロードは失敗しました。もう一度失敗した場合は、ホストの管理者に連絡してください。",
   "server.update.dialog.restartStep": "{name} を再起動",
   "server.update.dialog.restartPending": "メンバーの接続が約 1 分間切れます。",
   "server.update.dialog.restartWaiting": "{reasons} の完了を待っています。",
@@ -781,6 +829,7 @@ export const messages = {
   "server.update.reason.fileTransfer": "ファイル転送",
   "server.update.reason.browserControl": "エージェントによるブラウザー操作",
   "server.update.reason.updateOperation": "別のアップデート手順",
+  "server.update.reason.temporarySpace": "サーバーの一時ファイル用の空き容量",
   "server.update.reason.initialization": "OpenBot の起動",
   "server.update.reason.openQuestion": "エージェントの質問への回答",
   "server.update.reason.other": "その他の作業",
@@ -851,6 +900,8 @@ export const messages = {
   "server.settings.computerAccess": "このコンピューターをエージェントと共有",
   "server.settings.computerAccessDescription":
     "このサーバーのエージェントが、依頼に応じてこのコンピューターでコマンドの実行、ファイルの読み書き、ページを開く操作、スクリーンショットの撮影を行えるようになります。使えるのはあなた自身のメッセージだけで、このコンピューターで OpenBot が開いている間だけです。",
+  "server.settings.computerAccessComputerUseDescription":
+    "このサーバーのエージェントは、あなたが頼んだときに、このコンピューターでコマンドの実行、ファイルの読み書き、ページを開く、スクリーンショットの撮影、そして Computer Use でマウスとキーボードによるアプリ操作ができます。使えるのはあなた自身のメッセージだけで、OpenBot がここで開いている間だけです。",
   "server.settings.computerAccessMode": "承認",
   "server.settings.computerAccessAsk": "毎回確認",
   "server.settings.computerAccessFull": "フルアクセス",
@@ -869,6 +920,7 @@ export const messages = {
   "server.computer.approve.open": "{target} を開く",
   "server.computer.approve.screenshot": "メインディスプレイのスクリーンショットを撮る",
   "server.computer.approve.rename": "このコンピューターの名前を {name} に変更する",
+  "server.computer.approve.computerUse": "このコンピューターのマウス、キーボード、画面を使う: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "拒否",
   "server.computer.approve.allow": "許可",
   "server.computer.approve.always": "このエージェントを常に許可",

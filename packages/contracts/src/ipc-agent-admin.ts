@@ -16,6 +16,7 @@ import {
   isAgentUsageLimitReturn,
   isAutomationRunsPerHour,
   isPlanStartAfterMs,
+  withAgentBackupSwitchPercent,
 } from "./ipc-agents";
 import { isBoundedString, isIdentifier } from "./ipc-bounded-values";
 import { type BusyMessageMode, isBusyMessageMode } from "./ipc-queue";
@@ -40,10 +41,13 @@ export type AgentPermissionLevel = (typeof AGENT_PERMISSION_LEVELS)[number];
 export function agentPermissionLevels(
   provider: AgentProviderId | undefined,
   current?: AgentPermissionLevel,
+  workspaceAvailable = true,
 ): readonly AgentPermissionLevel[] {
-  return provider === undefined || agentProviderDescriptor(provider).approvalsInFullAccess || current === "ask"
-    ? AGENT_PERMISSION_LEVELS
-    : ["workspace", "full"];
+  const levels: readonly AgentPermissionLevel[] =
+    provider === undefined || agentProviderDescriptor(provider).approvalsInFullAccess || current === "ask"
+      ? AGENT_PERMISSION_LEVELS
+      : ["workspace", "full"];
+  return workspaceAvailable || current === "workspace" ? levels : levels.filter((level) => level !== "workspace");
 }
 
 export function agentPermissionLevel(
@@ -163,7 +167,10 @@ function copyBackupModelChoice(choice: AgentBackupModelChoice): AgentBackupModel
 function decodeBackupModels(value: unknown): AgentBackupModels | null {
   if (value === null) return null;
   if (!isAgentBackupModels(value)) throw new Error("Invalid backup models.");
-  return { automatic: value.automatic, order: value.order.map(copyBackupModelChoice) };
+  return withAgentBackupSwitchPercent(
+    { automatic: value.automatic, order: value.order.map(copyBackupModelChoice) },
+    value.switchAtPercentLeft,
+  );
 }
 
 export function decodeAgentBackupModelSettings(value: unknown): AgentBackupModelSettings {
@@ -243,6 +250,28 @@ export function parseUpdateAgentPlanCardInput(value: unknown): UpdateAgentPlanCa
   if (!isDynamicRecord(value) || !isIdentifier(value.agentId) || !isBoolean(value.quickAcknowledgement))
     throw new Error("Invalid plan card setting.");
   return { agentId: value.agentId, quickAcknowledgement: value.quickAcknowledgement };
+}
+
+export interface AgentEmailSendSettings {
+  emailEnabled: boolean;
+  sendWithoutAsking: boolean;
+}
+
+export interface UpdateAgentEmailSendInput {
+  agentId: string;
+  sendWithoutAsking: boolean;
+}
+
+export function decodeAgentEmailSendSettings(value: unknown): AgentEmailSendSettings {
+  if (!isDynamicRecord(value) || !isBoolean(value.emailEnabled) || !isBoolean(value.sendWithoutAsking))
+    throw new Error("Invalid email send setting.");
+  return { emailEnabled: value.emailEnabled, sendWithoutAsking: value.sendWithoutAsking };
+}
+
+export function parseUpdateAgentEmailSendInput(value: unknown): UpdateAgentEmailSendInput {
+  if (!isDynamicRecord(value) || !isIdentifier(value.agentId) || !isBoolean(value.sendWithoutAsking))
+    throw new Error("Invalid email send setting.");
+  return { agentId: value.agentId, sendWithoutAsking: value.sendWithoutAsking };
 }
 
 export interface AgentBuiltinMemorySettings {

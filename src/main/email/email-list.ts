@@ -3,6 +3,7 @@ import { EMAIL_LIMITS } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
 import type { FetchMessageObject, FetchQueryObject, MailboxObject, MessageAddressObject, SearchObject } from "imapflow";
 import { type BoundedCache, type MessageCacheScope, mailboxKey, messageKey } from "./email-cache";
+import { emailError } from "./email-errors";
 import type { ImapSession } from "./email-imap";
 import { hasAttachments, partText, type TextPart, textPart } from "./email-structure";
 import { messageIds, parseHeaderBlock, previewText } from "./email-text";
@@ -53,13 +54,17 @@ function withFlags(listing: CachedListing, flags: Set<string> | undefined): List
   };
 }
 
-function listing(folderPath: string, message: FetchMessageObject, preview: string): CachedListing {
+export function messageParents(message: FetchMessageObject): string[] {
   const headers = parseHeaderBlock(message.headers);
-  const envelope = message.envelope;
-  const parents = [
-    ...messageIds(envelope?.inReplyTo ?? headers.get("in-reply-to")),
+  return [
+    ...messageIds(message.envelope?.inReplyTo ?? headers.get("in-reply-to")),
     ...messageIds(headers.get("references")),
   ];
+}
+
+function listing(folderPath: string, message: FetchMessageObject, preview: string): CachedListing {
+  const envelope = message.envelope;
+  const parents = messageParents(message);
   return {
     uid: message.uid,
     folderPath,
@@ -133,13 +138,21 @@ const LISTING_FIELDS = {
   headers: ["references", "in-reply-to"],
 } satisfies FetchQueryObject;
 
+function requestedListingRows(uids: readonly number[], rows: readonly FetchMessageObject[]): FetchMessageObject[] {
+  const requested = new Set(uids);
+  const kept = new Map<number, FetchMessageObject>();
+  for (const row of rows) if (requested.has(row.uid) && row.envelope) kept.set(row.uid, row);
+  return [...kept.values()];
+}
+
 const fetchListings = Effect.fn("EmailList.listings")(function* (
   session: ImapSession,
   folderPath: string,
   uids: readonly number[],
 ) {
   if (uids.length === 0) return [];
-  const fetched = yield* session.call((client) => client.fetchAll([...uids], LISTING_FIELDS, { uid: true }));
+  const rows = yield* session.call((client) => client.fetchAll([...uids], LISTING_FIELDS, { uid: true }));
+  const fetched = requestedListingRows(uids, rows);
   const previews = yield* fetchPreviews(session, fetched);
   return fetched.map((message) => ({
     listing: listing(folderPath, message, previews.get(message.uid) ?? ""),
@@ -189,9 +202,16 @@ const newestUids = Effect.fn("EmailList.newest")(function* (
   } satisfies PageUids;
 });
 
-const searchedUids = Effect.fn("EmailList.searched")(function* (session: ImapSession, criteria: SearchObject) {
+const searchedUids = Effect.fn("EmailList.searched")(function* (
+  session: ImapSession,
+  criteria: SearchObject,
+  before: number | undefined,
+) {
   const found = yield* session.call((client) => client.search(criteria, { uid: true }));
-  const uids = [...(found || [])].sort((left, right) => right - left);
+  if (found === false) return yield* Effect.fail(emailError("server"));
+  const uids = [...(found ?? [])]
+    .filter((uid) => before === undefined || uid < before)
+    .sort((left, right) => right - left);
   return { uids: uids.slice(0, LIST_PAGE_SIZE), more: uids.length > LIST_PAGE_SIZE, flags: null } satisfies PageUids;
 });
 
@@ -212,7 +232,7 @@ export const listMessages = Effect.fn("EmailList.messages")(function* (
     Effect.gen(function* () {
       const criteria = searchCriteria(search.query, search.before, search.tagId, search.flag);
       const listed = criteria
-        ? yield* searchedUids(session, criteria)
+        ? yield* searchedUids(session, criteria, search.before)
         : yield* newestUids(session, mailbox, openBefore === mailbox.path);
       const page = listed.uids;
       if (page.length === 0) return { messages: [], next: null } satisfies ListedPage;
@@ -241,4 +261,67 @@ export const listMessages = Effect.fn("EmailList.messages")(function* (
       return { messages, next: listed.more ? lowest : null } satisfies ListedPage;
     }),
   );
+});
+
+const THREAD_LOOKUP_LIMIT = 100;
+
+const listedOf = Effect.fn("EmailList.listedOf")(function* (
+  session: ImapSession,
+  folderPath: string,
+  uids: readonly number[],
+) {
+  const fetched = yield* fetchListings(session, folderPath, uids);
+  return fetched.map((entry) => withFlags(entry.listing, entry.flags));
+});
+
+const exactMatch = Effect.fn("EmailList.exactMatch")(function* (
+  session: ImapSession,
+  folderPath: string,
+  messageId: string,
+) {
+  const found = yield* session.call((client) => client.search({ header: { "message-id": messageId } }, { uid: true }));
+  const uids = [...(found || [])].sort((left, right) => right - left).slice(0, THREAD_LOOKUP_LIMIT);
+  const listed = yield* listedOf(session, folderPath, uids);
+  return listed.find((message) => message.messageId === messageId) ?? null;
+});
+
+interface LocatedMessages {
+  target: ListedMessage;
+  messages: ListedMessage[];
+}
+
+export const locateThreadMessages = Effect.fn("EmailList.locate")(function* (
+  session: ImapSession,
+  folderPath: string,
+  messageId: string,
+) {
+  return yield* session.withMailbox(folderPath, () =>
+    Effect.gen(function* () {
+      const target = yield* exactMatch(session, folderPath, messageId);
+      if (!target) return null;
+      const ids = [...new Set([messageId, ...target.parents])].slice(0, THREAD_LOOKUP_LIMIT);
+      const criteria: SearchObject[] = [
+        { header: { references: messageId } },
+        ...ids.map((id): SearchObject => ({ header: { "message-id": id } })),
+      ];
+      const found = yield* session.call((client) => client.search({ or: criteria }, { uid: true }));
+      const uids = [...(found || [])]
+        .filter((uid) => uid !== target.uid)
+        .sort((left, right) => right - left)
+        .slice(0, THREAD_LOOKUP_LIMIT);
+      const related = yield* listedOf(session, folderPath, uids);
+      return { target, messages: [target, ...related] } satisfies LocatedMessages;
+    }),
+  );
+});
+
+export const messageIdOf = Effect.fn("EmailList.messageIdOf")(function* (
+  session: ImapSession,
+  folderPath: string,
+  uid: number,
+) {
+  const fetched = yield* session.withMailbox(folderPath, () =>
+    session.call((client) => client.fetchOne(String(uid), { uid: true, envelope: true }, { uid: true })),
+  );
+  return fetched ? (messageIds(fetched.envelope?.messageId)[0] ?? null) : null;
 });

@@ -1,13 +1,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { cliSpawnTarget } from "../src/backend/cli";
 
-export function resolvePackageBin(root: string, name: string): string {
-  const binDir = join(root, "node_modules", ".bin");
-  if (process.platform === "win32") {
-    const exe = join(binDir, `${name}.exe`);
-    if (existsSync(exe)) return exe;
-    const cmd = join(binDir, `${name}.cmd`);
-    if (existsSync(cmd)) return cmd;
-  }
-  return join(binDir, name);
+export function resolvePackageBin(root: string, name: string) {
+  const fallback = join(root, "node_modules", ".bin", name);
+  if (process.platform !== "win32") return fallback;
+  return [`${fallback}.exe`, `${fallback}.cmd`].find((path) => existsSync(path)) ?? fallback;
+}
+
+export function packageCommand(executable: string, arguments_: readonly string[]) {
+  const { command, args, windowsVerbatimArguments } = cliSpawnTarget(executable, arguments_);
+  return { command, args, options: { shell: false, stdio: "inherit", windowsVerbatimArguments } as const };
 }

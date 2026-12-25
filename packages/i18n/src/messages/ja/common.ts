@@ -2,6 +2,15 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/common";
 
 export const messages = {
+  "common.statusMessages.title": "ステータスメッセージ",
+  "common.statusMessages.working": "作業中",
+  "common.statusMessages.queued": "待機中",
+  "common.statusMessages.busy": "キューが満杯",
+  "common.statusMessages.delegated": "チームメンバーに依頼",
+  "common.statusMessages.stopped": "停止",
+  "common.statusMessages.failed": "失敗",
+  "common.statusMessages.noAnswer": "テキストの回答なし",
+  "common.statusMessages.hint": "空欄にすると既定のメッセージが使われます。",
   "common.cancel": "キャンセル",
   "common.save": "保存",
   "common.close": "閉じる",
@@ -10,6 +19,9 @@ export const messages = {
   "common.edit": "編集",
   "common.rename": "名前を変更",
   "common.retry": "再試行",
+  "common.refresh": "更新",
+  "common.refreshed": "更新しました",
+  "common.refreshFailed": "更新できませんでした",
   "common.copy": "コピー",
   "common.copied": "コピーしました",
   "common.done": "完了",

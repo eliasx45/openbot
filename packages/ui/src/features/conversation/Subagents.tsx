@@ -1,3 +1,7 @@
+import { createClock, elapsedMs, type RunGroupModel, RunStatusIcon, StepGlyph, useDuration } from "./RunGroup";
+
+export { createClock, elapsedMs, useDuration } from "./RunGroup";
+
 import { claudeModelName } from "@openbot/contracts/agent-providers";
 import {
   AGENT_REASONING_EFFORTS,
@@ -8,29 +12,11 @@ import {
 } from "@openbot/contracts/ipc";
 import { isOneOf } from "@openbot/contracts/runtime-values";
 import type { AppTextKey, AppTranslate } from "@openbot/i18n";
-import {
-  Badge,
-  Brain,
-  Button,
-  ChevronRight,
-  CircleCheck,
-  Code,
-  File,
-  Globe2,
-  LoaderCircle,
-  MessageCircle,
-  Minus,
-  Pencil,
-  Puzzle,
-  RadialProgress,
-  Search,
-  TriangleAlert,
-  X,
-} from "@openbot/ui";
+import { Badge, Button, ChevronRight, RadialProgress, TriangleAlert, X } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { ActivityShine } from "./ActivityShine";
 import { TaskList } from "./TaskList";
 
@@ -99,94 +85,15 @@ export function SubagentModel(props: { subagent: ConversationSubagent; names?: S
   );
 }
 
-export function createClock(running: () => boolean) {
-  const [now, setNow] = createSignal(Date.now());
-  createEffect(running, (active) => {
-    setNow(Date.now());
-    if (!active) return;
-    const nextSecond = () => 1_000 - (Date.now() % 1_000);
-    const tick = () => {
-      setNow(Date.now());
-      timer = window.setTimeout(tick, nextSecond());
-    };
-    let timer = window.setTimeout(tick, nextSecond());
-    return () => window.clearTimeout(timer);
-  });
-  return now;
-}
-
 function timeOf(value: string | null, fallback: number): number {
   const time = value === null ? Number.NaN : Date.parse(value);
   return Number.isFinite(time) ? time : fallback;
 }
 
-export function elapsedMs(subagent: ConversationSubagent, now: number): number {
-  return timeOf(subagent.endedAt, now) - timeOf(subagent.startedAt, now);
-}
-
-export function useDuration() {
-  const { t } = useText();
-  return (ms: number) => {
-    const total = Math.max(0, Math.floor(ms / 1_000));
-    if (total < 60) return t("chat.subagents.seconds", { seconds: total });
-    return t("chat.subagents.minutes", {
-      minutes: Math.floor(total / 60),
-      seconds: String(total % 60).padStart(2, "0"),
-    });
-  };
-}
-
-function StepGlyph(props: { kind: ConversationSubagentStepKind; class: string }): JSX.Element {
-  return (
-    <Switch>
-      <Match when={props.kind === "thinking"}>
-        <Brain class={props.class} aria-hidden="true" />
-      </Match>
-      <Match when={props.kind === "search"}>
-        <Search class={props.class} aria-hidden="true" />
-      </Match>
-      <Match when={props.kind === "read"}>
-        <File class={props.class} aria-hidden="true" />
-      </Match>
-      <Match when={props.kind === "web"}>
-        <Globe2 class={props.class} aria-hidden="true" />
-      </Match>
-      <Match when={props.kind === "edit"}>
-        <Pencil class={props.class} aria-hidden="true" />
-      </Match>
-      <Match when={props.kind === "command"}>
-        <Code class={props.class} aria-hidden="true" />
-      </Match>
-      <Match when={props.kind === "text"}>
-        <MessageCircle class={props.class} aria-hidden="true" />
-      </Match>
-      <Match when={props.kind === "tool"}>
-        <Puzzle class={props.class} aria-hidden="true" />
-      </Match>
-    </Switch>
-  );
-}
-
 export function SubagentStatus(props: { status: ConversationSubagentStatus }) {
   const { t } = useText();
-  return (
-    <span class="subagents-status" data-state={props.status} role="img" aria-label={t(STATE_LABEL[props.status])}>
-      <Show when={props.status === "running"}>
-        <LoaderCircle class="subagents-status-icon" aria-hidden="true" />
-      </Show>
-      <Show when={props.status === "completed"}>
-        <CircleCheck class="subagents-status-icon" aria-hidden="true" />
-      </Show>
-      <Show when={props.status === "failed"}>
-        <X class="subagents-status-icon" aria-hidden="true" />
-      </Show>
-      <Show when={props.status === "stopped"}>
-        <Minus class="subagents-status-icon" aria-hidden="true" />
-      </Show>
-    </span>
-  );
+  return <RunStatusIcon status={props.status} label={t(STATE_LABEL[props.status])} />;
 }
-
 export function readableStep(kind: ConversationSubagentStepKind, text: string): string {
   let value = text
     .replace(/\/(?:Users|home)\/[^/\s'"]+\//gu, "~/")
@@ -301,10 +208,39 @@ function RunningProgress(props: { finished: number; total: number }) {
 const openedGroups = new Map<string, boolean>();
 const OPENED_GROUPS_KEPT = 500;
 
+export function subagentGroupModel(
+  subagents: readonly ConversationSubagent[],
+  { t, sourceText }: ReturnType<typeof useText>,
+  onOpen?: (id: string) => void,
+): RunGroupModel {
+  return {
+    kind: "subagents",
+    rows: subagents.map((subagent) => {
+      const { id, status, title, startedAt, endedAt } = subagent;
+      const last = subagent.steps.at(-1);
+      const step = status === "running" || (status !== "failed" && last?.kind === "text") ? last : undefined;
+      const stateLabel = t(STATE_LABEL[status]);
+      return {
+        id,
+        status,
+        title,
+        startedAt,
+        endedAt,
+        stateLabel,
+        glyph: step?.kind,
+        text: status === "failed" && subagent.error ? sourceText(subagent.error) : (step?.text ?? stateLabel),
+        description: onOpen ? t("chat.subagents.open", { title, state: stateLabel.toLocaleLowerCase() }) : undefined,
+        onOpen: onOpen ? () => onOpen(id) : undefined,
+      };
+    }),
+  };
+}
+
 export interface SubagentGroupProps {
   subagents: readonly ConversationSubagent[];
   selectedId?: string | null | undefined;
-  onOpen: (subagentId: string) => void;
+  onOpen?: ((subagentId: string) => void) | undefined;
+  startFolded?: boolean | undefined;
   /** Fork (#78): the names of the app's models, for the model each subagent runs on. */
   modelNames?: SubagentModelNames | undefined;
 }
@@ -378,7 +314,8 @@ export function SubagentGroup(props: SubagentGroupProps) {
                     class={["subagents-row", { "subagents-row-selected": selected() }]}
                     aria-current={selected() ? "true" : undefined}
                     aria-label={rowLabel(subagent())}
-                    onClick={() => props.onOpen(subagent().id)}
+                    disabled={!props.onOpen}
+                    onClick={() => props.onOpen?.(subagent().id)}
                   >
                     <SubagentStatus status={subagent().status} />
                     <span class="subagents-row-copy">

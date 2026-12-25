@@ -3,6 +3,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { type Unstable_DevWorker, unstable_dev } from "wrangler";
+import { applyLocalD1Migrations } from "../../../scripts/local-worker-storage.ts";
 import type { ProbeOptions, ProbeRequest, ProbeSession } from "./wallet-token-reads-worker";
 
 const run = promisify(execFile);
@@ -109,16 +110,35 @@ async function startProbe(): Promise<Unstable_DevWorker> {
       define: { "import.meta.env.PROD": "false", "import.meta.env.DEV": "true", "import.meta.env.SSR": "true" },
       d1_databases: [
         { binding: "DB", database_name: "openbot-auth", database_id: "wallet-token-reads", migrations_dir: MIGRATIONS },
+        {
+          binding: "HOST_DB",
+          database_name: "openbot-hosts",
+          database_id: "wallet-hosts",
+          migrations_dir: join(APP, "migrations-hosts"),
+        },
       ],
       vars: { ...(await ticketKeys()), REMOTE_SIGNAL_URL: "wss://signal.test/v1/signal" },
     }),
   );
   const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
   const wrangler = (args: string[]) => run(WRANGLER, args, { cwd: work, env, maxBuffer: 64 * 1024 * 1024 });
-  await wrangler(["d1", "migrations", "apply", "openbot-auth", "--local", "--persist-to", state, "-c", config]);
+  await applyLocalD1Migrations({ config, persistTo: state, database: "openbot-auth" });
   const seed = join(work, "seed.sql");
   await writeFile(seed, seedSql());
   await wrangler(["d1", "execute", "openbot-auth", "--local", "--persist-to", state, "-c", config, "--file", seed]);
+  await applyLocalD1Migrations({ config, persistTo: state, database: "openbot-hosts" });
+  const active = join(work, "host.sql");
+  await writeFile(
+    active,
+    `
+    UPDATE host_d1_state SET truth = 'host', reverse = 1 WHERE id = 1;
+    INSERT INTO remote_hosts(host_id, owner_user_id, name, created_at, updated_at)
+    VALUES ('h-current', 'u-wallet-on', 'New host', 1, 1);
+    INSERT INTO remote_memberships(membership_id, host_id, user_id, role, status, created_at, updated_at)
+    VALUES ('current', 'h-current', 'u-wallet-on', 'owner', 'active', 1, 1);
+  `,
+  );
+  await wrangler(["d1", "execute", "openbot-hosts", "--local", "--persist-to", state, "-c", config, "--file", active]);
   return unstable_dev(ENTRY, {
     config,
     persistTo: state,
@@ -147,6 +167,7 @@ function caller(worker: Unstable_DevWorker): Probe {
 const reads = (pattern: RegExp, session?: string) => (result: ProbeResult) =>
   result.d1.filter((call) => pattern.test(call.sql) && (session === undefined || call.session === session));
 const walletReads = reads(/FROM remote_hosts h JOIN remote_memberships m/u);
+const currencyReads = reads(/SELECT currency FROM billing_subscriptions/u);
 const ownerReads = reads(/FROM auth_sessions WHERE token_hash IN/u);
 const liveFilterReads = reads(/FROM auth_sessions WHERE token_hash IN .* AND revoked_at IS NULL AND expires_at > \?$/u);
 const emailReads = reads(/^SELECT lower\(email\) AS email FROM users WHERE id = \?1$/u);
@@ -186,8 +207,12 @@ async function walletOffKeepsReplicaReads(probe: Probe) {
       request.ok &&
       walletReads(first).length === 1 &&
       walletReads(second).length === 1 &&
+      currencyReads(first).length === 1 &&
+      currencyReads(second).length === 1 &&
       sessionsOf(walletReads(second)).join() === "replica" &&
-      sessionsOf(walletReads(request)).join() === "primary",
+      sessionsOf(currencyReads(second)).join() === "replica" &&
+      sessionsOf(walletReads(request)).join() === "primary" &&
+      sessionsOf(currencyReads(request)).join() === "primary",
     { first: first.value, second: walletReads(second), request: walletReads(request) },
   );
 }
@@ -202,11 +227,25 @@ async function walletOnCachesAndPurges(probe: Probe) {
       second.ok &&
       walletReads(first).length === 1 &&
       walletReads(second).length === 0 &&
+      currencyReads(first).length === 1 &&
+      currencyReads(second).length === 0 &&
       JSON.stringify(first.value) === JSON.stringify(second.value),
     { first: first.value, second: second.value, d1: walletReads(second) },
   );
 
   await probe(wallet("on"), { op: "add-member-quietly", hostId: "h-c", userId });
+  for (const reads of ["replica", "request"] as const) {
+    const live = await probe({ ...wallet("on"), hostPrimary: true }, { op: "credits-state", userId, reads });
+    check(
+      reads === "replica"
+        ? "the replica wallet read skips a stale cached membership, and reads the host primary when the host replica lags"
+        : "the request wallet read uses the host primary when a cached membership is stale",
+      live.ok &&
+        sessionsOf(walletReads(live)).join() === (reads === "replica" ? "replica,primary" : "primary") &&
+        servers(live).join() === "h-current:owner",
+      { servers: live.value, reads: walletReads(live) },
+    );
+  }
   const stale = await probe(wallet("on"), { op: "credits-state", userId, reads: "replica" });
   const expired = await probe(wallet("on", clock + STALE_LIMIT_MS), { op: "credits-state", userId, reads: "replica" });
   clock += STALE_LIMIT_MS;
@@ -248,9 +287,51 @@ async function walletOnCachesAndPurges(probe: Probe) {
       afterRequest.ok &&
       sessionsOf(walletReads(request)).join() === "primary" &&
       walletReads(afterRequest).length === 0 &&
+      currencyReads(afterRequest).length === 0 &&
       servers(afterRequest).includes("h-d:member") &&
       JSON.stringify(request.value) === JSON.stringify(afterRequest.value),
     { request: request.value, afterRequest: afterRequest.value },
+  );
+
+  await probe(wallet("on"), { op: "set-license-quietly", userId, currency: "usd", status: "active" });
+  const staleCurrency = await probe(wallet("on"), { op: "credits-currency", userId, reads: "replica" });
+  const purged = await probe(wallet("on"), { op: "purge-locked-currency", userId });
+  const afterPurge = await probe(wallet("on"), { op: "credits-currency", userId, reads: "replica" });
+  const cachedUsd = await probe(wallet("on"), { op: "credits-currency", userId, reads: "replica" });
+  const licenseCached = await probe(wallet("on"), { op: "license-currency", userId, reads: "replica" });
+  await probe(wallet("on"), { op: "set-license-quietly", userId, currency: "pln", status: "active" });
+  const licenseRequest = await probe(wallet("on"), { op: "license-currency", userId, reads: "request" });
+  const licenseAfterRequest = await probe(wallet("on"), { op: "license-currency", userId, reads: "replica" });
+  check(
+    "G8 on: locked currency caches unlocked and locked answers across credits and license reads and refreshes on purge or request read",
+    staleCurrency.ok &&
+      staleCurrency.value === "eur" &&
+      currencyReads(staleCurrency).length === 0 &&
+      purged.ok &&
+      afterPurge.ok &&
+      afterPurge.value === "usd" &&
+      sessionsOf(currencyReads(afterPurge)).join() === "replica" &&
+      cachedUsd.ok &&
+      cachedUsd.value === "usd" &&
+      currencyReads(cachedUsd).length === 0 &&
+      licenseCached.ok &&
+      licenseCached.value === "usd" &&
+      currencyReads(licenseCached).length === 0 &&
+      licenseRequest.ok &&
+      licenseRequest.value === "pln" &&
+      sessionsOf(currencyReads(licenseRequest)).join() === "primary" &&
+      licenseAfterRequest.ok &&
+      licenseAfterRequest.value === "pln" &&
+      currencyReads(licenseAfterRequest).length === 0,
+    {
+      stale: staleCurrency.value,
+      afterPurge: afterPurge.value,
+      afterPurgeD1: currencyReads(afterPurge),
+      cachedUsdD1: currencyReads(cachedUsd),
+      licenseCached: { value: licenseCached.value, d1: currencyReads(licenseCached) },
+      licenseRequest: { value: licenseRequest.value, d1: currencyReads(licenseRequest) },
+      licenseAfterRequest: { value: licenseAfterRequest.value, d1: currencyReads(licenseAfterRequest) },
+    },
   );
 }
 

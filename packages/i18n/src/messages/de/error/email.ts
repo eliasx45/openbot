@@ -8,6 +8,8 @@ export const messages = {
   "error.email.auth": "Der Mailserver akzeptiert diesen Benutzernamen und dieses Passwort nicht.",
   "error.email.appPassword":
     "Dieser Anbieter braucht ein App-Passwort, nicht dein normales Passwort. Erstelle ein App-Passwort in deinen Kontoeinstellungen und verwende es hier.",
+  "error.email.appPasswordRefused":
+    "Der Anbieter hat den Benutzernamen oder das App-Passwort nicht akzeptiert. Prüfe beides: Ein normales Passwort funktioniert nicht, und der Benutzername unter „Servereinstellungen“ kann sich von deiner E-Mail-Adresse unterscheiden.",
   "error.email.oauthOnly":
     "Dieser Anbieter akzeptiert nur seine eigene Anmeldung, kein Passwort. OpenBot kann sich noch nicht damit verbinden.",
   "error.email.network":
@@ -16,6 +18,16 @@ export const messages = {
     "Der Mailserver hat keine gültige sichere Verbindung geliefert. Prüfe den Servernamen und die Sicherheitseinstellung.",
   "error.email.timeout": "Der Mailserver hat nicht rechtzeitig geantwortet. Versuche es erneut.",
   "error.email.server": "Der Mailserver hat die Anfrage abgelehnt. Versuche es später erneut.",
+  "error.email.senderRefused":
+    "Der Mailserver erlaubt diesem Postfach nicht, von dieser Adresse zu senden. Wähle eine andere Von-Adresse.",
+  "error.email.recipientRefused":
+    "Der Mailserver hat einen Empfänger abgelehnt. Prüfe die Adressen bei An, Cc und Bcc.",
+  "error.email.messageRefused":
+    "Der Mailserver hat diese E-Mail abgelehnt und nicht gesendet. Ändere die E-Mail oder frage deinen E-Mail-Anbieter nach dem Grund.",
+  "error.email.busy":
+    "Der Mailserver kann diese E-Mail gerade nicht annehmen, daher wurde sie nicht gesendet. Versuche es später erneut.",
+  "error.email.maybeSent":
+    "Der Mailserver hat diese E-Mail nicht bestätigt, daher wurde sie vielleicht schon gesendet. Frage einen Empfänger, bevor du sie erneut sendest.",
   "error.email.keywords": "Dieser Mailserver kann keine Tags an Nachrichten speichern.",
   "error.email.duplicate": "Das gibt es bereits.",
   "error.email.limit":

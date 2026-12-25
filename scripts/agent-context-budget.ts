@@ -1,3 +1,4 @@
+import "./agent-context-platform";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type AgentModelOption, type AgentSummary, DEFAULT_AGENT_DEFAULTS } from "@openbot/contracts/ipc";
@@ -43,7 +44,6 @@ function instructions(provider: "claude" | "codex"): string {
 function linuxInstructions(provider: "claude" | "codex"): string {
   return developerInstructions({ ...agent, provider }, "/shared", [], "/automation", DEFAULT_AGENT_DEFAULTS, {
     platform: "linux",
-    computerUseInOwnChat: false,
     agentCursorDrawn: true,
     sideThread: false,
     passwordVault: false,

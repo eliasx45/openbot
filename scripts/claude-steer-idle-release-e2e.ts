@@ -9,17 +9,31 @@ import { Effect } from "effect";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import type { AgentClient, DiagnosticOrigin } from "../src/backend/agent-client";
 import type { ClaudeCliInfo } from "../src/backend/cli";
-import type { AppServerNotification, AppServerRequest, RequestId, ResponseDecoder } from "../src/backend/protocol";
+import {
+  type AppServerNotification,
+  type AppServerRequest,
+  isRecord,
+  type RequestId,
+  type ResponseDecoder,
+} from "../src/backend/protocol";
 import { providerSync } from "../src/backend/provider-client-effects";
 import type { ReadProviderHistory } from "../src/backend/provider-history";
 import { completeLines } from "./complete-lines";
 
 const EXIT_MID = process.argv.includes("--exit-mid");
 const DROP = EXIT_MID || process.argv.includes("--drop");
+const RESTART = process.argv.find((arg) => arg.startsWith("--restart="))?.slice("--restart=".length) ?? null;
+assert.ok(RESTART === null || ["started", "listed", "race"].includes(RESTART), "Unknown --restart mode.");
 const OUT = resolve(import.meta.dirname, "../.openbot-build/claude-late-steer-e2e");
 const REPORT = join(
   OUT,
-  EXIT_MID ? "report-idle-release-exit-mid.json" : DROP ? "report-idle-release-exit.json" : "report-idle-release.json",
+  RESTART
+    ? `report-idle-release-restart-${RESTART}.json`
+    : EXIT_MID
+      ? "report-idle-release-exit-mid.json"
+      : DROP
+        ? "report-idle-release-exit.json"
+        : "report-idle-release.json",
 );
 const root = await mkdtemp(join(tmpdir(), "openbot-claude-steer-idle-release-"));
 const userData = join(root, "user-data");
@@ -29,12 +43,15 @@ const projectsDir = join(claudeConfig, "projects", "stand-in");
 const holdMarker = join(root, "holding");
 const windowMarker = join(root, "late-window");
 const teammateMarker = join(root, "teammate-done");
+const listMarker = join(root, "list-late-steers");
 const eventLog = join(root, "events.jsonl");
 const claudeExecutable = join(root, "claude");
 const CLAUDE_MODEL = defaultProviderModel("claude");
 const FIRST_ANSWER = "First task done.";
 const STEERED_MESSAGE = "Please also answer this.";
 const LATE_ANSWER = "Answer of the late steer.";
+const SECOND_STEER = "And this one too.";
+const NEXT_MESSAGE = "A report from another agent.";
 
 process.env.HOME = home;
 process.env.OPENBOT_CLAUDE_PATH = claudeExecutable;
@@ -99,10 +116,30 @@ const answerWhenTeammateDone = (message) => {
     finish(message, ${JSON.stringify(LATE_ANSWER)});
   }, 20);
 };
+const lateSteers = [];
+const startLateSteers = (done) => {
+  finish(done, ${JSON.stringify(FIRST_ANSWER)});
+  const uuids = lateSteers.map((steer) => steer.uuid);
+  write(frame({ type: "command_lifecycle", state: "completed", command_uuid: done.uuid, uuid: randomUUID() }));
+  for (const uuid of uuids) write(frame({ type: "command_lifecycle", state: "started", command_uuid: uuid, uuid: randomUUID() }));
+  const listSteers = () =>
+    write(frame({ type: "system", subtype: "init", uuid: randomUUID(), user_message_uuids: uuids, mcp_servers: [] }));
+  if (${JSON.stringify(RESTART)} === "listed") listSteers();
+  if (${JSON.stringify(RESTART)} === "race") {
+    const timer = setInterval(() => {
+      if (!fs.existsSync(${JSON.stringify(listMarker)})) return;
+      clearInterval(timer);
+      listSteers();
+    }, 10);
+  }
+  fs.writeFileSync(${JSON.stringify(windowMarker)}, uuids.at(-1));
+  answerWhenTeammateDone(lateSteers.at(-1));
+};
 let held = null;
 const turn = (message) => {
   const text = JSON.stringify(message.message);
-  log({ event: "user-message", uuid: message.uuid, late: Boolean(held) });
+  const steers = ${JSON.stringify([STEERED_MESSAGE, SECOND_STEER])}.filter((steer) => text.includes(steer));
+  log({ event: "user-message", uuid: message.uuid, late: Boolean(held), steers });
   if (held) {
     const done = held;
     held = null;
@@ -115,6 +152,15 @@ const turn = (message) => {
         log({ event: "exit" });
         process.exit(1);
       });
+      return;
+    }
+    if (${JSON.stringify(RESTART !== null)}) {
+      lateSteers.push(message);
+      if (lateSteers.length < 2) {
+        held = done;
+        return;
+      }
+      startLateSteers(done);
       return;
     }
     finish(done, ${JSON.stringify(FIRST_ANSWER)});
@@ -166,12 +212,16 @@ class ClaudeStandIn extends EventEmitter<ClientEvents> implements AgentClient {
   readonly contextCompaction = "native";
   readonly #real: InstanceType<typeof ClaudeAgentClient>;
   readonly readHistory: ReadProviderHistory;
+  readonly #ownTurnStarted = Promise.withResolvers<void>();
 
   constructor(cli: ClaudeCliInfo) {
     super();
     this.#real = new ClaudeAgentClient(cli);
     this.readHistory = this.#real.readHistory;
     this.#real.on("notification", (notification) => {
+      const { params } = notification;
+      if (notification.method === "turn/started" && isRecord(params) && params.unprompted === true)
+        this.#ownTurnStarted.resolve();
       this.emit("notification", notification);
     });
     this.#real.on("request", (request) => {
@@ -212,6 +262,12 @@ class ClaudeStandIn extends EventEmitter<ClientEvents> implements AgentClient {
         return providerSync(() => decoder({ rateLimits: null, rateLimitsByLimitId: null }));
       case "model/list":
         return providerSync(() => decoder({ data: [{ model: CLAUDE_MODEL, displayName: "Claude" }] }));
+      case "thread/resume":
+        if (RESTART !== "race") return this.#real.request(method, params, decoder, timeoutMs);
+        return Effect.promise(() => {
+          writeFileSync(listMarker, "list");
+          return this.#ownTurnStarted.promise;
+        }).pipe(Effect.andThen(this.#real.request(method, params, decoder, timeoutMs)));
       default:
         return this.#real.request(method, params, decoder, timeoutMs);
     }
@@ -268,6 +324,7 @@ interface StandInEvent {
   event: string;
   uuid?: string;
   late?: boolean;
+  steers?: string[];
 }
 
 const report: {
@@ -278,7 +335,16 @@ const report: {
   events?: StandInEvent[];
   passed: boolean;
   error?: string;
-} = { mode: EXIT_MID ? "process-exit-mid-turn" : DROP ? "process-exit" : "idle-release-race", passed: false };
+} = {
+  mode: RESTART
+    ? `restart-${RESTART}`
+    : EXIT_MID
+      ? "process-exit-mid-turn"
+      : DROP
+        ? "process-exit"
+        : "idle-release-race",
+  passed: false,
+};
 
 const events = (): StandInEvent[] =>
   existsSync(eventLog) ? completeLines(readFileSync(eventLog, "utf8")).map((line) => JSON.parse(line)) : [];
@@ -300,7 +366,7 @@ const shown = (agentId: string, threadId: string) =>
   database
     .readConversationPage(agentId, threadId, { type: "latest" }, 100)
     .messages.map((message) => message.text)
-    .filter((text) => [FIRST_ANSWER, STEERED_MESSAGE, LATE_ANSWER, "Done."].includes(text));
+    .filter((text) => [FIRST_ANSWER, STEERED_MESSAGE, SECOND_STEER, NEXT_MESSAGE, LATE_ANSWER, "Done."].includes(text));
 const deliveries = (agentId: string) =>
   agents.listQueue(agentId).deliveries.map((delivery) => ({ id: delivery.id, status: delivery.status }));
 const idle = (agentId: string) =>
@@ -313,19 +379,20 @@ const threadOf = (agentId: string) => {
 
 try {
   await runCauseEffect(agents.initialize());
-  const teammate = DROP
-    ? null
-    : await runCauseEffect(
-        agents.createAgent({
-          name: "Teammate",
-          description: "Ends a turn while the worker holds a late steer.",
-          avatarSeed: "teammate",
-          avatarHue: null,
-          initialMessage: "hello",
-          provider: "claude",
-          model: CLAUDE_MODEL,
-        }),
-      );
+  const teammate =
+    DROP || RESTART
+      ? null
+      : await runCauseEffect(
+          agents.createAgent({
+            name: "Teammate",
+            description: "Ends a turn while the worker holds a late steer.",
+            avatarSeed: "teammate",
+            avatarHue: null,
+            initialMessage: "hello",
+            provider: "claude",
+            model: CLAUDE_MODEL,
+          }),
+        );
   if (teammate) {
     const teammateThread = threadOf(teammate.id);
     await waitFor(
@@ -362,6 +429,19 @@ try {
     );
     writeFileSync(teammateMarker, "done");
   }
+  if (RESTART) {
+    const second = await runCauseEffect(agents.sendMessage({ agentId: worker.id, text: SECOND_STEER }));
+    const secondId = second.deliveries[0]?.id;
+    assert.ok(secondId, "The second steered message has a delivery.");
+    await waitFor("the late-steer window", () => existsSync(windowMarker));
+    await waitFor("the worker's first answer", () => shown(worker.id, workerThread).includes(FIRST_ANSWER));
+    const activeTurn = () => database.readActiveTurnId(worker.id, workerThread);
+    if (RESTART === "listed") await waitFor("the late turn before its first output", () => activeTurn() === secondId);
+    await runCauseEffect(agents.updateAgent({ agentId: worker.id, description: "Changed while Claude reads." }));
+    await runCauseEffect(agents.sendMessage({ agentId: worker.id, text: NEXT_MESSAGE }));
+    if (RESTART === "race") await waitFor("the late turn during the next start", () => activeTurn() === secondId);
+    if (RESTART !== "started") writeFileSync(teammateMarker, "done");
+  }
   await waitFor(
     "the answer to the steered message",
     () => shown(worker.id, workerThread).includes(LATE_ANSWER) && idle(worker.id),
@@ -380,6 +460,21 @@ try {
     ),
     EXIT_MID ? "The steered message completes after its turn failed." : "Each delivery completes.",
   );
+  if (RESTART) {
+    const closed = report.events.findIndex((event) => event.event === "stdin-end");
+    const answered = report.events.findIndex((event) => event.event === "late-answer");
+    if (RESTART === "started") {
+      assert.ok(closed >= 0, "The settings change closes Claude before it lists the messages.");
+      assert.deepEqual(
+        report.events.slice(closed).flatMap((event) => event.steers ?? []),
+        [STEERED_MESSAGE, SECOND_STEER],
+        "The queue sends each late message again, once.",
+      );
+    } else {
+      assert.ok(answered >= 0 && (closed < 0 || closed > answered), "Claude is not closed before it answers.");
+      assert.ok(shown(worker.id, workerThread).includes(NEXT_MESSAGE), "The next message stays in the chat.");
+    }
+  }
   const steerTurns = report.events.filter((event) => event.event === "user-message" && event.uuid === steerDeliveryId);
   if (DROP) {
     const exit = report.events.findIndex((event) => event.event === "exit");
@@ -389,7 +484,7 @@ try {
       report.events.slice(exit).some((event) => event.event === "user-message" && event.pid !== exitedPid),
       "The queue sends the steered message again to a new Claude process.",
     );
-  } else {
+  } else if (!RESTART) {
     assert.equal(steerTurns.length, 1, "Claude gets the steer once.");
     const workerPid = steerTurns[0]?.pid;
     const lateAnswer = report.events.findIndex((event) => event.event === "late-answer" && event.pid === workerPid);

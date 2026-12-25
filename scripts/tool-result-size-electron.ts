@@ -1,23 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { redactText } from "@openbot/logging";
-import { app, BrowserWindow, nativeImage, screen, webContents } from "electron";
+import { app, type BrowserWindow, nativeImage, screen, webContents } from "electron";
 import { z } from "zod";
 import { BrowserHost } from "../src/backend/browser-host";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import type { DynamicToolCallParams, DynamicToolResult } from "../src/backend/protocol";
+import { destroyFixture, hiddenFixtureWindow, launchFixture } from "./browser-electron-fixture";
 import { waitForPresentedFrame } from "./browser-smoke-frames";
 import { parseBrowserToolText } from "./browser-snapshot-text";
+import { argument, fixturePaths, listenOnLoopback, writeFixtureReport } from "./electron-fixture";
 
-const argument = (name: string) => {
-  const value = process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3);
-  if (!value) throw new Error(`Missing ${name}.`);
-  return value;
-};
-const fixtureRoot = argument("fixture-root");
-const reportPath = argument("report-path");
+const { fixtureRoot, reportPath } = fixturePaths();
 const runId = argument("run-id");
 
 const BOX = { left: 300, top: 200, width: 120, height: 80 };
@@ -37,31 +32,14 @@ let browser: BrowserHost | undefined;
 let window: BrowserWindow | undefined;
 let sequence = 0;
 
-void main().catch((error) => {
-  process.stderr.write(`${redactText(String(error))}\n`);
-  app.exit(1);
-});
+void launchFixture(fixtureRoot, main);
 
 async function main(): Promise<void> {
-  app.setPath("userData", join(fixtureRoot, "profile"));
-  app.setPath("sessionData", join(fixtureRoot, "session"));
-  if (process.platform === "darwin") app.setActivationPolicy("accessory");
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", resolve);
-    });
-    const address = server.address();
-    assert(address && typeof address === "object", "Fixture server address missing.");
-    const origin = `http://127.0.0.1:${address.port}`;
+    const port = await listenOnLoopback(server);
+    const origin = `http://127.0.0.1:${port}`;
     await app.whenReady();
-    window = new BrowserWindow({
-      show: false,
-      width: 1024,
-      height: 768,
-      focusable: false,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
+    window = hiddenFixtureWindow();
     browser = new BrowserHost(window, join(fixtureRoot, "downloads"), join(fixtureRoot, "tabs.json"));
     const host = browser;
     const call = (tool: string, args: DynamicToolCallParams["arguments"]) =>
@@ -166,6 +144,90 @@ async function main(): Promise<void> {
     const snapshotImage = nativeImage.createFromDataURL(image(withImage)).getSize();
     measurements.snapshotImagePixels = `${snapshotImage.width}x${snapshotImage.height}`;
 
+    const mobile = await call("set_environment", { tabId: page.tab.id, preset: "mobile" });
+    assert.equal(mobile.success, true, text(mobile));
+    const shotsWhileResizing = async (panels: Array<{ x: number; y: number; width: number; height: number }>) => {
+      let resizing = true;
+      const resizes = (async () => {
+        for (let index = 0; resizing; index += 1) {
+          await runCauseEffect(
+            host.setVisible({ visible: true, bounds: panels[index % panels.length], target: "main" }),
+          );
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      })();
+      const outcomes: string[] = [];
+      try {
+        for (let index = 0; index < 12; index += 1) {
+          const result = await call("screenshot", { tabId: page.tab.id });
+          if (!result.success) {
+            outcomes.push(text(result).includes("Take the screenshot again") ? "refused" : `failed:${text(result)}`);
+            continue;
+          }
+          const shot = nativeImage.createFromDataURL(image(result));
+          const size = shot.getSize();
+          const found = markedBox(shot);
+          const oneBox =
+            found !== null && Math.abs(found.left - BOX.left) <= 2 && found.bottom - found.top <= BOX.height + 2;
+          if (oneBox && size.width === 390 && size.height === 844) outcomes.push("whole");
+          else if (oneBox && size.width === 390 && size.height < 844) outcomes.push("cut");
+          else
+            outcomes.push(
+              `bad:${size.width}x${size.height}:${found ? `${found.left},${found.top},${found.bottom}` : "none"}`,
+            );
+        }
+      } finally {
+        resizing = false;
+        await resizes;
+        await runCauseEffect(host.setVisible({ visible: false }));
+      }
+      return outcomes;
+    };
+    const tallPanelShots = await shotsWhileResizing([
+      { x: 0, y: 0, width: 1500, height: 860 },
+      { x: 0, y: 0, width: 1480, height: 850 },
+    ]);
+    const shortPanelShots = await shotsWhileResizing([
+      { x: 0, y: 0, width: 1290, height: 782 },
+      { x: 0, y: 0, width: 1250, height: 762 },
+    ]);
+    measurements.emulatedMobileResizeTallPanel = tallPanelShots.join(",");
+    measurements.emulatedMobileResizeShortPanel = shortPanelShots.join(",");
+    measurements.emulatedMobileResizeKeepsShape = [...tallPanelShots, ...shortPanelShots].every((outcome) =>
+      ["whole", "cut", "refused"].includes(outcome),
+    );
+    const fill = await call("set_environment", { tabId: page.tab.id, preset: "fill" });
+    assert.equal(fill.success, true, text(fill));
+
+    const pageWidth = async () => Number(await page.contents.executeJavaScript("innerWidth"));
+    const widthBecomes = async (matches: (width: number) => boolean) => {
+      while (!matches(await pageWidth())) await new Promise((resolve) => setImmediate(resolve));
+    };
+    const ownWidth = await pageWidth();
+    const viewer = { width: 400, height: 700 };
+    const stopView = await runCauseEffect(
+      host.startView(page.tab.id, () => undefined, undefined, { viewport: viewer }),
+    );
+    await widthBecomes((width) => width === viewer.width);
+    const capturePage = page.contents.capturePage.bind(page.contents);
+    let captures = 0;
+    page.contents.capturePage = async (...options) => {
+      captures += 1;
+      if (captures === 1) {
+        await runCauseEffect(stopView());
+        await widthBecomes((width) => width !== viewer.width);
+      }
+      return capturePage(...options);
+    };
+    try {
+      await call("screenshot", { tabId: page.tab.id });
+    } finally {
+      page.contents.capturePage = capturePage;
+    }
+    measurements.closedViewerCaptures = captures;
+    measurements.closedViewerPageWidth = `${await pageWidth()} of ${ownWidth}`;
+    measurements.closedViewerKeepsPageWidth = captures > 1 && (await pageWidth()) === ownWidth;
+
     const evaluated = await call("evaluate", { tabId: page.tab.id, expression: LARGE_VALUE });
     measurements.evaluateValueJsonChars = JSON.stringify(await page.contents.executeJavaScript(LARGE_VALUE)).length;
     measurements.evaluateResultChars = text(evaluated).length;
@@ -243,18 +305,17 @@ async function main(): Promise<void> {
       scope:
         "Owned hidden native process, temporary profile, and loopback pages. BrowserHost.handleDynamicTool. No provider calls. Image tokens are Claude's width × height / 750 estimate before any provider resize.",
     };
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+    await writeFixtureReport(reportPath, report);
   } catch (error) {
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(
-      reportPath,
-      `${JSON.stringify({ status: "failed", runId, measurements, reason: redactText(String(error)) }, null, 2)}\n`,
-    );
+    await writeFixtureReport(reportPath, {
+      status: "failed",
+      runId,
+      measurements,
+      reason: redactText(String(error)),
+    });
     process.exitCode = 1;
   } finally {
-    if (browser) await runCauseEffect(browser.destroy());
-    if (window && !window.isDestroyed()) window.destroy();
+    await destroyFixture(browser, window);
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     app.exit(Number(process.exitCode ?? 0));

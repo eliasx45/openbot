@@ -1,9 +1,12 @@
+import { LOCAL_SERVER_ID } from "@openbot/contracts/ipc";
+import { CardAgent } from "@openbot/ui/features/conversation/CardAgent";
 import { BrowserTakeoverCard } from "@openbot/ui/features/conversation/ConversationPrompts";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createSignal, Loading, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Loading, Show } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { usePlatform } from "../../platform";
 import { serverSupportsCapability } from "../servers/server-capabilities";
+import { answerBrowserSecret } from "./browser-secret-answer";
 import { browserSecretVault } from "./browser-secret-vault";
 import { conversationRuntime } from "./conversation-runtime";
 import { useConversationViewScope } from "./conversation-scope";
@@ -76,8 +79,12 @@ export function ConversationBrowserTakeover() {
     );
   const agentName = () =>
     (channel ? channel.interactionAgentName() : props.agent?.name) ?? t("chat.message.agentFallback");
+  const takeoverAgent = createMemo(() => {
+    const agentId = props.browserTakeover?.agentId ?? browserTakeoverResolution()?.agentId;
+    return props.agents.find((agent) => agent.id === agentId);
+  });
   return (
-    <>
+    <CardAgent agent={takeoverAgent()}>
       <Show when={props.browserTakeover}>
         <Loading>
           <BrowserTakeoverCard
@@ -96,7 +103,13 @@ export function ConversationBrowserTakeover() {
             browserSecret={{
               loadPreview: runtime.browser.capturePreview,
               vault: browserSecretVault(props.server),
-              onRespond: runtime.agent.respondToBrowserSecret,
+              onRespond: (input) =>
+                answerBrowserSecret(
+                  props.server?.id ?? LOCAL_SERVER_ID,
+                  props.browserTakeover,
+                  input,
+                  runtime.agent.respondToBrowserSecret,
+                ),
             }}
           />
         </Loading>
@@ -115,6 +128,6 @@ export function ConversationBrowserTakeover() {
           />
         )}
       </Show>
-    </>
+    </CardAgent>
   );
 }

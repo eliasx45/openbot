@@ -28,21 +28,33 @@ export function pinnedThreadMessages(
   return databaseRows(
     cachedStatement(
       db,
-      `SELECT pins.thread_id, pins.pinned_at, pins.pinned_by_kind, pins.pinned_by_id, pins.pinned_by_name,
-         messages.message_json
-       FROM projection_pinned_thread_messages AS pins
-       CROSS JOIN projection_thread_messages AS messages
-         ON messages.thread_id = pins.thread_id AND messages.message_id = pins.message_id
-       WHERE pins.thread_id IN (SELECT value FROM json_each(?))
-       ORDER BY pins.pinned_at DESC, pins.rowid DESC
-       LIMIT ?`,
+      `WITH chosen AS MATERIALIZED (
+           SELECT pins.rowid AS pin_rowid, pins.thread_id, pins.message_id, pins.pinned_at,
+             pins.pinned_by_kind, pins.pinned_by_id, pins.pinned_by_name
+           FROM projection_pinned_thread_messages AS pins
+           WHERE pins.thread_id IN (SELECT value FROM json_each(?))
+             AND EXISTS (
+               SELECT 1 FROM projection_thread_messages AS messages
+               WHERE messages.thread_id = pins.thread_id AND messages.message_id = pins.message_id
+             )
+           ORDER BY pins.pinned_at DESC, pins.rowid DESC
+           LIMIT ?
+         )
+         SELECT chosen.thread_id, chosen.pinned_at, chosen.pinned_by_kind, chosen.pinned_by_id, chosen.pinned_by_name,
+           messages.message_json
+         FROM chosen
+         CROSS JOIN projection_thread_messages AS messages
+           ON messages.thread_id = chosen.thread_id AND messages.message_id = chosen.message_id
+         ORDER BY chosen.pinned_at DESC, chosen.pin_rowid DESC`,
     ).all(JSON.stringify(threadIds), limit),
-  ).map((row) => ({
-    threadId: requiredStringColumn(row, "thread_id"),
-    message: decodeConversationMessageJson(requiredStringColumn(row, "message_json")),
-    pinnedAt: requiredStringColumn(row, "pinned_at"),
-    pinnedBy: pinner(row),
-  }));
+  ).flatMap((row) => {
+    const threadId = requiredStringColumn(row, "thread_id");
+    const pin = { threadId, pinnedAt: requiredStringColumn(row, "pinned_at"), pinnedBy: pinner(row) };
+    return decodeConversationMessageJson(requiredStringColumn(row, "message_json")).map((message) => ({
+      ...pin,
+      message,
+    }));
+  });
 }
 
 export function pinnedThreadMessageCount(db: DatabaseSync, threadId: string): number {
@@ -90,17 +102,22 @@ export function threadMessagesContaining(
   db: DatabaseSync,
   threadId: string,
   quote: string,
-  limit: number,
+  options: { limit: number; pinnedOnly: boolean },
 ): ConversationMessage[] {
+  const pinnedFilter = options.pinnedOnly
+    ? `AND EXISTS (SELECT 1 FROM projection_pinned_thread_messages AS pins
+         WHERE pins.thread_id = messages.thread_id AND pins.message_id = messages.message_id)`
+    : "";
   return databaseRows(
     db
       .prepare(
-        `SELECT message_json FROM projection_thread_messages
-         WHERE thread_id = ? AND instr(lower(json_extract(message_json, '$.text')), lower(?)) > 0
-         ORDER BY ordinal DESC LIMIT ?`,
+        `SELECT messages.message_json FROM projection_thread_messages AS messages
+         WHERE messages.thread_id = ? AND instr(lower(json_extract(messages.message_json, '$.text')), lower(?)) > 0
+           ${pinnedFilter}
+         ORDER BY messages.ordinal DESC LIMIT ?`,
       )
-      .all(threadId, quote, limit),
-  ).map((row) => decodeConversationMessageJson(requiredStringColumn(row, "message_json")));
+      .all(threadId, quote, options.limit),
+  ).flatMap((row) => decodeConversationMessageJson(requiredStringColumn(row, "message_json")));
 }
 
 export function unpinThreadMessage(db: DatabaseSync, threadId: string, messageId: string): void {

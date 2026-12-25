@@ -40,7 +40,10 @@ mkdir -p "$state"
 # The Electron main process only (its helpers and agents run from the bundle too): `OpenBot-app`
 # behind the starter, `OpenBot` before it. The starter that runs --update isn't counted.
 running() {
-    pgrep -f "^$app/Contents/MacOS/OpenBot(-app)?( |\$)" 2>/dev/null | grep -vx "${OPENBOT_STARTER_PID:-none}" | grep -q .
+    ps -axo pid=,comm= | awk -v app="$app/Contents/MacOS/OpenBot" -v starter="${OPENBOT_STARTER_PID:-none}" '
+        $1 != starter && ($2 == app || $2 == app "-app") { found = 1 }
+        END { exit !found }
+    '
 }
 head_commit() { git -C "$root" rev-parse main 2>/dev/null; }
 stale() {

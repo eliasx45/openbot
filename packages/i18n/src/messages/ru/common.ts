@@ -2,6 +2,15 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/common";
 
 export const messages = {
+  "common.statusMessages.title": "Сообщения о состоянии",
+  "common.statusMessages.working": "В работе",
+  "common.statusMessages.queued": "Ожидание",
+  "common.statusMessages.busy": "Очередь заполнена",
+  "common.statusMessages.delegated": "Передано коллеге",
+  "common.statusMessages.stopped": "Остановлено",
+  "common.statusMessages.failed": "Ошибка",
+  "common.statusMessages.noAnswer": "Нет письменного ответа",
+  "common.statusMessages.hint": "Оставьте поле пустым, чтобы использовать стандартное сообщение.",
   "common.cancel": "Отменить",
   "common.save": "Сохранить",
   "common.close": "Закрыть",
@@ -10,6 +19,9 @@ export const messages = {
   "common.edit": "Править",
   "common.rename": "Переименовать",
   "common.retry": "Ещё раз",
+  "common.refresh": "Обновить",
+  "common.refreshed": "Обновлено",
+  "common.refreshFailed": "Не удалось обновить",
   "common.copy": "Скопировать",
   "common.copied": "Скопировано",
   "common.done": "Готово",

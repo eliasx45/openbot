@@ -7,6 +7,7 @@ import {
   redactPostText,
   redactSecrets,
   redactText,
+  redactTextKeepingUnscanned,
   redactValue,
   registerPublicValues,
   registerSecretValue,
@@ -529,9 +530,155 @@ describe("replaceSecretValueGroup", () => {
     expect(redactText("token shared-secret-5566")).toBe("token [redacted]");
   });
 
+  it("masks a whole saved value in a post when a longer saved value starts at the same place", () => {
+    replaceSecretValueGroup("test-prefix", [{ values: ["s3cretKEY-41", "s3cretKEY-41 extra"] }]);
+    expect(redactPostText("s3cretKEY-41 extras and s3cretKEY-41 extra.")).toBe("[redacted] extras and [redacted].");
+    replaceSecretValueGroup("test-prefix", []);
+  });
+
+  it("ends the post mask when a saved value that starts with an emoji is inside a word", () => {
+    replaceSecretValueGroup("test-astral", [{ values: ["🔑abcd-77"] }]);
+    expect(redactPostText("x🔑abcd-77 and 🔑abcd-77")).toBe("x🔑abcd-77 and [redacted]");
+    replaceSecretValueGroup("test-astral", []);
+  });
+
   it("skips a short value unless the set allows it", () => {
     replaceSecretValueGroup("test-short", [{ values: ["shrt"] }]);
     expect(redactText("shrt")).toBe("shrt");
+  });
+
+  it("masks a saved multi-line key whole and each of its lines alone", () => {
+    const lines = [
+      "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW",
+      "QyNTUxOQAAACBq9xLm3Vt7Rk2Wc8Yh5Pz0aJfE1uNsTbG4dKoXyQmZ6wAAAJg8Fv1JPBb9",
+      "SQAAAAtzc2gtZWQyNTUxOQ==",
+    ];
+    const key = ["-----BEGIN OPENSSH PRIVATE KEY-----", ...lines, "-----END OPENSSH PRIVATE KEY-----", ""].join("\n");
+    replaceSecretValueGroup("test-ssh-key", [{ values: [key.trim()], allowShort: true }]);
+    try {
+      for (const rules of [redactText, redactSecrets, redactPostText]) {
+        expect(rules(`key:\n${key}done`)).not.toContain(lines[1]);
+        for (const line of lines) {
+          expect(rules(`line ${line} found`)).toBe("line [redacted] found");
+          expect(rules(`line\n${line}\nfound`)).toBe("line\n[redacted]\nfound");
+        }
+      }
+      expect(redactPostText("-----END OPENSSH PRIVATE KEY-----")).toBe("-----END OPENSSH PRIVATE KEY-----");
+    } finally {
+      replaceSecretValueGroup("test-ssh-key", []);
+    }
+  });
+
+  it("masks the short lines of a saved key and keeps the same short words outside it", () => {
+    const body = "QyNTUxOQAAACBq9xLm3Vt7Rk2Wc8Yh5Pz0aJfE1uNsTbG4dKoXyQmZ6wAAAJg8Fv1JPBb9";
+    const shortLine = "AAAAAXQBAgME";
+    const tinyLine = "Bw==";
+    const end = "-----END OPENSSH PRIVATE KEY-----";
+    const key = ["-----BEGIN OPENSSH PRIVATE KEY-----", body, shortLine, body.slice(2), tinyLine, end].join("\r\n");
+    replaceSecretValueGroup("test-ssh-short", [{ values: [key], allowShort: true }]);
+    try {
+      for (const rules of [redactText, redactSecrets, redactPostText]) {
+        expect(rules(`line ${shortLine} found`)).toBe("line [redacted] found");
+        const tail = rules(`tail:\n${body.slice(2)}\n${tinyLine}\n${end}\n`);
+        expect(tail).not.toContain(tinyLine);
+        expect(tail).not.toContain(body.slice(2));
+        expect(rules(`last:\n${tinyLine}\n${end}`)).toBe(`last:\n[redacted]`);
+        const file = `${key.replaceAll("\r\n", "\n")}\n`;
+        expect(rules(`cat:\n${file}`.replace(/-----BEGIN[^\n]*\n/u, ""))).not.toMatch(/AAAAAXQBAgME|Bw==/u);
+      }
+      expect(redactPostText(`the hash ends in ${tinyLine} as usual`)).toBe(`the hash ends in ${tinyLine} as usual`);
+      expect(redactText(`the hash ends in ${tinyLine} as usual`)).toBe(`the hash ends in ${tinyLine} as usual`);
+    } finally {
+      replaceSecretValueGroup("test-ssh-short", []);
+    }
+  });
+
+  it("masks the encryption values of a saved PEM key and keeps its header words", () => {
+    const iv = "6F7B0699C0611E412C3C68A7667F403C";
+    const lastLine = "o/teV0busb7QUd";
+    const key = [
+      "-----BEGIN RSA PRIVATE KEY-----",
+      "Proc-Type: 4,ENCRYPTED",
+      `DEK-Info: AES-128-CBC,${iv}`,
+      "",
+      "PQoqVBxHl6oJ3XcUN3SsKRugU7HGfHBDwwE6NUg43oByyuondq65o/teV0busb7QUdYRxgAl",
+      lastLine,
+      "-----END RSA PRIVATE KEY-----",
+    ].join("\n");
+    replaceSecretValueGroup("test-pem-headers", [{ values: [key], allowShort: true }]);
+    try {
+      for (const rules of [redactText, redactSecrets, redactPostText]) {
+        expect(rules(`DEK-Info: AES-128-CBC,${iv}`)).not.toContain(iv);
+        expect(rules(`last ${lastLine} line`)).toBe("last [redacted] line");
+        expect(rules("Proc-Type: 4,ENCRYPTED")).toBe("Proc-Type: 4,ENCRYPTED");
+      }
+      expect(redactPostText("The key uses AES-128-CBC.")).toBe("The key uses AES-128-CBC.");
+    } finally {
+      replaceSecretValueGroup("test-pem-headers", []);
+    }
+  });
+
+  it("keeps the short lines of a saved multi-line value that is not a key block", () => {
+    replaceSecretValueGroup("test-multi-line-note", [{ values: ["admin\nCorrectHorseBattery9"], allowShort: true }]);
+    try {
+      expect(redactPostText("Sign in as admin.")).toBe("Sign in as admin.");
+      expect(redactText("user admin signed in")).toBe("user admin signed in");
+      expect(redactPostText("CorrectHorseBattery9")).toBe("[redacted]");
+    } finally {
+      replaceSecretValueGroup("test-multi-line-note", []);
+    }
+  });
+});
+
+describe("redactTextKeepingUnscanned", () => {
+  const list = Array.from(
+    { length: 46 },
+    (_, index) => `- ${index + 1} Des: [Task ${index + 1}](https://www.notion.so/page-${index + 1})`,
+  ).join("\n");
+
+  it("keeps a long Markdown list of links whole", () => {
+    expect(redactText(list)).toContain("[redacted-unscanned]");
+    expect(redactTextKeepingUnscanned(list)).toBe(list);
+  });
+
+  it("still hides a secret shape past the scan bound", () => {
+    const redacted = redactTextKeepingUnscanned(`${list}\n{"headers":{"X-Tenant":"tenant-secret"}}`);
+    expect(redacted).not.toContain("tenant-secret");
+    expect(redacted).toContain("[redacted-unscanned]");
+  });
+
+  it("still masks key formats and emails past the scan bound", () => {
+    expect(redactTextKeepingUnscanned(`${list}\ntoken = Bearer abcdef123456, owner jan@example.com`)).toBe(
+      `${list}\ntoken = [redacted], owner [redacted-email]`,
+    );
+  });
+
+  it("masks a plain email in place when the text also has an escape past the scan bound", () => {
+    const tail = 'run `printf "a\\n"`, owner jan@example.com';
+    expect(redactTextKeepingUnscanned(`${list}\n${tail}`)).toBe(
+      `${list}\nrun \`printf "a\\n"\`, owner [redacted-email]`,
+    );
+  });
+
+  it.each([
+    ["a whole escaped email", "owner jan\\u0040example.com", "example.com"],
+    ["an escape in the local part", "owner alice\\u002ebob@example.com", "alice"],
+    ["an escape in the domain", "owner alice@sub.co\\u002ecorp.com", "corp.com"],
+    ["an escape that cancels an email count", "x\\n@b.com and jan\\u0040example.com", "example.com"],
+    ["an escaped copy of a plain email", "jan@example.com and jan\\u0040example.com", "example.com"],
+  ])("still hides %s past the scan bound", (_, tail, hidden) => {
+    const redacted = redactTextKeepingUnscanned(`${list}\n${tail}`);
+    expect(redacted).not.toContain(hidden);
+    expect(redacted).toContain("[redacted-unscanned]");
+  });
+
+  it("still masks a saved secret past the scan bound", () => {
+    replaceSecretValueGroup("test-kept-unscanned", [{ values: ["Zq7-saved-value-91xk"] }]);
+    try {
+      expect(redactTextKeepingUnscanned(`${list}\nkey Zq7-saved-value-91xk`)).toBe(`${list}\nkey [redacted]`);
+    } finally {
+      replaceSecretValueGroup("test-kept-unscanned", []);
+    }
   });
 });
 

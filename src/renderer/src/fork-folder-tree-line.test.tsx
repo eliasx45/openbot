@@ -131,11 +131,12 @@ describe("a folder in an open folder", () => {
     expect(section(folder.editing).hasAttribute("data-headless")).toBe(true);
     expect(section(folder.deep).hasAttribute("data-headless")).toBe(false);
     expect(headerName(folder.editing)).toBeNull();
-    expect(headerName(folder.deep)?.text).toBe("Clients / Deep");
+    // Both hidden ancestors remain visible in the breadcrumb, including the immediate parent.
+    expect(headerName(folder.deep)).toEqual({ text: "Editing / Clients / Deep", title: "Editing / Clients / Deep" });
     fireEvent.keyDown(menu, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu", { name: "Filter chats" })).toBeNull());
-    // The accessible name trims the space at the end of the muted parent span: "Clients /Deep".
-    expect(screen.getByRole("button", { name: /^Clients \/\s*Deep$/ })).toBeTruthy();
+    // The accessible name trims the space at the end of the muted parent span: "Editing / Clients /Deep".
+    expect(screen.getByRole("button", { name: /^Editing \/ Clients \/\s*Deep$/ })).toBeTruthy();
   });
 });
 

@@ -1,16 +1,19 @@
-import { type DashboardCard, dashboardChartType } from "@openbot/contracts/ipc";
-import { Typography } from "heroui-native";
+import type { ChatChartSpec } from "@openbot/contracts/chat-chart";
+import { type DashboardCard, dashboardCardChart } from "@openbot/contracts/ipc";
+import { useIsFocused } from "expo-router";
+import { Button, Spinner, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type AccessibilityActionInfo, View } from "react-native";
 import { useCSSVariable, useUniwind } from "uniwind";
 import { ChatMarkdown } from "@/features/chat/components/chat-markdown";
-import { ChartView, chartScrolls } from "@/shared/components/chart-view";
+import { cardAgeText, useMinuteClock } from "@/features/dashboard/model/card-age";
 import { type MenuAction, MenuView } from "@/shared/components/menu-view";
 import { isAndroid } from "@/shared/lib/platform";
 import { useText } from "@/shared/lib/text";
 import { typeScale } from "@/shared/lib/type-scale";
-import { Ellipsis, RefreshCw, TriangleAlert } from "@/shared/ui/icons";
+import { Check, Ellipsis, RefreshCw, TriangleAlert } from "@/shared/ui/icons";
+import { DashboardChart, DashboardChartToggle } from "./dashboard-chart";
 import { DashboardNumbers, DashboardStat } from "./dashboard-number";
 
 const CHART_HEIGHT = 200;
@@ -26,6 +29,7 @@ export interface CardTitleAccessibility {
 export interface DashboardCardActions {
   agentName: string | undefined;
   canAct: boolean;
+  onRefresh: ((card: DashboardCard) => Promise<boolean>) | undefined;
   onAskUpdate: (card: DashboardCard) => void;
   onRemove: (card: DashboardCard) => void;
 }
@@ -34,30 +38,62 @@ function chartHeight(card: DashboardCard) {
   return card.rows >= 3 ? TALL_CHART_HEIGHT : CHART_HEIGHT;
 }
 
-function ChartUnavailable({ height }: { height: number }) {
-  const { t } = useText();
-  return (
-    <View className="justify-center" style={{ height }}>
-      <Typography.Paragraph className="text-muted">
-        {t("mobile.server.dashboard.chartUnavailable")}
-      </Typography.Paragraph>
-    </View>
-  );
-}
-
-function RefreshMark({ failed }: { failed: boolean }) {
+function CardRefresh({ card, title, actions }: { card: DashboardCard; title: string; actions: DashboardCardActions }) {
   const { t } = useText();
   const [muted] = useThemeColor(["muted"]);
   const danger = String(useCSSVariable("--openbot-danger-text"));
-  const label = t(failed ? "mobile.server.dashboard.autoUpdateFailed" : "mobile.server.dashboard.autoUpdate");
+  const [state, setState] = useState<"idle" | "running" | "done">("idle");
+  useEffect(() => {
+    if (state !== "done") return;
+    const timer = setTimeout(() => setState("idle"), 1800);
+    return () => clearTimeout(timer);
+  }, [state]);
+  const failed = card.refresh?.failure !== undefined;
+  const status = t(failed ? "mobile.server.dashboard.autoUpdateFailed" : "mobile.server.dashboard.autoUpdate");
+  const icon = failed ? (
+    <TriangleAlert color={danger} size={MARK_SIZE} />
+  ) : (
+    <RefreshCw color={String(muted)} size={MARK_SIZE} />
+  );
+  const refresh = actions.onRefresh;
+  if (!actions.canAct || !refresh) {
+    return card.refresh ? (
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={status}
+        style={{ height: MENU_BUTTON_SIZE }}
+        className="justify-center"
+      >
+        {icon}
+      </View>
+    ) : null;
+  }
+  const press = async () => {
+    if (state !== "idle") return;
+    setState("running");
+    setState((await refresh(card)) ? "done" : "idle");
+  };
   return (
-    <View accessible accessibilityRole="image" accessibilityLabel={label}>
-      {failed ? (
-        <TriangleAlert color={danger} size={MARK_SIZE} />
+    <Button
+      isIconOnly
+      size="sm"
+      variant="ghost"
+      className="size-8"
+      accessibilityLabel={`${t(state === "done" ? "common.refreshed" : "common.refresh")} · ${title}`}
+      accessibilityHint={card.refresh ? status : undefined}
+      accessibilityState={{ busy: state === "running" }}
+      isDisabled={state !== "idle"}
+      onPress={() => void press()}
+    >
+      {state === "running" ? (
+        <Spinner size="sm" color={String(muted)} />
+      ) : state === "done" ? (
+        <Check color={String(muted)} size={MARK_SIZE} />
       ) : (
-        <RefreshCw color={String(muted)} size={MARK_SIZE} />
+        icon
       )}
-    </View>
+    </Button>
   );
 }
 
@@ -113,21 +149,38 @@ function cardSource(
   return agentName ?? card.request ?? null;
 }
 
+function CardAge({ updatedAt }: { updatedAt: string }) {
+  const text = useText();
+  const now = useMinuteClock(useIsFocused());
+  const age = cardAgeText(updatedAt, now, text);
+  if (!age) return null;
+  return (
+    <Typography.Paragraph className="text-grouped-secondary" numberOfLines={1} style={typeScale.caption}>
+      {age}
+    </Typography.Paragraph>
+  );
+}
+
 function CardHeader({
   card,
+  title,
   actions,
   showSource,
   titleAccessibility,
+  children,
 }: {
   card: DashboardCard;
+  title: string;
   actions: DashboardCardActions;
   showSource: boolean;
+  children: ReactNode;
   titleAccessibility: CardTitleAccessibility | undefined;
 }) {
   const { t } = useText();
   const source = showSource ? cardSource(card, actions.agentName, t) : null;
+  const compact = actions.canAct && card.body.kind === "stat" && !card.body.trend;
   return (
-    <View className="flex-row items-start gap-2">
+    <View className={compact ? "-mr-2 flex-row items-start" : "flex-row items-start gap-2"}>
       <View className="min-w-0 flex-1">
         <Typography.Paragraph
           className="font-semibold"
@@ -136,52 +189,58 @@ function CardHeader({
           onAccessibilityAction={(event) => titleAccessibility?.onAction(event.nativeEvent.actionName)}
           style={typeScale.rowTitle}
         >
-          {card.title}
+          {title}
         </Typography.Paragraph>
         {source ? (
           <Typography.Paragraph className="text-grouped-secondary" numberOfLines={1} style={typeScale.caption}>
             {source}
           </Typography.Paragraph>
         ) : null}
+        <CardAge updatedAt={card.updatedAt} />
       </View>
-      {card.refresh ? (
-        <View style={{ height: MENU_BUTTON_SIZE }} className="justify-center">
-          <RefreshMark failed={card.refresh.failure !== undefined} />
-        </View>
-      ) : null}
+      {children}
+      <CardRefresh card={card} title={title} actions={actions} />
       {actions.canAct ? <CardMenu card={card} actions={actions} /> : null}
     </View>
   );
 }
 
-function CardBody({ card }: { card: DashboardCard }) {
+function CardBody({
+  card,
+  chart,
+  showTable,
+}: {
+  card: DashboardCard;
+  chart: ChatChartSpec | null;
+  showTable: boolean;
+}) {
   const [foreground] = useThemeColor(["foreground"]);
   const body = card.body;
   switch (body.kind) {
     case "stat":
-      return <DashboardStat stat={body} title={card.title} />;
+      return <DashboardStat key={card.updatedAt} stat={body} title={card.title} />;
     case "numbers":
       return <DashboardNumbers numbers={body} />;
     case "text":
       return <ChatMarkdown body={body.text} color={foreground} compact finished selectable={false} />;
     case "chart":
       return (
-        <ChartView
+        <DashboardChart
           source={body.source}
-          title={card.title}
+          spec={chart}
+          title={chart?.title ?? card.title}
           height={chartHeight(card)}
-          scroll={chartScrolls(dashboardChartType(body))}
-          unavailable={<ChartUnavailable height={chartHeight(card)} />}
+          showTable={showTable}
         />
       );
   }
 }
 
-function CardFrame({ card, children }: { card: DashboardCard; children: ReactNode }) {
+function CardFrame({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View
       className="min-w-0 flex-1 gap-2 overflow-hidden rounded-grouped bg-grouped px-4 py-3"
-      accessibilityLabel={card.title}
+      accessibilityLabel={title}
     >
       {children}
     </View>
@@ -197,15 +256,23 @@ export function DashboardCardView({
   actions: DashboardCardActions;
   titleAccessibility?: CardTitleAccessibility;
 }) {
+  const chart = useMemo(() => dashboardCardChart(card), [card]);
+  const [showTable, setShowTable] = useState(false);
+  const title = chart?.title ?? card.title;
   return (
-    <CardFrame card={card}>
+    <CardFrame title={title}>
       <CardHeader
         card={card}
+        title={title}
         actions={actions}
         showSource={card.body.kind !== "stat" && card.body.kind !== "numbers"}
         titleAccessibility={titleAccessibility}
-      />
-      <CardBody card={card} />
+      >
+        {chart ? (
+          <DashboardChartToggle showTable={showTable} title={title} onToggle={() => setShowTable((shown) => !shown)} />
+        ) : null}
+      </CardHeader>
+      <CardBody card={card} chart={chart} showTable={showTable} />
     </CardFrame>
   );
 }

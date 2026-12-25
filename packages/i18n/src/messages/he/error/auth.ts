@@ -12,6 +12,7 @@ export const messages = {
   "error.auth.accountChangedDuringRegister": "החשבון המחובר השתנה בזמן רישום השרת הזה.",
   "error.auth.hostCredentialUnavailable": "פרטי הגישה של המארח המרוחק אינם זמינים. יש לרשום את המארח שוב.",
   "error.auth.codeNotVerified": "לא ניתן היה לאמת את קוד ההתחברות.",
+  "error.auth.earlierCodeExpired": "תוקף הקוד הזה פג. יש להשתמש בקוד מהודעת הדוא״ל החדשה ביותר.",
   "error.auth.serviceError": "שירות החשבון החזיר שגיאה.",
   "error.auth.serviceUnreachable": "OpenBot לא הצליח להגיע לשירות החשבון. יש לבדוק את החיבור ולנסות שוב.",
   "error.auth.serviceTimeout": "שירות החשבון לא הגיב בזמן. יש לנסות שוב.",
@@ -21,6 +22,7 @@ export const messages = {
   "error.auth.invalidAccountDeletion": "שירות החשבון החזיר מצב מחיקת חשבון לא תקין.",
   "error.auth.codeNotSent": "OpenBot לא הצליח לשלוח את קוד ההתחברות.",
   "error.auth.emailUndeliverable": "דואר לכתובת הזו הוחזר. בדוק את הכתובת או השתמש בכתובת דוא״ל אחרת.",
+  "error.auth.hostedServerSessionProtected": "לא ניתן לנתק את ההפעלה של השרת הזה. כדי למחוק את השרת, יש לפתוח את חיוב.",
   "error.auth.deliveryTimeout":
     "OpenBot לא הצליח לאשר את המשלוח בזמן. ייתכן שהקוד עדיין יגיע. יש לבדוק את המשלוח לפני שליחה חוזרת.",
   "error.auth.deliveryInterrupted":

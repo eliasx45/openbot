@@ -6,17 +6,15 @@ export function resolveDevelopmentAppDataRoot(
   environment: NodeJS.ProcessEnv = process.env,
   homeDirectory = homedir(),
 ): string {
-  if (platform === "darwin") {
-    return posix.join(homeDirectory, "Library", "Application Support");
-  }
-
-  if (platform === "win32") {
-    const appData = environment.APPDATA?.trim();
-    if (!appData) {
+  switch (platform) {
+    case "win32": {
+      const configured = environment.APPDATA?.trim();
+      if (configured) return configured;
       throw new Error("APPDATA is not set. OpenBot dev state was not changed.");
     }
-    return appData;
+    case "darwin":
+      return posix.join(homeDirectory, "Library/Application Support");
+    default:
+      return environment.XDG_CONFIG_HOME?.trim() || posix.join(homeDirectory, ".config");
   }
-
-  return environment.XDG_CONFIG_HOME?.trim() || posix.join(homeDirectory, ".config");
 }

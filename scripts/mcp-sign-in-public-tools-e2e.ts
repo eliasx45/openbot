@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import type { McpServerConfig } from "@openbot/contracts/ipc";
+import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import { McpOAuth, type McpOAuthRecord } from "../src/backend/mcp-oauth-provider";
@@ -53,29 +54,70 @@ function json(response: ServerResponse, status: number, value: unknown): void {
 
 type Metadata = "published" | "absent" | "refused" | "unreadable" | "busy" | "unanswered";
 
-async function fakeServer(metadata: Metadata): Promise<FakeServer> {
+type Redirect = "same-address-with-cookie" | "same-address" | "other-address-with-cookie";
+
+const resourcePath = "/.well-known/oauth-protected-resource";
+
+function serveResource(
+  metadata: Metadata,
+  path: string,
+  base: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+): void {
+  switch (metadata) {
+    case "refused":
+      json(response, 403, { error: "forbidden" });
+      return;
+    case "busy":
+      json(response, 429, { error: "too many requests" });
+      return;
+    case "unanswered":
+      if (path === resourcePath) {
+        request.socket.destroy();
+        return;
+      }
+      break;
+    case "unreadable":
+      if (path === `${resourcePath}/mcp`) {
+        json(response, 500, { error: "server error" });
+        return;
+      }
+      break;
+    case "published":
+      if (path === `${resourcePath}/mcp`) {
+        const resource = new URL("/mcp", base);
+        json(response, 200, {
+          authorization_servers: [new URL("/", resource).href],
+          resource: resource.href,
+        });
+        return;
+      }
+      break;
+    case "absent":
+      break;
+  }
+  json(response, 404, { error: "not found" });
+}
+
+const COOKIE = "browser-check=e2e-cookie-value";
+
+function redirect(kind: Redirect, base: string, response: ServerResponse): void {
+  response.writeHead(307, {
+    location: kind === "other-address-with-cookie" ? `${base}/elsewhere` : `${base}/mcp`,
+    ...(kind === "same-address" ? {} : { "set-cookie": `${COOKIE}; Path=/` }),
+  });
+  response.end();
+}
+
+async function fakeServer(metadata: Metadata, redirects?: Redirect): Promise<FakeServer> {
   const state: Omit<FakeServer, "url" | "close"> = { toolLists: [], tokenRequests: 0 };
   let base = "";
   const server: Server = createServer((request, response) => {
     void (async () => {
       const path = new URL(request.url ?? "/", base).pathname;
-      if (
-        request.method === "GET" &&
-        path.startsWith("/.well-known/oauth-protected-resource") &&
-        metadata === "refused"
-      )
-        return json(response, 403, { error: "forbidden" });
-      if (request.method === "GET" && path.startsWith("/.well-known/oauth-protected-resource") && metadata === "busy")
-        return json(response, 429, { error: "too many requests" });
-      if (request.method === "GET" && path === "/.well-known/oauth-protected-resource" && metadata === "unanswered") {
-        request.socket.destroy();
-        return;
-      }
-      if (request.method === "GET" && path === "/.well-known/oauth-protected-resource/mcp") {
-        if (metadata === "unreadable") return json(response, 500, { error: "server error" });
-        if (metadata === "published")
-          return json(response, 200, { resource: `${base}/mcp`, authorization_servers: [`${base}/`] });
-      }
+      if (request.method === "GET" && path.startsWith(resourcePath))
+        return serveResource(metadata, path, base, request, response);
       if (request.method === "GET" && path === "/.well-known/oauth-authorization-server" && metadata === "published")
         return json(response, 200, {
           issuer: `${base}/`,
@@ -92,6 +134,7 @@ async function fakeServer(metadata: Metadata): Promise<FakeServer> {
         return json(response, 200, { access_token: ACCESS_TOKEN, token_type: "Bearer", expires_in: 3600 });
       }
       if (path !== "/mcp") return json(response, 404, { error: "not found" });
+      if (redirects) return redirect(redirects, base, response);
       if (request.method !== "POST") {
         response.writeHead(405).end();
         return;
@@ -157,8 +200,14 @@ function httpConfig(url: string): McpServerConfig {
   };
 }
 
-async function runCase(name: string, metadata: Metadata, signIn: boolean): Promise<Case> {
-  const server = await fakeServer(metadata);
+async function runCase(
+  name: string,
+  metadata: Metadata,
+  action: "sign-in" | "test" = "sign-in",
+  redirects?: Redirect,
+): Promise<Case> {
+  const signIn = action === "sign-in";
+  const server = await fakeServer(metadata, redirects);
   const records = new Map<string, McpOAuthRecord>();
   records.set(server.url, { app: { clientId: CLIENT_ID, clientSecret: "e2e-secret" } });
   let pagesOpened = 0;
@@ -208,10 +257,53 @@ function check(entry: Case, condition: boolean, text: string): void {
   if (!condition) entry.failures.push(text);
 }
 
+const metadataReadError =
+  "OpenBot could not read the sign-in information of this server. Check the server address and try again.";
+
+async function checkDiscovery(): Promise<void> {
+  const scenarios = [
+    ["absent", "sign-in-no-oauth-metadata", null, 4],
+    ["refused", "sign-in-metadata-refused", null, 4],
+    ["unreadable", "sign-in-metadata-unreadable", metadataReadError, 0],
+    ["busy", "sign-in-metadata-busy", metadataReadError, 0],
+    ["unanswered", "sign-in-metadata-unanswered", metadataReadError, 0],
+  ] as const;
+  for (const [mode, name, expectedError, expectedCount] of scenarios) {
+    const entry = await runCase(name, mode);
+    const { error, toolCount } = entry.result;
+    check(entry, error === expectedError, `${mode} metadata returned an unexpected error: ${error}`);
+    check(
+      entry,
+      toolCount === expectedCount,
+      `${mode} metadata returned ${toolCount} tools, expected ${expectedCount}`,
+    );
+    check(entry, entry.pagesOpened === 0, `${mode} metadata opened a sign-in page`);
+    check(entry, entry.tokenRequests === 0, `${mode} metadata caused a token request`);
+    check(entry, !entry.signedIn, `${mode} metadata left a saved sign-in`);
+    report.cases.push(entry);
+  }
+}
+
+async function checkRedirects(): Promise<void> {
+  const cookieCheck = sourceText("error.backend.mcpServerCookieCheck");
+  const scenarios = [
+    ["same-address-with-cookie", cookieCheck],
+    ["same-address", "The server answered 307."],
+    ["other-address-with-cookie", sourceText("error.backend.mcpServerHttpUrl", { status: 404 })],
+  ] as const;
+  for (const [redirects, expectedError] of scenarios) {
+    const entry = await runCase(`test-redirect-${redirects}`, "absent", "test", redirects);
+    const { error, toolCount } = entry.result;
+    check(entry, error === expectedError, `the redirect returned an unexpected error: ${error}`);
+    check(entry, toolCount === 0, `the redirect returned ${toolCount} tools`);
+    report.cases.push(entry);
+  }
+}
+
 async function main(): Promise<void> {
   await mkdir(out, { recursive: true });
   try {
-    const signIn = await runCase("sign-in-public-tools", "published", true);
+    const signIn = await runCase("sign-in-public-tools", "published");
     check(signIn, signIn.result.error === null, `the sign-in failed: ${signIn.result.error}`);
     check(signIn, signIn.result.toolCount === 4, "the sign-in did not count 4 tools");
     check(signIn, signIn.pagesOpened === 1, "the sign-in did not open one authorization page");
@@ -220,43 +312,10 @@ async function main(): Promise<void> {
     check(signIn, signIn.toolLists.join() === "false,true", "the second connection did not send the token");
     report.cases.push(signIn);
 
-    const noMetadata = await runCase("sign-in-no-oauth-metadata", "absent", true);
-    check(noMetadata, noMetadata.result.error === null, `the connection failed: ${noMetadata.result.error}`);
-    check(noMetadata, noMetadata.result.toolCount === 4, "the connection did not count 4 tools");
-    check(noMetadata, noMetadata.pagesOpened === 0, "a server with no OAuth metadata opened a page");
-    check(noMetadata, noMetadata.tokenRequests === 0, "a server with no OAuth metadata got a token request");
-    report.cases.push(noMetadata);
+    await checkDiscovery();
+    await checkRedirects();
 
-    const refused = await runCase("sign-in-metadata-refused", "refused", true);
-    check(refused, refused.result.error === null, `the connection failed: ${refused.result.error}`);
-    check(refused, refused.result.toolCount === 4, "the connection did not count 4 tools");
-    check(refused, refused.pagesOpened === 0, "a server that refused the metadata read opened a page");
-    check(refused, refused.tokenRequests === 0, "a server that refused the metadata read got a token request");
-    report.cases.push(refused);
-
-    for (const metadata of ["unreadable", "busy", "unanswered"] as const) {
-      const unreadable = await runCase(`sign-in-metadata-${metadata}`, metadata, true);
-      check(
-        unreadable,
-        unreadable.result.error ===
-          "OpenBot could not read the sign-in information of this server. Check the server address and try again.",
-        `a sign-in with an unreadable metadata document reported: ${unreadable.result.error}`,
-      );
-      check(unreadable, unreadable.pagesOpened === 0, "a sign-in with an unreadable metadata document opened a page");
-      check(
-        unreadable,
-        unreadable.tokenRequests === 0,
-        "a sign-in with an unreadable metadata document asked for a token",
-      );
-      check(
-        unreadable,
-        unreadable.result.toolCount === 0,
-        "a sign-in with an unreadable metadata document counted tools",
-      );
-      report.cases.push(unreadable);
-    }
-
-    const test = await runCase("test-public-tools", "published", false);
+    const test = await runCase("test-public-tools", "published", "test");
     check(test, test.result.error === null, `the test failed: ${test.result.error}`);
     check(test, test.pagesOpened === 0, "a test opened a page");
     check(test, !test.signedIn, "a test stored a token");

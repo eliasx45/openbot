@@ -3,11 +3,20 @@ import { analyticsTokens, type ConversationSubagent, type ConversationTurnTrace 
 import { markdownPreviewSource, markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
 import type { AgentMessage, AgentStep, AgentStepsFacts, TraceSpan } from "@openbot/ui/data";
 import { silentAgentAnswer } from "@openbot/ui/features/conversation/new-message-tally";
-import { createMemo, untrack } from "solid-js";
+import { createMemo } from "solid-js";
 import { sameItems, sameMap, sameSet } from "./timeline-identity";
 import type { TurnStepLines } from "./turn-step-lines";
 
 const NO_STEPS: AgentStep[] = [];
+const NO_IDS: ReadonlySet<string> = new Set();
+
+function progressBubbleIds(rows: readonly AgentMessage[]): ReadonlySet<string> {
+  return new Set(rows.flatMap((row) => (row.itemType === "commentary" && row.kind !== "thinking" ? [row.id] : [])));
+}
+
+function sameIds(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  return left.size === right.size && [...left].every((id) => right.has(id));
+}
 
 export const SUBAGENT_SPAN_PREFIX = "subagent:";
 const REPLY_SPAN_PREFIX = "reply:";
@@ -19,8 +28,9 @@ function sameSteps(left: readonly AgentStep[], right: readonly AgentStep[]): boo
       const other = right[index];
       if (other?.id !== step.id || other.kind !== step.kind) return false;
       if (step.kind === "memory" && other.kind === "memory" && other.change.action !== step.change.action) return false;
-      if (step.kind === "progress" && other.kind === "progress" && other.error !== step.error) return false;
-      return stepText(other) === stepText(step);
+      if (stepText(other) !== stepText(step)) return false;
+      if (step.kind !== "progress") return true;
+      return other.kind === "progress" && step.error === other.error;
     })
   );
 }
@@ -55,6 +65,36 @@ type TimedStep = { step: AgentStep; at: number };
 function subagentDetail(agentType: string | null, model: string | null): { detail?: string } {
   const detail = [agentType, model].filter(Boolean).join(" · ");
   return detail ? { detail } : {};
+}
+type StepField = string | number | undefined;
+
+interface TimedStepInputs {
+  readonly thoughts: AgentMessage | undefined;
+  readonly items: readonly string[];
+  readonly itemIds: readonly (string | undefined)[];
+  readonly itemCreatedAt: readonly (string | undefined)[];
+  readonly itemStreaming: readonly (boolean | undefined)[];
+  readonly answerTexts: readonly string[];
+  readonly answerAt: string | undefined;
+  readonly lines: readonly StepField[];
+  readonly traceSteps: readonly StepField[];
+}
+
+export const sameList = <T>(left: readonly T[], right: readonly T[]): boolean =>
+  left.length === right.length && left.every((value, index) => value === right[index]);
+
+function sameTimedStepInputs(left: TimedStepInputs, right: TimedStepInputs): boolean {
+  return (
+    left.thoughts === right.thoughts &&
+    left.answerAt === right.answerAt &&
+    sameList(left.lines, right.lines) &&
+    sameList(left.traceSteps, right.traceSteps) &&
+    sameList(left.items, right.items) &&
+    sameList(left.itemIds, right.itemIds) &&
+    sameList(left.itemCreatedAt, right.itemCreatedAt) &&
+    sameList(left.itemStreaming, right.itemStreaming) &&
+    sameList(left.answerTexts, right.answerTexts)
+  );
 }
 
 function storedSpans(
@@ -166,18 +206,14 @@ interface TurnSources {
   thinking: Map<string, AgentMessage>;
   memory: Map<string, AgentMessage>;
   subagents: Map<string, AgentMessage>;
-  answers: Map<string, string>;
-  answered: Map<string, TurnAnswer>;
+  turnReplies: Map<string, AgentMessage[]>;
+  turnOfReply: Map<string, string>;
   silent: Set<string>;
-  answerTimes: Map<string, string>;
+
   startTimes: Map<string, string>;
   traces: Map<string, ConversationTurnTrace>;
   sent: Map<string, AgentMessage[]>;
   replies: Map<string, AgentMessage[]>;
-}
-
-function sameTurnAnswer(left: TurnAnswer, right: TurnAnswer): boolean {
-  return left.at === right.at && sameSet(left.texts, right.texts);
 }
 
 function sameSources(left: TurnSources, right: TurnSources): boolean {
@@ -185,10 +221,9 @@ function sameSources(left: TurnSources, right: TurnSources): boolean {
     sameMap(left.thinking, right.thinking) &&
     sameMap(left.memory, right.memory) &&
     sameMap(left.subagents, right.subagents) &&
-    sameMap(left.answers, right.answers) &&
-    sameMap(left.answered, right.answered, sameTurnAnswer) &&
+    sameMap(left.turnReplies, right.turnReplies, sameItems) &&
+    sameMap(left.turnOfReply, right.turnOfReply) &&
     sameSet(left.silent, right.silent) &&
-    sameMap(left.answerTimes, right.answerTimes) &&
     sameMap(left.startTimes, right.startTimes) &&
     sameMap(left.traces, right.traces) &&
     sameMap(left.sent, right.sent, sameItems) &&
@@ -205,15 +240,58 @@ export interface TurnAnswer {
   readonly at: string | undefined;
 }
 
+const answerNarrationKeys = new WeakMap<AgentMessage, { body: string; key: string }>();
+
+function answerNarrationKey(message: AgentMessage): string {
+  const known = answerNarrationKeys.get(message);
+  if (known?.body === message.body) return known.key;
+  const key = narrationKey(message.body);
+  answerNarrationKeys.set(message, { body: message.body, key });
+  return key;
+}
+
 export function turnAnswers(messages: readonly AgentMessage[]): Map<string, TurnAnswer> {
   const answers = new Map<string, { texts: Set<string>; at: string | undefined }>();
   for (const message of messages) {
     if (message.turnId === undefined || !isTurnAnswer(message)) continue;
     const answer = answers.get(message.turnId);
-    if (answer) answer.texts.add(narrationKey(message.body));
-    else answers.set(message.turnId, { texts: new Set([narrationKey(message.body)]), at: message.createdAt });
+    const key = answerNarrationKey(message);
+    if (answer) answer.texts.add(key);
+    else answers.set(message.turnId, { texts: new Set([key]), at: message.createdAt });
   }
   return answers;
+}
+
+export interface TurnAnswerLookup {
+  get(turnId: string): TurnAnswer | undefined;
+}
+
+function createTurnAnswers(messages: () => readonly AgentMessage[]): TurnAnswerLookup {
+  const known = new Map<string, { keys: readonly string[]; answer: TurnAnswer }>();
+  const answerMessages = createMemo(() => {
+    const turns = new Map<string, AgentMessage[]>();
+    for (const message of messages()) {
+      if (message.turnId === undefined || !isTurnAnswer(message)) continue;
+      const turn = turns.get(message.turnId);
+      if (turn) turn.push(message);
+      else turns.set(message.turnId, [message]);
+    }
+    for (const turnId of known.keys()) if (!turns.has(turnId)) known.delete(turnId);
+    return turns;
+  });
+  return {
+    get(turnId) {
+      const turn = answerMessages().get(turnId);
+      if (!turn) return undefined;
+      const keys = turn.map(answerNarrationKey);
+      const at = turn[0]?.createdAt;
+      const previous = known.get(turnId);
+      if (previous && previous.answer.at === at && sameList(previous.keys, keys)) return previous.answer;
+      const answer = { texts: new Set(keys), at };
+      known.set(turnId, { keys, answer });
+      return answer;
+    },
+  };
 }
 
 export function liftedVisualIds(thinking: AgentMessage, answer: TurnAnswer | undefined): Set<string> {
@@ -231,23 +309,30 @@ export function createTurnSteps(deps: {
   lines: () => TurnStepLines | undefined;
   activeTurnId: () => string | null | undefined;
   answerShown?: (messageId: string) => boolean;
+  pagePlaced?: (messageId: string) => boolean;
+  drawnAsPage?: (message: AgentMessage) => boolean;
+  shownRows?: () => readonly AgentMessage[];
 }) {
   const seenAt = new Map<string, number>();
   const lists = new Map<string, AgentStep[]>();
+  const fullLists = new Map<string, AgentStep[]>();
+  const bubbleIds = createMemo(() => progressBubbleIds(deps.shownRows?.() ?? []), { equals: sameIds });
+  const knownTimed = new Map<string, { inputs: TimedStepInputs; timed: TimedStep[] }>();
+  const seenReplies = new Map<string, { length: number; stepsBefore: ReadonlySet<string> }>();
+  const turnAnswerLookup = createTurnAnswers(deps.messages);
   const sources = createMemo(
     () => {
       const thinking = new Map<string, AgentMessage>();
       const memory = new Map<string, AgentMessage>();
       const subagents = new Map<string, AgentMessage>();
-      const answers = new Map<string, string>();
+      const turnReplies = new Map<string, AgentMessage[]>();
+      const turnOfReply = new Map<string, string>();
       const silent = new Set<string>();
-      const answerTimes = new Map<string, string>();
       const startTimes = new Map<string, string>();
       const traces = new Map<string, ConversationTurnTrace>();
       const sent = new Map<string, AgentMessage[]>();
       const replies = new Map<string, AgentMessage[]>();
-      const messages = deps.messages();
-      for (const message of messages) {
+      for (const message of deps.messages()) {
         const replyTo = message.exchange?.direction === "incoming" ? message.exchange.replyToMessageId : null;
         if (replyTo) replies.set(replyTo, [...(replies.get(replyTo) ?? []), message]);
         const turnId = message.turnId;
@@ -259,28 +344,77 @@ export function createTurnSteps(deps: {
         if (message.kind === "thinking") thinking.set(turnId, message);
         else if (message.kind === "memory-changes") memory.set(turnId, message);
         else if (message.kind === "subagents") subagents.set(turnId, message);
-        else if (isTurnAnswer(message) && !answers.has(turnId)) {
-          answers.set(turnId, message.id);
-          if (message.createdAt) answerTimes.set(turnId, message.createdAt);
+        else if (isTurnAnswer(message) && deps.pagePlaced?.(message.id)) continue;
+        else if (isTurnAnswer(message)) {
+          const turn = turnReplies.get(turnId);
+          if (turn) turn.push(message);
+          else turnReplies.set(turnId, [message]);
+          turnOfReply.set(message.id, turnId);
         } else if (silentAgentAnswer(message)) silent.add(turnId);
       }
       const thoughtIds = new Set([...thinking.values()].flatMap((message) => message.itemIds ?? []));
       for (const id of seenAt.keys()) if (!thoughtIds.has(id)) seenAt.delete(id);
-      const lines = untrack(deps.lines) ?? {};
-      for (const turnId of lists.keys())
-        if (!thinking.has(turnId) && !memory.has(turnId) && !lines[turnId] && !traces.has(turnId)) lists.delete(turnId);
-      const answered = turnAnswers(messages);
-      return { thinking, memory, subagents, answers, answered, silent, answerTimes, startTimes, traces, sent, replies };
+      for (const id of seenReplies.keys()) if (!turnOfReply.has(id)) seenReplies.delete(id);
+      const lines = deps.lines() ?? {};
+      for (const cache of [lists, fullLists])
+        for (const turnId of cache.keys())
+          if (!thinking.has(turnId) && !memory.has(turnId) && !lines[turnId] && !traces.has(turnId))
+            cache.delete(turnId);
+      for (const turnId of knownTimed.keys())
+        if (!thinking.has(turnId) && !lines[turnId] && !traces.has(turnId)) knownTimed.delete(turnId);
+      return {
+        thinking,
+        memory,
+        subagents,
+        turnReplies,
+        turnOfReply,
+        silent,
+        startTimes,
+        traces,
+        sent,
+        replies,
+      };
     },
     { equals: sameSources },
   );
 
   function timedSteps(turnId: string): TimedStep[] {
-    const { thinking, answered } = sources();
-    const now = Date.now();
+    const { thinking, traces } = sources();
     const thoughts = thinking.get(turnId);
+    const items = thoughts?.items ?? [];
+    const answer = turnAnswerLookup.get(turnId);
+    const inputs: TimedStepInputs = {
+      thoughts,
+      items: [...items],
+      itemIds: items.map((_, index) => thoughts?.itemIds?.[index]),
+      itemCreatedAt: items.map((_, index) => thoughts?.itemCreatedAt?.[index]),
+      itemStreaming: items.map((_, index) => thoughts?.itemStreaming?.[index]),
+      answerTexts: [...(answer?.texts ?? [])],
+      answerAt: answer?.at,
+      lines: (deps.lines()?.[turnId] ?? []).flatMap((line) => [line.id, line.text, line.error, line.at]),
+      traceSteps: (traces.get(turnId)?.steps ?? []).flatMap((step) => [
+        step.id,
+        step.kind,
+        step.text,
+        step.startedAt,
+        step.error,
+      ]),
+    };
+    const known = knownTimed.get(turnId);
+    if (known && sameTimedStepInputs(known.inputs, inputs)) return known.timed;
+    const timed = freshTimedSteps(turnId, thoughts, answer);
+    knownTimed.set(turnId, { inputs, timed });
+    return timed;
+  }
+
+  function freshTimedSteps(
+    turnId: string,
+    thoughts: AgentMessage | undefined,
+    answer: TurnAnswer | undefined,
+  ): TimedStep[] {
+    const now = Date.now();
     const timed: TimedStep[] = [];
-    const lifted = thoughts ? liftedVisualIds(thoughts, answered.get(turnId)) : new Set<string>();
+    const lifted = thoughts ? liftedVisualIds(thoughts, answer) : new Set<string>();
     for (const [index, item] of (thoughts?.items ?? []).entries()) {
       const text = markdownPreviewSource(item);
       if (!markdownPreviewText(text)) continue;
@@ -291,27 +425,28 @@ export function createTurnSteps(deps: {
       seenAt.set(id, at);
       timed.push({ step: { id, kind: "thinking", text }, at });
     }
-    const lines = deps.lines()?.[turnId] ?? [];
-    for (const line of lines) {
-      timed.push({ step: { id: line.id, kind: "progress", text: line.text, error: line.error }, at: line.at });
+    function progress(at: number, id: string, text: string, error?: string): void {
+      timed.push({ at, step: { kind: "progress", id, text, error } });
     }
-    if (lines.length === 0) {
-      for (const step of sources().traces.get(turnId)?.steps ?? []) {
-        const at = Date.parse(step.startedAt);
-        if (step.kind !== "tool" || !step.text?.trim() || !Number.isFinite(at)) continue;
-        timed.push({
-          step: { id: `${turnId}:trace:${step.id}`, kind: "progress", text: step.text, error: step.error },
-          at,
-        });
+    const lines = deps.lines()?.[turnId];
+    if (lines?.length) {
+      for (const { id, text, at, error } of lines) progress(at, id, text, error);
+    } else {
+      const trace = sources().traces.get(turnId);
+      for (const { kind, text, startedAt, id, error } of trace?.steps ?? []) {
+        if (kind !== "tool" || !text?.trim()) continue;
+        const time = Date.parse(startedAt);
+        if (Number.isFinite(time)) progress(time, `${turnId}:trace:${id}`, text, error);
       }
     }
     return timed.sort((left, right) => left.at - right.at);
   }
 
-  function stepsOf(turnId: string | null | undefined): AgentStep[] {
+  function stepsOf(turnId: string | null | undefined, withBubbles = false): AgentStep[] {
     if (!turnId) return [];
     const { memory } = sources();
-    const steps = timedSteps(turnId).map(({ step }) => step);
+    const bubbles = withBubbles ? NO_IDS : bubbleIds();
+    const steps = timedSteps(turnId).flatMap(({ step }) => (bubbles.has(step.id) ? [] : [step]));
     const changes = memory.get(turnId);
     if (changes?.memoryChanges) {
       for (const [index, change] of changes.memoryChanges.entries())
@@ -319,17 +454,62 @@ export function createTurnSteps(deps: {
     } else if (changes) {
       steps.push({ id: changes.id, kind: "memory-summary", text: changes.body });
     }
-    const previous = lists.get(turnId);
+    const cache = withBubbles ? fullLists : lists;
+    const previous = cache.get(turnId);
     if (previous && sameSteps(previous, steps)) return previous;
-    lists.set(turnId, steps);
+    cache.set(turnId, steps);
     return steps;
   }
 
+  function listedSteps(turnId: string | undefined): AgentStep[] {
+    const steps = stepsOf(turnId);
+    return steps.length > 0 ? steps : stepsOf(turnId, true);
+  }
+
+  function lastReply(replies: readonly AgentMessage[]): AgentMessage | undefined {
+    return replies.findLast((reply) => !deps.drawnAsPage?.(reply));
+  }
+
+  function replyWithSteps(turnId: string): AgentMessage | undefined {
+    const replies = sources().turnReplies.get(turnId) ?? [];
+    const shown = turnId === deps.activeTurnId() ? replies.filter(({ id }) => deps.answerShown?.(id)) : replies;
+    return lastReply(shown) ?? shown[0];
+  }
+
+  function stepsAfter(turnId: string, reply: AgentMessage): AgentStep[] {
+    const steps = stepsOf(turnId).filter(({ kind }) => kind === "thinking" || kind === "progress");
+    const { length } = reply.body;
+    let seen = seenReplies.get(reply.id);
+    if (!seen || (reply.streaming && length > seen.length)) {
+      const later = reply.streaming ? NO_IDS : thoughtsAfter(turnId, reply);
+      seen = { length, stepsBefore: new Set(steps.flatMap(({ id }) => (later.has(id) ? [] : [id]))) };
+      seenReplies.set(reply.id, seen);
+    }
+    const { stepsBefore } = seen;
+    return reply.streaming ? [] : steps.filter(({ id }) => !stepsBefore.has(id));
+  }
+
+  function thoughtsAfter(turnId: string, reply: AgentMessage): ReadonlySet<string> {
+    const thoughts = sources().thinking.get(turnId);
+    const repliedAt = Date.parse(reply.createdAt ?? "");
+    return new Set(
+      (thoughts?.itemIds ?? []).filter((_, index) => Date.parse(thoughts?.itemCreatedAt?.[index] ?? "") > repliedAt),
+    );
+  }
+
+  function liveSteps(turnId: string): AgentStep[] {
+    const replies = sources().turnReplies.get(turnId) ?? [];
+    const afterReply = new Map(replies.map((reply) => [reply.id, stepsAfter(turnId, reply)]));
+    const shown = replies.findLast(({ id }) => deps.answerShown?.(id) ?? true);
+    const steps = shown ? afterReply.get(shown.id) : stepsOf(turnId);
+    return steps?.length ? steps : NO_STEPS;
+  }
+
   function turnBounds(turnId: string) {
-    const { subagents, answerTimes, startTimes, traces } = sources();
+    const { subagents, turnReplies, startTimes, traces } = sources();
     const timed = timedSteps(turnId);
     const stored = traces.get(turnId);
-    const answerAt = Date.parse(answerTimes.get(turnId) ?? "");
+    const answerAt = Date.parse(turnReplies.get(turnId)?.findLast(({ createdAt }) => createdAt)?.createdAt ?? "");
     const startAt = Date.parse(startTimes.get(turnId) ?? "");
     const ran = (subagents.get(turnId)?.subagents ?? []).map((subagent) => ({
       subagent,
@@ -349,47 +529,72 @@ export function createTurnSteps(deps: {
     return { timed, stored, ran, answerAt, turnStart, turnEnd };
   }
 
-  const turnOfAnswer = createMemo(
-    () => {
-      const active = deps.activeTurnId();
-      const { answers, silent, thinking } = sources();
-      const turns = new Map<string, string>();
-      for (const [turnId, messageId] of answers)
-        if (turnId !== active || deps.answerShown?.(messageId)) turns.set(messageId, turnId);
-      for (const [turnId, message] of thinking)
-        if (turnId !== active && !answers.has(turnId) && !silent.has(turnId)) turns.set(message.id, turnId);
-      return turns;
-    },
-    { equals: sameMap },
-  );
+  const turnOfStepsRow = createMemo(() => {
+    const active = deps.activeTurnId();
+    const { turnReplies, silent, thinking } = sources();
+    const turns = new Map<string, string>();
+    for (const turnId of turnReplies.keys()) {
+      const reply = replyWithSteps(turnId);
+      if (reply) turns.set(reply.id, turnId);
+    }
+    for (const [turnId, message] of thinking)
+      if (turnId !== active && !turnReplies.has(turnId) && !silent.has(turnId)) turns.set(message.id, turnId);
+    return turns;
+  });
+
+  function turnBehind(messageId: string | undefined): string | undefined {
+    if (messageId === undefined) return undefined;
+    const withSteps = turnOfStepsRow().get(messageId);
+    if (withSteps !== undefined) return withSteps;
+    const turnId = sources().turnOfReply.get(messageId);
+    return turnId !== deps.activeTurnId() || deps.answerShown?.(messageId) ? turnId : undefined;
+  }
+
+  function closesTurn(messageId: string | undefined, turnId: string): boolean {
+    if (turnId === deps.activeTurnId()) return false;
+    return (lastReply(sources().turnReplies.get(turnId) ?? [])?.id ?? messageId) === messageId;
+  }
 
   return {
     activeSteps: createMemo(() => {
       const turnId = deps.activeTurnId();
-      const answerId = turnId ? sources().answers.get(turnId) : undefined;
-      const answered = answerId !== undefined && (deps.answerShown?.(answerId) ?? true);
-      return answered ? NO_STEPS : stepsOf(turnId);
+      return turnId ? liveSteps(turnId) : NO_STEPS;
+    }),
+    latestStepInChat: createMemo(() => {
+      const turnId = deps.activeTurnId();
+      const latest = turnId ? timedSteps(turnId).at(-1) : undefined;
+      return latest !== undefined && bubbleIds().has(latest.step.id);
     }),
     workingSteps(turnIds: readonly string[]): AgentStep[] {
-      const { answers } = sources();
-      const turns = turnIds.filter((turnId) => !answers.has(turnId));
-      return turns.length === 0 ? NO_STEPS : turns.flatMap(stepsOf);
+      const { turnReplies } = sources();
+      const steps = turnIds.flatMap((turnId) => {
+        const reply = turnReplies.get(turnId)?.at(-1);
+        return reply ? stepsAfter(turnId, reply) : stepsOf(turnId);
+      });
+      return steps.length > 0 ? steps : NO_STEPS;
     },
     stepsAbove(messageId: string | undefined): AgentStep[] | undefined {
-      const turnId = messageId === undefined ? undefined : turnOfAnswer().get(messageId);
-      const steps = stepsOf(turnId);
+      const turnId = messageId === undefined ? undefined : turnOfStepsRow().get(messageId);
+      const listed = listedSteps(turnId);
+      const live = new Set(turnId && turnId === deps.activeTurnId() ? liveSteps(turnId).map(({ id }) => id) : []);
+      const steps = live.size > 0 ? listed.filter(({ id }) => !live.has(id)) : listed;
       return steps.length > 0 ? steps : undefined;
     },
     factsAbove(messageId: string | undefined): AgentStepsFacts | undefined {
-      const turnId = messageId === undefined ? undefined : turnOfAnswer().get(messageId);
-      const turn = turnId === undefined ? undefined : turnBounds(turnId);
+      const turnId = turnBehind(messageId);
+      if (turnId === undefined || listedSteps(turnId).length === 0) return undefined;
+      const turn = turnBounds(turnId);
       if (!turn) return undefined;
       const failedSteps = turn.stored?.steps.filter((step) => step.failed === true).length ?? 0;
       const failedSubagents = turn.ran.filter(({ subagent }) => subagent.status === "failed").length;
-      return { durationMs: turn.turnEnd - turn.turnStart, failed: failedSteps + failedSubagents };
+      return {
+        durationMs: turn.turnEnd - turn.turnStart,
+        failed: failedSteps + failedSubagents,
+        closesTurn: closesTurn(messageId, turnId),
+      };
     },
     traceAbove(messageId: string | undefined, labels: TraceLabels): TraceSpan[] {
-      const turnId = messageId === undefined ? undefined : turnOfAnswer().get(messageId);
+      const turnId = turnBehind(messageId);
       const turn = turnId === undefined ? undefined : turnBounds(turnId);
       if (!turnId || !turn) return [];
       const { sent, replies } = sources();
@@ -452,7 +657,7 @@ export function createTurnSteps(deps: {
       return spans;
     },
     stepsOfTurn(turnId: string | undefined): AgentStep[] {
-      return stepsOf(turnId);
+      return listedSteps(turnId);
     },
   };
 }

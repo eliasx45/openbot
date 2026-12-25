@@ -1,14 +1,22 @@
-import type { HostProviderAccountModels, HostProviderAccounts } from "../ipc-agent-status";
+import type { HostProviderAccountModels, HostProviderAccountSpeeds, HostProviderAccounts } from "../ipc-agent-status";
 import { withHostProviderAccountModels } from "../ipc-provider-admin";
 import { isDynamicRecord } from "../runtime-values";
 import {
   type ProviderAccountPoolStrategyRow,
   withProviderAccountPoolStrategies,
 } from "./provider-account-pool-strategy-v1";
+import { withHostProviderAccountSpeeds } from "./provider-account-speeds-v1";
 
 export const PROVIDER_ACCOUNTS_EVENTS_CAPABILITY = "provider-accounts-events-v1";
 
-export const PROVIDER_ACCOUNTS_PARTS = ["accounts", "models", "pools", "poolStrategies", "liveVoice"] as const;
+export const PROVIDER_ACCOUNTS_PARTS = [
+  "accounts",
+  "models",
+  "pools",
+  "poolStrategies",
+  "liveVoice",
+  "speeds",
+] as const;
 
 export type ProviderAccountsPart = (typeof PROVIDER_ACCOUNTS_PARTS)[number];
 
@@ -22,6 +30,7 @@ export interface HostProviderAccountParts {
   pools: NonNullable<HostProviderAccounts["pools"]> | null;
   poolStrategies: ProviderAccountPoolStrategyRow[] | null;
   liveVoice: { accountId: string | null } | null;
+  speeds: HostProviderAccountSpeeds | null;
 }
 
 const PART_NAMES: readonly string[] = PROVIDER_ACCOUNTS_PARTS;
@@ -60,13 +69,14 @@ export function providerAccountsEvent(value: unknown): ProviderAccountsEvent | n
 
 export function mergeHostProviderAccountParts(parts: HostProviderAccountParts): HostProviderAccounts {
   const withModels = parts.models ? withHostProviderAccountModels(parts.accounts, parts.models) : parts.accounts;
+  const withSpeeds = parts.speeds ? withHostProviderAccountSpeeds(withModels, parts.speeds) : withModels;
   const withPools = parts.pools
     ? {
-        ...withModels,
+        ...withSpeeds,
         pools: parts.poolStrategies
           ? withProviderAccountPoolStrategies(parts.pools, parts.poolStrategies)
           : parts.pools,
       }
-    : withModels;
+    : withSpeeds;
   return parts.liveVoice ? { ...withPools, liveVoiceAccount: parts.liveVoice.accountId } : withPools;
 }

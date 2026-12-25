@@ -24,6 +24,7 @@ export function collectProviderUsage(
   if (method === "turn/started") {
     const turnId = getString(getRecord(params, "turn"), "id");
     if (turnId) usage.startTurn(agent.id, session.id, turnId, session.provider, agent.model);
+    if (session.provider === "antigravity") usage.antigravitySubagentUsageSince();
     return;
   }
   if (method === "model/rerouted") {
@@ -35,22 +36,12 @@ export function collectProviderUsage(
   if (method !== "thread/tokenUsage/updated" && method !== "openbot/usage") return;
   const turnId = getString(params, "turnId") ?? "baseline";
   if (session.provider === "codex") {
-    const tokenUsage = getRecord(params, "tokenUsage");
-    const tokens = codexTokens(getRecord(tokenUsage, "total"));
-    if (!tokens) return;
-    const last = codexTokens(getRecord(tokenUsage, "last"));
-    const previousTokens = last && before(tokens, last);
-    usage.record({
+    recordCodexTokens(usage, params, {
       agentId: agent.id,
       sessionId: session.id,
       turnId,
-      provider: session.provider,
-      model: usage.turnModel(agent.id, session.id, turnId) ?? agent.model,
+      model: () => usage.turnModel(agent.id, session.id, turnId) ?? agent.model,
       counterId: `${session.id}:codex:cache-writes`,
-      previousTokens,
-      lastRequestInputTokens: last && sum(last),
-      tokens,
-      baseline: turnId === "baseline" || !previousTokens,
     });
     return;
   }
@@ -59,6 +50,8 @@ export function collectProviderUsage(
     const counterId = getString(params, "counterId");
     if (!models || !counterId) return;
     const turnModels = getRecord(params, "turnModelUsage");
+    const restarted = isDynamicRecord(params) ? params.restartedModels : null;
+    const restartedModels = Array.isArray(restarted) ? restarted : [];
     for (const [model, value] of Object.entries(models)) {
       if (!isDynamicRecord(value) || !isAgentModel(model)) continue;
       const turnModel = turnModels && claudeTurnModel(turnModels, models, model);
@@ -76,6 +69,8 @@ export function collectProviderUsage(
         model,
         counterId: `${session.id}:${counterId}:${model}`,
         previousTokens: turnModels && earlier(tokens, claudeTurnTokens(turnModel ?? null)),
+        processTotals: true,
+        restartedTotals: restartedModels.includes(model),
         requestTokens: Array.isArray(turnModel?.requests)
           ? turnModel.requests.filter(isDynamicRecord).map(claudeRequestTokens)
           : null,
@@ -100,11 +95,11 @@ export function collectProviderUsage(
       baseline: false,
       tokens: {
         uncachedInput: count(value.inputTokens),
-        cachedInput: count(value.cachedReadTokens ?? 0),
-        cacheCreation: count(value.cachedWriteTokens ?? 0),
+        ...acpCacheUsage(value),
         output: count(value.outputTokens),
       },
     });
+    recordAntigravitySubagents(usage, agent.id, session.id, turnId, params);
     return;
   }
   if (session.provider === "opencode") {
@@ -121,8 +116,7 @@ export function collectProviderUsage(
       baseline: false,
       tokens: {
         uncachedInput: count(value.inputTokens),
-        cachedInput: count(value.cachedReadTokens ?? 0),
-        cacheCreation: count(value.cachedWriteTokens ?? 0),
+        ...acpCacheUsage(value),
         output: output === null ? null : output + (count(value.thoughtTokens ?? 0) ?? 0),
       },
     });
@@ -143,14 +137,14 @@ export function collectProviderUsage(
     });
     return;
   }
-  if (session.provider === "acp") {
+  if (session.provider === "acp" || session.provider === "mistral") {
     usage.record({
       agentId: agent.id,
       sessionId: session.id,
       turnId,
       provider: session.provider,
       model,
-      counterId: `${session.id}:acp:${getString(params, "promptId") ?? turnId}`,
+      counterId: `${session.id}:${session.provider}:${getString(params, "promptId") ?? turnId}`,
       costCounterId: `${session.id}:grok`,
       baseline: false,
       tokens: acpTokens(value),
@@ -175,6 +169,92 @@ export function collectProviderUsage(
   });
 }
 
+function recordAntigravitySubagents(
+  usage: AgentUsage,
+  agentId: string,
+  sessionId: string,
+  turnId: string,
+  params: unknown,
+): void {
+  const entries = isDynamicRecord(params) && Array.isArray(params.subagentUsage) ? params.subagentUsage : [];
+  if (entries.length === 0) return;
+  const since = Date.parse(usage.antigravitySubagentUsageSince());
+  for (const entry of entries) {
+    const conversationId = getString(entry, "conversationId");
+    const model = getString(entry, "model");
+    const tokens = getRecord(entry, "tokens");
+    if (!conversationId || !isAgentModel(model) || !tokens) continue;
+    usage.record({
+      agentId,
+      sessionId,
+      turnId,
+      provider: "antigravity",
+      model,
+      counterId: `antigravity:subagent:${conversationId}:${model}`,
+      baseline: !(isDynamicRecord(entry) && typeof entry.modifiedAt === "number" && entry.modifiedAt >= since),
+      skipEmpty: true,
+      tokens: {
+        uncachedInput: count(tokens.uncachedInput),
+        cachedInput: count(tokens.cachedInput),
+        cacheCreation: count(tokens.cacheCreation),
+        output: count(tokens.output),
+      },
+    });
+  }
+}
+
+export function collectCodexChildUsage(
+  usage: AgentUsage,
+  agent: Pick<AgentSummary, "id" | "model">,
+  session: Pick<ProviderSession, "id" | "provider">,
+  child: { threadId: string; turnId: string; model: string | null; spawned: boolean },
+  params: unknown,
+): void {
+  if (session.provider !== "codex") return;
+  recordCodexTokens(usage, params, {
+    agentId: agent.id,
+    sessionId: session.id,
+    turnId: child.turnId,
+    model: () =>
+      isAgentModel(child.model) ? child.model : (usage.turnModel(agent.id, session.id, child.turnId) ?? agent.model),
+    counterId: `${session.id}:codex:subagent:${child.threadId}`,
+    startsAtZero: child.spawned,
+  });
+}
+
+function recordCodexTokens(
+  usage: AgentUsage,
+  params: unknown,
+  target: {
+    agentId: string;
+    sessionId: string;
+    turnId: string;
+    model: () => string;
+    counterId: string;
+    startsAtZero?: boolean;
+  },
+): void {
+  const tokenUsage = getRecord(params, "tokenUsage");
+  const tokens = codexTokens(getRecord(tokenUsage, "total"));
+  if (!tokens) return;
+  const last = codexTokens(getRecord(tokenUsage, "last"));
+  const previousTokens = target.startsAtZero
+    ? { uncachedInput: 0, cachedInput: 0, cacheCreation: 0, output: 0 }
+    : last && before(tokens, last);
+  usage.record({
+    agentId: target.agentId,
+    sessionId: target.sessionId,
+    turnId: target.turnId,
+    provider: "codex",
+    model: target.model(),
+    counterId: target.counterId,
+    previousTokens,
+    lastRequestInputTokens: last && sum(last),
+    tokens,
+    baseline: target.turnId === "baseline" || !previousTokens,
+  });
+}
+
 export function workflowUsageObserver(
   usage: AgentUsage,
   provider: ProviderSession["provider"],
@@ -191,13 +271,24 @@ export function workflowUsageObserver(
 }
 
 export function sideSessionUsageObserver(
-  kind: "memory-review" | "finish-check" | "web-search" | "voice-summary" | "thread-title",
+  kind:
+    | "memory-review"
+    | "assistance-review"
+    | "assistance-investigation"
+    | "follow-up"
+    | "finish-check"
+    | "routine-report-check"
+    | "web-search"
+    | "voice-summary"
+    | "thread-title"
+    | "meet-reply",
   usage: AgentUsage,
   agentId: string,
   provider: ProviderSession["provider"],
   model: AgentSummary["model"],
+  sessionId = `${kind}:${randomUUID()}`,
 ): (notification: { method: string; params?: unknown }) => void {
-  const session = { id: `${kind}:${randomUUID()}`, provider, createdAt: new Date().toISOString() };
+  const session = { id: sessionId, provider, createdAt: new Date().toISOString() };
   return ({ method, params }) => {
     try {
       collectProviderUsage(usage, { id: agentId, model }, session, method, params);
@@ -207,10 +298,16 @@ export function sideSessionUsageObserver(
   };
 }
 
+function acpCacheUsage({ cachedReadTokens, cachedWriteTokens }: DynamicRecord) {
+  return {
+    cachedInput: count(cachedReadTokens ?? 0),
+    cacheCreation: count(cachedWriteTokens ?? 0),
+  };
+}
+
 function acpTokens(value: DynamicRecord): UsageTokens {
   const input = count(value.inputTokens);
-  const cached = count(value.cachedReadTokens ?? 0);
-  const creation = count(value.cachedWriteTokens ?? 0);
+  const { cachedInput: cached, cacheCreation: creation } = acpCacheUsage(value);
   return {
     uncachedInput:
       input !== null && cached !== null && creation !== null && input >= cached + creation

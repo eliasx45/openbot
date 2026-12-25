@@ -47,6 +47,9 @@ export const messages = {
   "mobile.marketplace.installed": "Geïnstalleerd",
   "mobile.marketplace.row.installed": "{name}, geïnstalleerd",
   "mobile.marketplace.empty": "Niets gevonden. Wis het filter of wijzig de zoekopdracht.",
+  "mobile.marketplace.emptySearch": "Niets gevonden. Wijzig de zoekopdracht.",
+  "mobile.marketplace.library.title": "Vaardigheden op deze server",
+  "mobile.marketplace.library.loadFailed": "De vaardigheden op deze server zijn niet geladen.",
   "mobile.marketplace.loadFailed": "De marktplaats is niet geladen.",
   "mobile.marketplace.loadMore": "Meer laden",
   "mobile.marketplace.installFailed": "De installatie is niet voltooid.",
@@ -87,6 +90,11 @@ export const messages = {
   "mobile.marketplace.skill.adding": "Vaardigheid toevoegen",
   "mobile.marketplace.skill.chooseAgents": "Kies agents",
   "mobile.marketplace.skill.loadFailed": "Kan de vaardigheid niet laden.",
+  "mobile.marketplace.skill.newAgents": "Ook aan nieuwe agents toevoegen",
+  "mobile.marketplace.skill.newAgentsHint": "Agents die je later maakt, krijgen deze vaardigheid.",
+  "mobile.marketplace.skill.newAgentsUnsupported":
+    "Werk OpenBot bij op deze server om hier vaardigheden voor nieuwe agents te kiezen.",
+  "mobile.marketplace.skill.newAgentsFailed": "Kan de keuze voor nieuwe agents niet opslaan.",
   "mobile.marketplace.skill.addNamed": "Voeg {name} toe aan",
   "mobile.marketplace.skill.addToHint": "Selecteer de agents die deze vaardigheid krijgen.",
   "mobile.marketplace.skill.hasIt": "Toegevoegd",
@@ -116,6 +124,8 @@ export const messages = {
   "mobile.marketplace.app.connected": "Verbonden",
   "mobile.marketplace.app.connectedHint":
     "Je agents kunnen deze app gebruiken. Beheer de app in de MCP-instellingen van de server.",
+  "mobile.marketplace.app.connectAgainHint":
+    "De server bewaart de aanmelding. Voer dezelfde stap opnieuw uit om de app toe te voegen.",
   "mobile.marketplace.app.connectFailed": "De app is niet verbonden.",
   "mobile.marketplace.app.linkInvalid": "Gebruik een https-link op {hostname}.",
   "mobile.marketplace.app.docs": "Vraag een sleutel aan",

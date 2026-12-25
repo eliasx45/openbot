@@ -7,6 +7,8 @@ import {
   type WorkflowAnswerScope,
   type WorkflowAnswerSource,
   type WorkflowGraph,
+  type WorkflowStepStartWait,
+  type WorkflowWebhookSecret,
   workflowAnswerProblems,
   workflowAnswerSources,
   workflowAssetClipMedia,
@@ -30,7 +32,6 @@ import {
   useContext,
 } from "solid-js";
 import { useText } from "../../text";
-import { prefersReducedMotion } from "../../utils";
 import type { WorkflowGitHubCanvas } from "./workflow-github";
 import type { Box } from "./workflow-ink";
 import type { WorkflowLoop } from "./workflow-loops";
@@ -129,6 +130,7 @@ export interface WfnResult {
   value: string;
   failed?: boolean;
   branch?: string;
+  inputShortened?: boolean;
 }
 
 export interface WfnPending {
@@ -244,6 +246,7 @@ export interface WfnBoard {
   duplicate?: ((id: string) => void) | undefined;
   status: (id: string) => WfnRunStatus | undefined;
   waiting: (id: string) => boolean;
+  startWait: (id: string) => WorkflowStepStartWait | undefined;
   startedAt: (id: string) => string | undefined;
   progress: (id: string) => WorkflowAgentProgress | undefined;
   error: (id: string) => string | undefined;
@@ -256,7 +259,7 @@ export interface WfnBoard {
   schedule: (id: string) => RoutineSchedule | undefined;
   setSchedule: (id: string, schedule: RoutineSchedule) => void;
   endScheduleEdit: () => void;
-  rotateWebhookSecret?: ((id: string) => Promise<string>) | undefined;
+  rotateWebhookSecret?: ((id: string) => Promise<WorkflowWebhookSecret>) | undefined;
   runStep: (id: string) => void;
   waitsForEarlier: (id: string) => boolean;
   stopStep?: ((id: string) => void) | undefined;
@@ -324,6 +327,7 @@ export interface BoardOptions {
   dropFiles?: (id: string, files: readonly File[]) => void;
   status?: (id: string) => WfnRunStatus | undefined;
   waiting?: (id: string) => boolean;
+  startWait?: (id: string) => WorkflowStepStartWait | undefined;
   startedAt?: (id: string) => string | undefined;
   progress?: (id: string) => WorkflowAgentProgress | undefined;
   error?: (id: string) => string | undefined;
@@ -333,7 +337,7 @@ export interface BoardOptions {
   schedule?: (id: string) => RoutineSchedule | undefined;
   setSchedule?: (id: string, schedule: RoutineSchedule) => void;
   endScheduleEdit?: () => void;
-  rotateWebhookSecret?: ((id: string) => Promise<string>) | undefined;
+  rotateWebhookSecret?: ((id: string) => Promise<WorkflowWebhookSecret>) | undefined;
   runStep?: (id: string) => void;
   waitsForEarlier?: (id: string) => boolean;
   stopStep?: (id: string) => void;
@@ -1021,6 +1025,7 @@ export function createBoard(options: BoardOptions) {
     github: () => options.github?.(),
     status: (id) => options.status?.(id),
     waiting: (id) => options.waiting?.(id) ?? false,
+    startWait: (id) => options.startWait?.(id),
     startedAt: (id) => options.startedAt?.(id),
     progress: (id) => options.progress?.(id),
     error: (id) => options.error?.(id),
@@ -1309,11 +1314,23 @@ export function createBoard(options: BoardOptions) {
     schedule();
   };
 
+  const cancelPortDrag = (stop: () => void) => {
+    stop();
+    suppressPress = true;
+    const release = () =>
+      setTimeout(() => {
+        suppressPress = false;
+      });
+    window.addEventListener("pointerup", release, { once: true, capture: true });
+    window.addEventListener("pointercancel", release, { once: true, capture: true });
+  };
+
   onSettled(() => {
     const onKey = (event: KeyboardEvent) => {
       const active = document.activeElement;
       if (options.root && !inCanvas(options.root(), active)) return;
       if (event.key === "Escape" && (state.pending || state.edge)) {
+        if (stopDrag) cancelPortDrag(stopDrag);
         setState((draft) => {
           draft.pending = null;
           draft.draft = null;
@@ -1374,7 +1391,6 @@ export function createBoard(options: BoardOptions) {
       if (id !== null || draft.removing !== null) draft.removing = id;
     });
   const showsActions = (id: string) => state.edge === id || (state.hover === id && state.pending === null);
-  const motion = !prefersReducedMotion();
 
   const shapeOf = (edge: WfnEdge, from: WfnPoint, to: WfnPoint) => {
     const loop = options.loops?.().get(edge.id);
@@ -1498,7 +1514,6 @@ export function createBoard(options: BoardOptions) {
         data-removing={
           state.removing === props.edge.id || isDoomed(props.edge.from) || isDoomed(props.edge.to) ? "" : undefined
         }
-        data-motion={motion ? "" : undefined}
         data-build={options.buildState?.(props.edge.id)}
       >
         <path class="wfn-edge-line" d={props.path} />

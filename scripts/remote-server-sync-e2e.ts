@@ -79,6 +79,7 @@ import { AgentStore } from "../src/backend/agent-store";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import { MailboxStore } from "../src/backend/mailbox-store";
 import { OpenBotDatabase } from "../src/backend/openbot-database";
+import { shortMessageId } from "../src/backend/short-message-id";
 import { SidebarLayoutStore } from "../src/backend/sidebar-layout-store";
 import { WorkflowGitHubStore } from "../src/backend/workflows/workflow-github-store";
 import { WorkflowRunStore } from "../src/backend/workflows/workflow-run-store";
@@ -292,6 +293,7 @@ const teamBrowser: TeamApiBrowser = {
   navigate: unused,
   reload: unused,
   stop: unused,
+  clearSiteData: unused,
   answerPermission: unused,
   takeUserControl: unused,
   startTeach: unused,
@@ -309,6 +311,7 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused,
   copyViewSelection: unused,
   answerViewDialog: unused,
+  answerViewFileChooser: unused,
   importSignIn: unused,
   answerHttpSignIn: unused,
   changeElementNotes: unused,
@@ -529,6 +532,22 @@ interface DesktopRead<Value> {
   readonly path: string;
   synced(manager: Manager, serverId: string): Value | null;
   http(manager: Manager, serverId: string): Effect.Effect<Value, RemoteWorkflowError>;
+}
+
+function channelPageRead(channelId: string): DesktopRead<ChannelPage> {
+  const path = CHANNEL_ROUTES.read;
+  const method = "POST";
+  return {
+    name: syncName(CHANNEL_MESSAGES_SYNC_LOG.name, channelId),
+    method,
+    path,
+    synced({ sync }, serverId) {
+      return sync.latestChannelPage(serverId, channelId);
+    },
+    http(manager, serverId) {
+      return manager.request(serverId, path, decodeChannelPage, { method, body: { channelId } });
+    },
+  };
 }
 
 function readThroughSync<Value>(read: DesktopRead<Value>, manager: Manager, serverId: string): Promise<Value> {
@@ -856,7 +875,8 @@ try {
       await runCauseEffect(team.initialize());
       const agent = await runCauseEffect(
         agentStore.createAgent({
-          name: "Sync fixture",
+          name: "OpenBot",
+          setupGuide: true,
           description: "Synthetic agent for the remote sync check",
           avatarSeed: "remote-sync",
           avatarHue: null,
@@ -1017,6 +1037,13 @@ try {
       sameAsHttp: true,
       syncChangedEvents: events,
     };
+  });
+
+  await step("The desktop client keeps the delete protection of the setup agent", async () => {
+    const synced = await until(manager, () => manager.sync.agents.values(serverId));
+    const http = await runCauseEffect(manager.request(serverId, TEAM_API_ROUTES.agents.all, decodeAgentSummaries));
+    for (const list of [synced, http]) assert.equal(list.find((agent) => agent.id === agentId)?.setupGuide, true);
+    return { synced: synced.length, http: http.length };
   });
 
   await step("Synced agents and channels point their pictures at the joined server", async () => {
@@ -1273,14 +1300,7 @@ try {
       target.readAgentConversationPage(agentId, { type: "latest" }, REMOTE_SYNC_CONVERSATION_ROWS, id),
   };
   const conversationMeta = syncName(CONVERSATION_PAGE_META_SYNC_COLLECTION.name, agentId);
-  const channelRead: DesktopRead<ChannelPage> = {
-    name: syncName(CHANNEL_MESSAGES_SYNC_LOG.name, first),
-    method: "POST",
-    path: CHANNEL_ROUTES.read,
-    synced: (target, id) => target.sync.latestChannelPage(id, first),
-    http: (target, id) =>
-      target.request(id, CHANNEL_ROUTES.read, decodeChannelPage, { method: "POST", body: { channelId: first } }),
-  };
+  const channelRead = channelPageRead(first);
   const channelMeta = syncName(CHANNEL_PAGE_META_SYNC_COLLECTION.name, first);
 
   await step(
@@ -1379,32 +1399,34 @@ try {
     },
   );
 
-  await step("channel-messages.v1: a read right after a channel send never returns a stale synced page", async () => {
-    const before = channelRead.synced(manager, serverId);
-    assert.ok(before, "The channel page is not synced before send.");
-    const httpBefore = httpCallCount(proxyKey, channelRead.method, channelRead.path);
+  await step("channel-messages.v1: the first read and a cached read both include a new post", async () => {
+    const pages = () => channelRead.synced(manager, serverId);
+    const calls = () => httpCallCount(proxyKey, channelRead.method, channelRead.path);
+    const previous = pages();
+    assert(previous);
+    const initialCalls = calls();
     const hold = holdSync(manager);
-    const text = "Fresh channel send.";
-    const sent = await runCauseEffect(
+    const unique = randomUUID();
+    const text = `Read this post after the sync barrier ${unique}`;
+    const command = {
+      operationId: unique,
+      channelId: first,
+      type: "send",
+      text,
+      attachmentDraftIds: [],
+      replyToMessageId: null,
+      recipientAgentId: null,
+    };
+    const accepted = await runCauseEffect(
       manager.request(serverId, CHANNEL_ROUTES.command, decodeChannel, {
         method: "POST",
-        body: {
-          type: "send",
-          operationId: randomUUID(),
-          channelId: first,
-          text,
-          recipientAgentId: null,
-          replyToMessageId: null,
-          attachmentDraftIds: [],
-        },
+        body: command,
       }),
     );
-    assert.equal(
-      manager.sync.channelPages.latest(serverId, first)?.channel.revision,
-      before.channel.revision,
-      "The synced channel page changed while sync messages were held.",
-    );
-    const after = await readAfterHeldWrite(
+    const beforeRevision = previous.channel.revision;
+    const cursorBeforeSend = previous.throughSequence;
+    assert.equal(manager.sync.channelPages.latest(serverId, first)?.channel.revision, beforeRevision);
+    const firstRead = await readAfterHeldWrite(
       manager,
       serverId,
       channelRead,
@@ -1412,39 +1434,25 @@ try {
       ["channels", "messages"],
       "channel-page",
     );
-    assert.equal(
-      httpCallCount(proxyKey, channelRead.method, channelRead.path),
-      httpBefore,
-      "The post-send channel read used HTTP instead of the sync barrier.",
-    );
-    assert.ok(
-      after.channel.revision >= sent.revision,
-      `Post-send channel read returned stale revision ${after.channel.revision} < ${sent.revision}.`,
-    );
-    assert.ok(
-      after.messages.some((entry) => entry.sequence > before.throughSequence && entry.message.text === text),
-      "Post-send channel read missed the sent message.",
-    );
-    const synced = await until(manager, () => {
-      const page = channelRead.synced(manager, serverId);
-      return page && page.channel.revision >= sent.revision ? page : null;
+    function verify(page: ChannelPage, expectedCalls: number) {
+      assert.equal(calls(), expectedCalls);
+      assert(page.channel.revision >= accepted.revision);
+      const posts = page.messages.filter(({ message }) => message.text === text);
+      assert.equal(posts.length, 1);
+      assert((posts[0]?.sequence ?? -1) > cursorBeforeSend);
+    }
+    verify(firstRead, initialCalls);
+    const updated = await until(manager, () => {
+      const current = pages();
+      return current && current.channel.revision >= accepted.revision ? current : null;
     });
-    const callsBefore = httpCallCount(proxyKey, channelRead.method, channelRead.path);
-    const cached = await readThroughSync(channelRead, manager, serverId);
-    assert.equal(
-      httpCallCount(proxyKey, channelRead.method, channelRead.path),
-      callsBefore,
-      "Channel read used HTTP after sync caught up.",
-    );
-    assert.ok(
-      cached.messages.some((entry) => entry.sequence > before.throughSequence && entry.message.text === text),
-      "Synced channel page missed the sent message.",
-    );
+    const atRest = calls();
+    verify(await readThroughSync(channelRead, manager, serverId), atRest);
     return {
-      beforeRevision: before.channel.revision,
-      sentRevision: sent.revision,
-      afterRevision: after.channel.revision,
-      syncedRevision: synced.channel.revision,
+      beforeRevision,
+      afterRevision: firstRead.channel.revision,
+      sentRevision: accepted.revision,
+      syncedRevision: updated.channel.revision,
     };
   });
 
@@ -1560,6 +1568,47 @@ try {
       channel: { ...channelDiff, messagesShown: channel.messages.length, httpPageCalls: channelHttpCalls },
     };
   });
+
+  await step(
+    "agent-messages.v1: a message that a released host stored with a long ID reaches the client with a short ID, as a new row, a reply target, an edit and a delete",
+    async () => {
+      const threadId = agentStore.ensureThreadIdNow(agentId);
+      const longId = `encitem_${"Zm9v".repeat(34)}`;
+      const released = conversationMessage("sync-released", "assistant", "Stored by a released host.");
+      writeAgentMessages([released]);
+      database.connection
+        .prepare(
+          `UPDATE projection_thread_messages SET message_id = ?, message_json = json_remove(json_set(message_json, '$.id', ?), '$.status')
+           WHERE thread_id = ? AND message_id = ?`,
+        )
+        .run(longId, longId, threadId, released.id);
+      const reply = {
+        ...conversationMessage("sync-released-reply", "user", "Reply."),
+        replyToMessageId: shortMessageId(longId),
+      };
+      writeAgentMessages([reply]);
+      const shown = await syncedEqualsHttp(manager, serverId, conversationRead);
+      const message = shown.messages.find((item) => item.text === released.text);
+      assert.equal(message?.id, shortMessageId(longId), "The client did not get the short ID.");
+      assert.equal(message.status, "completed", "The client did not get a status.");
+      writeAgentMessages([{ ...message, text: "Edited." }]);
+      const edited = await syncedEqualsHttp(manager, serverId, conversationRead);
+      assert.deepEqual(
+        edited.messages.flatMap((item) => (item.id === message.id ? [item.text] : [])),
+        ["Edited."],
+        "The edit did not change the stored message.",
+      );
+      await runCauseEffect(
+        manager.request(serverId, MESSAGE_DELETE_ROUTES.agent, noBody, {
+          method: "POST",
+          body: { agentId, messageId: message.id },
+        }),
+      );
+      const deleted = await syncedEqualsHttp(manager, serverId, conversationRead);
+      assert.ok(!deleted.messages.some((item) => item.id === message.id), "The deleted message is still shown.");
+      return { shownId: message.id, messages: deleted.messages.length };
+    },
+  );
 
   await step(
     "agent-messages.v1: when the synced page passes 100 messages, the client opens a new window that equals the desktop HTTP page and shows the newest message",

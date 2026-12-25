@@ -2,6 +2,7 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/server";
 
 export const messages = {
+  "server.mcp.relayHint": "Anfragen und Antworten laufen über OpenBot. OpenBot speichert sie nicht.",
   "server.connection.planEnded": "Der Tarif für {name} ist beendet",
   "server.connection.wakeFailed": "{name} konnte nicht gestartet werden",
   "server.connection.startTimeout": "{name} wurde nicht rechtzeitig gestartet",
@@ -31,6 +32,7 @@ export const messages = {
     "Einige Bereiche des Arbeitsbereichs konnten nicht geladen werden. Versuche es erneut.",
   "server.connection.retry": "Wiederholen",
   "server.connection.manage": "Einstellungen öffnen",
+  "server.connection.switchAccount": "Konto wechseln",
   "server.connection.restored": "Verbindung mit {name} wiederhergestellt",
   "server.connection.details": "Details",
 
@@ -379,6 +381,15 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "Die CRM-Seite für Eigentümer und Admins zeigen, Agenten das CRM lesen lassen und Stripe synchronisieren. Beim Ausschalten bleiben die Daten erhalten.",
+  "server.settings.appStudio": "App Studio",
+  "server.settings.appStudioDescription":
+    "App Studio allen Mitgliedern dieses Servers zeigen. Sie können dort per Chat Apps machen. Beim Ausschalten bleiben die Apps erhalten. Mitglieder an anderen Computern sehen die Änderung, wenn sie sich neu verbinden.",
+  "server.settings.appStudioLoadFailed": "Die App Studio-Einstellung dieses Servers konnte nicht geladen werden.",
+  "server.settings.backgroundCompaction": "Komprimierung im Hintergrund",
+  "server.settings.backgroundCompactionDescription":
+    "Claude- und Pi-Agenten bereiten eine Komprimierung vor, während sie arbeiten, damit ein langer Chat nicht darauf wartet. Jede vorbereitete Komprimierung ist ein weiterer Modellaufruf.",
+  "server.settings.backgroundCompactionLoadFailed":
+    "Die Einstellung für die Komprimierung im Hintergrund konnte für diesen Server nicht geladen werden.",
   "server.settings.email": "E-Mail",
   "server.settings.emailDescription":
     "Die E-Mail-Seite allen Mitgliedern zeigen und die Postfächer auf neue Mails prüfen. Beim Ausschalten bleiben die Konten erhalten.",
@@ -491,6 +502,9 @@ export const messages = {
   "server.settings.memoryReviewOff": "Aus",
   "server.settings.memoryReviewTurns": { one: "Alle {count} Runde", other: "Alle {count} Runden" },
   "server.settings.memoryReviewLoadFailed": "Die Einstellung für die Erinnerungsprüfung konnte nicht geladen werden.",
+  "server.settings.skillLimit": "Fähigkeiten pro Agent",
+  "server.settings.skillLimitDescription": "Wie viele Fähigkeiten jeder Agent auf diesem Server haben kann.",
+  "server.settings.skillLimitLoadFailed": "Das Fähigkeitenlimit dieses Servers konnte nicht geladen werden.",
   "server.settings.skillLearning": "Fähigkeiten lernen",
   "server.settings.skillLearningDescription": "Ob Agenten auf diesem Server das Gelernte als Fähigkeiten speichern.",
   "server.settings.skillLearningAutomatic": "Automatisch",
@@ -506,6 +520,8 @@ export const messages = {
     "Wähle die Agenten, die Mitglieder nutzen können. Ein Mitglied hat den höchsten Zugriff aus Alle und seinen Rollen. Inhaber und Admins können alle Agenten nutzen.",
   "server.settings.remoteOnline": "Der Host ist online. Sein Eigentümer steuert die Veröffentlichung.",
   "server.settings.remoteOffline": "Der Host ist offline. Sein Eigentümer steuert die Veröffentlichung.",
+  "server.settings.thisComputerPublication":
+    "OpenBot veröffentlicht die Server auf diesem Computer, solange du angemeldet bist.",
   "server.settings.reachable": "Online erreichbar. Nur eingeladene Personen können sich anmelden.",
   "server.settings.notReachable": "Online nicht erreichbar. Bestehende Mitglieder und Einladungen bleiben erhalten.",
   "server.settings.notPublished": "Online nicht erreichbar.",
@@ -523,14 +539,24 @@ export const messages = {
   "server.settings.hostKeyChangedDescription":
     "{date}. Der vorherige und der neue Schlüssel haben diese Änderung signiert.",
   "server.settings.hostKeyOwnerOnly": "Nur der Eigentümer kann den Serverschlüssel ändern.",
+  "server.settings.newServerTitle": "Zu neuem Server machen",
+  "server.settings.newServerDescription":
+    "Nutze dies, wenn dieser Computer von einem anderen Computer kopiert wurde, zum Beispiel mit dem Migrationsassistenten, und die beiden Computer den Server des anderen nicht sehen.",
+  "server.settings.newServerAction": "Neuer Server",
+  "server.settings.newServerConfirmTitle": "Diesen Computer zu einem neuen Server machen?",
+  "server.settings.newServerConfirmDescription":
+    "Dieser Computer erhält eine neue Serveridentität. Seine Agenten, Chats und Dateien bleiben hier. Der alte Server bleibt mit seinen Mitgliedern, Einladungen, Credits, veröffentlichten Websites, Webhook-Links, Verknüpfungen mit anderen Servern und Verbindungen zu Slack, Discord und Telegram auf dem anderen Computer. Lade auf dem neuen Server Personen erneut ein, veröffentliche Websites erneut und verbinde Server und Chat-Apps erneut.",
+  "server.settings.newServerDone": "Dieser Computer ist jetzt ein neuer Server",
   "server.settings.removeTitle": "Server entfernen",
   "server.settings.removeDescription":
     "Entferne diesen Server für alle Mitglieder aus dem Kontodienst. Nutze dies, wenn sein Computer nicht mehr verfügbar ist.",
   "server.settings.removeConfirmTitle": "{name} entfernen?",
   "server.settings.removeConfirmDescription":
-    "Dadurch wird der Server für alle Mitglieder aus dem Kontodienst entfernt und der Fernzugriff beendet. Dateien und Chats auf seinem Computer bleiben erhalten. Um ihn wieder zu nutzen, registriere ihn auf diesem Computer.",
+    "Dadurch wird der Server auf all deinen Geräten und für alle Mitglieder aus deinem Konto entfernt und der Fernzugriff beendet. Dateien und Chats auf seinem Computer bleiben erhalten. Um ihn wieder zu nutzen, aktiviere in der OpenBot-App auf diesem Computer Server veröffentlichen unter Servereinstellungen > Mitglieder. Wenn dieser Computer kein OpenBot-Fenster hat, führe dort openbot mobile-connect aus. Andere Mitglieder brauchen eine neue Einladung.",
   "server.settings.removing": "Wird entfernt…",
   "server.settings.removedTitle": "{name} entfernt",
+  "server.settings.removedDescription":
+    "Um ihn wieder zu nutzen, aktiviere in der OpenBot-App auf seinem Computer Server veröffentlichen unter Servereinstellungen > Mitglieder. Wenn dieser Computer kein OpenBot-Fenster hat, führe dort openbot mobile-connect aus.",
   "server.settings.leaveTitle": "Server verlassen",
   "server.settings.leaveDescription":
     "Entferne diesen Server aus deiner Serverliste. Der Server und seine anderen Mitglieder bleiben erhalten.",
@@ -582,7 +608,6 @@ export const messages = {
   "server.members.roleChangeDescription": "{name} kann vom Server getrennt werden und muss sich dann erneut verbinden.",
   "server.roles.everyone": "Alle",
   "server.roles.allMembers": "Alle Mitglieder",
-  "server.roles.title": { other: "Rollen – {count}" },
   "server.roles.create": "Rolle erstellen",
   "server.roles.newRole": "Neue Rolle",
   "server.roles.delete": "Löschen",
@@ -590,15 +615,27 @@ export const messages = {
   "server.roles.deleteDescription": "Mitglieder mit dieser Rolle verlieren die Agenten, die sie ihnen gibt.",
   "server.roles.name": "Rollenname",
   "server.roles.agents": "Agenten",
-  "server.roles.noAgents": "Dieser Server hat keine Agenten.",
-  "server.roles.open": "{name} öffnen",
   "server.roles.memberCount": { one: "{count} Mitglied", other: "{count} Mitglieder" },
-  "server.roles.agentList": "Agenten: {names}",
   "server.roles.agentLevel": "Zugriff von {role} auf {agent}",
-  "server.roles.changeInEveryone": "In Alle ändern",
-  "server.roles.setAll": "Alle setzen",
-  "server.roles.setAllLabel": "Alle setzen: Zugriff von {role} auf alle Agenten",
   "server.roles.loadFailed": "Die Rollen dieses Servers konnten nicht geladen werden.",
+  "server.roles.listLabel": "Rollen",
+  "server.roles.search": "Rollen suchen",
+  "server.roles.noMatch": "Keine Rolle passt zu „{query}“.",
+  "server.roles.agentCount": { one: "{count} Agent", other: "{count} Agenten" },
+  "server.roles.agentsTitle": { other: "Agenten – {count}" },
+  "server.roles.otherAgents": { other: "Andere Agenten – {count}" },
+  "server.roles.everyoneLevel": "Alle: {level}",
+  "server.roles.addAgents": "Agenten hinzufügen",
+  "server.roles.addAgentsTo": "Agenten zu {role} hinzufügen",
+  "server.roles.addCount": { one: "{count} Agent hinzufügen", other: "{count} Agenten hinzufügen" },
+  "server.roles.chooseAgents": "Agenten wählen",
+  "server.roles.levelToGive": "Zugriff",
+  "server.roles.removeAgent": "{agent} aus {role} entfernen",
+  "server.roles.actions": "Aktionen für {role}",
+  "server.roles.rename": "Umbenennen",
+  "server.roles.deleteRole": "Rolle löschen",
+  "server.roles.noRoleAgents": "Diese Rolle gibt keinen Zugriff auf Agenten.",
+  "server.roles.noEveryoneAgents": "Alle Agenten haben den Standardzugriff.",
   "server.agentAccess.level.none": "Kein Zugriff",
   "server.agentAccess.level.view": "Ansehen",
   "server.agentAccess.level.chat": "Chatten",
@@ -631,6 +668,18 @@ export const messages = {
     other:
       "Dieser Server hat die maximale Anzahl von {count} Mitgliedern. Entferne ein Mitglied, um eine neue Person einzuladen.",
   },
+  "server.invite.planFull": {
+    one: "Der Tarif dieses Servers erlaubt {count} Mitglied, den Eigentümer eingeschlossen. Um mehr Personen einzuladen, ändere den Tarif unter „Abrechnung“.",
+    other:
+      "Der Tarif dieses Servers erlaubt {count} Mitglieder, den Eigentümer eingeschlossen. Um mehr Personen einzuladen, ändere den Tarif unter „Abrechnung“.",
+  },
+  "server.invite.planFullAskOwner": {
+    one: "Der Tarif dieses Servers erlaubt {count} Mitglied, den Eigentümer eingeschlossen. Um mehr Personen einzuladen, bitte den Eigentümer, den Tarif zu ändern.",
+    other:
+      "Der Tarif dieses Servers erlaubt {count} Mitglieder, den Eigentümer eingeschlossen. Um mehr Personen einzuladen, bitte den Eigentümer, den Tarif zu ändern.",
+  },
+  "server.invite.planFullLicense":
+    "Deine Lizenz hat keinen freien Nutzer, daher fügt eine neue Person deiner Lizenz auch 1 Nutzer hinzu.",
   "server.invite.qrLabel": "Einladungs-QR-Code",
   "server.invite.qrDescription": "Scanne diesen Code in OpenBot Mobile, um diesem Server beizutreten.",
   "server.invite.accepted": "Einladung angenommen",
@@ -775,6 +824,8 @@ export const messages = {
   "server.update.dialog.downloadPreparing": "Download wird vorbereitet…",
   "server.update.dialog.downloadRunning": "{progress} · Agenten arbeiten weiter.",
   "server.update.dialog.downloadDone": "Heruntergeladen.",
+  "server.update.dialog.downloadFailed":
+    "Der letzte Download ist fehlgeschlagen. Wenn er erneut fehlschlägt, kontaktiere den Host-Administrator.",
   "server.update.dialog.restartStep": "{name} neu starten",
   "server.update.dialog.restartPending": "Mitglieder verlieren die Verbindung für etwa eine Minute.",
   "server.update.dialog.restartWaiting": "Warten auf {reasons}.",
@@ -808,6 +859,7 @@ export const messages = {
   "server.update.reason.fileTransfer": "eine Dateiübertragung",
   "server.update.reason.browserControl": "Browsersteuerung durch einen Agenten",
   "server.update.reason.updateOperation": "einen weiteren Update-Schritt",
+  "server.update.reason.temporarySpace": "freien Platz für temporäre Dateien auf dem Server",
   "server.update.reason.initialization": "den Start von OpenBot",
   "server.update.reason.openQuestion": "eine Antwort auf die Frage eines Agenten",
   "server.update.reason.other": "andere Aufgaben",
@@ -880,6 +932,8 @@ export const messages = {
   "server.settings.computerAccess": "Diesen Computer mit Agenten teilen",
   "server.settings.computerAccessDescription":
     "Agenten auf diesem Server können dann auf diesem Computer Befehle ausführen, Dateien lesen und schreiben, Seiten öffnen und Screenshots erstellen, wenn du sie darum bittest. Nur deine eigenen Nachrichten können das nutzen, und nur solange OpenBot hier geöffnet ist.",
+  "server.settings.computerAccessComputerUseDescription":
+    "Agenten auf diesem Server können dann auf diesem Computer Befehle ausführen, Dateien lesen und schreiben, Seiten öffnen, Screenshots erstellen und mit Computer Use deine Apps mit Maus und Tastatur bedienen, wenn du sie darum bittest. Nur deine eigenen Nachrichten können das nutzen, und nur solange OpenBot hier geöffnet ist.",
   "server.settings.computerAccessMode": "Bestätigung",
   "server.settings.computerAccessAsk": "Jedes Mal fragen",
   "server.settings.computerAccessFull": "Voller Zugriff",
@@ -898,6 +952,8 @@ export const messages = {
   "server.computer.approve.open": "{target} öffnen",
   "server.computer.approve.screenshot": "Screenshot des Hauptbildschirms erstellen",
   "server.computer.approve.rename": "Diesen Computer in {name} umbenennen",
+  "server.computer.approve.computerUse":
+    "Maus, Tastatur und Bildschirm dieses Computers verwenden: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "Ablehnen",
   "server.computer.approve.allow": "Erlauben",
   "server.computer.approve.always": "Diesem Agenten immer erlauben",

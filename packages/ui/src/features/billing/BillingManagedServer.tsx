@@ -1,15 +1,17 @@
 import { type BillingServerPlan, serverStorageGb } from "@openbot/contracts/billing";
+import type { CancelFeedback } from "@openbot/contracts/cancel-feedback";
 import type { HostedServerSummary } from "@openbot/contracts/hosted-servers";
 import { createEffect, createSignal, createStore } from "solid-js";
 import { DialogHold } from "../../complex";
 import { useText } from "../../text";
+import { toast } from "../../toast";
 import type { SettingsHostedServersStore } from "../settings/stores/hosted-servers-store";
 import { BillingServerLifecycle, type BillingServerLifecycleAction } from "./BillingServerLifecycle";
 import { BillingStorageDialog } from "./BillingStorageDialog";
 import type { BillingStore } from "./billing-store";
-import { canChangePlan, PlanChangeDialog, type PlanMoveProgress } from "./PlanChangeDialog";
-
-const MOVE_REFRESH_INTERVAL_MS = 5_000;
+import { configuredServerDescription } from "./custom-server";
+import { canChangePlan, PlanChangeDialog } from "./PlanChangeDialog";
+import { createPlanMoveProgress } from "./plan-move-progress";
 
 function dialogStart(open: "plans" | "move" | "moving") {
   return open === "plans" ? {} : { start: open };
@@ -31,37 +33,13 @@ export function BillingManagedServer(props: {
   }>({ action: null, name: "", pending: false, error: null });
   const [addingStorage, setAddingStorage] = createSignal(false);
   const [changingPlan, setChangingPlan] = createSignal<"plans" | "move" | "moving" | null>(null);
-  const [moveSeen, setMoveSeen] = createSignal(false);
-  createEffect(
-    () => Boolean(props.server.movingTo),
-    (moving) => {
-      if (moving) setMoveSeen(true);
-    },
-  );
-  createEffect(
-    () => props.plan.move === "pending",
-    (pending) => {
-      if (pending) setMoveSeen(false);
-    },
-  );
-  const moveProgress = (): PlanMoveProgress => {
-    if (props.server.movingTo) return props.server.restoring ? "copy" : "save";
-    return moveSeen() && props.server.state === "running" ? "done" : "waiting";
-  };
-  createEffect(
-    () => changingPlan() !== null && props.plan.move === "requested" && moveProgress() !== "done",
-    (watching) => {
-      if (!watching) return;
-      const timer = window.setInterval(() => void props.hosting.load(), MOVE_REFRESH_INTERVAL_MS);
-      return () => window.clearInterval(timer);
-    },
-  );
-  createEffect(
-    () => moveProgress() === "done",
-    (done) => {
-      if (done) void props.billing.load();
-    },
-  );
+  const moveProgress = createPlanMoveProgress({
+    server: () => props.server,
+    plan: () => props.plan,
+    dialogOpen: () => changingPlan() !== null,
+    loadServers: () => props.hosting.load(),
+    loadBilling: () => props.billing.load(),
+  });
   createEffect(
     () => ({
       requested: props.hosting.state.pendingDelete?.serverId === props.server.serverId,
@@ -78,7 +56,7 @@ export function BillingManagedServer(props: {
       });
     },
   );
-  async function confirm() {
+  async function confirm(feedback: CancelFeedback | null) {
     const action = dialog.action;
     if (!action || dialog.pending) return;
     if (action === "delete" && dialog.name !== props.server.name) {
@@ -98,11 +76,14 @@ export function BillingManagedServer(props: {
         action,
         timing: "period-end",
         confirmName: dialog.name,
+        ...(action === "cancel" && feedback ? { feedback } : {}),
       });
       await props.billing.load();
       setDialog((draft) => {
         draft.action = null;
       });
+      if (action === "cancel")
+        toast.success(t(feedback ? "billing.cancelReason.thanks" : "billing.cancelReason.cancelled"));
     } catch (error) {
       await props.hosting.load();
       await props.billing.load();
@@ -142,28 +123,31 @@ export function BillingManagedServer(props: {
       }),
     });
   };
+  const planDescription = () => {
+    const configured = configuredServerDescription(props.server.configuration, t);
+    if (configured) return configured;
+    return props.plan.scheduledPlan && props.plan.currentPeriodEnd !== null
+      ? t("billing.server.summaryScheduled", {
+          plan: t(planNames[props.plan.plan]),
+          size: format.number(serverStorageGb(props.plan)),
+          next: t(planNames[props.plan.scheduledPlan]),
+          date: format.date(new Date(props.plan.currentPeriodEnd), {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: "UTC",
+          }),
+        })
+      : t("billing.server.summary", {
+          plan: t(planNames[props.plan.plan]),
+          size: format.number(serverStorageGb(props.plan)),
+        });
+  };
   return (
     <>
       <BillingServerLifecycle
         name={props.server.name}
-        planDescription={
-          props.plan.scheduledPlan && props.plan.currentPeriodEnd !== null
-            ? t("billing.server.summaryScheduled", {
-                plan: t(planNames[props.plan.plan]),
-                size: format.number(serverStorageGb(props.plan)),
-                next: t(planNames[props.plan.scheduledPlan]),
-                date: format.date(new Date(props.plan.currentPeriodEnd), {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                  timeZone: "UTC",
-                }),
-              })
-            : t("billing.server.summary", {
-                plan: t(planNames[props.plan.plan]),
-                size: format.number(serverStorageGb(props.plan)),
-              })
-        }
+        planDescription={planDescription()}
         price={price()}
         paidThrough={props.server.deletionScheduledAt ?? props.paidThrough}
         running={props.server.state === "running"}
@@ -197,7 +181,7 @@ export function BillingManagedServer(props: {
               draft.action = null;
             });
         }}
-        onConfirm={() => void confirm()}
+        onConfirm={(feedback) => void confirm(feedback)}
         onChangePlan={
           props.server.deletionScheduledAt == null && canChangePlan(props.plan)
             ? () => setChangingPlan("plans")

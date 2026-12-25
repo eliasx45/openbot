@@ -16,13 +16,69 @@ function unexpected(operation: string): Error {
   return new Error(`Unexpected boundary call: ${operation}`);
 }
 
-type AgentSummary = ReturnType<InstanceTransferOptions["agents"]["listAgents"]>[number];
+type TransferAgents = InstanceTransferOptions["agents"];
+type TransferSettings = InstanceTransferOptions["settings"];
+type TransferSkills = InstanceTransferOptions["skills"];
+type AgentSummary = ReturnType<TransferAgents["listAgents"]>[number];
+type Operation = keyof TransferAgents | keyof TransferSettings;
+
+function forbidden(operation: Operation) {
+  return (): never => {
+    throw unexpected(operation);
+  };
+}
+
+function failedOperation(operation: Operation) {
+  return () => Effect.fail(unexpected(operation));
+}
+
+function offlineSkills(): TransferSkills {
+  function libraryError(method: keyof ReturnType<TransferSkills["library"]>) {
+    return () => {
+      const cause = unexpected(`library.${method}`);
+      return Effect.fail(new LocalSkillFailure({ cause }));
+    };
+  }
+  const catalog = {
+    importSkill: libraryError("importSkill"),
+    withdraw: libraryError("withdraw"),
+    list: libraryError("list"),
+  };
+  return {
+    installLocal() {
+      const cause = unexpected("installLocal");
+      return Effect.fail(new SkillMarketplaceFailure({ cause }));
+    },
+    restoreCatalogSkill() {
+      const cause = unexpected("restoreCatalogSkill");
+      return Effect.fail(new SkillMarketplaceFailure({ cause }));
+    },
+    library: () => catalog,
+  };
+}
+
+function transferSettings(overrides: Partial<TransferSettings>): TransferSettings {
+  return {
+    signedInProviders: () => [],
+    providersOff: forbidden("providersOff"),
+    customProviders: forbidden("customProviders"),
+    saveCustomProvider: failedOperation("saveCustomProvider"),
+    customAgents: failedOperation("customAgents"),
+    mcpServers: forbidden("mcpServers"),
+    saveMcpServer: failedOperation("saveMcpServer"),
+    sidebar: forbidden("sidebar"),
+    mutateSidebar: failedOperation("mutateSidebar"),
+    routineFlowLinks: failedOperation("routineFlowLinks"),
+    connectRoutineFlow: failedOperation("connectRoutineFlow"),
+    ...overrides,
+  };
+}
 
 export function emptyInstanceTransferService(
   uploadDirectory: string,
   exported: readonly AgentSummary[] = [],
   ownerMemberId?: () => string | null,
-  settingsOverrides: Partial<InstanceTransferOptions["settings"]> = {},
+  settingsOverrides: Partial<TransferSettings> = {},
 ): InstanceTransferService {
   const forExported =
     <T>(operation: string, value: T) =>
@@ -30,10 +86,12 @@ export function emptyInstanceTransferService(
       if (exported.some((agent) => agent.id === agentId)) return value;
       throw unexpected(operation);
     };
-  const agents: InstanceTransferOptions["agents"] = {
+  const agents: TransferAgents = {
     listAgents: () => [...exported],
     agentLimit: () => 100,
     listRoutines: forExported("listRoutines", []),
+    listRoutineModels: () => [],
+    setRoutineModel: ({ model }) => model,
     listRoutineRuns: (_input) => [],
     importRoutineRuns: (_agentId, _routineId, _runs) => {
       throw unexpected("importRoutineRuns");
@@ -43,31 +101,26 @@ export function emptyInstanceTransferService(
       throw unexpected("importChannelRoutineRuns");
     },
     listMemories: forExported("listMemories", []),
+    listArchivedMemories: forExported("listArchivedMemories", []),
+    importArchivedMemories: () => {
+      throw unexpected("importArchivedMemories");
+    },
     getMemorySelection: forExported("getMemorySelection", { selections: [] }),
-    setMemoryInclusion: (_input) => {
-      throw unexpected("setMemoryInclusion");
+    restoreMemorySelection: (_agentId, _selections) => {
+      throw unexpected("restoreMemorySelection");
     },
     resolveAvatar: forExported("resolveAvatar", null),
-    listModels: () => {
-      throw unexpected("listModels");
-    },
-    createAgentProfile: (_input) => Effect.fail(unexpected("createAgentProfile")),
-    updateAgent: (_input) => Effect.fail(unexpected("updateAgent")),
-    createRoutine: (_input, _options) => {
-      throw unexpected("createRoutine");
-    },
-    createMemory: (_input) => {
-      throw unexpected("createMemory");
-    },
-    memoryLimit: () => {
-      throw unexpected("memoryLimit");
-    },
-    initializeMemorySelection: (_agentId) => {
-      throw unexpected("initializeMemorySelection");
-    },
-    setAvatar: (_agentId, _image) => Effect.fail(unexpected("setAvatar")),
-    deleteAgent: (_agentId) => Effect.fail(unexpected("deleteAgent")),
-    setAgentHidden: (_input) => Effect.fail(unexpected("setAgentHidden")),
+    listModels: forbidden("listModels"),
+    setMarketplaceSource: forbidden("setMarketplaceSource"),
+    createRoutine: forbidden("createRoutine"),
+    createMemory: forbidden("createMemory"),
+    memoryLimit: forbidden("memoryLimit"),
+    initializeMemorySelection: forbidden("initializeMemorySelection"),
+    createAgentProfile: failedOperation("createAgentProfile"),
+    updateAgent: failedOperation("updateAgent"),
+    setAvatar: failedOperation("setAvatar"),
+    setAgentHidden: failedOperation("setAgentHidden"),
+    deleteAgent: failedOperation("deleteAgent"),
     readTransferHistory: (_agentId) => {
       throw unexpected("readTransferHistory");
     },
@@ -75,7 +128,8 @@ export function emptyInstanceTransferService(
     importTransferHistory: (_input, _readerId) => Effect.die(unexpected("importTransferHistory")),
     channels: {
       store: {
-        ids: () => [],
+        threadIds: () => [],
+        listedIds: () => [],
         get: (_channelId) => {
           throw unexpected("channels.get");
         },
@@ -119,39 +173,6 @@ export function emptyInstanceTransferService(
     },
     deleteChannel: (_channelId) => Effect.fail(unexpected("deleteChannel")),
   };
-  const library: ReturnType<InstanceTransferOptions["skills"]["library"]> = {
-    list: () => Effect.fail(new LocalSkillFailure({ cause: unexpected("library.list") })),
-    create: (_agentId, _folder) => Effect.fail(new LocalSkillFailure({ cause: unexpected("library.create") })),
-    revise: (_agentId, _id, _revision, _folder) =>
-      Effect.fail(new LocalSkillFailure({ cause: unexpected("library.revise") })),
-    withdraw: (_id, _revision) => Effect.fail(new LocalSkillFailure({ cause: unexpected("library.withdraw") })),
-  };
-  const skills: InstanceTransferOptions["skills"] = {
-    library: () => library,
-    installLocal: (_input) => Effect.fail(new SkillMarketplaceFailure({ cause: unexpected("installLocal") })),
-  };
-  const settings: InstanceTransferOptions["settings"] = {
-    mcpServers: () => {
-      throw unexpected("mcpServers");
-    },
-    saveMcpServer: (_config) => Effect.fail(unexpected("saveMcpServer")),
-    customProviders: () => {
-      throw unexpected("customProviders");
-    },
-    saveCustomProvider: (_input) => Effect.fail(unexpected("saveCustomProvider")),
-    customAgents: () => Effect.fail(unexpected("customAgents")),
-    providersOff: () => {
-      throw unexpected("providersOff");
-    },
-    sidebar: () => {
-      throw unexpected("sidebar");
-    },
-    mutateSidebar: (_action) => Effect.fail(unexpected("mutateSidebar")),
-    routineFlowLinks: (_agentId) => Effect.fail(unexpected("routineFlowLinks")),
-    connectRoutineFlow: (_input) => Effect.fail(unexpected("connectRoutineFlow")),
-    signedInProviders: () => [],
-    ...settingsOverrides,
-  };
   const preference = <T>(name: string, value: T) => ({
     get: () => value,
     set: (_value: T) => Effect.fail(unexpected(`serverPreferences.${name}.set`)),
@@ -163,6 +184,7 @@ export function emptyInstanceTransferService(
     busyMessageMode: preference("busyMessageMode", { mode: "queue" as const }),
     agentDefaults: preference("agentDefaults", DEFAULT_AGENT_DEFAULTS),
     memoryLimit: preference("memoryLimit", { limit: 128 as const }),
+    skillLimit: preference("skillLimit", { limit: 128 as const }),
     memoryReview: preference("memoryReview", { interval: 0 as const }),
     skillLearning: preference("skillLearning", { mode: "automatic" as const }),
     promptCacheTtl: preference("promptCacheTtl", "5m" as const),
@@ -170,6 +192,8 @@ export function emptyInstanceTransferService(
     browsingMemory: preference("browsingMemory", { enabled: true }),
     claudeUserSetup: preference("claudeUserSetup", false),
     cacheExpiryCompaction: preference("cacheExpiryCompaction", true),
+    backgroundCompaction: preference("backgroundCompaction", false),
+    appStudio: preference("appStudio", true),
     promptSuggestions: preference("promptSuggestions", true),
     mediaApprovalCredits: preference("mediaApprovalCredits", DEFAULT_MEDIA_APPROVAL_CREDITS_SETTING),
     claudeCompactWindow: preference<number | null>("claudeCompactWindow", null),
@@ -193,8 +217,8 @@ export function emptyInstanceTransferService(
     userDataPath: dirname(uploadDirectory),
     appVersion: "e2e",
     agents,
-    skills,
-    settings,
+    skills: offlineSkills(),
+    settings: transferSettings(settingsOverrides),
     timezone: () => "UTC",
   };
   return new InstanceTransferService(options);

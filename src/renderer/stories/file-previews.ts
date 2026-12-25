@@ -1,8 +1,9 @@
 import type { FilePreview } from "@openbot/contracts/ipc";
 import { strToU8, zipSync } from "fflate";
+import { createSignal, onCleanup } from "solid-js";
 import { buildPdf } from "../src/preview/mock-pdf";
 import worksheetPdfUrl from "./assets/algebra-worksheet.pdf?url";
-import { INLINE_SVG_CHART } from "./chat-visual-fixtures";
+import { INLINE_SVG_CHART, publishChatVisualPage } from "./chat-visual-fixtures";
 
 const encode = (value: string) => new TextEncoder().encode(value);
 
@@ -114,27 +115,72 @@ const buildXlsx = (): Uint8Array =>
     ),
   });
 
-const buildLiteralPrefixesXlsx = (): Uint8Array =>
-  zipSync({
-    "[Content_Types].xml": strToU8(
-      '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
-    ),
-    "_rels/.rels": strToU8(
-      '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-    ),
-    "xl/workbook.xml": strToU8(
-      '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Literal prefixes" sheetId="1" r:id="rId1"/></sheets></workbook>',
-    ),
-    "xl/_rels/workbook.xml.rels": strToU8(
-      '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
-    ),
-    "xl/styles.xml": strToU8(
-      '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="11"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/><numFmt numFmtId="165" formatCode="&quot;USD &quot;0.00"/><numFmt numFmtId="166" formatCode="&quot;Gain &quot;0.0%"/><numFmt numFmtId="167" formatCode="0.00&quot; kg&quot;"/><numFmt numFmtId="168" formatCode="#,##0.00"/><numFmt numFmtId="169" formatCode="0.0%"/><numFmt numFmtId="170" formatCode="0.00E+00"/><numFmt numFmtId="171" formatCode="&quot;% &quot;0.00"/><numFmt numFmtId="172" formatCode="yyyy-mm-dd"/><numFmt numFmtId="173" formatCode="h:mm"/><numFmt numFmtId="174" formatCode="&quot;Total&quot;"/></numFmts><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="12"><xf numFmtId="0"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="166" applyNumberFormat="1"/><xf numFmtId="167" applyNumberFormat="1"/><xf numFmtId="168" applyNumberFormat="1"/><xf numFmtId="169" applyNumberFormat="1"/><xf numFmtId="170" applyNumberFormat="1"/><xf numFmtId="171" applyNumberFormat="1"/><xf numFmtId="172" applyNumberFormat="1"/><xf numFmtId="173" applyNumberFormat="1"/><xf numFmtId="174" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
-    ),
-    "xl/worksheets/sheet1.xml": strToU8(
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Dollar prefix</t></is></c><c r="B1" t="inlineStr"><is><t>Spaced prefix</t></is></c><c r="C1" t="inlineStr"><is><t>Prefix and percent</t></is></c><c r="D1" t="inlineStr"><is><t>Suffix</t></is></c><c r="E1" t="inlineStr"><is><t>Number</t></is></c><c r="F1" t="inlineStr"><is><t>Percentage</t></is></c><c r="G1" t="inlineStr"><is><t>Scientific fallback</t></is></c><c r="H1" t="inlineStr"><is><t>Quoted percent prefix</t></is></c><c r="I1" t="inlineStr"><is><t>Date</t></is></c><c r="J1" t="inlineStr"><is><t>Time</t></is></c><c r="K1" t="inlineStr"><is><t>Negative prefix</t></is></c><c r="L1" t="inlineStr"><is><t>Text only</t></is></c></row><row r="2"><c r="A2" s="1"><v>1234.5</v></c><c r="B2" s="2"><v>1234.5</v></c><c r="C2" s="3"><v>0.125</v></c><c r="D2" s="4"><v>2.5</v></c><c r="E2" s="5"><v>1234.5</v></c><c r="F2" s="6"><v>0.125</v></c><c r="G2" s="7"><v>1234.5</v></c><c r="H2" s="8"><v>1</v></c><c r="I2" s="9"><v>45292</v></c><c r="J2" s="10"><v>0.5</v></c><c r="K2" s="1"><v>-1234.5</v></c><c r="L2" s="11"><v>1234.5</v></c></row></sheetData></worksheet>',
-    ),
+function literalPrefixSheet(): Uint8Array {
+  const columns: [caption: string, value: number, format: string][] = [
+    ["Dollar prefix", 1234.5, '"$"#,##0.00'],
+    ["Spaced prefix", 1234.5, '"USD "0.00'],
+    ["Prefix and percent", 0.125, '"Gain "0.0%'],
+    ["Suffix", 2.5, '0.00" kg"'],
+    ["Number", 1234.5, "#,##0.00"],
+    ["Percentage", 0.125, "0.0%"],
+    ["Scientific fallback", 1234.5, "0.00E+00"],
+    ["Quoted percent prefix", 1, '"% "0.00'],
+    ["Date", 45292, "yyyy-mm-dd"],
+    ["Time", 0.5, "h:mm"],
+    ["Negative prefix", -1234.5, '"$"#,##0.00'],
+    ["Text only", 1234.5, '"Total"'],
+  ];
+  const formats = Array.from(new Set(columns.map(([, , code]) => code)));
+  const headers: string[] = [];
+  const cells: string[] = [];
+  for (const [i, [caption, value, format]] of columns.entries()) {
+    const letter = String.fromCharCode(65 + i);
+    const style = formats.indexOf(format) + 1;
+    headers.push(`<c t="inlineStr" r="${letter}1"><is><t>${caption}</t></is></c>`);
+    cells.push(`<c s="${style}" r="${letter}2"><v>${value}</v></c>`);
+  }
+
+  const root = "http://schemas.openxmlformats.org";
+  const sheet = `${root}/spreadsheetml/2006/main`;
+  const relations = `${root}/officeDocument/2006/relationships`;
+  const relationshipXml = (links: Record<string, string>) => {
+    const entries = Object.entries(links).map(
+      ([type, target], index) => `<Relationship Id="rId${index + 1}" Target="${target}" Type="${relations}/${type}"/>`,
+    );
+    return strToU8(`<Relationships xmlns="${root}/package/2006/relationships">${entries.join("")}</Relationships>`);
+  };
+  const names = { workbook: "sheet.main", styles: "styles", "worksheets/sheet1": "worksheet" };
+  const types = Object.entries(names).map(
+    ([path, kind]) =>
+      `<Override PartName="/xl/${path}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${kind}+xml"/>`,
+  );
+  const numbers = formats.map(
+    (code, index) => `<numFmt numFmtId="${164 + index}" formatCode="${code.replaceAll('"', "&quot;")}"/>`,
+  );
+  const styles = formats.map((_, index) => `<xf applyNumberFormat="1" numFmtId="${164 + index}"/>`);
+  return zipSync({
+    "[Content_Types].xml": strToU8(`<Types xmlns="${root}/package/2006/content-types">
+      <Default Extension="xml" ContentType="application/xml"/>
+      <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+      ${types.join("")}</Types>`),
+    "_rels/.rels": relationshipXml({ officeDocument: "xl/workbook.xml" }),
+    "xl/_rels/workbook.xml.rels": relationshipXml({ worksheet: "worksheets/sheet1.xml", styles: "styles.xml" }),
+    "xl/workbook.xml": strToU8(`<workbook xmlns:r="${relations}" xmlns="${sheet}">
+      <sheets><sheet sheetId="1" name="Literal prefixes" r:id="rId1"/></sheets></workbook>`),
+    "xl/worksheets/sheet1.xml": strToU8(`<worksheet xmlns="${sheet}"><sheetData>
+      <row r="1">${headers.join("")}</row><row r="2">${cells.join("")}</row>
+      </sheetData></worksheet>`),
+    "xl/styles.xml": strToU8(`<styleSheet xmlns="${sheet}">
+      <numFmts count="${numbers.length}">${numbers.join("")}</numFmts>
+      <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+      <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+      <borders count="1"><border/></borders>
+      <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+      <cellXfs count="${styles.length + 1}"><xf numFmtId="0"/>${styles.join("")}</cellXfs>
+      <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+      </styleSheet>`),
   });
+}
 
 const WORD_NAMESPACE = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 
@@ -152,6 +198,38 @@ const buildDocx = (): Uint8Array =>
   });
 
 export const MARKDOWN_PREVIEW = filePreview("RELEASE-NOTES.md", "text/markdown", "markdown", MARKDOWN);
+
+export const MARKDOWN_REVIEW_PREVIEW = filePreview(
+  "import-review.md",
+  "text/markdown",
+  "markdown",
+  [
+    "# Import review",
+    "",
+    "Check the number of records in each batch before the import.",
+    "",
+    ...Array.from({ length: 120 }, (_, index) => [
+      `## Batch ${index + 1}`,
+      "",
+      "**Expected result** All records have a name and a valid ID.",
+      "",
+      `\`\`\`ts batch-${index + 1}.ts`,
+      `const rows = readBatch(${index + 1});`,
+      "for (const row of rows) {",
+      "  if (!row.id || !row.name) {",
+      "    report(row);",
+      "  }",
+      "}",
+      "```",
+      "",
+    ]).flat(),
+    "## End of review",
+    "",
+    "Keep the [import guide][guide] with the report.",
+    "",
+    "[guide]: https://openbot.run/docs",
+  ].join("\n"),
+);
 
 export const MARKDOWN_SHORT_PREVIEW = filePreview(
   "NOTES.md",
@@ -188,23 +266,18 @@ export const AUDIO_PREVIEW: FilePreview = {
   size: buildMp3().byteLength,
 };
 
-export const XLSX_PREVIEW: FilePreview = {
-  name: "operating-plan.xlsx",
-  size: buildXlsx().byteLength,
-  mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  previewKind: "spreadsheet",
-  bytes: buildXlsx(),
-};
+function spreadsheet(name: string, bytes: Uint8Array): FilePreview {
+  return {
+    bytes,
+    name,
+    size: bytes.byteLength,
+    previewKind: "spreadsheet",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  };
+}
 
-const literalPrefixesBytes = buildLiteralPrefixesXlsx();
-
-export const XLSX_LITERAL_PREFIXES_PREVIEW: FilePreview = {
-  name: "literal-prefixes.xlsx",
-  size: literalPrefixesBytes.byteLength,
-  mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  previewKind: "spreadsheet",
-  bytes: literalPrefixesBytes,
-};
+export const XLSX_PREVIEW = spreadsheet("operating-plan.xlsx", buildXlsx());
+export const XLSX_LITERAL_PREFIXES_PREVIEW = spreadsheet("literal-prefixes.xlsx", literalPrefixSheet());
 
 const docxBytes = buildDocx();
 
@@ -216,7 +289,19 @@ export const DOCX_PREVIEW: FilePreview = {
   bytes: docxBytes,
 };
 
-const HTML_PREVIEW = filePreview("weekly-signups.html", "text/html", "text", INLINE_SVG_CHART);
+export const SIGNUPS_PREVIEW = filePreview("weekly-signups.html", "text/html", "text", INLINE_SVG_CHART);
+
+export function createSignupsPage() {
+  const [url, setUrl] = createSignal<string>();
+  let active = true;
+  onCleanup(() => {
+    active = false;
+  });
+  void publishChatVisualPage(INLINE_SVG_CHART).then((page) => {
+    if (active) setUrl(page);
+  });
+  return url;
+}
 
 export const UNSUPPORTED_PREVIEW: FilePreview = {
   name: "archive.zip",
@@ -236,7 +321,7 @@ export const WORKSPACE_FILE_PREVIEWS: FilePreview[] = [
   AUDIO_PREVIEW,
   XLSX_PREVIEW,
   DOCX_PREVIEW,
-  HTML_PREVIEW,
+  SIGNUPS_PREVIEW,
 ];
 
 export function filePreviewForPath(path: string): FilePreview | null {

@@ -1,4 +1,5 @@
-import { type AvatarColor, isAvatarColor } from "@openbot/contracts/ipc";
+import { type AvatarColor, isAvatarColor } from "@openbot/contracts/avatar-color";
+import { type FollowUpPreferences, isFollowUpPreferences } from "@openbot/contracts/follow-up-preferences";
 import type { AccountSession, MobileConnectHostBinding } from "@openbot/contracts/mobile-connect";
 import { Context, Duration, Effect, Fiber, Layer, Option, Result, Schema } from "effect";
 import {
@@ -15,9 +16,10 @@ import {
   revokedAccountRemoteSessions,
 } from "./auth-event-push";
 import { sha256 } from "./crypto";
-import { d1Wrote, primaryD1, replicaD1 } from "./observed-d1";
+import { CheckingLiveCredential } from "./live-credential";
+import { clientReplicaD1, d1Wrote, primaryD1, replicaD1 } from "./observed-d1";
 import { RequestSessionOwners } from "./request-session-owners";
-import type { CachedSession, SessionCache, SessionCacheKey, SessionCacheSubject } from "./session-cache";
+import type { CachedSession, SessionCache, SessionCacheKey, SessionCacheSubject, SessionMiss } from "./session-cache";
 import {
   rememberSessionTokenOwner,
   type SessionOwnerSharing,
@@ -28,6 +30,7 @@ import { laterUtcDay, SESSION_ACTIVITY_UPDATE_INTERVAL_MS, SESSION_IDLE_TIMEOUT_
 import type { SessionActivity, SessionTruth, SessionTruthValid } from "./session-truth";
 import { SigninStore } from "./signin-d1";
 import type {
+  AnalyticsSetting,
   AuthRepository,
   AuthUser,
   EmailChallengeRecord,
@@ -38,17 +41,19 @@ import type {
   SessionReads,
 } from "./types";
 
-interface UserRow {
+export interface UserRow {
   id: string;
   email: string;
   name: string | null;
   avatar_url: string | null;
   analytics_enabled: number | null;
   chat_color: string | null;
+  follow_up_preferences: string | null;
 }
 
 interface SessionUserRow extends UserRow {
   session_id: string;
+  token_hash: string;
   expires_at: number;
   last_used_at: number;
   mobile: number;
@@ -58,8 +63,8 @@ type SessionLocator = { tokenHash: string } | { sessionId: string };
 
 function sessionUserSql(locator: SessionLocator): string {
   const match = "tokenHash" in locator ? "auth_sessions.token_hash = ?" : "auth_sessions.id = ?";
-  return `SELECT users.id, users.email, users.name, users.avatar_url, users.analytics_enabled, users.chat_color,
-       auth_sessions.id AS session_id, auth_sessions.expires_at, auth_sessions.last_used_at,
+  return `SELECT users.id, users.email, users.name, users.avatar_url, users.analytics_enabled, users.chat_color, users.follow_up_preferences,
+       auth_sessions.id AS session_id, auth_sessions.token_hash, auth_sessions.expires_at, auth_sessions.last_used_at,
        EXISTS (
          SELECT 1 FROM mobile_auth_sessions WHERE mobile_auth_sessions.session_id = auth_sessions.id
        ) AS mobile
@@ -71,6 +76,10 @@ function sessionUserSql(locator: SessionLocator): string {
        AND auth_sessions.last_used_at > ?`;
 }
 
+function sessionMissPath(locator: SessionLocator, miss: SessionMiss = "absent"): string {
+  return `miss.${"tokenHash" in locator ? "token" : "session"}.${miss}`;
+}
+
 function sessionCacheKey(locator: SessionLocator): SessionCacheKey {
   return "tokenHash" in locator ? `token:${locator.tokenHash}` : `session:${locator.sessionId}`;
 }
@@ -80,7 +89,13 @@ function subjectIds(subjects: readonly SessionCacheSubject[], prefix: "user:" | 
 }
 
 function cachedSession(row: SessionUserRow): CachedSession {
-  return { sessionId: row.session_id, user: mapUser(row), expiresAt: row.expires_at, mobile: row.mobile === 1 };
+  return {
+    sessionId: row.session_id,
+    tokenHash: row.token_hash,
+    user: mapUser(row),
+    expiresAt: row.expires_at,
+    mobile: row.mobile === 1,
+  };
 }
 
 type PickedSession<R> = { readonly truth: SessionTruthValid } | { readonly truth: null; readonly row: R };
@@ -137,15 +152,28 @@ interface HostBindingHost {
 interface HostedSessionServer {
   auth_session_id: string;
   name: string | null;
+  operator_host: string | null;
 }
 
 const SESSION_ACTIVITY_WRITES_KEPT = 10_000;
 const sessionActivityWrites = new WeakMap<D1Database, Map<string, number>>();
 export const DELETE_ACCOUNT_ACTIVE_DAYS_SQL = "DELETE FROM account_active_days WHERE account_id = ?";
 
+const DELETE_COMPANY_USER_SQL = "DELETE FROM company_sign_in_users WHERE user_id = ?";
+
+const DELETE_CLOSED_ACCOUNT_ROWS_SQL = [
+  "DELETE FROM company_sign_in_identities WHERE user_id = ?",
+  "DELETE FROM account_attribution WHERE user_id = ?",
+  "DELETE FROM referral_codes WHERE user_id = ?",
+  "DELETE FROM referrals WHERE referred_user_id = ?1 OR referrer_user_id = ?1",
+  "DELETE FROM feedback_daily_counts WHERE user_id = ?",
+  "DELETE FROM extension_sign_in_snoozes WHERE user_id = ?",
+];
+
 export const CLOSE_ACCOUNT_USER_SQL = `UPDATE users
   SET email = ?3, identity_key = ?4, name = NULL, avatar_url = NULL, chat_color = NULL, analytics_enabled = 0,
-      deletion_scheduled_at = NULL, deletion_lease_until = NULL, deletion_attempts = 0, deleted_at = ?2, updated_at = ?2
+      analytics_region_default = NULL, deletion_scheduled_at = NULL, deletion_lease_until = NULL, deletion_attempts = 0,
+      deleted_at = ?2, updated_at = ?2
   WHERE id = ?1 AND deleted_at IS NULL AND deletion_scheduled_at IS NOT NULL`;
 
 export const STOP_CLOSED_ACCOUNT_EVENTS_SQL = `UPDATE billing_analytics_events
@@ -379,21 +407,44 @@ export class D1AuthRepository implements AuthRepository {
     const value = "tokenHash" in locator ? locator.tokenHash : locator.sessionId;
     const sql = sessionUserSql(locator);
     const cache = reads === "strict" ? null : this.#sessionCache;
-    const lookup = cache ? yield* cache.lookup(sessionCacheKey(locator), now) : null;
-    if (lookup?.cached) return lookup.cached;
-    const mark = lookup?.mark ?? null;
     const truth = this.#sessionTruth;
+    const fresh = reads === "fresh" && truth?.source === "object";
+    const lookup = cache ? yield* cache.lookup(sessionCacheKey(locator), now) : null;
+    if (lookup?.cached && !fresh) return lookup.cached;
+    const mark = lookup?.mark ?? null;
     if (truth?.source === "object") {
+      const path =
+        reads === "strict"
+          ? "strict"
+          : fresh
+            ? "fresh"
+            : !cache
+              ? "uncached"
+              : mark === null
+                ? "unready"
+                : sessionMissPath(locator, lookup?.miss);
       if ("tokenHash" in locator) {
         const owner = yield* this.#tokenOwner(database, locator.tokenHash, cache, now);
-        return owner ? yield* this.#objectSession(truth, locator, owner, cache, mark, now) : null;
+        if (!owner) return null;
+        const linked =
+          cache && mark !== null && !fresh
+            ? yield* cache.linked(
+                { tokenHash: locator.tokenHash, sessionId: owner.sessionId, userId: owner.userId },
+                now,
+              )
+            : null;
+        if (linked) {
+          truth.count("answer.cached.linked", now);
+          return linked;
+        }
+        return yield* this.#objectSession(truth, locator, owner, cache, mark, now, path);
       }
       if (userId) {
         const owner = { userId, sessionId: locator.sessionId, createdAt: null };
-        return yield* this.#objectSession(truth, locator, owner, cache, mark, now);
+        return yield* this.#objectSession(truth, locator, owner, cache, mark, now, path);
       }
     }
-    const firstReads = reads === "strict" || (reads === "primary" && mark === null) ? "primary" : "replica";
+    const firstReads = reads === "strict" || (reads !== "replica" && mark === null) ? "primary" : "replica";
     const select = Effect.gen(function* () {
       const first = yield* selectSessionRow<SessionUserRow>(database, sql, value, now, firstReads);
       if (
@@ -439,6 +490,7 @@ export class D1AuthRepository implements AuthRepository {
         truth.verifyRead({ sessionId, now, session: valid });
         const session: CachedSession = {
           sessionId,
+          ...(valid.tokenHash === undefined ? {} : { tokenHash: valid.tokenHash }),
           user: mapUser(valid.user),
           expiresAt: valid.expiresAt,
           mobile: valid.mobile,
@@ -492,8 +544,10 @@ export class D1AuthRepository implements AuthRepository {
     cache: SessionCache | null,
     mark: number | null,
     now: number,
+    path: string,
   ): Effect.fn.Return<CachedSession | null, AuthStoreError> {
     const { userId, sessionId } = owner;
+    truth.count(`answer.auth.${path}`, now);
     const answered = yield* Effect.result(
       truth.answer({
         userId,
@@ -501,17 +555,22 @@ export class D1AuthRepository implements AuthRepository {
         now,
         createdAt: owner.createdAt,
         changedSince: cache && mark !== null ? (at) => cache.changedAfter(sessionId, userId, at) : () => false,
-        shared: cache !== null && mark !== null,
+        shared: cache !== null && mark !== null && path !== "fresh",
       }),
     );
-    if (Result.isFailure(answered)) return yield* this.#recentAnswer(locator, cache, now);
+    const live = yield* CheckingLiveCredential;
+    const checkedAt = live ? Date.now() : now;
+    if (Result.isFailure(answered)) return yield* this.#recentAnswer(locator, cache, checkedAt);
     const valid = answered.success;
-    if (!valid) return null;
-    if ("tokenHash" in locator) (yield* RequestSessionOwners)?.set(locator.tokenHash, userId);
+    if (!valid || (live && valid.expiresAt <= checkedAt)) return null;
+    if (live && valid.usedAt <= checkedAt - SESSION_IDLE_TIMEOUT_MS) return yield* sessionAnswerUnavailable();
+    const tokenHash = valid.tokenHash ?? ("tokenHash" in locator ? locator.tokenHash : undefined);
+    if (tokenHash) (yield* RequestSessionOwners)?.set(tokenHash, userId);
     if (this.#activity) this.#activity({ kind: "auth", userId, sessionId, lastUsedAt: valid.usedAt, now });
     else truth.touched({ userId, sessionId, lastUsedAt: valid.usedAt, now });
     const session: CachedSession = {
       sessionId,
+      ...(tokenHash === undefined ? {} : { tokenHash }),
       user: mapUser(valid.user),
       expiresAt: valid.expiresAt,
       mobile: valid.mobile,
@@ -672,6 +731,7 @@ export class D1AuthRepository implements AuthRepository {
     ): Effect.fn.Return<AuthUser | null, AuthStoreError, AuthDatabase> {
       const tokenHash = yield* storeHash(sessionToken);
       const session = yield* this.#readSession({ tokenHash }, now, reads);
+      if (session && (yield* CheckingLiveCredential) && session.expiresAt <= Date.now()) return null;
       return session?.user ?? null;
     },
     (operation) => operation.pipe(Effect.provide(this.#layer)),
@@ -718,6 +778,47 @@ export class D1AuthRepository implements AuthRepository {
     (operation) => operation.pipe(Effect.provide(this.#layer)),
   ).bind(this);
 
+  readonly #sessionTokenHash = Effect.fn("D1AuthRepository.sessionTokenHash")(function* (
+    this: D1AuthRepository,
+    sessionId: string,
+    userId: string,
+    now: number,
+    reads: SessionReads,
+  ): Effect.fn.Return<string | null, AuthStoreError, AuthDatabase> {
+    const database = yield* AuthDatabase;
+    const read = (target: D1Database | D1DatabaseSession) =>
+      storeCall(() =>
+        target
+          .prepare(
+            "SELECT token_hash FROM auth_sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ? LIMIT 1",
+          )
+          .bind(sessionId, userId, now)
+          .first<{ token_hash: string }>(),
+      );
+    if (reads !== "strict") {
+      const copied = yield* read(replicaD1(database));
+      if (copied?.token_hash) return copied.token_hash;
+    }
+    const row = yield* read(primaryD1(database));
+    return row?.token_hash ?? null;
+  });
+
+  readonly sessionForId = Effect.fn("D1AuthRepository.sessionForId")(
+    function* (
+      this: D1AuthRepository,
+      sessionId: string,
+      userId: string,
+      now: number,
+      reads: SessionReads = "primary",
+    ): Effect.fn.Return<{ user: AuthUser; authSessionHash: string } | null, AuthStoreError, AuthDatabase> {
+      const session = yield* this.#readSession({ sessionId }, now, reads, userId);
+      if (!session || session.user.id !== userId) return null;
+      const authSessionHash = session.tokenHash ?? (yield* this.#sessionTokenHash(sessionId, userId, now, reads));
+      return authSessionHash ? { user: session.user, authSessionHash } : null;
+    },
+    (operation) => operation.pipe(Effect.provide(this.#layer)),
+  ).bind(this);
+
   readonly sessionForToken = Effect.fn("D1AuthRepository.sessionForToken")(
     function* (
       this: D1AuthRepository,
@@ -746,7 +847,7 @@ export class D1AuthRepository implements AuthRepository {
       );
       yield* this.#sessionsChanged(
         {
-          keys: session ? [`token:${tokenHash}`, `session:${session.id}`] : [`token:${tokenHash}`],
+          keys: [`token:${tokenHash}`],
           subjects: session ? [`session:${session.id}`] : [],
         },
         now,
@@ -777,7 +878,7 @@ export class D1AuthRepository implements AuthRepository {
       );
       yield* this.#sessionsChanged(
         {
-          keys: [`token:${tokenHash}`, ...revoked.map((row): SessionCacheKey => `session:${row.id}`)],
+          keys: [`token:${tokenHash}`],
           subjects: revoked.map((row): SessionCacheSubject => `session:${row.id}`),
         },
         now,
@@ -835,7 +936,7 @@ export class D1AuthRepository implements AuthRepository {
           .prepare(
             `UPDATE users SET name = ?, updated_at = ?
          WHERE id = ?
-         RETURNING id, email, name, avatar_url, analytics_enabled, chat_color`,
+         RETURNING id, email, name, avatar_url, analytics_enabled, chat_color, follow_up_preferences`,
           )
           .bind(name, now, userId)
           .first<UserRow>(),
@@ -868,7 +969,9 @@ export class D1AuthRepository implements AuthRepository {
       yield* this.#sessionsChanged({ subjects: [`user:${userId}`] }, now);
       const row = yield* storeCall(() =>
         database
-          .prepare("SELECT id, email, name, avatar_url, analytics_enabled, chat_color FROM users WHERE id = ?")
+          .prepare(
+            "SELECT id, email, name, avatar_url, analytics_enabled, chat_color, follow_up_preferences FROM users WHERE id = ?",
+          )
           .bind(userId)
           .first<UserRow>(),
       );
@@ -877,6 +980,56 @@ export class D1AuthRepository implements AuthRepository {
         yield* storeCall(() => database.prepare(DELETE_ACCOUNT_ACTIVE_DAYS_SQL).bind(userId).run());
       }
       return mapUser(row);
+    },
+    (operation) => operation.pipe(Effect.provide(this.#layer)),
+  ).bind(this);
+
+  readonly readUserAnalytics = Effect.fn("D1AuthRepository.readUserAnalytics")(
+    function* (
+      this: D1AuthRepository,
+      userId: string,
+      reads: "primary" | "replica" = "primary",
+    ): Effect.fn.Return<AnalyticsSetting | null, AuthStoreError, AuthDatabase> {
+      const database = yield* AuthDatabase;
+      const select = (target: Pick<D1Database, "prepare">) =>
+        storeCall(() =>
+          target
+            .prepare(
+              "SELECT analytics_enabled, analytics_region_default FROM users WHERE id = ? AND deleted_at IS NULL",
+            )
+            .bind(userId)
+            .first<{ analytics_enabled: number | null; analytics_region_default: number | null }>(),
+        );
+      const row =
+        reads === "replica"
+          ? ((yield* select(clientReplicaD1(database) ?? replicaD1(database))) ?? (yield* select(database)))
+          : yield* select(database);
+      if (!row) return null;
+      return {
+        enabled: row.analytics_enabled === null ? null : row.analytics_enabled === 1,
+        regionDefault: row.analytics_region_default === null ? null : row.analytics_region_default === 1,
+      };
+    },
+    (operation) => operation.pipe(Effect.provide(this.#layer)),
+  ).bind(this);
+
+  readonly recordUserAnalyticsRegion = Effect.fn("D1AuthRepository.recordUserAnalyticsRegion")(
+    function* (
+      this: D1AuthRepository,
+      userId: string,
+      onByDefault: boolean,
+    ): Effect.fn.Return<void, AuthStoreError, AuthDatabase> {
+      const database = yield* AuthDatabase;
+      const value = onByDefault ? 1 : 0;
+      yield* storeCall(() =>
+        database
+          .prepare(
+            `UPDATE users SET analytics_region_default = ?
+         WHERE id = ? AND deleted_at IS NULL AND analytics_region_default IS NOT ?`,
+          )
+          .bind(value, userId, value)
+          .run(),
+      );
     },
     (operation) => operation.pipe(Effect.provide(this.#layer)),
   ).bind(this);
@@ -894,13 +1047,40 @@ export class D1AuthRepository implements AuthRepository {
           .prepare(
             `UPDATE users SET chat_color = ?, updated_at = ?
          WHERE id = ?
-         RETURNING id, email, name, avatar_url, analytics_enabled, chat_color`,
+         RETURNING id, email, name, avatar_url, analytics_enabled, chat_color, follow_up_preferences`,
           )
           .bind(chatColor, now, userId)
           .first<UserRow>(),
       );
       yield* this.#sessionsChanged({ subjects: [`user:${userId}`] }, now);
       if (!row) return yield* new AuthStoreError({ message: "User not found." });
+      return mapUser(row);
+    },
+    (operation) => operation.pipe(Effect.provide(this.#layer)),
+  ).bind(this);
+
+  readonly updateUserFollowUpPreferences = Effect.fn("D1AuthRepository.updateUserFollowUpPreferences")(
+    function* (
+      this: D1AuthRepository,
+      userId: string,
+      preferences: FollowUpPreferences,
+      now: number,
+    ): Effect.fn.Return<AuthUser | null, AuthStoreError, AuthDatabase> {
+      const database = yield* AuthDatabase;
+      const next = { ...preferences, revision: preferences.revision + 1 };
+      const row = yield* storeCall(() =>
+        database
+          .prepare(
+            `UPDATE users SET follow_up_preferences = ?, updated_at = ?
+         WHERE id = ? AND deleted_at IS NULL
+           AND COALESCE(json_extract(follow_up_preferences, '$.revision'), 0) = ?
+         RETURNING id, email, name, avatar_url, analytics_enabled, chat_color, follow_up_preferences`,
+          )
+          .bind(JSON.stringify(next), now, userId, preferences.revision)
+          .first<UserRow>(),
+      );
+      if (!row) return null;
+      yield* this.#sessionsChanged({ subjects: [`user:${userId}`] }, now);
       return mapUser(row);
     },
     (operation) => operation.pipe(Effect.provide(this.#layer)),
@@ -920,7 +1100,7 @@ export class D1AuthRepository implements AuthRepository {
           .prepare(
             `UPDATE users SET avatar_url = ?, updated_at = ?
          WHERE id = ? AND avatar_url IS ?
-         RETURNING id, email, name, avatar_url, analytics_enabled, chat_color`,
+         RETURNING id, email, name, avatar_url, analytics_enabled, chat_color, follow_up_preferences`,
           )
           .bind(avatarUrl, now, userId, expectedAvatarUrl)
           .first<UserRow>(),
@@ -1037,7 +1217,7 @@ export class D1AuthRepository implements AuthRepository {
       const row = yield* storeCall(() =>
         database
           .prepare(
-            `SELECT users.id, users.email, users.name, users.avatar_url, users.analytics_enabled, users.chat_color
+            `SELECT users.id, users.email, users.name, users.avatar_url, users.analytics_enabled, users.chat_color, NULL AS follow_up_preferences
          FROM team_auth_tickets
          JOIN users ON users.id = team_auth_tickets.user_id
          WHERE team_auth_tickets.ticket_hash = ?`,
@@ -1665,7 +1845,7 @@ export class D1AuthRepository implements AuthRepository {
           storeCall(() =>
             this.#hosts
               .prepare(
-                `SELECT auth_session_id, name FROM hosted_servers
+                `SELECT auth_session_id, name, operator_host FROM hosted_servers
                   WHERE owner_user_id = ? AND auth_session_id IS NOT NULL AND desired_state != 'deleted'`,
               )
               .bind(userId)
@@ -1677,11 +1857,13 @@ export class D1AuthRepository implements AuthRepository {
       const result = {
         results: accountRows.results.flatMap(({ device_name, ...session }) => {
           const servers = serverRows.results.filter((server) => server.auth_session_id === session.sessionId);
-          if (servers.length === 0) return [{ ...session, name: device_name ?? "Desktop", is_hosted_server: 0 }];
+          if (servers.length === 0)
+            return [{ ...session, name: device_name ?? "Desktop", is_hosted_server: 0, is_pool_server: false }];
           return servers.map((server) => ({
             ...session,
             name: device_name ?? server.name ?? "Desktop",
             is_hosted_server: 1,
+            is_pool_server: server.operator_host !== null,
           }));
         }),
       };
@@ -1691,14 +1873,33 @@ export class D1AuthRepository implements AuthRepository {
         now,
         sessions: result.results.map((session) => ({ id: session.sessionId, mobile: session.kind === "mobile" })),
       });
-      return result.results.map(({ is_current, is_hosted_server, ...session }) => ({
+      return result.results.map(({ is_current, is_hosted_server, is_pool_server, ...session }) => ({
         ...session,
         current: is_current === 1,
         ...(is_hosted_server === 1 ? { hostedServer: true } : {}),
+        ...(is_pool_server ? { revocable: false } : {}),
       }));
     },
     (operation) => operation.pipe(Effect.provide(this.#layer)),
   ).bind(this);
+
+  readonly isPoolServerSession = Effect.fn("D1AuthRepository.isPoolServerSession")(function* (
+    this: D1AuthRepository,
+    userId: string,
+    sessionId: string,
+  ): Effect.fn.Return<boolean, AuthStoreError> {
+    const row = yield* storeCall(() =>
+      this.#hosts
+        .prepare(
+          `SELECT 1 AS pool FROM hosted_servers
+           WHERE owner_user_id = ? AND auth_session_id = ? AND operator_host IS NOT NULL AND desired_state != 'deleted'
+           LIMIT 1`,
+        )
+        .bind(userId, sessionId)
+        .first<{ pool: number }>(),
+    );
+    return row !== null;
+  }).bind(this);
 
   readonly revokeAccountSession = Effect.fn("D1AuthRepository.revokeAccountSession")(
     function* (
@@ -1749,6 +1950,7 @@ export class D1AuthRepository implements AuthRepository {
       const revoked = this.#endsRemoteSessions()
         ? revokedSessionIds(yield* this.#revokeEndingRemoteSessions(revoke, "user_id = ?", [userId], now))
         : ((yield* storeCall(() => revoke.all<{ id: string }>())).results ?? []);
+      if (hosts) yield* storeCall(() => hosts.prepare(DELETE_COMPANY_USER_SQL).bind(userId).run());
       yield* storeCall(() =>
         database.batch([
           database
@@ -1760,8 +1962,9 @@ export class D1AuthRepository implements AuthRepository {
                 database
                   .prepare("UPDATE mobile_connect_links SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
                   .bind(now, userId),
+                database.prepare(DELETE_COMPANY_USER_SQL).bind(userId),
               ]),
-          database.prepare("DELETE FROM company_sign_in_identities WHERE user_id = ?").bind(userId),
+          ...DELETE_CLOSED_ACCOUNT_ROWS_SQL.map((sql) => database.prepare(sql).bind(userId)),
           database.prepare(DELETE_ACCOUNT_ACTIVE_DAYS_SQL).bind(userId),
           database.prepare(STOP_CLOSED_ACCOUNT_EVENTS_SQL).bind(userId, now),
           database.prepare(CLEAR_CLOSED_ACCOUNT_EVENTS_SQL).bind(userId),
@@ -1890,7 +2093,7 @@ export class D1AuthRepository implements AuthRepository {
       const row = yield* storeCall(() =>
         database
           .prepare(
-            `SELECT users.id, users.email, users.name, users.avatar_url, users.analytics_enabled, users.chat_color
+            `SELECT users.id, users.email, users.name, users.avatar_url, users.analytics_enabled, users.chat_color, users.follow_up_preferences
          FROM auth_sessions JOIN users ON users.id = auth_sessions.user_id
          WHERE auth_sessions.id = ?`,
           )
@@ -1926,7 +2129,9 @@ export class D1AuthRepository implements AuthRepository {
     const database = yield* AuthDatabase;
     const existing = yield* storeCall(() =>
       database
-        .prepare("SELECT id, email, name, avatar_url, analytics_enabled, chat_color FROM users WHERE email = ?")
+        .prepare(
+          "SELECT id, email, name, avatar_url, analytics_enabled, chat_color, follow_up_preferences FROM users WHERE email = ?",
+        )
         .bind(email)
         .first<UserRow>(),
     );
@@ -1942,7 +2147,18 @@ export class D1AuthRepository implements AuthRepository {
         .bind(id, `email:${email}`, email, now, now)
         .run(),
     );
-    return { user: { id, email, name: null, avatarUrl: null, analyticsEnabled: null, chatColor: null }, created: true };
+    return {
+      user: {
+        id,
+        email,
+        name: null,
+        avatarUrl: null,
+        analyticsEnabled: null,
+        chatColor: null,
+        followUpPreferences: null,
+      },
+      created: true,
+    };
   });
 }
 
@@ -1992,7 +2208,8 @@ function storeHash(value: string): Effect.Effect<string, AuthStoreError> {
   return sha256(value).pipe(Effect.mapError(() => new AuthStoreError({ message: "Account store operation failed." })));
 }
 
-function mapUser(row: UserRow): AuthUser {
+export function mapUser(row: UserRow): AuthUser {
+  const preferences = row.follow_up_preferences ? JSON.parse(row.follow_up_preferences) : null;
   return {
     id: row.id,
     email: row.email,
@@ -2000,5 +2217,6 @@ function mapUser(row: UserRow): AuthUser {
     avatarUrl: row.avatar_url,
     analyticsEnabled: row.analytics_enabled === null ? null : row.analytics_enabled === 1,
     chatColor: isAvatarColor(row.chat_color) ? row.chat_color : null,
+    followUpPreferences: isFollowUpPreferences(preferences) ? preferences : null,
   };
 }

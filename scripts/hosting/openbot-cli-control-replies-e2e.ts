@@ -88,6 +88,16 @@ const FAKE_SYSTEMCTL = [
   "esac",
   "",
 ].join("\n");
+const stoppedUnitSystemctl = (activeState: string, subState: string) =>
+  [
+    "#!/bin/bash",
+    'case "$1 $2" in',
+    "  is-active*) exit 3 ;;",
+    `  "show --property=ActiveState") echo ${activeState} ;;`,
+    `  "show --property=SubState") echo ${subState} ;;`,
+    "esac",
+    "",
+  ].join("\n");
 
 async function runRootCasesInNamespace(): Promise<RootResult[]> {
   const base = mkdtempSync(join(tmpdir(), "openbot-cli-root-"));
@@ -265,6 +275,25 @@ async function runRootCasesInNamespace(): Promise<RootResult[]> {
       absent: [],
     });
     await stop(restarted);
+    rmSync(socket, { force: true });
+    const startHint = "OpenBot is not running. Start it with: sudo openbot start";
+    const restartHint = "OpenBot stopped. The service starts it again in a few seconds.";
+    writeFileSync(join(bin, "systemctl"), stoppedUnitSystemctl("activating", "auto-restart"), { mode: 0o755 });
+    await check({
+      name: "root: while systemd waits to start OpenBot again, the command says so and names the log",
+      exitCode: 1,
+      stdout: [],
+      stderr: [restartHint, "read the log with: openbot logs"],
+      absent: [startHint],
+    });
+    writeFileSync(join(bin, "systemctl"), stoppedUnitSystemctl("inactive", "dead"), { mode: 0o755 });
+    await check({
+      name: "root: a stopped service gets the start command",
+      exitCode: 1,
+      stdout: [],
+      stderr: [startHint],
+      absent: [restartHint],
+    });
     const pins = readdirSync(runtime).filter((entry) => entry.startsWith("openbot-cli."));
     results.push({
       name: "root: the CLI removes its pinned socket links",
@@ -438,6 +467,48 @@ const cases: Case[] = [
       "Memory: 1024 MiB free of 2048 MiB (ok?)",
       "Turns at the same time: at most ?[5m4",
     ],
+  },
+  {
+    name: "status of a server that the owner removed from the account",
+    args: ["status"],
+    replies: [
+      {
+        status: 200,
+        lines: statusLines({
+          account: "signed_in",
+          email: "owner@example.com",
+          server: "idle",
+          server_name: "VPS",
+          server_message: "This OpenBot was removed from your account. Publish it again to share it.",
+          server_removed: "1",
+        }),
+      },
+    ],
+    exitCode: 0,
+    stdout: [
+      "Server: VPS (idle)",
+      "  This server was removed from your account. To publish it again, run: openbot mobile-connect",
+      "  That command also shows a QR code for the phone app. You do not have to scan it.",
+    ],
+  },
+  {
+    name: "status of a private server that nobody removed",
+    args: ["status"],
+    replies: [
+      {
+        status: 200,
+        lines: statusLines({
+          account: "signed_in",
+          email: "owner@example.com",
+          server: "idle",
+          server_name: "VPS",
+          server_message: "This OpenBot is private.",
+        }),
+      },
+    ],
+    exitCode: 0,
+    stdout: ["Server: VPS (idle)"],
+    absent: ["removed from your account", "mobile-connect", "This OpenBot is private."],
   },
   {
     name: "status with lone 8-bit control bytes that are not UTF-8",

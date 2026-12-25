@@ -214,6 +214,8 @@ const teamBrowser: TeamApiBrowser = {
   answerHttpSignIn: unused,
   answerPermission: unused,
   answerViewDialog: unused,
+  clearSiteData: unused,
+  answerViewFileChooser: unused,
   takeUserControl: unused,
   startTeach: unused,
   stopTeach: () => [],

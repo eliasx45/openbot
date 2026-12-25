@@ -9,7 +9,7 @@ import { expiringGrantsSql, welcomeGrantId, welcomeTenthsSql } from "./credit-gr
 import { availableTenthsSql } from "./credit-spending";
 import { primaryD1 } from "./observed-d1";
 import { locationTruthAnswerCache } from "./truth-answer-cache";
-import { sendTruthCounts, TRUTH_COUNTER_SEND_MS, truthCounterSink } from "./truth-counters";
+import { countTruthLater, sendTruthCounts } from "./truth-counters";
 import type { WorkerBindings } from "./types";
 
 type BillingObjectMode = "off" | "compare" | "read";
@@ -39,7 +39,7 @@ export interface BillingWalletCopy {
 type Schedule = (work: Effect.Effect<void>) => void;
 type CopyFailure = "object" | "truth" | "timeout";
 
-const BILLING_COPY_MAX_AGE_MS = 120_000;
+const BILLING_COPY_MAX_AGE_MS = 600_000;
 const BILLING_COPY_ANSWER_MAX_AGE_MS = 60_000;
 const DEFAULT_COMPARE_SAMPLE = 10;
 const READ_CALL_LIMIT = "1 second";
@@ -50,7 +50,6 @@ const FALLBACK_WINDOW_MS = 60_000;
 const FALLBACK_BUDGET = 600;
 const CHANGE_MEMO_LIMIT = 10_000;
 const NOTICE_CONCURRENCY = 6;
-const COUNT_FLUSH_MS = 300_000;
 const WALLET_FIELDS = ["balance_tenths", "welcome_tenths", "expiring_tenths", "expiring_at", "welcome_issued"] as const;
 
 const decodeWallet = Schema.decodeUnknownOption(
@@ -68,10 +67,6 @@ const decodeWallet = Schema.decodeUnknownOption(
 const answers = locationTruthAnswerCache();
 const changes = new Map<string, number>();
 const fallbacks = { windowStart: 0, used: 0 };
-const pendingCounts: { readonly counts: Map<string, number>; flushedAt: number | null } = {
-  counts: new Map<string, number>(),
-  flushedAt: null,
-};
 
 function billingObjectMode(
   bindings: Pick<BillingCopyBindings, "BILLING_OBJECT_MODE" | "ACCOUNT_LIVE">,
@@ -131,10 +126,6 @@ function objectCall<A>(operation: () => Promise<A>, limit: Duration.Input): Effe
   );
 }
 
-function countFlushMs(bindings: BillingCopyBindings) {
-  return truthCounterSink(bindings) ? TRUTH_COUNTER_SEND_MS : COUNT_FLUSH_MS;
-}
-
 function countNow(bindings: BillingCopyBindings, now: number, kinds: readonly string[]): Effect.Effect<void> {
   const counts: Record<string, number> = {};
   for (const kind of kinds) counts[kind] = (counts[kind] ?? 0) + 1;
@@ -142,17 +133,7 @@ function countNow(bindings: BillingCopyBindings, now: number, kinds: readonly st
 }
 
 function countLater(bindings: BillingCopyBindings, now: number, kind: string): Effect.Effect<void> {
-  pendingCounts.flushedAt ??= now;
-  pendingCounts.counts.set(kind, (pendingCounts.counts.get(kind) ?? 0) + 1);
-  return now - pendingCounts.flushedAt >= countFlushMs(bindings) ? flushBillingCopyCounts(bindings, now) : Effect.void;
-}
-
-export function flushBillingCopyCounts(bindings: BillingCopyBindings, now: number): Effect.Effect<void> {
-  if (pendingCounts.counts.size === 0) return Effect.void;
-  const counts = Object.fromEntries(pendingCounts.counts);
-  pendingCounts.counts.clear();
-  pendingCounts.flushedAt = now;
-  return sendTruthCounts(bindings, bindings.DB, "session", now, counts).pipe(Effect.asVoid);
+  return countTruthLater(bindings, bindings.DB, "session", now, [kind]);
 }
 
 function rememberChange(userId: string, changedAt: number): void {
@@ -210,6 +191,56 @@ function differenceShape(copy: BillingWallet, truth: BillingWallet, ageMs: numbe
     `billing.diff.truth_expiry.${truthExpiry(copy.expiring_at, truth.expiring_at)}`,
     `billing.diff.copy_age.${copyAgeBucket(ageMs)}`,
   ];
+}
+
+const LEDGER_KINDS = ["grant", "purchase", "transfer", "spend", "expiry"] as const;
+const GRANT_SOURCES = ["license", "code"] as const;
+
+const DIFFERENCE_FACTS_SQL = `SELECT
+    (SELECT kind FROM credit_ledger
+      WHERE user_id = ?1 AND created_at > ?2 ORDER BY created_at DESC LIMIT 1) AS ledger_kind,
+    g.source AS grant_source, g.created_at AS grant_created_at,
+    EXISTS (SELECT 1 FROM credit_grants WHERE grant_id = g.source) AS grant_moved
+  FROM (SELECT 1) LEFT JOIN credit_grants g
+    ON g.grant_id = (SELECT grant_id FROM credit_grants
+      WHERE user_id = ?1 AND status = 'active' AND scope = 'all' AND remaining_tenths > 0 AND expires_at = ?3
+      ORDER BY created_at DESC LIMIT 1)`;
+
+type DifferenceFactsRow = {
+  ledger_kind: string | null;
+  grant_source: string | null;
+  grant_created_at: number | null;
+  grant_moved: number | null;
+};
+
+function knownKind<const Kinds extends readonly string[]>(kinds: Kinds, value: string): Kinds[number] | "other" {
+  return kinds.find((kind) => kind === value) ?? "other";
+}
+
+function differenceFacts(row: DifferenceFactsRow, copyReadAt: number): string[] {
+  const ledger = row.ledger_kind === null ? "none" : knownKind(LEDGER_KINDS, row.ledger_kind);
+  const facts = [`billing.diff.ledger_after_copy.${ledger}`];
+  if (row.grant_source === null || row.grant_created_at === null) return [...facts, "billing.diff.grant.none"];
+  const source = row.grant_moved === 1 ? "moved" : knownKind(GRANT_SOURCES, row.grant_source.split(":")[0] ?? "");
+  const made = row.grant_created_at > copyReadAt ? "after_copy" : "before_copy";
+  return [...facts, `billing.diff.grant.${source}`, `billing.diff.grant_made.${made}`];
+}
+
+function readDifferenceFacts(
+  bindings: BillingCopyBindings,
+  userId: string,
+  copyReadAt: number,
+  truth: BillingWallet,
+): Effect.Effect<string[]> {
+  return Effect.tryPromise(() =>
+    truthDatabase(bindings)
+      .prepare(DIFFERENCE_FACTS_SQL)
+      .bind(userId, copyReadAt, truth.expiring_at)
+      .first<DifferenceFactsRow>(),
+  ).pipe(
+    Effect.map((row) => (row ? differenceFacts(row, copyReadAt) : ["billing.diff.facts_failed"])),
+    Effect.orElseSucceed(() => ["billing.diff.facts_failed"]),
+  );
 }
 
 const syncCopy = Effect.fn("BillingCopy.sync")(function* (
@@ -320,10 +351,12 @@ const compareCopy = Effect.fn("BillingCopy.compare")(function* (
   if (laterWrite(again.value, answer.readAt)) {
     return yield* countLater(bindings, recheckAt, "billing.compare.different.race");
   }
+  const facts = yield* readDifferenceFacts(bindings, userId, answer.readAt, truth.value.wallet);
   yield* countNow(bindings, now, [
     "billing.compare.different",
     ...fields.map((field) => `billing.diff.${field}`),
     ...differenceShape(answer.wallet, truth.value.wallet, now - answer.readAt),
+    ...facts,
   ]);
   yield* syncCopy(bindings, namespace, userId, truth.value).pipe(Effect.ignore);
 });

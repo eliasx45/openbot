@@ -6,6 +6,9 @@ import { join, resolve } from "node:path";
 import {
   agentMemoryAppConfig,
   decodeMcpAccessSnapshot,
+  decodeSignInRelayFlow,
+  decodeSignInRelayStatus,
+  GITHUB_CONNECTOR_MCP_SERVER_ID,
   MASKED_MCP_SECRET,
   type McpAccessSnapshot,
   type McpServerAccess,
@@ -14,6 +17,7 @@ import {
   type TestMcpServerInput,
 } from "@openbot/contracts/ipc";
 import { mcpAccountFragment } from "@openbot/contracts/mcp-accounts";
+import { MCP_SIGN_IN_RETURN_CLIENTS, MCP_SIGN_IN_RETURN_URLS } from "@openbot/contracts/mcp-sign-in-return";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import { TEAM_APP_VERSION_HEADER, TEAM_PROTOCOL_VERSION_HEADER } from "@openbot/contracts/team-protocol";
 import {
@@ -21,7 +25,11 @@ import {
   teamCapabilitiesForProtocol,
   teamCapabilityHeaders,
 } from "@openbot/contracts/team-protocol/current";
-import { MCP_ACCESS_CAPABILITY, MCP_ACCESS_ROUTES } from "@openbot/contracts/team-protocol/mcp-access-v1";
+import {
+  GITHUB_AGENT_ACCESS_CAPABILITY,
+  MCP_ACCESS_CAPABILITY,
+  MCP_ACCESS_ROUTES,
+} from "@openbot/contracts/team-protocol/mcp-access-v1";
 import { MCP_SIGN_IN_APP_ROUTES } from "@openbot/contracts/team-protocol/mcp-sign-in-app-v1";
 import { MCP_SIGN_IN_ROUTES } from "@openbot/contracts/team-protocol/mcp-sign-in-v1";
 import { MCP_ROUTES } from "@openbot/contracts/team-protocol/mcp-v1";
@@ -33,6 +41,7 @@ import {
   SIGN_IN_RELAY_DEEP_LINK_CAPABILITY,
   SIGN_IN_RELAY_DEEP_LINK_ROUTES,
 } from "@openbot/contracts/team-protocol/sign-in-relay-deep-link-v1";
+import { SIGN_IN_RELAY_RETURN_ROUTES } from "@openbot/contracts/team-protocol/sign-in-relay-return-v1";
 import { SIGN_IN_RELAY_ROUTES } from "@openbot/contracts/team-protocol/sign-in-relay-v1";
 import { TEAM_PROTOCOL_V9 } from "@openbot/contracts/team-protocol/v9";
 import { TEAM_PROTOCOL_V10 } from "@openbot/contracts/team-protocol/v10";
@@ -44,10 +53,15 @@ import { AgentService } from "../src/backend/agent-service";
 import { AgentStore } from "../src/backend/agent-store";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import { MailboxStore } from "../src/backend/mailbox-store";
+import { McpOAuth, type McpOAuthRecord } from "../src/backend/mcp-oauth-provider";
 import { McpServerStore } from "../src/backend/mcp-server-store";
 import { OpenBotDatabase } from "../src/backend/openbot-database";
+import { NO_PROVIDER_CREDENTIALS } from "../src/backend/provider-drivers";
 import { SidebarLayoutStore } from "../src/backend/sidebar-layout-store";
+import { McpHostSignIns } from "../src/main/mcp-host-sign-ins";
+import { SignInRelayHost } from "../src/main/sign-in-relay-host";
 import type { TeamApiBrowser, TeamApiMcpSignIns, TeamApiSignInRelay } from "../src/main/team-api/dependencies";
+import { fakeServer } from "./mcp-sign-in-client-refused-e2e";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/mcp-member-access-e2e");
 const HOST_VERSION = "0.0.0-e2e";
@@ -101,7 +115,7 @@ interface Step {
 const report: { passed: boolean; unverified: string[]; steps: Step[] } = {
   passed: false,
   unverified: [
-    "The real sign-in in a browser. The MCP sign-in and the relay are recording stand-ins here.",
+    "The real sign-in in a browser. The refusal check uses a local OAuth server. The access checks use stand-ins.",
     "The desktop and web client screens. `serverCanManageMcp` decides what they offer; this check covers the host.",
   ],
   steps: [],
@@ -156,6 +170,7 @@ const teamBrowser: TeamApiBrowser = {
   navigate: unused,
   reload: unused,
   stop: unused,
+  clearSiteData: unused,
   answerPermission: unused,
   takeUserControl: unused,
   startTeach: unused,
@@ -173,6 +188,7 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused,
   copyViewSelection: unused,
   answerViewDialog: unused,
+  answerViewFileChooser: unused,
   importSignIn: unused,
   answerHttpSignIn: unused,
   changeElementNotes: unused,
@@ -211,6 +227,11 @@ const relay: TeamApiSignInRelay = {
       );
       return { flowId: `flow-${memberId}`, expiresAt: Date.now() + 60_000 };
     }),
+  startMcpReturn: (memberId, input, client) =>
+    Effect.sync(() => {
+      calls.push(`relay ${input.config.url} ${MCP_SIGN_IN_RETURN_URLS[client]}`);
+      return { flowId: `flow-${memberId}`, expiresAt: Date.now() + 60_000 };
+    }),
   startProvider: (memberId, provider) =>
     Effect.sync(() => {
       calls.push(`relay-provider ${provider}`);
@@ -235,11 +256,12 @@ interface Host {
   team: InstanceType<typeof TeamStore>;
   roles: InstanceType<typeof AgentAccessStore>;
   port: number;
+  pages: McpHostSignIns | null;
 }
 
 let host: Host | null = null;
 
-async function startHost(withAccess = false): Promise<Host> {
+async function startHost(withAccess = false, oauth?: McpOAuth): Promise<Host> {
   const database = new OpenBotDatabase(userData);
   const agentStore = new AgentStore(userData, home, database);
   const mailbox = new MailboxStore(userData, agentStore.sharedRoot, agentStore.database);
@@ -260,9 +282,28 @@ async function startHost(withAccess = false): Promise<Host> {
     store: agentStore,
     mailbox,
     browser: agentBrowser,
+    ...(oauth ? { credentials: { ...NO_PROVIDER_CREDENTIALS, mcpOAuth: oauth } } : {}),
     sidebarLayout: sidebar,
     ...(withAccess ? { mcpAgentAccess: (mcpServerId, agentId) => access.allowsAgent(mcpServerId, agentId) } : {}),
   });
+  const pages = oauth
+    ? new McpHostSignIns({
+        service: agents,
+        browser: { openPrivate: unused, privateTab: () => null, close: () => Effect.void },
+      })
+    : null;
+  const signInRelay =
+    pages && oauth
+      ? new SignInRelayHost({
+          mcp: pages,
+          providers: { startRelay: unused, relayStatus: () => ({ pageUrl: null, result: null }), cancel: unused },
+          accounts: { startRelay: unused, relayStatus: () => ({ pageUrl: null, result: null }), cancelSignIn: unused },
+          receiveMcpGrant: (state, code) => oauth.receiveAuthorizationCode(state, code),
+          receiveMcpRefusal: (state) => oauth.refuseAuthorization(state),
+          cancelMcpSignInPage: (state) => oauth.cancelSignInPage(state),
+          printedLink: () => false,
+        })
+      : relay;
   const server = new TeamApiServer({
     store: team,
     agents,
@@ -273,12 +314,12 @@ async function startHost(withAccess = false): Promise<Host> {
     mcpServers: agents,
     mcpServerOwners: owners,
     ...(withAccess ? { mcpAccess: access, agentAccess: roles } : {}),
-    mcpSignIns: signIns,
-    signInRelay: relay,
+    mcpSignIns: pages ?? signIns,
+    signInRelay,
   });
   await Effect.runPromise(server.limitEarlierMemberMcpServers());
   const port = await Effect.runPromise(server.start());
-  return { database, agentStore, agents, server, team, roles, port };
+  return { database, agentStore, agents, server, team, roles, port, pages };
 }
 
 async function stopHost(): Promise<void> {
@@ -286,6 +327,7 @@ async function stopHost(): Promise<void> {
   const stopping = host;
   host = null;
   await Effect.runPromise(stopping.server.stop()).catch(() => undefined);
+  if (stopping.pages) await Effect.runPromise(stopping.pages.close());
   await runCauseEffect(stopping.agents.stop()).catch(() => undefined);
   stopping.database.close();
 }
@@ -451,6 +493,36 @@ try {
       capabilities: CURRENT.filter((capability) => capability !== SIGN_IN_RELAY_DEEP_LINK_CAPABILITY),
     });
     assert.equal(older.status, 400, `A client without the deep link capability got ${older.status}.`);
+    const v10 = { protocol: TEAM_PROTOCOL_V10, capabilities: teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10) };
+    const returned = await Promise.all(
+      MCP_SIGN_IN_RETURN_CLIENTS.map((client) =>
+        call("POST", SIGN_IN_RELAY_RETURN_ROUTES.mcpStart, {
+          ...v10,
+          token: memberToken,
+          body: { config: { ...renamed, enabled: true }, client },
+        }),
+      ),
+    );
+    for (const reply of returned)
+      assert.equal(reply.status, 200, `Hosted return relay returned ${reply.status}: ${JSON.stringify(reply.body)}`);
+    const refusedReturns = await Promise.all([
+      call("POST", SIGN_IN_RELAY_RETURN_ROUTES.mcpStart, {
+        token: memberToken,
+        body: { config: { ...renamed, enabled: true }, client: "web" },
+      }),
+      call("POST", SIGN_IN_RELAY_RETURN_ROUTES.mcpStart, {
+        ...v10,
+        token: memberToken,
+        body: { config: { ...renamed, enabled: true }, client: "desktop" },
+      }),
+      call("POST", SIGN_IN_RELAY_RETURN_ROUTES.mcpStart, {
+        ...v10,
+        token: memberToken,
+        body: { config: { ...renamed, enabled: true } },
+      }),
+    ]);
+    for (const reply of refusedReturns)
+      assert.equal(reply.status, 400, `A hosted return relay that is not valid got ${reply.status}.`);
     const app = await call("POST", MCP_SIGN_IN_APP_ROUTES.save, {
       token: memberToken,
       body: { mcpServerId: memberRow.id, clientId: "member-app", clientSecret: null, scope: "" },
@@ -465,6 +537,8 @@ try {
       `start ${MEMBER_URL}`,
       `relay ${MEMBER_URL}`,
       `relay ${MEMBER_URL} openbot://mcp-auth`,
+      `relay ${MEMBER_URL} ${MCP_SIGN_IN_RETURN_URLS.web}`,
+      `relay ${MEMBER_URL} ${MCP_SIGN_IN_RETURN_URLS.app}`,
       `save-app ${memberRow.id}`,
       `sign-out ${memberRow.id}`,
     ]);
@@ -490,6 +564,12 @@ try {
       deepLinkRelay: await call("POST", SIGN_IN_RELAY_DEEP_LINK_ROUTES.mcpStart, {
         token: memberToken,
         body: { config: ownerRow },
+      }),
+      returnRelay: await call("POST", SIGN_IN_RELAY_RETURN_ROUTES.mcpStart, {
+        protocol: TEAM_PROTOCOL_V10,
+        capabilities: teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10),
+        token: memberToken,
+        body: { config: ownerRow, client: "app" },
       }),
       app: await call("POST", MCP_SIGN_IN_APP_ROUTES.remove, {
         token: memberToken,
@@ -1014,6 +1094,42 @@ try {
     };
   });
 
+  await step("access: an owner limits the built-in GitHub app to chosen agents", async () => {
+    const token = await login(OWNER);
+    const onGitHub = (path: string, body: unknown, as = token, capabilities?: readonly string[]) =>
+      call("POST", path, {
+        token: as,
+        body,
+        protocol: TEAM_PROTOCOL_V10,
+        capabilities: capabilities ?? teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10),
+      });
+    const github = (body: unknown) => decodeMcpAccessSnapshot(body).servers?.[GITHUB_CONNECTOR_MCP_SERVER_ID];
+    const open = await onGitHub(MCP_ACCESS_ROUTES.read, {});
+    assert.deepEqual(github(open.body), OPEN, "GitHub is not open to all agents at first.");
+    const older = teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10).filter(
+      (capability) => capability !== GITHUB_AGENT_ACCESS_CAPABILITY,
+    );
+    assert.equal(github((await onGitHub(MCP_ACCESS_ROUTES.read, {}, token, older)).body), undefined);
+    const forMember = decodeMcpAccessSnapshot((await onGitHub(MCP_ACCESS_ROUTES.read, {}, await login(MEMBER))).body);
+    assert.equal(forMember.mine[GITHUB_CONNECTOR_MCP_SERVER_ID], undefined, "A member got the GitHub entry.");
+    const change = {
+      revision: decodeMcpAccessSnapshot(open.body).revision,
+      mcpServerId: GITHUB_CONNECTOR_MCP_SERVER_ID,
+      access: { ...OPEN, agents: ["agent-a"] },
+    };
+    assert.equal((await onGitHub(MCP_ACCESS_ROUTES.set, change, token, older)).status, 400);
+    refused(await onGitHub(MCP_ACCESS_ROUTES.set, change, await login(MEMBER)), ADMIN_REQUIRED, "member GitHub set");
+    const saved = await onGitHub(MCP_ACCESS_ROUTES.set, change);
+    assert.equal(saved.status, 200, `Set returned ${saved.status}: ${JSON.stringify(saved.body)}`);
+    const other = await setAccess(token, ownerRow.id, { ...OPEN, agents: ["agent-b"] });
+    assert.equal(other.status, 200, `Set returned ${other.status}.`);
+    await stopHost();
+    host = await startHost(true);
+    const kept = await onGitHub(MCP_ACCESS_ROUTES.read, {}, await login(OWNER));
+    assert.deepEqual(github(kept.body), change.access, "The GitHub list did not stay after a save by an older client.");
+    return { kept: github(kept.body) };
+  });
+
   await step("access: a removed server loses its entry", async () => {
     const ownerAgain = await login(OWNER);
     assert.equal((await setAccess(ownerAgain, ownerRow.id, { ...OPEN, everyone: "none" })).status, 200);
@@ -1025,6 +1141,82 @@ try {
     const after = JSON.parse(await readFile(join(userData, MCP_ACCESS_FILE), "utf8"));
     assert.equal(after.servers[ownerRow.id], undefined, "A removed server keeps its entry.");
     return { entries: Object.keys(after.servers).length };
+  });
+
+  await step("a joined server opens sign-in once for a refused account before the app is saved", async () => {
+    await stopHost();
+    const records = new Map<string, McpOAuthRecord>();
+    const oauth = new McpOAuth({
+      storage: {
+        read: (key) => records.get(key) ?? null,
+        write: (key, record) => Effect.sync(() => void records.set(key, record)),
+        clear: (key) => Effect.sync(() => void records.delete(key)),
+      },
+      openExternal: async () => assert.fail("The sign-in must open on the client."),
+      redirectUrl: "http://127.0.0.1:28417/mcp-auth",
+    });
+    const allowed = await fakeServer(["none"], false, null);
+    const denied = await fakeServer(["none"], false, null, {}, null, "forbidden");
+    try {
+      host = await startHost(true, oauth);
+      const token = await login(OWNER);
+      const post = async (path: string, body: unknown) => {
+        const response = await call("POST", path, { token, body });
+        assert.equal(response.status, 200);
+        return response.body;
+      };
+      for (const { url } of [allowed, denied]) {
+        records.set(url, {
+          tokens: { access_token: "refused-account", token_type: "Bearer", issuer: new URL(url).origin },
+        });
+      }
+      const start = async (url: string) => {
+        const config = httpServer("gitlab", url);
+        const { flowId } = decodeSignInRelayFlow(await post(SIGN_IN_RELAY_ROUTES.mcpStart, { config }));
+        const status = async () => decodeSignInRelayStatus(await post(SIGN_IN_RELAY_ROUTES.status, { flowId }));
+        let view = await status();
+        while (!view.result && !view.authorizeUrl) view = await status();
+        assert.ok(view.authorizeUrl, "The client did not receive a sign-in page.");
+        const page = new URL(view.authorizeUrl);
+        assert.equal(page.origin, new URL(url).origin);
+        const state = page.searchParams.get("state");
+        assert.ok(state);
+        return { flowId, state, status };
+      };
+      assert.deepEqual(await post(MCP_ROUTES.test, { config: httpServer("gitlab", allowed.url) }), {
+        toolCount: 0,
+        error: sourceText("error.backend.mcpSignInAccountRefused"),
+      });
+      assert.equal(records.get(allowed.url)?.tokens?.access_token, "refused-account");
+      const cancelled = await start(allowed.url);
+      await post(SIGN_IN_RELAY_ROUTES.cancel, { flowId: cancelled.flowId });
+      assert.equal(records.get(allowed.url)?.tokens?.access_token, "refused-account");
+      const finish = async (url: string) => {
+        const { flowId, state, status } = await start(url);
+        const query = new URLSearchParams({ state, code: "e2e-grant" }).toString();
+        let view = decodeSignInRelayStatus(await post(SIGN_IN_RELAY_ROUTES.complete, { flowId, query }));
+        while (!view.result) view = await status();
+        return view.result;
+      };
+      const connected = await finish(allowed.url);
+      assert.equal(connected.error, null);
+      assert.equal(connected.toolCount, 1);
+      const refused = await finish(denied.url);
+      assert.equal(refused.error, sourceText("error.backend.mcpSignInUnsavedAccountRefused"));
+      assert.equal(oauth.signedIn(denied.url), false);
+      assert.equal(records.has(denied.url), false, "A refused account of an unsaved app kept its record.");
+      assert.equal(oauth.signedIn(allowed.url), true);
+      assert.equal((await listedNames(token)).includes("gitlab"), false);
+      await save(token, httpServer("gitlab", denied.url));
+      assert.equal((await finish(denied.url)).error, sourceText("error.backend.mcpSignInAccountRefused"));
+      assert.equal(oauth.signedIn(denied.url), true);
+      return { tools: connected.toolCount, keptOnCancel: true, clearedUnsaved: true, keptSaved: true };
+    } finally {
+      await stopHost();
+      await runCauseEffect(oauth.close());
+      await allowed.close();
+      await denied.close();
+    }
   });
 
   report.passed = true;

@@ -142,6 +142,7 @@ describe("a queued send", () => {
     errorReference: null,
     retrySafe: true,
     voiceRecordingDraftId: null,
+    spoken: false,
     queued: true,
     sentDuringWelcome: false,
     late: false,

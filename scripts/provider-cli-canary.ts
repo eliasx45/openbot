@@ -77,6 +77,11 @@ function requestedProviders(): ManagedProviderId[] {
   return known.filter((provider) => names.includes(provider));
 }
 
+const startedAt = performance.now();
+function announce(phase: string): void {
+  process.stdout.write(`[${Math.round((performance.now() - startedAt) / 1000)} s] ${phase}\n`);
+}
+
 const root = await mkdtemp(join(tmpdir(), "openbot-provider-cli-canary-"));
 const report: Report = { passed: false, releases: {}, results: [], failure: null, notCovered: NOT_COVERED };
 const clients: AgentClient[] = [];
@@ -169,14 +174,21 @@ const CANARY_CREDENTIALS = {
 
 async function readReleases(): Promise<string[]> {
   const failures: string[] = [];
-  const responses = new Map<string, Promise<Response>>();
-  const fetchOnce: LatestReleaseContext["fetch"] = (input, init) => {
+  const bodies = new Map<string, Promise<() => Response>>();
+  const fetchOnce: LatestReleaseContext["fetch"] = async (input, init) => {
+    if (new Headers(init?.headers).has("Range")) return fetch(input, init);
     const url = input instanceof Request ? input.url : String(input);
-    const response = responses.get(url) ?? fetch(input, init);
-    responses.set(url, response);
-    return response.then((answer) => answer.clone());
+    const body =
+      bodies.get(url) ??
+      fetch(input, init).then(async (response) => {
+        const bytes = await response.arrayBuffer();
+        return () => new Response(bytes, { status: response.status });
+      });
+    bodies.set(url, body);
+    return (await body)();
   };
   for (const provider of MANAGED_RUNTIME_PROVIDERS) {
+    announce(`${provider}: read the newest release of each target`);
     const versions: Record<string, string> = {};
     for (const target of TARGETS) {
       const release = await Effect.runPromise(
@@ -207,11 +219,13 @@ async function expectedVersion(provider: ManagedProviderId): Promise<string> {
 
 async function canary(manager: ProviderRuntimeManager, provider: ManagedProviderId): Promise<CanaryResult> {
   const model = FREE_MODELS[provider] ?? "";
+  announce(`${provider}: install the newest release`);
   await runCauseEffect(manager.downloadAndWait(provider));
   const executable = manager.executablePath(provider);
   const version = manager.getStatus().providers[provider].version;
   if (!executable || !version) throw new Error(`${provider}: the newest release did not install.`);
   process.stdout.write(`${provider} ${version}: ${executable}\n`);
+  announce(`${provider}: read the version that an update installs now`);
   const expected = await expectedVersion(provider);
   assert.equal(version, expected, `${provider}: installed ${version}, but an update installs ${expected} now.`);
 
@@ -229,17 +243,20 @@ async function canary(manager: ProviderRuntimeManager, provider: ManagedProvider
   const workspace = join(root, "workspace");
   await mkdir(workspace, { recursive: true });
 
+  announce(`${provider}: list the models`);
   let client = open();
   const listed = await runCauseEffect(client.request("model/list", {}, decodeModelListResponse));
   const isListed = listed.data.some((entry) => entry.model === model);
   assert.ok(isListed, `${provider} ${version}: model/list gives ${model}.`);
 
+  announce(`${provider}: run a turn`);
   const thread = await startThread(client, { cwd: workspace, model });
   const turn = await runTurn(client, thread, { model, text: "Reply with the single word: ok" });
   assert.equal(turn.error, null, `${provider} ${version}: the turn succeeds.`);
   assert.equal(turn.status, "completed", `${provider} ${version}: the turn completes.`);
   assert.ok(turn.reply.trim().length > 0, `${provider} ${version}: the reply reaches the client.`);
 
+  announce(`${provider}: cancel a turn and run the next one`);
   const started = new Promise<void>((started) => {
     client.on("notification", (notification) => {
       if (notification.method === "turn/started") started();
@@ -253,12 +270,14 @@ async function canary(manager: ProviderRuntimeManager, provider: ManagedProvider
   assert.equal(cancelled.status, "interrupted", `${provider} ${version}: a cancelled turn ends as interrupted.`);
   assert.equal(next.status, "completed", `${provider} ${version}: a turn after the cancel completes.`);
 
+  announce(`${provider}: restart the CLI and restore the session`);
   await runCauseEffect(client.stop());
   client = open();
   await runCauseEffect(client.request("thread/resume", { threadId: thread, cwd: workspace, model }, (value) => value));
   const resumed = await runTurn(client, thread, { model, text: "Reply with the single word: ok" });
   assert.equal(resumed.status, "completed", `${provider} ${version}: a turn on the restored session completes.`);
 
+  announce(`${provider}: restore a missing session`);
   const gone = thread.replace(/[^:]+$/u, "ses_openbotcanarymissing");
   const missingSession = await runCauseEffect(
     client.request("thread/resume", { threadId: gone, cwd: workspace, model }, (value) => value),
@@ -284,6 +303,7 @@ async function canary(manager: ProviderRuntimeManager, provider: ManagedProvider
 const manager = new ProviderRuntimeManager({ root: join(root, "runtimes") });
 try {
   await mkdir(home, { recursive: true });
+  announce("check for provider updates");
   await runCauseEffect(manager.initialize());
   await runCauseEffect(manager.checkForUpdates());
   for (const provider of requestedProviders()) {

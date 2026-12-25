@@ -49,8 +49,8 @@ export const messages = {
   "browser.recording.label": "Gravação do navegador em andamento",
   "browser.recording.badge": "REC",
   "browser.diagnosticErrors": {
-    "one": "{count} erro de diagnóstico no navegador",
-    "other": "{count} erros de diagnóstico no navegador",
+    one: "{count} erro de diagnóstico no navegador",
+    other: "{count} erros de diagnóstico no navegador",
   },
   "browser.pip.open": "Abrir navegador em Picture in Picture",
   "browser.pip.window": "Navegador em Picture in Picture",
@@ -76,6 +76,10 @@ export const messages = {
   "browser.liveView.dialog.page": "Esta página diz",
   "browser.liveView.dialog.waiting": "A página aguarda sua resposta.",
   "browser.liveView.dialog.ok": "OK",
+  "browser.liveView.files.site": "Enviar para {site}",
+  "browser.liveView.files.page": "Enviar para esta página",
+  "browser.liveView.files.choose": "Escolher neste computador…",
+  "browser.liveView.files.failed": "Não foi possível adicionar os arquivos a esta página. Tente novamente.",
   "browser.previews.label": "Pré-visualizações do navegador",
   "browser.previews.resize": "Ajustar largura do painel direito",
   "browser.previews.empty": "Sem abas no navegador",
@@ -85,7 +89,8 @@ export const messages = {
   "browser.preview.image": "Pré-visualização de {title}",
   "browser.preview.openLabel": "Abrir",
   "browser.preview.close": "Fechar {title}",
-  "browser.fullView.pageShownElsewhere": "O navegador está mostrando outra página. Selecione esta página para mostrá-la aqui.",
+  "browser.fullView.pageShownElsewhere":
+    "O navegador está mostrando outra página. Selecione esta página para mostrá-la aqui.",
   "browser.secret.label": "Autenticação protegida",
   "browser.secret.title.password": "Insira sua senha",
   "browser.secret.title.authenticator": "Insira o código do seu autenticador",
@@ -102,12 +107,17 @@ export const messages = {
   "browser.secret.takeOver": "Assumir",
   "browser.secret.failed": "Falha ao concluir a solicitação. Verifique a conexão e tente de novo.",
   "browser.secret.ended": "Esta solicitação de login terminou. Peça ao agente que tente de novo.",
-  "browser.secret.vaultSkip.agentScript": "O OpenBot não usou seu login salvo porque um agente executou um script neste site. Para usá-lo, feche as outras abas deste site e depois peça ao agente que recarregue a página e tente de novo.",
-  "browser.secret.vaultSkip.fieldKind": "O OpenBot não usou seu login salvo porque o agente escolheu o campo errado na página.",
-  "browser.secret.vaultSkip.loginChoice": "O OpenBot não usou nenhum login salvo porque o agente não escolheu nenhum dos logins salvos para este site. Diga ao agente qual conta usar.",
+  "browser.secret.vaultSkip.agentScript":
+    "O OpenBot não usou seu login salvo porque um agente executou um script neste site. Para usá-lo, feche as outras abas deste site e depois peça ao agente que recarregue a página e tente de novo.",
+  "browser.secret.vaultSkip.fieldKind":
+    "O OpenBot não usou seu login salvo porque o agente escolheu o campo errado na página.",
+  "browser.secret.vaultSkip.loginChoice":
+    "O OpenBot não usou nenhum login salvo porque o agente não escolheu nenhum dos logins salvos para este site. Diga ao agente qual conta usar.",
   "browser.secret.vaultSkip.noPassword": "O OpenBot não usou seu login salvo porque ele não tem senha para este site.",
-  "browser.secret.vaultSkip.noAuthenticatorKey": "O OpenBot não usou seu login salvo porque ele não tem chave do autenticador.",
-  "browser.secret.vaultSkip.vaultUnreadable": "O OpenBot não usou nenhum login salvo porque não conseguiu ler seu gerenciador de senhas.",
+  "browser.secret.vaultSkip.noAuthenticatorKey":
+    "O OpenBot não usou seu login salvo porque ele não tem chave do autenticador.",
+  "browser.secret.vaultSkip.vaultUnreadable":
+    "O OpenBot não usou nenhum login salvo porque não conseguiu ler seu gerenciador de senhas.",
   "browser.error.openAddress": "Falha ao abrir o endereço nesta aba.",
   "browser.error.channelNoBrowserMember": "Nenhum membro pode abrir uma nova aba neste canal.",
   "browser.error.closeTab": "Falha ao fechar a aba do navegador.",
@@ -121,7 +131,8 @@ export const messages = {
   "browser.teach.recording": "{name} grava os seus passos",
   "browser.teach.stop": "Parar e guardar a gravação",
   "browser.teach.discard": "Descartar a gravação",
-  "browser.teach.message": "Mostrei-lhe uma tarefa no navegador. Aprenda-a com a gravação e guarde-a como uma habilidade. Depois, diga-me em poucas palavras simples o que aprendeu.",
+  "browser.teach.message":
+    "Mostrei-lhe uma tarefa no navegador. Aprenda-a com a gravação e guarde-a como uma habilidade. Depois, diga-me em poucas palavras simples o que aprendeu.",
   "browser.teach.steps": "A gravação não contém texto digitado: pergunte-me cada valor que digitei.",
   "browser.teach.step.page": "{number}. Abrir {page}",
   "browser.teach.step.pageTitled": "{number}. Abrir {page} (“{title}”)",
@@ -149,6 +160,12 @@ export const messages = {
   "browser.dock.held.sending": "Aguarde o envio da última mensagem. Depois envie novamente.",
   "browser.tab.newRight": "Nova aba à direita",
   "browser.tab.duplicate": "Duplicar",
+  "browser.siteData.action": "Limpar dados do site",
+  "browser.siteData.title": "Limpar os dados de {site}?",
+  "browser.siteData.description":
+    "Isso encerra a sessão em {site} e exclui os cookies e dados salvos dele neste perfil do navegador. Os outros sites continuam conectados. As páginas abertas de {site} são recarregadas.",
+  "browser.siteData.confirm": "Limpar dados",
+  "browser.siteData.failed": "O OpenBot não conseguiu limpar os dados do site.",
   "browser.tab.moveLeft": "Mover para a esquerda",
   "browser.tab.moveRight": "Mover para a direita",
   "browser.tab.close": "Fechar aba",
@@ -157,13 +174,13 @@ export const messages = {
   "browser.tab.closeOthers": "Fechar outras abas",
   "browser.tab.reopenClosed": "Reabrir aba fechada",
   "browser.tabs.more": {
-    "one": "Mais {count} aba",
-    "other": "Mais {count} abas",
+    one: "Mais {count} aba",
+    other: "Mais {count} abas",
   },
   "browser.tabs.showHidden": "Mostrar abas ocultas",
   "browser.tabs.switcher": {
-    "one": "{title}, {count} aba",
-    "other": "{title}, {count} abas",
+    one: "{title}, {count} aba",
+    other: "{title}, {count} abas",
   },
   "browser.address.suggestions": "Sugestões",
   "browser.address.switchToTab": "Ir para a aba",
@@ -171,10 +188,14 @@ export const messages = {
   "browser.pageActions": "Ações da página",
   "browser.signIn.local": "Entrar neste computador",
   "browser.signIn.title": "Entrar em {site}",
-  "browser.signIn.description": "Alguns sites recusam um login a partir de um servidor. Entre neste computador, e o OpenBot envia o login de {site} para {server}. Todos os agentes e membros em {server} podem usá-lo no navegador.",
-  "browser.signIn.windowOpen": "Entre na janela que abriu e conclua todas as etapas, como um código de verificação. Depois, selecione Concluído.",
-  "browser.signIn.windowClosed": "A janela de login está fechada. Selecione Concluído para enviar o login ou abra a janela novamente.",
+  "browser.signIn.description":
+    "Alguns sites recusam um login a partir de um servidor. Entre neste computador, e o OpenBot envia o login de {site} para {server}. Todos os agentes e membros em {server} podem usá-lo no navegador.",
+  "browser.signIn.windowOpen":
+    "Entre na janela que abriu e conclua todas as etapas, como um código de verificação. Depois, selecione Concluído.",
+  "browser.signIn.windowClosed":
+    "A janela de login está fechada. Selecione Concluído para enviar o login ou abra a janela novamente.",
   "browser.signIn.reopen": "Abrir a janela de login",
+  "browser.signIn.restart": "Recomeçar",
   "browser.signIn.sending": "Enviando para {server}…",
   "browser.signIn.sent": "Login de {site} enviado para {server}",
   "browser.signIn.notFound": "O OpenBot não encontrou um login para {site}. Entre na janela e selecione Concluído.",
@@ -186,18 +207,19 @@ export const messages = {
   "browser.httpSignIn.password": "Senha",
   "browser.httpSignIn.submit": "Entrar",
   "browser.profiles.title": "Perfis do navegador",
-  "browser.profiles.subtitle": "Cada perfil mantém logins, cookies e dados de sites próprios no computador que executa o OpenBot.",
+  "browser.profiles.subtitle":
+    "Cada perfil mantém logins, cookies e dados de sites próprios no computador que executa o OpenBot.",
   "browser.profiles.label": "Perfis do navegador",
   "browser.profiles.newName": "Nome do perfil",
   "browser.profiles.create": "Adicionar",
   "browser.profiles.usage": "{agents} · {tabs}",
   "browser.profiles.agents": {
-    "one": "{count} agente",
-    "other": "{count} agentes",
+    one: "{count} agente",
+    other: "{count} agentes",
   },
   "browser.profiles.tabs": {
-    "one": "{count} aba aberta",
-    "other": "{count} abas abertas",
+    one: "{count} aba aberta",
+    other: "{count} abas abertas",
   },
   "browser.profiles.renameLabel": "Renomear {name}",
   "browser.profiles.actionsFor": "Ações para {name}",
@@ -205,9 +227,11 @@ export const messages = {
   "browser.profiles.save": "Salvar",
   "browser.profiles.clear": "Limpar dados",
   "browser.profiles.clearTitle": "Limpar os dados de {name}?",
-  "browser.profiles.clearDescription": "Isso sai de todos os sites deste perfil e exclui os cookies e os dados de sites dele. As abas abertas dele são fechadas.",
+  "browser.profiles.clearDescription":
+    "Isso sai de todos os sites deste perfil e exclui os cookies e os dados de sites dele. As abas abertas dele são fechadas.",
   "browser.profiles.deleteTitle": "Excluir {name}?",
-  "browser.profiles.deleteDescription": "Isso exclui os logins, os cookies e os dados de sites do perfil. As abas abertas dele são fechadas.",
+  "browser.profiles.deleteDescription":
+    "Isso exclui os logins, os cookies e os dados de sites do perfil. As abas abertas dele são fechadas.",
   "browser.profiles.deleteAgents": "Estes agentes passam a usar o perfil compartilhado: {agents}.",
   "browser.profiles.failed": "O OpenBot não conseguiu alterar os perfis do navegador.",
   "browser.profiles.loadFailed": "O OpenBot não conseguiu carregar os perfis do navegador.",
@@ -222,17 +246,18 @@ export const messages = {
   "browser.proxies.new": "Novo proxy…",
   "browser.proxies.summary": "{scheme} · porta {port} · {profiles}",
   "browser.proxies.profiles": {
-    "one": "{count} perfil",
-    "other": "{count} perfis",
+    one: "{count} perfil",
+    other: "{count} perfis",
   },
   "browser.proxies.addTitle": "Adicionar proxy",
   "browser.proxies.editTitle": "Editar {name}",
-  "browser.proxies.dialogDescription": "Use socks5, http ou https. Nome de usuário e senha são opcionais em qualquer tipo. A senha fica criptografada no computador que executa o OpenBot.",
+  "browser.proxies.dialogDescription":
+    "Use socks5, http ou https. Nome de usuário e senha são opcionais em qualquer tipo. A senha fica criptografada no computador que executa o OpenBot.",
   "browser.proxies.address": "Endereço",
   "browser.proxies.addressPlaceholder": "socks5://user:password@host:1080",
   "browser.proxies.deleteUsed": {
-    "one": "{count} perfil usa este proxy. Ele passará para “Automático”.",
-    "other": "{count} perfis usam este proxy. Eles passarão para “Automático”.",
+    one: "{count} perfil usa este proxy. Ele passará para “Automático”.",
+    other: "{count} perfis usam este proxy. Eles passarão para “Automático”.",
   },
   "browser.proxies.deleteUnused": "Nenhum perfil usa este proxy.",
   "browser.proxies.failing": "{name} não responde",
@@ -247,12 +272,13 @@ export const messages = {
   "browser.proxies.offline": "Offline",
   "browser.proxies.offlineBadge": "{name} está offline",
   "browser.proxies.shareTitle": "Compartilhar a conexão deste computador?",
-  "browser.proxies.shareDescription": "Os perfis que usam seu computador abrem sites públicos pela conexão de internet deste computador. Isso só funciona enquanto o OpenBot estiver aberto aqui. O servidor não pode abrir endereços da sua rede local.",
+  "browser.proxies.shareDescription":
+    "Os perfis que usam seu computador abrem sites públicos pela conexão de internet deste computador. Isso só funciona enquanto o OpenBot estiver aberto aqui. O servidor não pode abrir endereços da sua rede local.",
   "browser.proxies.share": "Compartilhar",
   "browser.proxies.stopSharing": "Parar de compartilhar",
   "browser.proxies.closesTabs": {
-    "one": "{count} aba aberta será fechada.",
-    "other": "{count} abas abertas serão fechadas.",
+    one: "{count} aba aberta será fechada.",
+    other: "{count} abas abertas serão fechadas.",
   },
   "browser.proxies.changeTitle": "Alterar o proxy de {name}?",
   "browser.proxies.change": "Alterar proxy",
@@ -261,7 +287,12 @@ export const messages = {
   "browser.location.block": "Bloquear",
   "browser.location.allow": "Permitir",
   "browser.location.allowAlways": "Permitir sempre",
-  "browser.location.unavailable": "Não foi possível obter a localização deste dispositivo.",
+  "browser.location.retry":
+    "Não foi possível obter a localização deste dispositivo. Clique em Permitir para tentar de novo, ou em Bloquear.",
+  "browser.location.denied":
+    "Este dispositivo não compartilhou a localização. Ative a localização para o OpenBot nos ajustes deste dispositivo ou do navegador e clique em Permitir de novo. Para parar o pedido, clique em Bloquear.",
+  "browser.location.deniedMac":
+    "Este Mac não compartilhou a localização. Abra Ajustes do Sistema > Privacidade e Segurança > Serviços de Localização, ative os Serviços de Localização e o OpenBot e clique em Permitir de novo. Para parar o pedido, clique em Bloquear.",
   "browser.location.answerFailed": "Não foi possível responder ao pedido de localização.",
   "browser.elementNotes.pick": "Comentar elementos",
   "browser.elementNotes.list": "Notas sobre elementos da página",
@@ -282,5 +313,6 @@ export const messages = {
   "browser.elementNotes.message.html": "HTML",
   "browser.elementNotes.message.text": "Texto",
   "browser.elementNotes.message.source": "Origem",
-  "browser.elementNotes.message.hint": "Para agir em um elemento, chame openbot_browser nesta aba com o alvo css: e o seletor da nota.",
+  "browser.elementNotes.message.hint":
+    "Para agir em um elemento, chame openbot_browser nesta aba com o alvo css: e o seletor da nota.",
 } as const satisfies PartialTranslation<typeof source>;

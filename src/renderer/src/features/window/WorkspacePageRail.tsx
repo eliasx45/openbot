@@ -1,26 +1,35 @@
-import { isUpdateActivePhase } from "@openbot/contracts/ipc";
+import { type AgentProviderId, isUpdateActivePhase } from "@openbot/contracts/ipc";
 import { AGENT_TASKS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-tasks-v1";
 import { CRM_CAPABILITY } from "@openbot/contracts/team-protocol/crm-v1";
 import { MACHINE_RESOURCES_CAPABILITY } from "@openbot/contracts/team-protocol/machine-resources-v1";
-import { creditsRailWallet } from "@openbot/ui/features/credits/credits-store";
+import { SHARED_TABLE_ROWS_CAPABILITY } from "@openbot/contracts/team-protocol/shared-table-rows-v1";
+import { STORAGE_USER_FILES_CAPABILITY } from "@openbot/contracts/team-protocol/storage-user-files-v1";
+import { createRailCreditMove, creditsRailMenu, serverCreditPayment } from "@openbot/ui/features/credits/credits-store";
 import { RailMoveCreditsDialog } from "@openbot/ui/features/credits/MoveCreditsDialog";
 import { ServerMenu } from "@openbot/ui/features/servers/ServerMenu";
+import { waitsForIdleInstall } from "@openbot/ui/features/updates/update-status";
 import { PageRail, type PageRailPage } from "@openbot/ui/features/window/PageRail";
 import { useText } from "@openbot/ui/text";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, Show } from "solid-js";
 import { appPort } from "../../app-port";
 import { useLayout } from "../../layout";
-import { WorkflowsPage } from "../../lazy-views";
+import { AgentUsagePanel, LibraryPanel, WorkflowsPage } from "../../lazy-views";
 import { usePlatform } from "../../platform";
 import { useAuth } from "../account/account-context";
+import { accountPort } from "../account/account-port";
 import { useAgents } from "../agents/agents-context";
 import { useCreditModels } from "../credits/credits-context";
 import { useCustomAgents } from "../custom-agents/custom-agents-context";
 import { serverHasDashboard } from "../dashboard/dashboard-access";
-import { createDashboardCardCount } from "../dashboard/dashboard-card-count";
-import { dashboardPort } from "../dashboard/dashboard-port";
 import { serverHasEmail } from "../email/email-access";
-import { serverHasStorage } from "../files/storage-usage";
+import { createEmailNotice } from "../email/email-notice";
+import { desktopEmailHost } from "../email/email-port";
+import {
+  hostedPlanStorageGb,
+  LIBRARY_FILES_INPUT,
+  prefetchStorageUsage,
+  serverHasStorage,
+} from "../files/storage-usage";
 import { usePlannerPreview } from "../planner/planner-preview-preference";
 import { savedAppsPort } from "../saved-apps/fork-saved-apps-store";
 import { createCreditAgentsRail } from "../servers/credit-agents-rail";
@@ -38,6 +47,8 @@ import { useUpdates } from "../updates/updates-context";
 import { useWhatsNew } from "../updates/whats-new-context";
 import { usePlanLimitRows } from "../usage/plan-limit-rows";
 import { useUsage } from "../usage/usage-context";
+import { usagePort } from "../usage/usage-port";
+import { prefetchUsageReport, USAGE_WARM_UP_DELAY_MS } from "../usage/usage-report-cache";
 import { createWorkflowMediaCredits } from "../workflows/workflow-media-credits";
 import { desktopMediaCredits } from "../workflows/workflows-port";
 import { useWrapped } from "../wrapped/wrapped-context";
@@ -65,11 +76,29 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   };
   const usageRows = usePlanLimitRows();
   const plannerPreview = usePlannerPreview(); // Fork (docs/fork/FEATURES.md #146)
+  function readyUsageServerId(): string | undefined {
+    const server = activeServer();
+    return server && (server.kind === "local" || server.state === "online") ? server.id : undefined;
+  }
+  function preloadUsage(serverId: string | undefined) {
+    void AgentUsagePanel.preload();
+    if (serverId) prefetchUsageReport(usagePort(), serverId);
+  }
+  createEffect(
+    () => (props.hidden ? undefined : readyUsageServerId()),
+    (serverId) => {
+      if (!serverId) return;
+      const timer = setTimeout(() => preloadUsage(serverId), USAGE_WARM_UP_DELAY_MS);
+      return () => clearTimeout(timer);
+    },
+  );
   const auth = useAuth();
   const { refreshHostAccountUsage } = useAgents();
-  async function refreshUsage() {
+  async function refreshUsage(provider: AgentProviderId) {
+    const { failed } = await accountPort().agent.refreshUsage(provider);
     const key = auth.accountUsageTargetKey();
     await Promise.all([refreshHostAccountUsage(), key && auth.refreshAccountUsage(key)]);
+    if (failed) throw new Error(text.t("account.usage.readFailed"));
   }
   const mediaCredits = createWorkflowMediaCredits(
     () => (windowPage.page() === "workflows" ? usage.state.serverId : null),
@@ -85,12 +114,25 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
     },
     title: () => activeServer()?.name ?? text.t("sidebar.topbar.localServer"),
     read: (serverId) => window.openbot.storage.getMachineMetrics(serverId),
+    storageGb: () => hostedPlanStorageGb(activeServer()),
+    countsUserFiles: () => {
+      const server = activeServer();
+      return server !== undefined && serverSupportsCapability(server, STORAGE_USER_FILES_CAPABILITY);
+    },
+    getDisk: (serverId) => window.openbot.storage.getDisk(serverId),
+    onOpenStorage: (serverId) => openServerSettings(serverId, null, "storage"),
   });
   const { customAgentUsage } = useCustomAgents();
   const localAgentUsage = () => (activeServer()?.kind === "local" ? customAgentUsage() : []);
+  const sidebarHidden = () =>
+    layout.narrowWindow()
+      ? windowPage.page() !== "agents" || layout.narrowPane() === "conversation"
+      : layout.leftPanelCompact();
   const updateNotice = () => {
-    const phase = updates.status().phase;
-    if (!layout.leftPanelCompact() || !isUpdateActivePhase(phase)) return undefined;
+    const status = updates.status();
+    const phase = status.phase;
+    if (!sidebarHidden() || !isUpdateActivePhase(phase)) return undefined;
+    if (waitsForIdleInstall(status)) return text.t("account.update.waiting");
     return text.t(phase === "ready" || phase === "installing" ? "account.update.ready" : "account.update.available");
   };
   const tasksAvailable = () => {
@@ -106,9 +148,19 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   function crmRailAction(): ((button: HTMLElement) => void) | undefined {
     return crmShown() ? windowPage.openCrm : undefined;
   }
+  function tablesRailAction(): ((button: HTMLElement) => void) | undefined {
+    if (!serverCanAdminister(activeServer(), SHARED_TABLE_ROWS_CAPABILITY)) return undefined;
+    return (button) => windowPage.openTables(button);
+  }
   function emailRailAction(): ((button: HTMLElement) => void) | undefined {
     return serverHasEmail(activeServer()) && usage.emailEnabled() === true ? windowPage.openEmail : undefined;
   }
+  const emailPageOpen = () => windowPage.page() === "email";
+  const emailNotice = createEmailNotice({
+    serverId: () => (emailRailAction() && (!props.hidden || emailPageOpen()) ? activeServer()?.id : undefined),
+    host: desktopEmailHost,
+    pageOpen: emailPageOpen,
+  });
   function emailWindowAction(): (() => void) | undefined {
     const server = activeServer();
     if (!server || !emailRailAction() || !platform.appInfo() || platform.secondaryWindow) return undefined;
@@ -122,20 +174,22 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
     if (!server || !dashboardRailAction() || !platform.appInfo() || platform.secondaryWindow) return undefined;
     return () => void appPort().openDashboardWindow({ serverId: server.id });
   }
-  const dashboardCards = createDashboardCardCount(() => {
-    const server = activeServer();
-    return serverHasDashboard(server) ? server.id : null;
-  }, dashboardPort);
-  const creditWallet = () => {
-    const menu = windowPage.creditsMenu();
-    return creditsRailWallet(menu.state, activeServer() ?? null, menu.localServerId);
-  };
-  const [movingCredits, setMovingCredits] = createSignal(false);
+  const creditWallet = createMemo(() =>
+    creditsRailMenu(
+      windowPage.creditsMenu(),
+      serverActions.orderedServers(),
+      platform.secondaryWindow ? undefined : serverActions.select,
+    ),
+  );
+  const creditMove = createRailCreditMove(creditWallet);
   function creditsRailAction(): (() => void) | undefined {
-    return windowPage.creditsAvailable() ? () => windowPage.openCredits(creditWallet()?.serverId ?? null) : undefined;
-  }
-  function creditMoveAction(): (() => void) | undefined {
-    return creditWallet()?.movable ? () => setMovingCredits(true) : undefined;
+    if (!windowPage.creditsAvailable()) return undefined;
+    return () => {
+      const menu = windowPage.creditsMenu();
+      const server = activeServer();
+      const serverId = server?.kind === "remote" ? server.id : (menu.localServerId ?? null);
+      windowPage.openCredits(serverCreditPayment(menu.state, serverId).serverId);
+    };
   }
   const creditAgents = createCreditAgentsRail({
     server: activeServer,
@@ -160,14 +214,11 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
     }
     return page === "pricing" ? null : page;
   };
-  const railPinned = createMemo(() =>
-    layout.railPinnedWithContent(dashboardCards() > 0 || current() === "dashboard" ? ["dashboard"] : []),
-  );
   return (
     <PageRail
       hidden={props.hidden}
       current={current()}
-      pinned={railPinned()}
+      pinned={layout.railPinned()}
       onPinChange={layout.setRailPinned}
       railLayout={layout.railLayout()}
       onRailLayoutChange={layout.setRailLayout}
@@ -186,6 +237,10 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
         setSkillsMarketplaceOpen(true);
       }}
       onAgents={() => {
+        if (layout.narrowWindow()) {
+          windowPage.toggleAgentList();
+          return;
+        }
         windowPage.showAgents();
         if (layout.sidebarClosed()) layout.setSidebarClosed(false);
       }}
@@ -196,19 +251,27 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
       onSchedule={windowPage.openSchedule}
       onTasks={tasksAvailable() ? windowPage.openTasks : undefined}
       onUsage={windowPage.openUsage}
+      onPreloadUsage={() => preloadUsage(readyUsageServerId())}
       onLibrary={serverHasStorage(activeServer()) ? windowPage.openLibrary : undefined}
+      onPreloadLibrary={() => {
+        const server = activeServer();
+        if (!serverHasStorage(server)) return;
+        void LibraryPanel.preload();
+        prefetchStorageUsage({ serverId: server.id, input: LIBRARY_FILES_INPUT });
+      }}
+      onGameStudio={usage.gameStudioAvailable() ? windowPage.openGameStudio : undefined}
       onProviders={openProviders()}
       onCrm={crmRailAction()}
       onCrmConnectors={crmConnectorsAction()}
+      onTables={tablesRailAction()}
       onEmail={emailRailAction()}
       onEmailWindow={emailWindowAction()}
       onApps={savedAppsPort() ? windowPage.openApps : undefined}
       onPlannerPage={plannerPreview() ? windowPage.openPlannerPage : undefined}
+      emailNotice={emailNotice()}
       onCredits={creditsRailAction()}
-      creditBalance={creditWallet()?.balance}
-      creditWelcome={creditWallet()?.welcome}
-      creditWalletName={creditWallet()?.name}
-      onCreditMove={creditMoveAction()}
+      creditWallet={creditWallet()}
+      onCreditMove={creditMove.open}
       onCreditPrices={() => openCreditPrices(appPort().openUrl)}
       creditAgents={creditAgents.agents()}
       onCreditAgentsChange={creditAgents.change()}
@@ -243,13 +306,16 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
               {...serverActions.callbacks}
             />
           </Show>
-          <Show when={movingCredits() ? creditWallet()?.movable : null}>
-            {(wallet) => (
+          <Show when={creditMove.current()}>
+            {(move) => (
               <RailMoveCreditsDialog
                 calls={() => appPort().credits}
-                server={wallet()}
+                credits={move().credits}
+                server={move().server}
+                direction={move().direction}
+                serverPictures={windowPage.creditServerPictures}
                 onChange={windowPage.adoptCredits}
-                onClose={() => setMovingCredits(false)}
+                onClose={creditMove.close}
               />
             )}
           </Show>

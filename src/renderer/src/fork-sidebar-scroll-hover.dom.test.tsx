@@ -14,6 +14,7 @@ function hoverAvatar(scrolling: boolean) {
       <button type="button">
         <AgentAvatar
           agent={{ avatarSeed: "vegapunk", avatarHue: null, avatarColor: null, avatarUrl: null }}
+          eyeScale={1}
           motion="idle"
           transition="cut"
         />

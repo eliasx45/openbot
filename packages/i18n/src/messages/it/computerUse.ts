@@ -4,10 +4,16 @@ import type { messages as source } from "../en/computerUse";
 export const messages = {
   "computerUse.permission.screenRecording.title": "Registrazione dello schermo",
   "computerUse.permission.screenRecording.description": "Consente a OpenBot di vedere le finestre delle app.",
+  "computerUse.permission.screenRecording.stillMissing":
+    "Se l’interruttore è già attivo, rimuovi OpenBot da Registrazione dello schermo e dell’audio di sistema con − e aggiungilo di nuovo. Poi riavvia OpenBot.",
   "computerUse.permission.screenRecording.pane": "Registrazione dello schermo e dell’audio di sistema",
   "computerUse.permission.accessibility.title": "Accessibilità",
   "computerUse.permission.accessibility.description": "Consente a OpenBot di fare clic e digitare.",
+  "computerUse.permission.accessibility.stillMissing":
+    "Se l’interruttore è già attivo, rimuovi OpenBot da Accessibilità con − e aggiungilo di nuovo.",
   "computerUse.permission.accessibility.pane": "Accessibilità",
+  "computerUse.permission.accessibility.newName":
+    "In macOS 27, “Accessibilità” si chiama “Ignora protezioni di sistema e app”.",
   "computerUse.error.check": "OpenBot non ha potuto verificare il Controllo del computer.",
   "computerUse.error.openSettings": "OpenBot non è riuscito ad aprire Impostazioni di Sistema.",
   "computerUse.error.startDriver": "OpenBot non ha potuto avviare il driver del Controllo del computer.",
@@ -16,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "Controllo del computer: non ancora disponibile",
   "computerUse.permissions.title": "Autorizzazioni di sistema",
   "computerUse.permissions.description": "Le autorizzazioni sono gestite da macOS.",
+  "computerUse.browserProfileAccess.title": "Usa i profili del browser con accesso effettuato",
+  "computerUse.browserProfileAccess.description":
+    "Tutti gli agenti autorizzati a usare questo computer possono accedere ai tuoi account in Chrome e negli altri browser supportati tramite il debug remoto. La modifica riavvia l’uso del computer.",
   "computerUse.ready.title": "Controllo del computer pronto",
   "computerUse.ready.description":
     "OpenBot può vedere e usare le app su questo computer. Questo sistema non richiede altri permessi.",

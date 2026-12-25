@@ -16,7 +16,9 @@ export const SETTING_LINK_SCOPES = {
   "appearance.chat-color": "app",
   "appearance.bubble-style": "app",
   "appearance.chat-background": "app",
+  "appearance.chat-backdrop": "app",
   "appearance.logo-color": "app",
+  "proactivity.enabled": "app",
   "notifications.desktop": "app",
   "notifications.preview": "app",
   "notifications.task-sound": "app",
@@ -63,7 +65,6 @@ export const SETTING_LINK_SCOPES = {
 } as const satisfies Record<string, "app" | "agent">;
 
 export type SettingLinkId = keyof typeof SETTING_LINK_SCOPES;
-export type SettingLinkScope = (typeof SETTING_LINK_SCOPES)[SettingLinkId];
 
 export const SETTING_LINK_IDS: readonly SettingLinkId[] = Object.keys(SETTING_LINK_SCOPES).filter(isSettingLinkId);
 

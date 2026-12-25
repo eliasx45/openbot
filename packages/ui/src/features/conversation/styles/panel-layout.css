@@ -60,30 +60,6 @@
   }
 }
 
-@keyframes agent-activity-dot {
-  0%,
-  60%,
-  100% {
-    opacity: 0.34;
-    transform: translateY(0);
-  }
-  30% {
-    opacity: 1;
-    transform: translateY(-2px);
-  }
-}
-
-@keyframes agent-picker-in {
-  from {
-    opacity: 0;
-    transform: translateY(-3px) scale(0.995);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @keyframes settings-panel-in {
   from {
     opacity: 0;
@@ -123,7 +99,6 @@
   .agent-row-agent-status-unread,
   .mention-picker,
   .mention-picker-list,
-  .mention-picker-highlight,
   .mention-picker-option[data-entering],
   .settings-panel {
     animation: none;
@@ -135,12 +110,9 @@
     transform: none;
   }
 
+  .agent-queue-panel,
   .agent-queue-item {
     animation: none;
-    transition: none;
-  }
-
-  .agent-queue-panel {
     transition: none;
   }
 
@@ -164,17 +136,6 @@
   }
   to {
     opacity: 1;
-  }
-}
-
-@keyframes modal-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97) translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
   }
 }
 

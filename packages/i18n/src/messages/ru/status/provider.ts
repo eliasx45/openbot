@@ -13,6 +13,9 @@ export const messages = {
     "Сервер {provider} перегружен или вернул ошибку. Повтор {attempt} из {maxAttempts}.",
   "status.provider.retryUnreachableAgain": "{provider} не может подключиться к своему серверу и пробует снова.",
   "status.provider.retryServerErrorAgain": "Сервер {provider} перегружен или вернул ошибку. {provider} пробует снова.",
+  "status.provider.retryNow": "Повторная попытка с {provider}…",
+  "status.provider.retryEmptyAnswer": "Модель отправила {provider} пустой ответ. Повтор {attempt} из {maxAttempts}.",
+  "status.provider.retryEmptyAnswerAgain": "Модель отправила {provider} пустой ответ. {provider} пробует снова.",
   "status.provider.modelRetryUnreachable":
     "{provider} не может подключиться к поставщику модели. Новая попытка: {attempt}.",
   "status.provider.modelRetryServerError":
@@ -46,6 +49,10 @@ export const messages = {
     "Claude ответил на стандартной скорости. Claude Code не смог использовать быстрый режим в этом ходе.",
   "status.provider.claudeOwnApiKey":
     "Claude Code настроен на использование ключа API Anthropic. Anthropic списывает каждый запрос с кредита API этого ключа, а не с вашего плана Claude. Чтобы использовать план, удалите ключ из настроек Claude Code или из переменных среды, затем перезапустите OpenBot.",
+  "status.provider.claudeCustomApiHost":
+    "Claude Code отправляет запросы этого аккаунта на {host}, а не в Anthropic. Этот адрес задан в настройках Claude Code или в переменных окружения.",
+  "status.provider.codexAccountShared":
+    "Этот аккаунт {provider} подключён и в другой строке ({account}), поэтому обе строки используют одни и те же лимиты тарифа. Чтобы использовать здесь другой аккаунт, выберите «Отключить», выйдите из chatgpt.com в браузере, затем выберите «Войти снова».",
   "status.provider.accountRemovesAfterTurn":
     "OpenBot удалит этот аккаунт, когда закончатся текущие ходы. Затем его агенты будут использовать другие аккаунты.",
 } as const satisfies PartialTranslation<typeof source>;

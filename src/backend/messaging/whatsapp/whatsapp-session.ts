@@ -1,3 +1,4 @@
+import { NodeCache } from "@cacheable/node-cache";
 import { createOpenBotLogger } from "@openbot/logging";
 import type { WhatsAppAuthStore } from "@openbot/whatsapp/auth-store";
 import {
@@ -5,12 +6,15 @@ import {
   type BaileysEventMap,
   type BinaryNode,
   Browsers,
+  type CacheStore,
   type ConnectionState,
+  DEFAULT_CACHE_TTLS,
   DEFAULT_CONNECTION_CONFIG,
   DisconnectReason,
   fetchLatestWaWebVersion,
   type GroupMetadata,
   generateMessageIDV2,
+  isJidGroup,
   isLidUser,
   isPnUser,
   jidNormalizedUser,
@@ -26,11 +30,15 @@ import {
 import { Effect } from "effect";
 import {
   MessagingAdapterError,
+  WhatsAppFailureSend,
+  WhatsAppNoDeviceList,
   WhatsAppPostNeedsConfirmation,
+  WhatsAppPostNotSent,
   WhatsAppPostUnconfirmed,
   WhatsAppRefusedError,
 } from "../messaging-types";
 import type { WhatsAppUpsertWindow } from "./whatsapp-events";
+import { FAILURE_NOTICE_SUFFIX, groupPostId } from "./whatsapp-loop-guard";
 import { guardWatchedOutbound, isWatchedJid, WhatsAppWatchRefused } from "./whatsapp-watch";
 
 const logger = createOpenBotLogger("whatsapp");
@@ -81,14 +89,22 @@ export type WhatsAppSessionState =
   | "logged_out"
   | "replaced"
   | "unreachable"
+  | "declined"
   | "stopped";
 
-export type CloseDecision = "fatal" | "replaced" | "restart" | "timeout" | "unreachable" | "retry";
+export type CloseDecision = "fatal" | "replaced" | "restart" | "timeout" | "unreachable" | "declined" | "retry";
+
+export interface WhatsAppVersionMemory {
+  read(): string | undefined;
+  remember(version: string): void;
+}
 
 const KEEP_ALIVE_MS = 25_000;
 const CONNECT_TIMEOUT_MS = 60_000;
 const QUERY_TIMEOUT_MS = 60_000;
 const VERSION_TIMEOUT_MS = 5_000;
+const VERSION_RECHECK_TIMEOUT_MS = 15_000;
+const CLIENT_DECLINED_CODE = 405;
 const BACKOFF_START_MS = 2_000;
 const BACKOFF_MAX_MS = 30_000;
 const BACKOFF_FACTOR = 1.8;
@@ -106,6 +122,7 @@ const LID_WAIT_MS = 5_000;
 const NO_LID_TTL_MS = 10 * 60_000;
 const CHAT_MEMORY_LIMIT = 1_000;
 const SEND_ATTEMPTS = 3;
+const NO_DEVICE_LIST = "no_device_list";
 const CHAT_PACING_MS = 1_000;
 const ECHO_TTL_MS = 20 * 60_000;
 const ECHO_LIMIT = 5_000;
@@ -132,7 +149,7 @@ export function closeDecision(
     return "fatal";
   if (code === DisconnectReason.connectionReplaced) return "replaced";
   if (code === DisconnectReason.restartRequired) return "restart";
-  if (pairing && !codeShown) return "unreachable";
+  if (pairing && !codeShown) return code === CLIENT_DECLINED_CODE ? "declined" : "unreachable";
   if (pairing && code === DisconnectReason.timedOut) return restartedOnce ? "timeout" : "restart";
   return "retry";
 }
@@ -147,7 +164,8 @@ export interface WhatsAppSessionOptions {
   createSocket: WhatsAppSocketFactory;
   makeSignalRepository: SocketConfig["makeSignalRepository"];
   pairing?: boolean;
-  fetchVersion?: () => Promise<WAVersion | null>;
+  fetchVersion?: (timeoutMs: number) => Promise<WAVersion | null>;
+  versionMemory?: WhatsAppVersionMemory;
   now?: () => number;
   /** Fork (#68): whether a phone number is watched. OpenBot never writes toward a watched chat. */
   watches?: (number: string) => boolean;
@@ -163,7 +181,8 @@ export class WhatsAppSession {
   readonly #createSocket: WhatsAppSocketFactory;
   readonly #makeSignalRepository: SocketConfig["makeSignalRepository"];
   #pairing: boolean;
-  readonly #fetchVersion: () => Promise<WAVersion | null>;
+  readonly #fetchVersion: (timeoutMs: number) => Promise<WAVersion | null>;
+  readonly #versionMemory: WhatsAppVersionMemory | undefined;
   readonly #now: () => number;
   readonly #watches: (number: string) => boolean;
   /** Fork (#68): the LIDs that watched messages came from, for a guard that WhatsApp's mapping misses. */
@@ -184,6 +203,7 @@ export class WhatsAppSession {
   readonly #handling = new Map<BinaryNode, number>();
   #stalls: number[] = [];
   #socket: WhatsAppSocket | null = null;
+  #signalKeys: CacheStore | null = null;
   #state: WhatsAppSessionState = "stopped";
   #started = false;
   #browserName = "OpenBot";
@@ -198,6 +218,7 @@ export class WhatsAppSession {
   #retryTimer: ReturnType<typeof setTimeout> | null = null;
   #watchdog: ReturnType<typeof setInterval> | null = null;
   #version: WAVersion | null = null;
+  #versionRechecked = false;
 
   constructor(options: WhatsAppSessionOptions) {
     this.#store = options.store;
@@ -205,6 +226,7 @@ export class WhatsAppSession {
     this.#makeSignalRepository = options.makeSignalRepository;
     this.#pairing = options.pairing ?? false;
     this.#fetchVersion = options.fetchVersion ?? webVersion;
+    this.#versionMemory = options.versionMemory;
     this.#now = options.now ?? Date.now;
     this.#watches = options.watches ?? (() => false);
     this.#readOnly = options.readOnly ?? (() => false);
@@ -258,7 +280,7 @@ export class WhatsAppSession {
     this.#attempt = 0;
     this.#stalls = [];
     this.#setState("connecting");
-    void this.#connect();
+    this.#connectOrRetry();
   }
 
   reconnect(): void {
@@ -267,7 +289,7 @@ export class WhatsAppSession {
     this.#attempt = 0;
     this.#dropSocket();
     this.#setState("reconnecting");
-    void this.#connect();
+    this.#connectOrRetry();
   }
 
   readonly stop = Effect.fn("WhatsAppSession.stop")(function* (this: WhatsAppSession) {
@@ -332,8 +354,9 @@ export class WhatsAppSession {
   ): Effect.Effect<WAMessage, MessagingAdapterError> {
     return Effect.gen({ self: this }, function* () {
       const needsConfirmation = yield* WhatsAppPostNeedsConfirmation;
+      const canSendFailure = yield* WhatsAppFailureSend;
       return yield* Effect.tryPromise({
-        try: () => this.#queue(jid, () => this.#sendNow(jid, content, needsConfirmation, options)),
+        try: () => this.#queue(jid, () => this.#sendNow(jid, content, needsConfirmation, canSendFailure, options)),
         catch: (cause) => new MessagingAdapterError({ cause }),
       });
     });
@@ -350,6 +373,13 @@ export class WhatsAppSession {
     });
     this.#groups.set(jid, { metadata, at: this.#now() });
     return metadata;
+  });
+
+  readonly lidOf = Effect.fn("WhatsAppSession.lidOf")(function* (this: WhatsAppSession, jid: string) {
+    const socket = this.socket();
+    if (!socket) return null;
+    const address = yield* Effect.promise(() => this.#address(socket, jid));
+    return isLidUser(address) ? address : null;
   });
 
   readonly registered = Effect.fn("WhatsAppSession.registered")(function* (
@@ -374,16 +404,36 @@ export class WhatsAppSession {
       catch: (cause) => new MessagingAdapterError({ cause }),
     });
     const at = this.#now();
-    for (const metadata of Object.values(all)) this.#groups.set(metadata.id, { metadata, at });
+    for (const metadata of Object.values(all))
+      if (metadata.participants.length) this.#groups.set(metadata.id, { metadata, at });
     return Object.values(all);
   });
+
+  #connectOrRetry(attempt: Promise<void> = this.#connect()): void {
+    attempt.catch((error: unknown) => {
+      if (!this.#started || this.#socket || this.#retryTimer) return;
+      logger.warn("A WhatsApp connection attempt failed.", {
+        reason: fixedText(error instanceof Error ? error.message : undefined),
+      });
+      this.#retryLater();
+    });
+  }
 
   async #connect(): Promise<void> {
     if (!this.#started) return;
     const version = await this.#waVersion();
     if (!this.#started || this.#socket) return;
+    const signalKeys: CacheStore = new NodeCache<never>({
+      stdTTL: DEFAULT_CACHE_TTLS.SIGNAL_STORE,
+      useClones: false,
+      deleteOnExpire: true,
+    });
+    this.#signalKeys = signalKeys;
     const socket = this.#createSocket({
-      auth: { creds: this.#store.creds, keys: makeCacheableSignalKeyStore(this.#store.state.keys, baileysLogger) },
+      auth: {
+        creds: this.#store.creds,
+        keys: makeCacheableSignalKeyStore(this.#store.state.keys, baileysLogger, signalKeys),
+      },
       makeSignalRepository: this.#makeSignalRepository,
       logger: baileysLogger,
       version,
@@ -414,6 +464,7 @@ export class WhatsAppSession {
       this.#store.saveCreds();
     });
     socket.ev.on("connection.update", (update) => this.#update(socket, update));
+    socket.ev.on("group-participants.update", (update) => this.#groups.delete(update.id));
     socket.ev.on("messages.upsert", (event) => {
       if (this.#socket !== socket || (this.#pairing && !this.#store.linked)) return;
       if (this.#upsertListeners.size === 0) {
@@ -439,6 +490,7 @@ export class WhatsAppSession {
     if (this.#socket !== socket) return;
     if (update.qr) {
       this.#codeShown = true;
+      this.#rememberVersion();
       for (const listener of this.#qrListeners) listener(update.qr);
     }
     if (update.connection === "open") {
@@ -448,6 +500,7 @@ export class WhatsAppSession {
       if (this.#store.linked) this.#historySent = true;
       this.#lastFrameAt = this.#openedAt;
       this.#startWatchdog();
+      this.#rememberVersion();
       this.#setState("open");
       for (const wake of [...this.#openWaiters]) wake();
       return;
@@ -474,23 +527,33 @@ export class WhatsAppSession {
       this.#setState("replaced");
       return;
     }
-    if (decision === "timeout" || decision === "unreachable") {
+    if (decision === "declined" && !this.#versionRechecked) {
+      this.#versionRechecked = true;
+      this.#setState("reconnecting");
+      this.#connectOrRetry(this.#recheckVersion());
+      return;
+    }
+    if (decision === "timeout" || decision === "unreachable" || decision === "declined") {
       this.#started = false;
-      this.#setState(decision === "timeout" ? "stopped" : "unreachable");
+      this.#setState(decision === "timeout" ? "stopped" : decision);
       return;
     }
     if (decision === "restart") {
       this.#restartedOnce = true;
       this.#setState("reconnecting");
-      void this.#connect();
+      this.#connectOrRetry();
       return;
     }
+    this.#retryLater();
+  }
+
+  #retryLater(): void {
     const delay = backoffDelay(this.#attempt);
     this.#attempt += 1;
     this.#setState(this.#attempt >= FAILING_AFTER_ATTEMPTS ? "failing" : "reconnecting");
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = null;
-      void this.#connect();
+      this.#connectOrRetry();
     }, delay);
     this.#retryTimer.unref?.();
   }
@@ -533,6 +596,8 @@ export class WhatsAppSession {
     this.#watchdog = null;
     this.#handling.clear();
     this.#socketOpenedAt = 0;
+    this.#signalKeys?.close?.();
+    this.#signalKeys = null;
     const socket = this.#socket;
     this.#socket = null;
     if (!socket) return;
@@ -550,12 +615,35 @@ export class WhatsAppSession {
 
   async #waVersion(): Promise<WAVersion> {
     if (this.#version) return this.#version;
-    const cached = parseVersion(this.#store.getMeta(VERSION_META));
-    const fetched = await this.#fetchVersion().catch(() => null);
-    const version = fetched ?? cached ?? DEFAULT_CONNECTION_CONFIG.version;
-    if (fetched) this.#store.setMeta(VERSION_META, JSON.stringify(version));
+    const fallback = newestVersion(
+      DEFAULT_CONNECTION_CONFIG.version,
+      parseVersion(this.#store.getMeta(VERSION_META)),
+      parseVersion(this.#versionMemory?.read()),
+    );
+    const fetched = await this.#fetchVersion(VERSION_TIMEOUT_MS).catch(() => null);
+    const version = fetched ?? fallback;
     this.#version = version;
+    if (fetched && this.#started) this.#store.setMeta(VERSION_META, JSON.stringify(version));
     return version;
+  }
+
+  async #recheckVersion(): Promise<void> {
+    const declined = this.#version;
+    const fetched = await this.#fetchVersion(VERSION_RECHECK_TIMEOUT_MS).catch(() => null);
+    if (!this.#started || this.#socket) return;
+    if (!fetched || (declined && compareVersions(fetched, declined) === 0)) {
+      logger.warn("WhatsApp declined the link, and no newer WhatsApp Web version was found.");
+      this.#started = false;
+      this.#setState("declined");
+      return;
+    }
+    this.#version = fetched;
+    this.#store.setMeta(VERSION_META, JSON.stringify(fetched));
+    await this.#connect();
+  }
+
+  #rememberVersion(): void {
+    if (this.#version) this.#versionMemory?.remember(JSON.stringify(this.#version));
   }
 
   #queue<A>(jid: string, work: () => Promise<A>): Promise<A> {
@@ -573,18 +661,26 @@ export class WhatsAppSession {
     jid: string,
     content: AnyMessageContent,
     needsConfirmation: boolean,
+    canSendFailure: (() => boolean) | null,
     options?: MiscMessageGenerationOptions,
   ): Promise<WAMessage> {
     if (await this.#refusesSend(jid, content)) throw new WhatsAppWatchRefused();
     let messageId = options?.messageId;
     const deadline = this.#now() + SEND_DEADLINE_MS;
     for (let attempt = 1; ; attempt += 1) {
+      const stopped = (code: string) => (attempt > 1 ? new Error(code) : new WhatsAppPostNotSent(code));
       const socket = await this.#openSocket(deadline);
+      if (!socket) throw stopped("not_connected");
       const address = this.#postChat(content) ?? (await this.#address(socket, jid));
       const gap = CHAT_PACING_MS * (1 + Math.random() / 2) - (this.#now() - (this.#lastSend.get(jid) ?? 0));
       if (gap > 0) await new Promise((resume) => setTimeout(resume, gap));
-      if (this.#readOnly(jid)) throw new Error("place_read_only");
-      messageId ??= generateMessageIDV2(socket.user?.id);
+      if (this.#readOnly(jid)) throw stopped("place_read_only");
+      if (canSendFailure && ("text" in content || ("react" in content && content.react.text)) && !canSendFailure())
+        throw new Error("failure_destination_changed");
+      const newId = generateMessageIDV2(socket.user?.id);
+      messageId ??=
+        (isJidGroup(jid) ? groupPostId(newId, jid) : newId) +
+        (canSendFailure && "text" in content ? FAILURE_NOTICE_SUFFIX : "");
       this.#remember(messageId);
       const ack = this.#ackOf(messageId);
       try {
@@ -613,6 +709,10 @@ export class WhatsAppSession {
         if (isPnUser(jid)) remember(this.#postChats, messageId, address);
         if (result === "timeout" && needsConfirmation) throw new WhatsAppPostUnconfirmed(sent.key.id);
         return sent;
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== NO_DEVICE_LIST) throw error;
+        logger.warn("A WhatsApp post was not sent: WhatsApp gave no device list.");
+        throw attempt > 1 ? new Error("not_confirmed") : new WhatsAppNoDeviceList();
       } finally {
         ack.cancel();
       }
@@ -676,11 +776,11 @@ export class WhatsAppSession {
     };
   }
 
-  async #openSocket(deadline: number): Promise<WhatsAppSocket> {
+  async #openSocket(deadline: number): Promise<WhatsAppSocket | null> {
     for (;;) {
       const socket = this.socket();
       if (socket) return socket;
-      if (!this.#started || this.#now() >= deadline) throw new Error("not_connected");
+      if (!this.#started || this.#now() >= deadline) return null;
       await new Promise<void>((resume) => {
         const wake = () => {
           clearTimeout(timer);
@@ -724,8 +824,8 @@ function onKey<K extends WAMessageKey>(key: K, jid: string, address: string): K 
   return key.remoteJid === jid ? { ...key, remoteJid: address } : key;
 }
 
-async function webVersion(): Promise<WAVersion | null> {
-  const result = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(VERSION_TIMEOUT_MS) });
+async function webVersion(timeoutMs: number): Promise<WAVersion | null> {
+  const result = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(timeoutMs) });
   return result.isLatest ? result.version : null;
 }
 
@@ -738,6 +838,17 @@ function statusCode(error: unknown): number | undefined {
     typeof output.statusCode === "number"
     ? output.statusCode
     : undefined;
+}
+
+function compareVersions(first: WAVersion, second: WAVersion): number {
+  for (const [at, part] of first.entries()) if (part !== second[at]) return part - (second[at] ?? 0);
+  return 0;
+}
+
+function newestVersion(bundled: WAVersion, ...saved: Array<WAVersion | null>): WAVersion {
+  let newest = bundled;
+  for (const version of saved) if (version && compareVersions(version, newest) > 0) newest = version;
+  return newest;
 }
 
 function parseVersion(text: string | undefined): WAVersion | null {

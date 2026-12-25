@@ -71,6 +71,7 @@ function liveTurn() {
 
 function mountStore(messages: () => AgentMessage[], activeTurnId: () => string | null) {
   const props = {
+    runtime: {},
     get messages() {
       return messages();
     },

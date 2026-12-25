@@ -8,8 +8,10 @@ import type {
   ChannelPage,
   ChannelRoutine,
   ChannelRoutineRun,
+  ChannelSideThread,
   ChannelSummary,
   ChannelTask,
+  ChannelThreadCommand,
   CreateChannelMemoryInput,
   CreateChannelRoutineInput,
   DeleteChannelMemoryInput,
@@ -43,6 +45,17 @@ function storedBrowser(channel: Channel | undefined): Pick<Channel, "browser"> {
   return channel?.browser === undefined ? {} : { browser: channel.browser };
 }
 
+function storedLimits(channel: Channel | undefined): Pick<Channel, "parallelLimit" | "assignmentLimit"> {
+  return {
+    ...(channel?.parallelLimit === undefined ? {} : { parallelLimit: channel.parallelLimit }),
+    ...(channel?.assignmentLimit === undefined ? {} : { assignmentLimit: channel.assignmentLimit }),
+  };
+}
+
+function isListed(channel: Channel): boolean {
+  return channel.parentChannelId === undefined;
+}
+
 export interface MockChannelSeed {
   channel: Channel;
   messages: ChannelMessage[];
@@ -63,14 +76,25 @@ export function createMockChannels(
   const routines = new Map<string, ChannelRoutine[]>();
   const routineRuns = new Map<string, ChannelRoutineRun[]>();
   const changed = (channelId: string, revision: number) => emit({ type: "channels-changed", channelId, revision });
-  const requireChannel = (id: string) => {
+  const requireChannel = (id: string): Channel => {
     const channel = channels.get(id);
     if (!channel) throw new Error("Channel not found.");
-    return channel;
+    const parent = channel.parentChannelId && channels.get(channel.parentChannelId);
+    if (!parent) return channel;
+    const { name, revision, createdAt, archived } = channel;
+    return {
+      ...parent,
+      id,
+      name,
+      revision,
+      parentChannelId: parent.id,
+      createdAt,
+      archived: archived || parent.archived,
+    };
   };
   return {
     listChannels: async (): Promise<ChannelSummary[]> =>
-      [...channels.values()].map((channel) => {
+      [...channels.values()].filter(isListed).map((channel) => {
         const latest = (messages.get(channel.id) ?? []).at(-1);
         return {
           ...structuredClone(channel),
@@ -85,6 +109,54 @@ export function createMockChannels(
             : null,
         };
       }),
+    listChannelThreads: async (): Promise<ChannelSideThread[]> =>
+      [...channels.values()].flatMap((channel) => {
+        const { id, name, parentChannelId, archived, createdAt } = requireChannel(channel.id);
+        if (!parentChannelId) return [];
+        const latest = (messages.get(id) ?? []).at(-1);
+        const work = tasks.get(id) ?? [];
+        return [
+          {
+            id,
+            parentChannelId,
+            title: name,
+            archived,
+            createdAt,
+            updatedAt: latest?.message.createdAt ?? createdAt,
+            unreadCount: 0,
+            activeTasks: work.filter((task) => task.state === "running").length,
+            openTasks: 0,
+            lastMessage: null,
+            threads: [],
+          },
+        ];
+      }),
+    channelThreadCommand: async (input: ChannelThreadCommand): Promise<void> => {
+      const { threadId } = input;
+      if (input.type === "create") {
+        const parent = requireChannel(input.channelId);
+        channels.set(threadId, {
+          ...structuredClone(parent),
+          id: threadId,
+          name: input.title,
+          parentChannelId: parent.id,
+          revision: 1,
+          createdAt: new Date().toISOString(),
+        });
+      } else if (input.type === "delete") {
+        channels.delete(threadId);
+        messages.delete(threadId);
+        tasks.delete(threadId);
+      } else {
+        const thread = requireChannel(threadId);
+        channels.set(threadId, {
+          ...thread,
+          revision: thread.revision + 1,
+          ...(input.type === "rename" ? { name: input.title } : { archived: input.type === "archive" }),
+        });
+      }
+      changed(threadId, channels.get(threadId)?.revision ?? 0);
+    },
     readChannel: async ({ channelId }: { channelId: string }): Promise<ChannelPage> => ({
       channel: structuredClone(requireChannel(channelId)),
       messages: structuredClone(messages.get(channelId) ?? []),
@@ -95,9 +167,11 @@ export function createMockChannels(
     channelCommand: async (input: ChannelCommand): Promise<Channel> => {
       const receipt = receipts.get(input.operationId);
       if (receipt) return structuredClone(receipt);
-      let channel =
+      let channel: Channel =
         input.type === "save"
           ? {
+              retryRule: channels.get(input.channelId)?.retryRule ?? "wait",
+              ...storedLimits(channels.get(input.channelId)),
               ...storedPicture(channels.get(input.channelId)),
               ...(channels.get(input.channelId)?.isolated ? { isolated: true } : {}),
               ...storedBrowser(channels.get(input.channelId)),
@@ -110,6 +184,7 @@ export function createMockChannels(
           : requireChannel(input.channelId);
       if (input.type === "archive" && (tasks.get(input.channelId) ?? []).some((task) => task.state === "running"))
         throw new Error(sourceText("error.backend.channelArchiveRunning"));
+      if (input.type === "send" && channel.archived) throw new Error(sourceText("error.backend.channelArchived"));
       channel = withBrowserMember({ ...channel, revision: channel.revision + 1 });
       if (input.type === "archive" || input.type === "restore") channel.archived = input.type === "archive";
       const work = tasks.get(channel.id) ?? [];
@@ -117,6 +192,23 @@ export function createMockChannels(
         for (const task of work) {
           if (task.state !== "completed" && task.state !== "cancelled") task.state = "paused";
         }
+      if (input.type === "set-retry") channel.retryRule = input.rule;
+      if (input.type === "set-parallel-limit") channel.parallelLimit = input.limit;
+      if (input.type === "set-assignment-limit") channel.assignmentLimit = input.limit;
+      for (const task of work) {
+        if (task.state !== "waiting" || task.retry?.at == null) continue;
+        const retryNow = input.type === "retry-now";
+        if (
+          retryNow || input.type === "pause-retry"
+            ? task.id === input.taskId && task.revision === input.revision
+            : input.type === "set-retry" && input.rule === "wait"
+        ) {
+          task.retry = retryNow ? { ...task.retry, at: null } : undefined;
+          task.state = retryNow ? "queued" : "paused";
+          task.error = retryNow ? null : sourceText("error.backend.channelTaskStopped");
+          task.revision += 1;
+        }
+      }
       if (input.type === "cancel") {
         const task = work.find((item) => item.id === input.taskId);
         if (!task) throw new Error("Channel task not found.");
@@ -130,6 +222,7 @@ export function createMockChannels(
       if (input.type === "stop" || input.type === "resume" || input.type === "reassign") {
         const task = work.find((item) => item.id === input.taskId);
         if (!task) throw new Error("Channel task not found.");
+        task.retry = undefined;
         task.state = input.type === "stop" ? "paused" : "queued";
         task.revision += 1;
         if (input.type === "reassign") task.ownerAgentId = input.recipientAgentId;
@@ -244,7 +337,7 @@ export function createMockChannels(
     },
     clearChannelContext: async (channelId: string): Promise<void> => {
       const channel = requireChannel(channelId);
-      if ((tasks.get(channelId) ?? []).some((task) => ["queued", "running", "waiting"].includes(task.state)))
+      if (continuesWithoutPerson(tasks.get(channelId) ?? []))
         throw new Error(sourceText("error.backend.channelWaitBeforeNewConversation"));
       const list = messages.get(channelId) ?? [];
       const last = list.at(-1);
@@ -279,7 +372,7 @@ export function createMockChannels(
     },
     deleteChannelHistory: async (channelId: string): Promise<void> => {
       const channel = requireChannel(channelId);
-      if ((tasks.get(channelId) ?? []).some((task) => ["queued", "running", "waiting"].includes(task.state)))
+      if (continuesWithoutPerson(tasks.get(channelId) ?? []))
         throw new Error(sourceText("error.backend.channelWaitBeforeDeleteHistory"));
       messages.set(channelId, []);
       changed(channel.id, channel.revision);
@@ -428,6 +521,23 @@ export function createMockChannels(
     listChannelRoutineRuns: async (input: ListChannelRoutineRunsInput): Promise<ChannelRoutineRun[]> =>
       structuredClone((routineRuns.get(input.routineId) ?? []).slice(0, input.limit ?? 50)),
   };
+}
+
+function continuesWithoutPerson(tasks: readonly ChannelTask[]): boolean {
+  const heldByStoppedWork = (task: ChannelTask, seen: readonly string[] = [task.id]): boolean =>
+    task.dependencies.some((id) => {
+      const dependency = seen.includes(id) ? undefined : tasks.find((item) => item.id === id);
+      if (!dependency) return false;
+      return (
+        ["paused", "failed", "cancelled"].includes(dependency.state) || heldByStoppedWork(dependency, [...seen, id])
+      );
+    });
+  return tasks.some(
+    (task) =>
+      task.state === "running" ||
+      (task.state === "waiting" && task.retry?.at != null) ||
+      (task.state === "queued" && !heldByStoppedWork(task)),
+  );
 }
 
 function nextTrigger(routineId: string, schedule: RoutineSchedule, now: string): RoutineTrigger {

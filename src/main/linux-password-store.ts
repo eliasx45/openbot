@@ -1,35 +1,48 @@
 import { app } from "electron";
 
-const MAPPED_DESKTOPS: ReadonlySet<string> = new Set([
-  "Unity",
-  "Deepin",
-  "GNOME",
-  "X-Cinnamon",
-  "KDE",
-  "Pantheon",
-  "XFCE",
-  "UKUI",
-  "COSMIC",
+const desktopStores = new Map<string, "basic" | "keyring">([
+  ["COSMIC", "keyring"],
+  ["Deepin", "keyring"],
+  ["GNOME", "keyring"],
+  ["KDE", "keyring"],
+  ["LXQt", "basic"],
+  ["Pantheon", "keyring"],
+  ["UKUI", "keyring"],
+  ["Unity", "keyring"],
+  ["X-Cinnamon", "keyring"],
+  ["XFCE", "keyring"],
 ]);
-const LIBSECRET_SESSIONS: ReadonlySet<string> = new Set(["deepin", "gnome", "mate", "xubuntu", "ukui"]);
 
-function chromiumPicksBasic(env: NodeJS.ProcessEnv): boolean {
-  for (const desktop of (env.XDG_CURRENT_DESKTOP ?? "").split(":").map((value) => value.trim())) {
-    if (MAPPED_DESKTOPS.has(desktop)) return false;
-    if (desktop === "LXQt") return true;
+function hasNativeKeyring(env: NodeJS.ProcessEnv): boolean {
+  const { XDG_CURRENT_DESKTOP, DESKTOP_SESSION, KDE_SESSION_VERSION, KDE_FULL_SESSION, GNOME_DESKTOP_SESSION_ID } = env;
+  for (const name of XDG_CURRENT_DESKTOP?.split(":") ?? []) {
+    const store = desktopStores.get(name.trim());
+    if (store) return store === "keyring";
   }
-  const session = env.DESKTOP_SESSION ?? "";
-  if (LIBSECRET_SESSIONS.has(session) || session.includes("xfce")) return false;
-  if (session === "kde4" || session === "kde-plasma") return false;
-  if (session === "kde") return env.KDE_SESSION_VERSION === undefined;
-  if (env.GNOME_DESKTOP_SESSION_ID !== undefined) return false;
-  if (env.KDE_FULL_SESSION !== undefined) return env.KDE_SESSION_VERSION === undefined;
-  return true;
+  switch (DESKTOP_SESSION) {
+    case "kde":
+      return KDE_SESSION_VERSION !== undefined;
+    case "kde4":
+    case "kde-plasma":
+    case "deepin":
+    case "gnome":
+    case "mate":
+    case "ukui":
+    case "xubuntu":
+      return true;
+    default:
+      return (
+        Boolean(DESKTOP_SESSION?.includes("xfce")) ||
+        GNOME_DESKTOP_SESSION_ID !== undefined ||
+        (KDE_FULL_SESSION !== undefined && KDE_SESSION_VERSION !== undefined)
+      );
+  }
 }
 
 export function configureLinuxPasswordStore(): boolean {
   if (process.platform !== "linux" || app.commandLine.hasSwitch("password-store")) return false;
-  if (!chromiumPicksBasic(process.env)) return false;
-  app.commandLine.appendSwitch("password-store", "gnome-libsecret");
+  if (hasNativeKeyring(process.env)) return false;
+  const { commandLine } = app;
+  commandLine.appendSwitch("password-store", "gnome-libsecret");
   return true;
 }

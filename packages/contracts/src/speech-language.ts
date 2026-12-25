@@ -13,6 +13,119 @@ const PORTUGUESE_OWN_WORDS: ReadonlySet<string> = new Set([
   "isso",
 ]);
 
+const NORWEGIAN_OWN_WORDS: ReadonlySet<string> = new Set([
+  "å",
+  "meg",
+  "deg",
+  "seg",
+  "hva",
+  "mye",
+  "noe",
+  "noen",
+  "ble",
+  "etter",
+  "litt",
+  "dere",
+  "kanskje",
+  "gjøre",
+  "nei",
+  "takk",
+  "veldig",
+  "fikk",
+  "sier",
+  "enn",
+  "ikkje",
+  "hjelpe",
+  "trenger",
+  "fortsatt",
+  "vært",
+  "spørsmål",
+  "sjekke",
+]);
+
+const DANISH_OWN_WORDS: ReadonlySet<string> = new Set([
+  "af",
+  "mig",
+  "dig",
+  "sig",
+  "hvad",
+  "nu",
+  "meget",
+  "noget",
+  "nogen",
+  "nogle",
+  "blev",
+  "bliver",
+  "efter",
+  "lidt",
+  "jer",
+  "måske",
+  "gøre",
+  "nej",
+  "tak",
+  "fik",
+  "siger",
+  "end",
+  "hjælpe",
+  "stadig",
+  "været",
+  "spørgsmål",
+  "tjekke",
+  "gerne",
+  "sådan",
+  "lige",
+]);
+
+const SWEDISH_OWN_WORDS: ReadonlySet<string> = new Set([
+  "och",
+  "inte",
+  "är",
+  "att",
+  "för",
+  "jag",
+  "till",
+  "vad",
+  "mig",
+  "dig",
+  "sig",
+  "mycket",
+  "något",
+  "någon",
+  "några",
+  "efter",
+  "blev",
+  "lite",
+  "kanske",
+  "göra",
+  "nej",
+  "tack",
+  "fick",
+  "säger",
+  "än",
+  "behöver",
+  "varit",
+  "fråga",
+  "också",
+  "hur",
+]);
+
+const WORDS_ALSO_ENGLISH: ReadonlySet<string> = new Set([
+  "a",
+  "at",
+  "come",
+  "do",
+  "for",
+  "i",
+  "in",
+  "is",
+  "no",
+  "on",
+  "see",
+  "so",
+  "to",
+  "v",
+]);
+
 const LATIN_LANGUAGES: readonly {
   language: SpeechLanguage;
   words: ReadonlySet<string>;
@@ -450,7 +563,16 @@ export function speechLanguageOf(text: string, fallback: SpeechLanguage): Speech
     return "ru";
   }
   if (share(/\p{Script=Latin}/gu) < 0.5) return null;
-  return latinLanguage(text, fallback) ?? fallback;
+  const latin = latinLanguage(text, fallback);
+  if ((latin === "da" || latin === "sv") && writtenInNorwegian(text)) return "da";
+  return latin ?? fallback;
+}
+
+export function writtenInNorwegian(text: string): boolean {
+  const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const own = (known: ReadonlySet<string>) => words.filter((word) => known.has(word)).length;
+  const norwegian = own(NORWEGIAN_OWN_WORDS);
+  return norwegian >= 2 && norwegian > own(DANISH_OWN_WORDS) && norwegian > own(SWEDISH_OWN_WORDS);
 }
 
 function writtenInPersian(text: string, letters: number): boolean {
@@ -459,18 +581,42 @@ function writtenInPersian(text: string, letters: number): boolean {
   return persianOnly > arabicOnly && persianOnly / letters > 0.02;
 }
 
+interface LanguageGuess {
+  language: SpeechLanguage;
+  score: number;
+  isClear: boolean;
+}
+
 function latinLanguage(text: string, fallback: SpeechLanguage): SpeechLanguage | null {
   const lower = text.toLowerCase();
   const words = lower.match(/\p{L}+/gu) ?? [];
+  const otherFallbackWords = LATIN_LANGUAGES.find(({ language }) => language === fallback && language !== "en")?.words;
+  const guesses = LATIN_LANGUAGES.map(
+    ({ language, words: known, letters, sharedWords, ownWords, ownLetters }): LanguageGuess => {
+      const knownWords = words.filter((word) => known.has(word));
+      const letterCount = letters ? count(lower, letters) : 0;
+      let score = knownWords.length + 2 * letterCount;
+      const anchored = ownWords
+        ? Boolean(ownLetters?.test(lower)) || words.some((word) => ownWords.has(word))
+        : score > 0;
+      if (anchored && sharedWords) score += words.filter((word) => sharedWords.has(word)).length;
+      const unclearWords = language === "en" ? otherFallbackWords : WORDS_ALSO_ENGLISH;
+      const isClear = letterCount > 0 || knownWords.some((word) => !unclearWords?.has(word));
+      return { language, score, isClear };
+    },
+  );
+  const clearLanguage = highestGuess(
+    guesses.filter(({ isClear }) => isClear),
+    fallback,
+  );
+  if (clearLanguage === null || clearLanguage === "en" || clearLanguage === fallback) return clearLanguage;
+  return highestGuess(guesses, fallback);
+}
+
+function highestGuess(guesses: readonly LanguageGuess[], fallback: SpeechLanguage): SpeechLanguage | null {
   let best: SpeechLanguage | null = null;
   let bestScore = 0;
-  for (const { language, words: known, letters, sharedWords, ownWords, ownLetters } of LATIN_LANGUAGES) {
-    let score = words.filter((word) => known.has(word)).length;
-    if (letters) score += 2 * count(lower, letters);
-    const anchored = ownWords
-      ? Boolean(ownLetters?.test(lower)) || words.some((word) => ownWords.has(word))
-      : score > 0;
-    if (anchored && sharedWords) score += words.filter((word) => sharedWords.has(word)).length;
+  for (const { language, score } of guesses) {
     if (score > bestScore || (score > 0 && score === bestScore && language === fallback)) {
       best = language;
       bestScore = score;

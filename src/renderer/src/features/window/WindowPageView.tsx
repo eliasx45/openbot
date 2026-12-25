@@ -7,15 +7,18 @@ import {
   CrmPage,
   DashboardPage,
   EmailPage,
+  GameStudioPage,
   LibraryPanel,
   PlannerNotesPage,
   PlannerTasksPage,
   SavedAppsPage,
+  TablesPage,
   WorkflowsPage,
 } from "../../lazy-views";
 import { SkillsMarketplace } from "../../WorkspaceOverlays";
 import { CalendarPage } from "../calendar/calendar-page";
 import { CollectionsPage } from "../collections/CollectionsPage";
+import type { FollowUpSearch } from "../follow-ups/FollowUps";
 import { AnalyticsPage } from "../planner/analytics-page";
 import { HabitsPage } from "../planner/habits-page";
 import { PlannerStubPage } from "../planner/PlannerStubPage";
@@ -36,7 +39,7 @@ interface ShownPage {
   view: ReturnType<typeof useUsage>["state"]["view"];
 }
 
-export function WindowPageView() {
+export function WindowPageView(props: { followUps: FollowUpSearch | undefined }) {
   const { t } = useText();
   const windowPage = useWindowPage();
   const usage = useUsage();
@@ -69,7 +72,7 @@ export function WindowPageView() {
           when={settingsKind() ? null : shown().serverId}
           fallback={
             <Show when={settingsKind()} keyed fallback={<SkillsMarketplace />}>
-              {(kind) => <SettingsPage kind={kind} />}
+              {(kind) => <SettingsPage kind={kind} followUps={props.followUps} />}
             </Show>
           }
         >
@@ -143,9 +146,23 @@ export function WindowPageView() {
                 <AnalyticsPage />
               </Match>
               <Match when={plannerPage()}>{(page) => <PlannerStubPage page={page()} />}</Match>
+              <Match when={shown().view === "game-studio"}>
+                <Show when={serverId()} keyed>
+                  {(id) => (
+                    <Loading>
+                      <GameStudioPage serverId={id} />
+                    </Loading>
+                  )}
+                </Show>
+              </Match>
               <Match when={shown().view === "crm"}>
                 <Loading>
                   <CrmPage serverId={serverId()} />
+                </Loading>
+              </Match>
+              <Match when={shown().view === "tables"}>
+                <Loading>
+                  <TablesPage serverId={serverId()} />
                 </Loading>
               </Match>
               <Match when={shown().view === "dashboard"}>

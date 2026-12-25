@@ -535,6 +535,7 @@ const teamBrowser: TeamApiBrowser = {
   navigate: unused("navigate"),
   reload: unused("reload"),
   stop: unused("stop"),
+  clearSiteData: unused("clearSiteData"),
   answerPermission: unused("answerPermission"),
   takeUserControl: unused("takeUserControl"),
   releaseUserControl: unused("releaseUserControl"),
@@ -552,6 +553,7 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused("dispatchViewInput"),
   copyViewSelection: unused("copyViewSelection"),
   answerViewDialog: unused("answerViewDialog"),
+  answerViewFileChooser: unused("answerViewFileChooser"),
   importSignIn: unused("importSignIn"),
   answerHttpSignIn: unused("answerHttpSignIn"),
   changeElementNotes: unused("changeElementNotes"),
@@ -884,6 +886,7 @@ function accountReloader(port: number, token: string, mode: AccountReloadMode): 
   };
   const loaders = providerAccountPartLoaders(request, {
     models: true,
+    speeds: true,
     pools: true,
     liveVoice: true,
     poolStrategy: true,

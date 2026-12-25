@@ -1,7 +1,7 @@
 import type { OpenBotDesktopApi } from "@openbot/contracts/ipc";
 
 export interface AccountPort {
-  agent: Pick<OpenBotDesktopApi["agent"], "getUsage">;
+  agent: Pick<OpenBotDesktopApi["agent"], "getUsage" | "refreshUsage">;
   auth: Pick<
     OpenBotDesktopApi["auth"],
     | "cancelAccountDeletion"
@@ -16,6 +16,7 @@ export interface AccountPort {
     | "logout"
     | "onEvent"
     | "openCompanySignIn"
+    | "openHumanCheck"
     | "requestEmailCode"
     | "retry"
     | "scheduleAccountDeletion"
@@ -24,6 +25,7 @@ export interface AccountPort {
     | "revokeMobileConnectLink"
     | "updateAvatar"
     | "updateChatColor"
+    | "updateFollowUpPreferences"
     | "updateName"
     | "verifyEmailCode"
   >;

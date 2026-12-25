@@ -22,7 +22,7 @@ import type {
   StatusReaction,
 } from "../messaging-types";
 import { MessagingAdapterError, MessagingConnectionError } from "../messaging-types";
-import { plainText, SLACK_ACTION_IDS, slackMentionIds } from "./slack-events";
+import { plainText, SLACK_ACTION_IDS, slackInboundFile, slackMentionIds } from "./slack-events";
 import { SlackEventsTransport } from "./slack-events-transport";
 import { slackChunks, slackMrkdwn } from "./slack-render";
 import { SlackApiError, SlackWebApi } from "./slack-web-api";
@@ -37,11 +37,34 @@ const TEMPORARY_SLACK_ERRORS = new Set([
   "request_timeout",
 ]);
 
-function isTemporaryLookupFailure(failure: MessagingAdapterError): boolean {
-  const error = failure.cause;
-  if (error instanceof MessagingConnectionError) return false;
-  return !(error instanceof SlackApiError) || error.code.startsWith("http_") || TEMPORARY_SLACK_ERRORS.has(error.code);
+function retryNameLookup({ cause }: MessagingAdapterError): boolean {
+  if (cause instanceof SlackApiError) return TEMPORARY_SLACK_ERRORS.has(cause.code) || cause.code.startsWith("http_");
+  return !(cause instanceof MessagingConnectionError);
 }
+
+const cachedName = Effect.fnUntraced(function* (
+  cache: Map<string, Deferred.Deferred<string>>,
+  id: string,
+  lookup: () => Effect.Effect<string, MessagingAdapterError>,
+) {
+  const pending = cache.get(id);
+  if (pending) return yield* Deferred.await(pending);
+  const value = Deferred.makeUnsafe<string>();
+  cache.set(id, value);
+  const fetchName = lookup().pipe(
+    Effect.match({
+      onSuccess: (name) => name,
+      onFailure: (failure) => {
+        if (retryNameLookup(failure)) cache.delete(id);
+        return id;
+      },
+    }),
+    Effect.flatMap((name) => Deferred.succeed(value, name)),
+    Effect.uninterruptible,
+  );
+  yield* Effect.forkDetach(fetchName);
+  return yield* Deferred.await(value);
+});
 
 const UPLOAD_BYTES = 100 * 1024 * 1024;
 const SLACK_USER_ID = /^[UW][A-Z0-9]+$/;
@@ -51,6 +74,7 @@ const RECENT_THREAD_PAGES = 5;
 const RECENT_SUBTYPES = new Set(["file_share", "bot_message", "thread_broadcast", "me_message"]);
 const CHANNEL_PAGE_LIMIT = 200;
 const PLACES_LIMIT = 500;
+const SLACK_PLACES_CUT = `This list shows only the first ${PLACES_LIMIT} channels, and this workspace has more. When a channel is not in the list, do not say that it does not exist: ask the user for its Slack link or channel ID. messaging_post and messaging_history also take the id of a channel that OpenBot is in and that is not listed: the last part of its link (/archives/<id>). Direct messages are never listed, and messaging_history does not read them.`;
 
 function attachedFilesText(files: unknown): string {
   if (!Array.isArray(files)) return "";
@@ -235,6 +259,10 @@ class SlackAdapter implements MessagingAdapter {
     return firstId;
   });
 
+  fileBytesLimit(): number {
+    return UPLOAD_BYTES;
+  }
+
   readonly upload = Effect.fnUntraced(function* (
     this: SlackAdapter,
     target: MessageTarget,
@@ -292,22 +320,20 @@ class SlackAdapter implements MessagingAdapter {
     afterId: string | null,
     beforeId: string,
   ): Effect.fn.Return<ContextEntry[], MessagingAdapterError> {
-    const response = yield* this.#api.call("conversations.replies", {
-      channel: platformChannelId,
-      ts: threadKey,
-      latest: beforeId,
-      oldest: afterId ?? undefined,
-      inclusive: false,
-      limit: HISTORY_LIMIT,
+    const messages = yield* this.#threadReplies(platformChannelId, threadKey, {
+      range: { latest: beforeId, oldest: afterId ?? undefined, inclusive: false },
+      firstPage: {},
     });
-    const messages = Array.isArray(response.messages) ? response.messages.filter(isDynamicRecord) : [];
     const kept = messages.filter((message) => {
       const ts = message.ts;
       const user = message.user;
       if (!isString(ts) || !isString(user) || user === this.#botUserId || message.bot_id !== undefined) return false;
       return Number(ts) < Number(beforeId) && !(afterId && Number(ts) <= Number(afterId));
     });
-    return yield* this.#entries(kept, false);
+    const newest = kept.slice(-HISTORY_LIMIT);
+    const [first] = kept;
+    const shown = first?.ts === threadKey && !newest.includes(first) ? [first, ...newest.slice(1)] : newest;
+    return yield* this.#entries(shown, false);
   });
 
   readonly recent = Effect.fnUntraced(function* (
@@ -317,7 +343,7 @@ class SlackAdapter implements MessagingAdapter {
     limit: number,
   ): Effect.fn.Return<RecentMessages, MessagingAdapterError> {
     const messages = threadKey
-      ? yield* this.#threadReplies(platformChannelId, threadKey)
+      ? yield* this.#threadReplies(platformChannelId, threadKey, { range: {}, firstPage: { rateLimitRetries: 0 } })
       : yield* this.#api
           .call("conversations.history", { channel: platformChannelId, limit }, { rateLimitRetries: 0 })
           .pipe(Effect.map(responseMessages));
@@ -334,18 +360,24 @@ class SlackAdapter implements MessagingAdapter {
     this: SlackAdapter,
     platformChannelId: string,
     threadKey: string,
+    read: { range: DynamicRecord; firstPage: { rateLimitRetries?: number } },
   ): Effect.fn.Return<DynamicRecord[], MessagingAdapterError> {
     const messages: DynamicRecord[] = [];
+    const seen = new Set<unknown>();
     let cursor: string | undefined;
     for (let page = 0; page < RECENT_THREAD_PAGES; page += 1) {
-      const read = this.#api.call(
+      const reply = this.#api.call(
         "conversations.replies",
-        { channel: platformChannelId, ts: threadKey, limit: RECENT_THREAD_LIMIT, cursor },
-        { rateLimitRetries: 0 },
+        { ...read.range, channel: platformChannelId, ts: threadKey, limit: RECENT_THREAD_LIMIT, cursor },
+        page === 0 ? read.firstPage : { rateLimitRetries: 0 },
       );
-      const response = page === 0 ? yield* read : yield* read.pipe(Effect.catch(() => Effect.succeed(null)));
+      const response = page === 0 ? yield* reply : yield* reply.pipe(Effect.catch(() => Effect.succeed(null)));
       if (!response) break;
-      messages.push(...responseMessages(response));
+      for (const message of responseMessages(response)) {
+        if (seen.has(message.ts)) continue;
+        seen.add(message.ts);
+        messages.push(message);
+      }
       const metadata = isDynamicRecord(response.response_metadata) ? response.response_metadata : {};
       cursor = isString(metadata.next_cursor) && metadata.next_cursor ? metadata.next_cursor : undefined;
       if (!cursor) break;
@@ -397,57 +429,49 @@ class SlackAdapter implements MessagingAdapter {
     return this.#api.download(file.url, destination, maxBytes);
   }
 
-  readonly authorName = Effect.fnUntraced(function* (this: SlackAdapter, userId: string) {
-    const cached = this.#names.get(userId);
-    if (cached) return yield* Deferred.await(cached);
-    const name = Deferred.makeUnsafe<string>();
-    this.#names.set(userId, name);
-    yield* Effect.forkDetach(
-      this.#api.call("users.info", { user: userId }).pipe(
-        Effect.map((response) => {
-          const user = isDynamicRecord(response.user) ? response.user : {};
-          const profile = isDynamicRecord(user.profile) ? user.profile : {};
-          for (const candidate of [profile.display_name, profile.real_name, user.real_name, user.name])
-            if (isString(candidate) && candidate.trim()) return candidate.trim();
-          return userId;
-        }),
-        Effect.catch((failure) =>
-          Effect.sync(() => {
-            if (isTemporaryLookupFailure(failure)) this.#names.delete(userId);
-            return userId;
-          }),
-        ),
-        Effect.flatMap((result) => Deferred.succeed(name, result)),
-        Effect.uninterruptible,
-      ),
+  completeFiles(files: readonly InboundFile[]): Effect.Effect<InboundFile[]> {
+    return Effect.forEach(files, (file) =>
+      file.url
+        ? Effect.succeed(file)
+        : this.#api.call("files.info", { file: file.id }).pipe(
+            Effect.map((payload) => {
+              const fresh = isDynamicRecord(payload.file) ? slackInboundFile(payload.file) : null;
+              return fresh?.id === file.id && fresh.url ? fresh : file;
+            }),
+            Effect.orElseSucceed(() => file),
+          ),
     );
-    return yield* Deferred.await(name);
-  });
+  }
 
-  readonly placeName = Effect.fnUntraced(function* (this: SlackAdapter, platformChannelId: string) {
-    const cached = this.#places.get(platformChannelId);
-    if (cached) return yield* Deferred.await(cached);
-    const name = Deferred.makeUnsafe<string>();
-    this.#places.set(platformChannelId, name);
-    yield* Effect.forkDetach(
-      this.#api.call("conversations.info", { channel: platformChannelId }).pipe(
-        Effect.map((response) =>
-          isDynamicRecord(response.channel) && isString(response.channel.name)
-            ? `#${response.channel.name}`
-            : platformChannelId,
-        ),
-        Effect.catch((failure) =>
-          Effect.sync(() => {
-            if (isTemporaryLookupFailure(failure)) this.#places.delete(platformChannelId);
-            return platformChannelId;
-          }),
-        ),
-        Effect.flatMap((result) => Deferred.succeed(name, result)),
-        Effect.uninterruptible,
+  authorName(userId: string): Effect.Effect<string> {
+    return cachedName(this.#names, userId, () =>
+      this.#api.call("users.info", { user: userId }).pipe(
+        Effect.map(({ user }) => {
+          if (!isDynamicRecord(user)) return userId;
+          const profile = isDynamicRecord(user.profile) ? user.profile : {};
+          const options = [profile.display_name, profile.real_name, user.real_name, user.name];
+          return (
+            options
+              .filter(isString)
+              .map((text) => text.trim())
+              .find(Boolean) ?? userId
+          );
+        }),
       ),
     );
-    return yield* Deferred.await(name);
-  });
+  }
+
+  placeName(platformChannelId: string): Effect.Effect<string> {
+    return cachedName(this.#places, platformChannelId, () =>
+      this.#api
+        .call("conversations.info", { channel: platformChannelId })
+        .pipe(
+          Effect.map(({ channel }) =>
+            isDynamicRecord(channel) && isString(channel.name) ? `#${channel.name}` : platformChannelId,
+          ),
+        ),
+    );
+  }
 
   readonly places = Effect.fnUntraced(function* (
     this: SlackAdapter,
@@ -466,9 +490,10 @@ class SlackAdapter implements MessagingAdapter {
         if (isString(channel.id) && isString(channel.name))
           places.push({ id: channel.id, name: `#${channel.name}`, kind: channel.is_private ? "private" : "channel" });
       const next = isDynamicRecord(page.response_metadata) ? page.response_metadata.next_cursor : undefined;
-      cursor = isString(next) && next && places.length < PLACES_LIMIT ? next : undefined;
-    } while (cursor);
-    return { places: places.slice(0, PLACES_LIMIT) };
+      cursor = isString(next) && next ? next : undefined;
+    } while (cursor && places.length < PLACES_LIMIT);
+    const cut = cursor !== undefined || places.length > PLACES_LIMIT;
+    return { places: places.slice(0, PLACES_LIMIT), ...(cut ? { note: SLACK_PLACES_CUT } : {}) };
   });
 
   readonly place = Effect.fnUntraced(function* (

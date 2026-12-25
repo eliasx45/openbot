@@ -6,7 +6,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { LearnedSkillDraft, SkillLearner } from "../backend/agent/skill-learning";
 import { LocalSkillFailure, type LocalSkillLibrary } from "./local-skill-library";
 import type { SkillMarketplaceService } from "./skill-marketplace-service";
-import { readSkillArchive, SKILL_FRONTMATTER, skillZippable } from "./skill-package";
+import { readSkillArchive, SKILL_FRONTMATTER, skillZippable, withQuotedFrontmatter } from "./skill-package";
 
 export function localSkillLearner(skills: SkillMarketplaceService): SkillLearner {
   const library = skills.requireLocalLibrary();
@@ -19,7 +19,7 @@ export function localSkillLearner(skills: SkillMarketplaceService): SkillLearner
           revision: detail.version,
         })),
       ),
-    save: (agentId, draft) =>
+    save: (agentId, draft, source) =>
       Effect.gen(function* () {
         const saved =
           draft.action === "create"
@@ -30,8 +30,8 @@ export function localSkillLearner(skills: SkillMarketplaceService): SkillLearner
                 yield* revisedBundle(library, draft),
               );
         yield* skills
-          .installLocal({ agentId, skillId: saved.id, revision: saved.version })
-          .pipe(Effect.tapError(() => library.withdraw(saved.id, saved.version).pipe(Effect.ignore)));
+          .installLocal({ agentId, skillId: saved.id, revision: saved.version }, source)
+          .pipe(Effect.tapError(() => withdrawUninstalled(skills, library, agentId, saved.id, saved.version)));
         const event: SkillConversationEvent = {
           action: draft.action === "create" ? "created" : "revised",
           skillId: saved.id,
@@ -41,6 +41,20 @@ export function localSkillLearner(skills: SkillMarketplaceService): SkillLearner
         return event;
       }),
   };
+}
+
+function withdrawUninstalled(
+  skills: SkillMarketplaceService,
+  library: LocalSkillLibrary,
+  agentId: string,
+  skillId: string,
+  revision: number,
+) {
+  return skills.installedRevision(agentId, skillId).pipe(
+    Effect.orElseSucceed(() => null),
+    Effect.flatMap((installed) => (installed === revision ? Effect.void : library.withdraw(skillId, revision))),
+    Effect.ignore,
+  );
 }
 
 function newBundle(draft: Extract<LearnedSkillDraft, { action: "create" }>) {
@@ -53,7 +67,7 @@ function revisedBundle(library: LocalSkillLibrary, draft: Extract<LearnedSkillDr
   return Effect.gen(function* () {
     const bytes = yield* library.bundle(draft.skillId, draft.expectedRevision);
     return yield* bundleSync(() => {
-      const { files, executable } = readSkillArchive(bytes);
+      const { files, executable } = readSkillArchive(withQuotedFrontmatter(bytes));
       const text = new TextDecoder("utf-8", { fatal: true }).decode(files["SKILL.md"]);
       const metadata = parseYaml(text.match(SKILL_FRONTMATTER)?.[1] ?? "");
       if (!isDynamicRecord(metadata)) throw new Error("The skill has no frontmatter to keep.");

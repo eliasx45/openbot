@@ -1,4 +1,5 @@
 import type { AgentProviderRef } from "@openbot/contracts/ipc";
+import type { ChatLinkCopy } from "@openbot/ui/features/chat-links/chat-link-copy";
 import type { SidebarWaitReason } from "@openbot/ui/features/sidebar/sidebar-types";
 import type { JSX } from "@solidjs/web";
 
@@ -13,7 +14,7 @@ export type ThreadStatus =
 
 export interface ThreadItem {
   id: string;
-  kind: "side" | "draft";
+  kind: "side" | "draft" | "archived";
   title: string;
   updatedAt: string;
   status: ThreadStatus;
@@ -21,6 +22,7 @@ export interface ThreadItem {
   error?: string | undefined;
   unread?: number | undefined;
   naming?: boolean | undefined;
+  liveMeeting?: boolean;
   stem?: ThreadStem | undefined;
   provider?: AgentProviderRef | undefined;
   model?: string | undefined;
@@ -44,13 +46,20 @@ export interface ThreadReadingPlaces {
   write: (taskId: string, place: ThreadReadingPlace | undefined) => void;
 }
 
-export function threadBusy(status: ThreadStatus): boolean {
-  return status.kind === "working" || status.kind === "waiting";
+export function threadBusy(thread: ThreadItem | ThreadStatus): boolean {
+  if (!("status" in thread)) return thread.kind === "working" || thread.kind === "waiting";
+  return thread.liveMeeting === true || thread.status.kind === "working" || thread.status.kind === "waiting";
+}
+
+export interface FinishedThreadArchive {
+  threads: readonly { id: string; updatedAt: string }[];
+  onArchive: (ids: readonly string[]) => void;
 }
 
 export interface ThreadHeaderProps {
   threads: readonly ThreadItem[];
   tabs: readonly ThreadItem[];
+  besideIds?: readonly string[] | undefined;
   archived: readonly ThreadItem[];
   activeId: string;
   canStartNew: boolean;
@@ -58,15 +67,19 @@ export interface ThreadHeaderProps {
   onNew: () => void;
   onClose: (id: string) => void;
   onCloseOthers: (id: string) => void;
+  onCloseToTheLeft: (id: string) => void;
   onCloseToTheRight: (id: string) => void;
   onMove: (id: string, index: number) => void;
   onArchive?: ((id: string) => void) | undefined;
+  archiveFinished?: FinishedThreadArchive | undefined;
   onRestore: (id: string) => void;
   olderArchived?: { loading: boolean } | undefined;
   onShowOlderArchived?: (() => void) | undefined;
   onRename?: ((id: string, title: string) => void) | undefined;
   onDelete?: ((id: string) => void) | undefined;
   onMoveToSide?: ((id: string) => void) | undefined;
+  agentId?: string | undefined;
+  chatLinks?: ChatLinkCopy | undefined;
   tabText?: ThreadTabText | undefined;
   tabIcon?: ((id: string) => JSX.Element) | undefined;
 }

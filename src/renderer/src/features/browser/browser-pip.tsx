@@ -1,10 +1,12 @@
 import type { BrowserDisplayState } from "@openbot/contracts/ipc";
+import { Toaster } from "@openbot/ui";
 import BrowserLiveView, { browserPageSite } from "@openbot/ui/features/browser/BrowserLiveView";
 import { useText } from "@openbot/ui/text";
 import { render } from "@solidjs/web";
 import { createSignal, onCleanup, onSettled, Show } from "solid-js";
 import "../../styles.css";
 import { syncAppearance } from "../../appearance-choice";
+import { FileWindowGuard } from "../../file-window-guard";
 import { I18nProvider } from "../../i18n-context";
 import { markSoftwareRendering } from "../../software-rendering";
 import { browserPort } from "./browser-port";
@@ -100,7 +102,9 @@ syncAppearance();
 render(
   () => (
     <I18nProvider>
+      <FileWindowGuard />
       <BrowserPictureInPicture />
+      <Toaster />
     </I18nProvider>
   ),
   root,

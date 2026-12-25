@@ -4,9 +4,9 @@ import type { messages as source } from "../../en/error/skill";
 
 export const messages = {
   "error.skill.symlinks": "技能包裡不能帶符號連結。",
-  "error.skill.expandedTooLarge": "展開後的技能必須小於 10 MB。",
+  "error.skill.expandedTooLarge": "展開後的技能必須小於 {limit} MB。",
   "error.skill.irregularEntry": "技能包裡只能放常規檔案和資料夾。",
-  "error.skill.packageTooLarge": "技能包不能超過 10 MB。",
+  "error.skill.packageTooLarge": "技能包不能超過 {limit} MB。",
   "error.skill.missingSkillFile": "技能包的根目錄必須包含 SKILL.md。",
   "error.skill.frontmatterMissing": "SKILL.md 必須以 YAML 前置後設資料開頭。",
   "error.skill.metadataInvalid": "SKILL.md 中的後設資料不正確。",
@@ -30,13 +30,16 @@ export const messages = {
   "error.skill.replaceModified": "該技能有本機更改。請確認替換以繼續。",
   "error.skill.removeModified": "該技能有本機更改。請確認移除以刪除它們。",
   "error.skill.notFound": "找不到該技能。",
+  "error.skill.folderSkillToggle": "該技能不是由 OpenBot 安裝的，因此無法啟用或停用。請在 {location} 中編輯或移除。",
   "error.skill.disableModified": "該技能有本機更改。請先儲存或協調兩個供應商副本，再停用它。",
+  "error.skill.disableDifferentChanges": "該技能有兩種不同的修改。請讓智慧體只保留一個版本，然後再次關閉該技能。",
   "error.skill.disableNeedsRepair": "該技能需要修復後才能停用。",
   "error.skill.enableNeedsRepair": "該技能需要修復後才能啟用。",
   "error.skill.providerFolderOccupied": "該技能的供應商資料夾已被佔用。請先移動或協調其中的檔案，再啟用它。",
   "error.skill.chooseLocalAgent": "請先選擇一個本機智慧體。",
   "error.skill.localLibraryUnavailable": "本機技能庫暫時無法使用。",
   "error.skill.lockInvalid": "已安裝技能的記錄無效。它保持不變。",
+  "error.skill.recordDamaged": "此技能的安裝記錄已損壞。請修復或移除此技能。",
   "error.skill.installPathSymlink": "技能的安裝路徑不能包含符號連結。",
   "error.skill.duplicateSlug": "有兩項技能都叫「{slug}」。發布之前，請重新命名其中一項。",
   "error.skill.publishNeedsRepair": "{name} 有本機更改或需要修復，之後才能發布。",
@@ -44,6 +47,8 @@ export const messages = {
   "error.skill.tooManySkills": "一個助手最多可以有 {limit} 項技能。",
   "error.skill.ownSkillExists":
     "此智慧體已有名為 {slug} 的自有技能。請讓智慧體重新命名或刪除該技能，然後再次新增此技能。",
+  "error.skill.ownCopyOlder":
+    "此智慧體自有的 {slug} 技能是此技能的舊修訂版本。請用此修訂版本替換其檔案，然後再次新增此技能。",
   "error.skill.managedSlug": "OpenBot 會為每個智慧體提供自帶的 {slug} 技能。請為此技能換一個名稱。",
   "error.skill.templateMarkdownTooLarge": "{name}：SKILL.md 超過 64 KB。發布之前請縮短它。",
   "error.skill.localNoRevisions": "本機技能沒有已發布的修訂。",

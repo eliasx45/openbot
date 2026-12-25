@@ -60,6 +60,7 @@ function makePort(overrides: Partial<AgentTasksPort> = {}): AgentTasksPort {
     readTask: vi.fn(async () => emptyConversation),
     startTask: vi.fn(async ({ text }) => makeTask("started-1", { title: text })),
     sendToTask: vi.fn(async () => ({ messageId: "msg-1", deliveries: [] })),
+    stopRoutineRun: vi.fn(async () => undefined),
     stopTask: vi.fn(async () => undefined),
     closeTask: vi.fn(async () => undefined),
     reopenTask: vi.fn(async () => undefined),
@@ -83,6 +84,9 @@ function makeAgentTasks(port: AgentTasksPort) {
     queuedMessageMovable: () => false,
     available: () => true,
     editable: () => true,
+    routineCards: () => false,
+    archivable: () => true,
+    modelsChoosable: () => false,
     readable: () => false,
     branchable: () => false,
     filesAccepted: () => true,
@@ -180,6 +184,8 @@ describe("side-thread composer routing", () => {
     });
     try {
       const threads = conversationThreads({
+        canChat: true,
+        canManage: true,
         agent: { id: AGENT_ID, updatedAt: "2026-11-30T10:00:00.000Z" },
         tasks,
         tabs,
@@ -218,6 +224,10 @@ describe("side-thread composer routing", () => {
       });
       const actions = createComposerActions({
         props,
+        refuseUpload: vi.fn(),
+        voiceDownloading: () => false,
+        dropVoiceStart: vi.fn(),
+        leaveOldMessages: async () => undefined,
         agentReady: () => true,
         sideThreadOpen: sideOpen,
         attachmentBusy: () => false,
@@ -317,6 +327,10 @@ describe("side-thread composer routing", () => {
       });
       const threadComposer = createThreadComposerActions({
         props,
+        draftThreads: (key) => (key === keyA ? props.threads : undefined),
+        imports: new Map(),
+        sendingDrafts: new Set(),
+        refuseUpload: vi.fn(),
         threadDrafts,
         setThreadDrafts,
         pastePreviews: () => [],
@@ -326,7 +340,7 @@ describe("side-thread composer routing", () => {
     });
 
     try {
-      threadComposer.claimImport("req-1", SERVER_ID, []);
+      expect(threadComposer.claimImport("req-1", SERVER_ID, keyA)).toBe(keyA);
       const sendPromise = threadComposer.send({ onSend: onSendA }, "message for A", keyA);
 
       // User switches away while import is still pending

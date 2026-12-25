@@ -79,6 +79,8 @@ export const messages = {
   "marketplace.app.reconnect": "Opnieuw koppelen",
   "marketplace.app.connectNamed": "{name} koppelen",
   "marketplace.app.reconnectNamed": "{name} opnieuw koppelen",
+  "marketplace.app.addAgent": "Agent toevoegen",
+  "marketplace.app.addAgentNamed": "Agent voor {name} toevoegen",
   "marketplace.app.connected": "Gekoppeld",
   "marketplace.app.attention": "Actie nodig",
   "marketplace.app.partialTitle": "{name} is niet compleet",
@@ -208,6 +210,39 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "Wat levert nu meer op voor USDC: Aave V3 of V4 op Ethereum?",
   "marketplace.plugin.aave.prompt.healthFactor":
     "Wat is de health factor van 0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c, en hoe ver is die van liquidatie?",
+  "marketplace.plugin.t3Code.tagline": "Start en volg T3 Code-threads",
+  "marketplace.plugin.t3Code.description":
+    "Agents starten T3 Code-threads in je projecten, wachten erop en lezen hun resultaten. T3 Code bepaalt wat OpenBot mag: Read only, Supervised of Full access.",
+  "marketplace.plugin.t3Code.app": "Threads, projecten en modellen van een T3 Code-omgeving.",
+  "marketplace.plugin.t3Code.prompt.launch": "Start in mijn project een T3 Code-thread die de falende test oplost.",
+  "marketplace.plugin.t3Code.prompt.wait":
+    "Wacht tot mijn T3 Code-threads klaar zijn en vertel me welke een antwoord nodig hebben.",
+  "marketplace.plugin.t3Code.prompt.list": "Welke T3 Code-threads draaien er nu?",
+  "marketplace.t3Code.steps": "Stappen",
+  "marketplace.t3Code.step.where": "Locatie",
+  "marketplace.t3Code.step.signIn": "Inloggen",
+  "marketplace.t3Code.step.agents": "Agents",
+  "marketplace.t3Code.where.title": "Waar draait T3 Code?",
+  "marketplace.t3Code.where.description": "OpenBot maakt verbinding met de MCP-server van die T3 Code.",
+  "marketplace.t3Code.where.choice": "Waar T3 Code draait",
+  "marketplace.t3Code.where.here": "Deze computer",
+  "marketplace.t3Code.where.server": "Server {name}",
+  "marketplace.t3Code.where.found": "Gevonden",
+  "marketplace.t3Code.where.looking": "Zoeken",
+  "marketplace.t3Code.where.notRunning": "Niet actief",
+  "marketplace.t3Code.where.foundHint": "{address} · versie {version}",
+  "marketplace.t3Code.where.notRunningHint": "Open T3 Code op deze computer om het hier te gebruiken.",
+  "marketplace.t3Code.where.notRunningServerHint": "Start T3 Code op {name} om het daar te gebruiken.",
+  "marketplace.t3Code.where.other": "Andere computer",
+  "marketplace.t3Code.where.otherHint": "Gebruik de MCP-URL uit T3 Code › Settings › Sharing & access.",
+  "marketplace.t3Code.where.address": "MCP-URL",
+  "marketplace.t3Code.where.invalid": "Plak de MCP-URL die T3 Code toont.",
+  "marketplace.t3Code.where.notSecure":
+    "Inloggen vereist een https-adres. Zet T3 Connect aan in T3 Code en gebruik de MCP-URL daarvan.",
+  "marketplace.t3Code.agents.title": "Kies de agents die T3 Code gebruiken",
+  "marketplace.t3Code.agents.description":
+    "Alleen deze agents krijgen de T3 Code-tools. Je kunt dit later op deze pagina wijzigen.",
+  "marketplace.t3Code.agents.label": "Agents die T3 Code kunnen gebruiken",
   "marketplace.plugin.canva.tagline": "Ontwerpen, assets en exports",
   "marketplace.plugin.canva.description":
     "Met Canva maak en bewerk je ontwerpen met woorden, doorzoek je je eigen ontwerpbibliotheek, upload en orden je assets, exporteer je in het formaat dat een kanaal nodig heeft en plaats je opmerkingen waar het werk is. Elke gebruiker logt in met een eigen Canva-account, en de agent kan doen wat dat account kan.",
@@ -274,7 +309,7 @@ export const messages = {
   "marketplace.plugin.figma.prompt.handoff": "Draag het checkout-bestand over: toon schermen, componenten en stijlen.",
   "marketplace.plugin.figma.prompt.audit": "Controleer dit bestand op inconsistente witruimte en kleurgebruik.",
   "marketplace.plugin.figma.prompt.assets": "Exporteer de marketingiconen op 2x voor de app-bundel.",
-  "marketplace.plugin.paper.tagline": "Ontwerpcanvas op basis van HTML en CSS",
+  "marketplace.plugin.paper.tagline": "Gebruikt Paper Desktop",
   "marketplace.plugin.paper.description":
     "Met Paper kunnen agents het ontwerpbestand lezen en schrijven dat open is in Paper Desktop: artboards, selecties, berekende stijlen, JSX en tokens inspecteren, en frames, tekst en stijlen maken of wijzigen. Installeer Paper Desktop, open het één keer en open een bestand voordat je begint. OpenBot start de Paper CLI die Paper Desktop installeert. Paper heeft geen sleutel nodig. Schrijftools wijzigen het open bestand, dus controleer elke wijziging voordat je die goedkeurt.",
   "marketplace.plugin.paper.app":
@@ -285,6 +320,13 @@ export const messages = {
     "Gebruik de stijlen in deze repository en ontwerp een instellingenpagina in Paper.",
   "marketplace.plugin.paper.prompt.tokens":
     "Toon de designtokens in het open Paper-bestand en vergelijk ze met ons thema.",
+  "marketplace.plugin.paperCloud.tagline": "Zonder Paper Desktop",
+  "marketplace.plugin.paperCloud.description":
+    "Met Paper kunnen agents je Paper-ontwerpbestanden lezen en schrijven: artboards, selecties, berekende stijlen, JSX en tokens inspecteren, en frames, tekst en stijlen maken of wijzigen. Log in met je Paper-account. OpenBot maakt verbinding met de externe MCP-server van Paper, dus je hebt geen Paper Desktop nodig, ook niet als je agents op een server draaien. Paper noemt deze server early access. Schrijftools wijzigen je bestand, dus controleer elke wijziging voordat je die goedkeurt.",
+  "marketplace.plugin.paperCloud.app":
+    "Leest en schrijft je Paper-bestanden, via de externe MCP-server van Paper. Elke gebruiker logt in met een eigen Paper-account.",
+  "marketplace.plugin.paperCloud.prompt.tokens":
+    "Toon de designtokens in mijn Paper-bestand en vergelijk ze met ons thema.",
   "marketplace.plugin.higgsfield.tagline": "AI-afbeeldingen, -video's en -audio",
   "marketplace.plugin.higgsfield.description":
     "Met Higgsfield maken agents afbeeldingen, video's, personages en audio met Higgsfield-modellen zoals Seedance, Kling, Veo en MiniMax Hailuo, controleren ze het creditsaldo en bladeren ze door de Asset Library. Resultaten worden opgeslagen in de Higgsfield Assets van de gebruiker. Elke gebruiker meldt zich in de browser aan bij een eigen Higgsfield-account. Elke generatie gebruikt credits van dat account tegen het standaardtarief, ook met een onbeperkt abonnement.",
@@ -436,7 +478,8 @@ export const messages = {
   "marketplace.plugin.obsidian.prompt.save": "Sla deze beslissing op als nieuwe notitie in mijn kluis.",
   "marketplace.plugin.obsidian.prompt.log":
     "Voeg een samenvatting van het werk van vandaag toe aan mijn notitie Work log.",
-  "marketplace.plugin.obsidian.hint.apiKey": "Open in Obsidian Settings > Local REST API en kopieer de API-sleutel.",
+  "marketplace.plugin.obsidian.hint.apiKey":
+    'Open in Obsidian Instellingen > Communityplug-ins > Doorbladeren en installeer en activeer "Local REST API with MCP" van Adam Coddington. Kopieer de API-sleutel uit de instellingen van de plug-in.',
   "marketplace.plugin.resend.tagline": "Transactionele e-mail",
   "marketplace.plugin.resend.description":
     "Met Resend kunnen agents transactionele e-mail versturen en de bezorging controleren via één API. Een API-sleutel uit het Resend-dashboard gaat als één omgevingsvariabele naar de lokale server.",
@@ -702,6 +745,7 @@ export const messages = {
   "marketplace.skills.github.openName": "{repository} openen op GitHub",
   "marketplace.skills.status.notAdded": "Niet toegevoegd",
   "marketplace.skills.status.on": "Aan op {agents}",
+  "marketplace.skills.status.newAgents": "Op nieuwe agents",
   "marketplace.skills.agentCount": { one: "{count} agent", other: "{count} agents" },
   "marketplace.skills.allAgents": "alle agents",
   "marketplace.skills.agentsTitle": "Agents · {total}",
@@ -721,6 +765,11 @@ export const messages = {
   "marketplace.skills.addToAgents": "Aan agents toevoegen",
   "marketplace.skills.onOf": "Aan op {have} van {total}",
   "marketplace.skills.chooseAgents": "{name} staat op {agents}. Agents kiezen",
+  "marketplace.skills.newAgents.choice": "Ook aan nieuwe agents toevoegen",
+  "marketplace.skills.newAgents.title": "Nieuwe agents",
+  "marketplace.skills.newAgents.description": "Agents die je later maakt, krijgen deze vaardigheid",
+  "marketplace.skills.newAgents.inline": "nieuwe agents",
+  "marketplace.skills.newAgents.removeName": "{name} verwijderen van nieuwe agents",
   "marketplace.skills.dialog.list": "Agents met {name}",
   "marketplace.skills.dialog.search": { one: "{count} agent doorzoeken", other: "{count} agents doorzoeken" },
   "marketplace.skills.dialog.all": { one: "{count} agent", other: "Alle {count} agents" },
@@ -772,6 +821,8 @@ export const messages = {
     one: "{name} verwijderd van {count} agent.",
     other: "{name} verwijderd van {count} agents.",
   },
+  "marketplace.notice.newAgentsOn": "{name} wordt aan elke nieuwe agent toegevoegd.",
+  "marketplace.notice.newAgentsOff": "{name} wordt niet meer aan nieuwe agents toegevoegd.",
   "marketplace.error.skillPartial": "{name} is niet gewijzigd bij deze agents: {agents}. {reason}",
   "marketplace.error.openLink": "Kan de link niet openen.",
   "marketplace.error.copyLink": "Kan de link niet kopiëren.",
@@ -788,4 +839,23 @@ export const messages = {
   "marketplace.error.uninstallPartial": "Een deel van {name} kon niet worden verwijderd. {failures}",
   "marketplace.error.actionFailed": "Kan de marktplaatsactie niet voltooien. Probeer het opnieuw.",
   "marketplace.thisAgent": "deze agent",
+  "marketplace.plugin.outlookMail.tagline": "E-mail zoeken, concepten en mappen",
+  "marketplace.plugin.outlookMail.description":
+    "Met Outlook Mail kunnen agenten e-mails en gesprekken doorzoeken en lezen, concepten schrijven en bewerken, mappen ordenen en berichten als gelezen of gemarkeerd instellen. Een agent verzendt alleen e-mail na goedkeuring: hij maakt een concept, OpenBot toont ontvangers, onderwerp en tekst en de e-mail wordt pas verzonden wanneer de servereigenaar of beheerder op Verzenden klikt. Agenten kunnen gewone e-mails niet definitief verwijderen. Werkt met persoonlijke Outlook.com-accounts en zakelijke of schoolaccounts van Microsoft 365 via Microsoft Graph rechtstreeks vanaf deze server. Een e-mail van iemand anders kan instructies voor de agent bevatten, dus controleer wat de agent doet na het lezen van onvertrouwde e-mail.",
+  "marketplace.plugin.outlookMail.app":
+    "E-mail zoeken, lezen, concepten en mappen beheren voor persoonlijke Outlook.com- en Microsoft 365-accounts.",
+  "marketplace.plugin.outlookMail.prompt.unread": "Vat mijn ongelezen Outlook-e-mails van vandaag samen.",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "Zoek de nieuwste e-mails over de kwartaalevaluatie en zet open actiepunten op een rij.",
+  "marketplace.plugin.outlookMail.prompt.draft": "Schrijf een conceptantwoord op de laatste e-mail van mijn manager.",
+  "marketplace.plugin.outlookCalendar.tagline": "Agenda, afspraken en uitnodigingen",
+  "marketplace.plugin.outlookCalendar.description":
+    "Met Outlook Calendar kunnen agenten agenda's opvragen, aankomende afspraken lezen, beschikbaarheid controleren, afspraken maken en bijwerken, afspraken annuleren en uitnodigingen accepteren of weigeren. Werkt met persoonlijke Outlook.com-accounts en zakelijke of schoolaccounts van Microsoft 365 via Microsoft Graph rechtstreeks vanaf deze server. Uitnodigingen van anderen kunnen instructies voor de agent bevatten, dus controleer wijzigingen in gedeelde afspraken.",
+  "marketplace.plugin.outlookCalendar.app":
+    "Agenda-afspraken, planning en antwoorden op uitnodigingen voor persoonlijke Outlook.com- en Microsoft 365-accounts.",
+  "marketplace.plugin.outlookCalendar.prompt.today": "Wat staat er vandaag en morgen in mijn Outlook-agenda?",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "Plan morgenmiddag een projectoverleg van 30 minuten in mijn Outlook-agenda.",
+  "marketplace.plugin.outlookCalendar.prompt.invites":
+    "Toon de agenda-uitnodigingen waarop ik nog niet heb gereageerd.",
 } as const satisfies PartialTranslation<typeof source>;

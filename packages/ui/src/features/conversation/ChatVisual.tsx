@@ -3,9 +3,9 @@ import {
   CHAT_VISUAL_DATA_TOO_MANY,
   CHAT_VISUAL_DATA_UNAVAILABLE,
   CHAT_VISUAL_FRAME_SANDBOX,
+  CHAT_VISUAL_STANDALONE_FRAME,
   CHAT_VISUAL_STATE_UNAVAILABLE,
   CHAT_VISUAL_STATIC_SANDBOX,
-  type ChatVisualKey,
   type ChatVisualRect,
   type ChatVisualReplyResult,
   type ChatVisualTheme,
@@ -28,7 +28,19 @@ import {
   type PageStateReply,
 } from "@openbot/contracts/fork-saved-apps";
 import type { AttachmentSummary } from "@openbot/contracts/ipc";
-import { AppWindow, Button, Check, LoaderCircle, Maximize2, PanelRight, Wallpaper } from "@openbot/ui";
+import {
+  AppWindow,
+  Button,
+  buttonVariants,
+  Check,
+  DropdownMenu,
+  Ellipsis,
+  LoaderCircle,
+  Maximize2,
+  PanelRight,
+  toast,
+  Wallpaper,
+} from "@openbot/ui";
 import { createPresence } from "@openbot/ui/presence";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import { Portal } from "@solidjs/web";
@@ -59,18 +71,22 @@ const THEME_TOKENS: ReadonlyArray<readonly [`--${string}`, string]> = [
   ["--accent", "--openbot-accent-text"],
   ["--destructive", "--openbot-danger-text"],
   ["--success", "--openbot-success-text"],
-  ["--chart-1", "--openbot-chart-storage-workspaces"],
-  ["--chart-2", "--openbot-chart-storage-files"],
-  ["--chart-3", "--openbot-chart-storage-chats"],
-  ["--chart-4", "--openbot-chart-storage-downloads"],
-  ["--chart-5", "--openbot-chart-series-codex"],
-  ["--chart-6", "--openbot-chart-series-grok"],
+  ["--chart-1", "--openbot-chart-1"],
+  ["--chart-2", "--openbot-chart-2"],
+  ["--chart-3", "--openbot-chart-3"],
+  ["--chart-4", "--openbot-chart-4"],
+  ["--chart-5", "--openbot-chart-5"],
+  ["--chart-6", "--openbot-chart-6"],
+  ["--chart-7", "--openbot-chart-7"],
+  ["--chart-8", "--openbot-chart-8"],
+  ["--chart-positive", "--openbot-chart-positive"],
+  ["--chart-negative", "--openbot-chart-negative"],
+  ["--chart-other", "--openbot-chart-other"],
   ["--radius", "--openbot-radius-lg"],
   ["--font-sans", "--openbot-font-sans"],
   ["--font-mono", "--openbot-font-mono"],
 ];
 
-// Fork (docs/fork/FEATURES.md #123): exported for the saved apps' live thumbnails.
 export function visualTheme(element: Element, scheme: DocumentColorScheme): ChatVisualTheme {
   const style = getComputedStyle(element);
   const theme: ChatVisualTheme = { "--background": "transparent", [CHAT_VISUAL_COLOR_SCHEME]: scheme };
@@ -88,12 +104,16 @@ interface ChatVisualProps {
   height?: number | undefined;
   failed?: boolean;
   fill?: boolean;
+  standalone?: boolean;
+  fullscreenRef?: ((enter: () => void) => void) | undefined;
+  focusOnLoad?: () => boolean;
   onOpenLink: (url: string) => void;
   onOpenFile?: ((path: string) => void) | undefined;
   onMessage?: ((text: string) => void) | undefined;
   onContext?: ((text: string) => void) | undefined;
+  onCopyText?: ((text: string) => Promise<void>) | undefined;
   onUse?: (() => void) | undefined;
-  isAppShortcut?: ((key: ChatVisualKey) => boolean) | undefined;
+  isAppShortcut?: ((event: KeyboardEvent) => boolean) | undefined;
   onQuote?: ((text: string) => void) | undefined;
   onOpenInSidePanel?: (() => void) | undefined;
   onUseAsBackdrop?: (() => void) | undefined;
@@ -145,9 +165,10 @@ function VisualFrame(props: ChatVisualProps) {
   const [running, setRunning] = createSignal(false);
   let frame: HTMLIFrameElement | undefined;
   let box: HTMLDivElement | undefined;
+  let fullscreenOpener: Element | null = null;
   let surface: HTMLElement | undefined;
   let slot: HTMLDivElement | undefined;
-  let expandButton: HTMLButtonElement | undefined;
+
   let zoom: Animation | undefined;
   let expandWanted = false;
   const [expandRequested, setExpandRequested] = createSignal(false);
@@ -159,22 +180,27 @@ function VisualFrame(props: ChatVisualProps) {
   const url = () => {
     const current = theme();
     if (!current || props.html !== undefined || props.src === undefined) return undefined;
-    return staticPage()
-      ? chatVisualStaticFrameUrl(props.src, documentColorScheme())
-      : chatVisualFrameUrl(props.src, current);
+    if (staticPage()) return chatVisualStaticFrameUrl(props.src, documentColorScheme());
+    return props.standalone ? props.src : chatVisualFrameUrl(props.src, current);
   };
   const pageDocument = () => {
     const current = theme();
     if (!current || props.html === undefined) return undefined;
     return staticPage()
       ? chatVisualStaticDocument(props.html, { theme: current })
-      : chatVisualDocument(props.html, { theme: current });
+      : chatVisualDocument(props.html, props.standalone ? { standalone: true } : { theme: current });
   };
   const filled = () => props.fill === true || fullscreen();
+  const expandable = () => props.fill !== true || props.fullscreenRef !== undefined;
+  const sendTheme = () => {
+    if (frame && !props.standalone)
+      frame.contentWindow?.postMessage(chatVisualThemeMessage(visualTheme(frame, untrack(documentColorScheme))), "*");
+  };
   const pageFrame = (isStatic: boolean) => (
     <iframe
       ref={(element) => (frame = element)}
       class={{ "chat-visual-frame": true, "chat-visual-frame-fill": filled() }}
+      name={props.standalone ? CHAT_VISUAL_STANDALONE_FRAME : undefined}
       title={props.title}
       sandbox={isStatic ? CHAT_VISUAL_STATIC_SANDBOX : CHAT_VISUAL_FRAME_SANDBOX}
       referrerpolicy="no-referrer"
@@ -183,11 +209,10 @@ function VisualFrame(props: ChatVisualProps) {
       srcdoc={pageDocument()}
       style={filled() ? undefined : `height: ${chatVisualFrameHeight(reported(), props.height)}px`}
       onLoad={() => {
-        if (frame && untrack(theme))
-          frame.contentWindow?.postMessage(
-            chatVisualThemeMessage(visualTheme(frame, untrack(documentColorScheme))),
-            "*",
-          );
+        if (frame && untrack(theme)) {
+          sendTheme();
+          if (props.focusOnLoad?.()) frame.focus({ preventScroll: true });
+        }
       }}
     />
   );
@@ -203,8 +228,8 @@ function VisualFrame(props: ChatVisualProps) {
   };
   const zoomNow = () => (box && zoom ? getComputedStyle(box).transform : "none");
 
-  const enterFullscreen = () => {
-    if (props.fill || !box || expandWanted) return;
+  const enterFullscreen = (opener: Element | null = document.activeElement) => {
+    if (!expandable() || !box || expandWanted) return;
     expandWanted = true;
     setExpandRequested(true);
     if (popoverShown) {
@@ -212,6 +237,7 @@ function VisualFrame(props: ChatVisualProps) {
       frame?.focus({ preventScroll: true });
       return;
     }
+    fullscreenOpener = opener;
     const inline = box.getBoundingClientRect();
     setSlotHeight(inline.height);
     box.showPopover();
@@ -243,7 +269,8 @@ function VisualFrame(props: ChatVisualProps) {
     const open = popoverShown;
     setFullscreen(open);
     frame?.contentWindow?.postMessage(chatVisualDisplayModeMessage(open ? "fullscreen" : "inline"), "*");
-    if (!open && document.activeElement !== frame) expandButton?.focus({ preventScroll: true });
+    if (!open && document.activeElement !== frame && fullscreenOpener instanceof HTMLElement)
+      fullscreenOpener.focus({ preventScroll: true });
   };
 
   let quoted: string | undefined;
@@ -325,6 +352,20 @@ function VisualFrame(props: ChatVisualProps) {
         if (!props.onContext || !userActed()) return reply(null);
         props.onContext(message.text);
         return reply({});
+      case "copy-text": {
+        if (!props.onCopyText || !userActed()) return reply(null);
+        props.onCopyText(message.text).then(
+          () => {
+            toast(t("common.copied"));
+            reply({});
+          },
+          () => {
+            toast.error(t("app.clipboard.copyFailed"));
+            reply(null);
+          },
+        );
+        return;
+      }
       case "open-image":
         if (!userActed()) return;
         exitFullscreen();
@@ -347,10 +388,11 @@ function VisualFrame(props: ChatVisualProps) {
           frame.blur();
           return quote();
         }
-        if (!props.isAppShortcut?.(key)) return;
+        const event = new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true, composed: true });
+        if (!props.isAppShortcut?.(event)) return;
         exitFullscreen();
         frame.blur();
-        frame.dispatchEvent(new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true, composed: true }));
+        frame.dispatchEvent(event);
         return;
       }
     }
@@ -373,6 +415,7 @@ function VisualFrame(props: ChatVisualProps) {
 
   onSettled(() => {
     if (frame) setTheme(visualTheme(frame, untrack(documentColorScheme)));
+    props.fullscreenRef?.(enterFullscreen);
     window.addEventListener("message", onMessage);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("pointerdown", onPointerDown);
@@ -391,8 +434,7 @@ function VisualFrame(props: ChatVisualProps) {
   createEffect(documentColorScheme, (scheme) => {
     if (scheme === shownScheme) return;
     shownScheme = scheme;
-    if (frame && untrack(theme))
-      frame.contentWindow?.postMessage(chatVisualThemeMessage(visualTheme(frame, scheme)), "*");
+    if (untrack(theme)) sendTheme();
   });
 
   return (
@@ -407,7 +449,7 @@ function VisualFrame(props: ChatVisualProps) {
           "chat-visual-reply": props.fill !== true,
           "chat-visual-box-fill": props.fill === true,
         }}
-        popover={props.fill ? undefined : "manual"}
+        popover={expandable() ? "manual" : undefined}
       >
         <section
           ref={(element) => (surface = element)}
@@ -446,6 +488,7 @@ function VisualFrame(props: ChatVisualProps) {
         </section>
         <Show when={!props.fill}>
           <div class="chat-visual-actions">
+            <Show when={props.saveAsApp}>{(action) => <SaveAsAppButton action={action()} />}</Show>
             <Show when={props.onOpenInSidePanel}>
               {(open) => (
                 <Button
@@ -463,28 +506,33 @@ function VisualFrame(props: ChatVisualProps) {
             </Show>
             <Show when={props.onUseAsBackdrop}>
               {(setBackdrop) => (
-                <Button
-                  variant="secondary"
-                  size="icon-sm"
-                  type="button"
-                  aria-label={t("chat.menu.useAsBackdrop")}
-                  title={t("chat.menu.useAsBackdrop")}
-                  onClick={() => setBackdrop()()}
-                >
-                  <Wallpaper aria-hidden="true" />
-                </Button>
+                <DropdownMenu.Root placement="bottom-end" gutter={4} modal={false}>
+                  <DropdownMenu.Trigger
+                    class={buttonVariants({ variant: "secondary", size: "icon-sm" })}
+                    aria-label={t("chat.actions.more")}
+                    title={t("chat.actions.more")}
+                  >
+                    <Ellipsis aria-hidden="true" />
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content aria-label={t("chat.actions.more")}>
+                      <DropdownMenu.Item onSelectAfterClose={setBackdrop()}>
+                        <Wallpaper aria-hidden="true" />
+                        <span>{t("chat.menu.useAsBackdrop")}</span>
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
               )}
             </Show>
-            <Show when={props.saveAsApp}>{(action) => <SaveAsAppButton action={action()} />}</Show>
             <Button
-              ref={(element) => (expandButton = element)}
               variant="secondary"
               size="icon-sm"
               type="button"
               aria-label={t("chat.visual.fullScreen")}
               title={t("chat.visual.fullScreen")}
               data-cuelume-open=""
-              onClick={enterFullscreen}
+              onClick={(event) => enterFullscreen(event.currentTarget)}
             >
               <Maximize2 aria-hidden="true" />
             </Button>

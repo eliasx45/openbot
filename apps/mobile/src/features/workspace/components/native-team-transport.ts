@@ -24,12 +24,10 @@ import {
 } from "@/features/remote-desktop/model/remote-desktop-relay";
 import { supportLog } from "@/features/support/model/support-log";
 import { liveVoiceWebRtc } from "@/features/voice/model/live-voice-webrtc";
+import { countQueuedBytes } from "@/features/workspace/model/channel-send-queue";
+import { trackFileChannel } from "@/features/workspace/model/file-packets";
 import { referencedError } from "@/features/workspace/model/referenced-error";
-import {
-  BACKGROUND_READS_IN_FLIGHT,
-  createRequestLimiter,
-  isBackgroundRead,
-} from "@/features/workspace/model/request-lanes";
+import { createReadScheduler } from "@/features/workspace/model/request-lanes";
 import { rememberSignalHome, signalHomeOf, signalHomesGeneration } from "@/features/workspace/model/signal-homes";
 import { StrictUtf8Decoder } from "@/features/workspace/model/strict-utf8-decoder";
 import { currentText } from "@/shared/lib/text";
@@ -73,7 +71,15 @@ function installRuntime(webrtc: NonNullable<typeof liveVoiceWebRtc>): void {
     });
   if (typeof runtime.TextDecoder !== "function")
     Object.defineProperty(globalThis, "TextDecoder", { configurable: true, writable: true, value: StrictUtf8Decoder });
-  if (typeof runtime.RTCPeerConnection !== "function") webrtc.registerGlobals();
+  if (typeof runtime.RTCPeerConnection === "function") return;
+  webrtc.registerGlobals();
+  runtime.RTCPeerConnection = class extends webrtc.RTCPeerConnection {
+    override createDataChannel(...options: Parameters<RTCPeerConnection["createDataChannel"]>) {
+      const channel = super.createDataChannel(...options);
+      trackFileChannel(options[0], channel);
+      return countQueuedBytes(channel);
+    }
+  };
 }
 
 function unavailable(): Error {
@@ -112,7 +118,7 @@ export function createNativeTeamTransport(
   let appliedActive: boolean | null = null;
   let previousPeerClosed: Promise<void> = Promise.resolve();
   const tickets = createBootstrapTickets(() => directory);
-  const backgroundLane = createRequestLimiter(BACKGROUND_READS_IN_FLIGHT);
+  const runRequest = createReadScheduler();
   const viewListeners = new Map<string, (event: BrowserViewBridgeEvent) => void>();
   const desktopListeners = new Map<string, (event: RemoteDesktopRelayEvent) => void>();
   const signalHomesFrom = signalHomesGeneration();
@@ -171,6 +177,8 @@ export function createNativeTeamTransport(
     createRemoteTeamPeer(actions, {
       clientProtocol: TEAM_WEB_CLIENT_PROTOCOL,
       clientKind: "phone",
+      wireSavings: "requests",
+      conditionalReads: true,
       signalHomes: {
         get: (target) => (target === hostId ? knownSignalHome : undefined),
         set: (target, signalUrl) => {
@@ -264,15 +272,18 @@ export function createNativeTeamTransport(
       previousPeerClosed = previous.dispose().catch(() => undefined);
       handlers.current.onNewPage();
     },
+    cancelDownload(file) {
+      void peer.cancelDownload(file).catch(() => undefined);
+    },
     async request(method, path, decode, body = {}, upload, onUploadProgress, largeDownload, download) {
       const started = Date.now();
-      const send = () =>
+      const result = await runRequest(method, path, () =>
         run(
           { type: "request", method, path, body, upload, largeDownload, downloadSize: download?.size },
           onUploadProgress,
           download?.onProgress,
-        );
-      const result = await (isBackgroundRead(method, path) ? backgroundLane(send) : send());
+        ),
+      );
       return settleTeamRequest(hostId, method, path, started, result, decode);
     },
     openBrowserView(options, listener) {

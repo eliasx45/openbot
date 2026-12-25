@@ -1,7 +1,9 @@
 import {
+  type AccountModelSpeed,
   AGENT_TASK_LIMIT_DEFAULT,
   AGENT_TASK_LIMIT_MAX,
   type AgentBuiltinMemorySettings,
+  type AgentEmailSendSettings,
   type AgentHostSettings,
   type AgentModelOption,
   type AgentNewChatSettings,
@@ -69,6 +71,7 @@ export function useAgentHostRecord<Settings extends object, Input extends Partia
     | "task-limit"
     | "new-chat"
     | "plan-card"
+    | "email-send"
     | "builtin-memory"
     | "memory-source"
     | "backup-models"
@@ -322,6 +325,31 @@ export function AgentPlanCardField(props: AgentHostFieldsProps) {
   );
 }
 
+export function AgentEmailSendField(props: AgentHostFieldsProps) {
+  const { t } = useText();
+  const { theme } = useUniwind();
+  const workspace = useMobileWorkspaceActions();
+  const { current, enabled, error, errorCause, save } = useAgentHostRecord<
+    AgentEmailSendSettings,
+    Pick<AgentEmailSendSettings, "sendWithoutAsking">
+  >(props, "email-send", workspace.loadAgentEmailSend, workspace.updateAgentEmailSend);
+  if (!current?.emailEnabled) return null;
+  return (
+    <SettingsGroupRow>
+      <SettingsRow description={t("mobile.agent.emailSend.footer")}>
+        <SettingsSwitch
+          value={current.sendWithoutAsking}
+          disabled={!enabled}
+          label={t("mobile.agent.emailSend.label")}
+          dark={theme === "dark"}
+          onValueChange={(sendWithoutAsking) => void save(current, { sendWithoutAsking })}
+        />
+      </SettingsRow>
+      <RowSaveError error={error} cause={errorCause} />
+    </SettingsGroupRow>
+  );
+}
+
 export function AgentBuiltinMemoryField(props: AgentHostFieldsProps) {
   const { t } = useText();
   const { theme } = useUniwind();
@@ -353,7 +381,9 @@ const SPEED_LABEL = {
   ultrafast: "mobile.agent.fastMode.ultrafast",
 } as const satisfies Record<AgentSpeed, MobileTextKey>;
 
-export function AgentSpeedField(props: AgentHostFieldsProps & { model: AgentModelOption }) {
+export function AgentSpeedField(
+  props: AgentHostFieldsProps & { model: AgentModelOption; accountSpeed: AccountModelSpeed | undefined },
+) {
   const { t } = useText();
   const { theme } = useUniwind();
   const workspace = useMobileWorkspaceActions();
@@ -363,11 +393,12 @@ export function AgentSpeedField(props: AgentHostFieldsProps & { model: AgentMode
   >(props, "fast-mode", workspace.loadAgentSpeed, workspace.updateAgentSpeed, true);
   if (!current) return null;
   const settings = current;
-  const value = settings.speed ?? "standard";
-  const speeds: AgentSpeed[] =
-    props.model.ultrafastServiceTier || value === "ultrafast"
-      ? ["standard", "fast", "ultrafast"]
-      : ["standard", "fast"];
+  const saved = settings.speed ?? "standard";
+  const offersUltrafast = props.accountSpeed
+    ? Boolean(props.accountSpeed.ultrafastServiceTier)
+    : Boolean(props.model.ultrafastServiceTier) || saved === "ultrafast";
+  const value = saved === "ultrafast" && !offersUltrafast ? "fast" : saved;
+  const speeds: AgentSpeed[] = offersUltrafast ? ["standard", "fast", "ultrafast"] : ["standard", "fast"];
   const claude = props.agent.provider === "claude" || props.model.provider === "claude";
 
   function change(speed: AgentSpeed): void {

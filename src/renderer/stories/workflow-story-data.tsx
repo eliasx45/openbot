@@ -105,6 +105,7 @@ export const STORY_CATALOGS: WorkflowCatalogs = {
   ],
   mediaSize: true,
   agentFiles: true,
+  stepThread: true,
   mediaPrice: async (request) => {
     const silent = request.options?.some((option) => option.name === "generate_audio" && option.value === "off");
     return { credits: request.kind === "video" ? request.duration * (silent ? 2 : 2.5) : 1.5 };
@@ -737,6 +738,7 @@ export const STORY_GITHUB: WorkflowGitHubCanvas = {
       userCode: null,
       verificationUri: null,
       error: null,
+      accounts: [{ login: "octocat", avatarUrl: null, state: "connected" }],
     },
     busy: false,
     repositories: null,

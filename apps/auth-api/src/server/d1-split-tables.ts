@@ -1,4 +1,19 @@
-export interface D1SplitTable {
+export interface D1SplitUnique {
+  readonly columns: readonly string[];
+  readonly where?: string;
+}
+
+export interface D1SplitParent {
+  readonly table: string;
+  readonly columns: readonly string[];
+}
+
+export interface D1SplitLinks {
+  readonly unique?: readonly D1SplitUnique[];
+  readonly parents?: readonly D1SplitParent[];
+}
+
+export interface D1SplitTable extends D1SplitLinks {
   readonly name: string;
   readonly columns: readonly string[];
   readonly key: readonly string[];
@@ -22,6 +37,33 @@ export function primaryKeyMatch(key: readonly string[]): string {
 
 export function d1SplitTable(name: string, key: readonly string[], columns: readonly string[]): D1SplitTable {
   return { name, columns, key, keyMatch: primaryKeyMatch(key), primaryKey: true };
+}
+
+export function d1SplitLinked(
+  tables: readonly D1SplitTable[],
+  links: Readonly<Record<string, D1SplitLinks>>,
+): readonly D1SplitTable[] {
+  return tables.map((entry) => ({ ...entry, ...links[entry.name] }));
+}
+
+export function d1SplitParentKey(parent: D1SplitParent): string {
+  const present = parent.columns.map((column) => `${column} IS NOT NULL`).join(" AND ");
+  return `CASE WHEN ${present} THEN json_array(${parent.columns.join(", ")}) END`;
+}
+
+function rowValue(columns: readonly string[]): string {
+  return columns.length === 1 ? (columns[0] ?? "") : `(${columns.join(", ")})`;
+}
+
+export function d1SplitBlockingRows(entry: D1SplitTable, unique: D1SplitUnique): string {
+  const incoming = (columns: readonly string[]) =>
+    rowValue(columns.map((column) => `incoming.value ->> '$.${column}'`));
+  const own = (columns: readonly string[]) => rowValue(columns.map((column) => `${entry.name}.${column}`));
+  const where = unique.where ? `(${unique.where}) AND ` : "";
+  return `SELECT DISTINCT json_array(${entry.key.map((column) => `${entry.name}.${column}`).join(", ")}) AS row_key
+  FROM json_each(?1) AS incoming JOIN ${entry.name}
+    ON ${own(unique.columns)} = ${incoming(unique.columns)}
+ WHERE ${where}${own(entry.key)} IS NOT ${incoming(entry.key)}`;
 }
 
 export function d1SplitTableNamed(split: D1Split, name: string): D1SplitTable | undefined {

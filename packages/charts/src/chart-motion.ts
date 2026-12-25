@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { createContext, createEffect, createMemo, createSignal, onCleanup, useContext } from "solid-js";
 
 const DEFAULT_SPRING: SpringPhysics = { stiffness: 300, damping: 30 };
 const STEP_SECONDS = 1 / 240;
@@ -24,6 +24,8 @@ export type MorphOptions<T> = Readonly<{
   mix: (from: T, to: T, progress: number) => T;
   enabled: () => boolean;
 }>;
+
+export const ChartIntro = createContext<boolean>(true, { name: "ChartIntro" });
 
 export function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -128,6 +130,7 @@ export function createMorph<T>(options: MorphOptions<T>): () => T {
 }
 
 export function createIntro(ready: () => boolean, duration: number): () => boolean {
+  if (typeof window === "undefined" || !useContext(ChartIntro) || prefersReducedMotion()) return () => false;
   const [running, setRunning] = createSignal(true);
   let timer: ReturnType<typeof setTimeout> | undefined;
   createEffect(ready, (isReady) => {
@@ -179,7 +182,8 @@ export function createEnterClock(
   duration: () => number,
   enabled: () => boolean = () => true,
 ): () => number {
-  const [elapsed, setElapsed] = createSignal(prefersReducedMotion() ? Number.POSITIVE_INFINITY : 0);
+  const intro = useContext(ChartIntro);
+  const [elapsed, setElapsed] = createSignal(!intro || prefersReducedMotion() ? Number.POSITIVE_INFINITY : 0);
   let frame = 0;
   let total = 0;
   let start = 0;
@@ -202,7 +206,7 @@ export function createEnterClock(
       if (started || !state.ready) return;
       started = true;
       total = state.total;
-      if (!state.enabled || prefersReducedMotion()) {
+      if (!intro || !state.enabled || prefersReducedMotion()) {
         setElapsed(Number.POSITIVE_INFINITY);
         return;
       }

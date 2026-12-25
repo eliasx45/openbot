@@ -19,10 +19,14 @@ import { forkHub } from "./fork-hub";
 import { MailboxStore } from "./mailbox-store";
 import { OpenBotDatabase } from "./openbot-database";
 
+const databases: OpenBotDatabase[] = [];
+const services: ChannelService[] = [];
 const roots: string[] = [];
 afterEach(async () => {
   forkHub.channelWebhooks = null;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  for (const service of services.splice(0)) await runCauseEffect(service.stop());
+  for (const db of databases.splice(0)) db.close();
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 3 })));
 });
 
 function agent(id: string, name: string): AgentSummary {
@@ -54,6 +58,7 @@ async function setup(options: { remote: boolean; admin: boolean }) {
   const root = await mkdtemp(join(tmpdir(), "openbot-fork-107-channel-"));
   roots.push(root);
   const database = new OpenBotDatabase(root);
+  databases.push(database);
   await runCauseEffect(database.initialize());
   database.replaceAgents("seed", [TRAF, NAMI, ICHIRO], "agents.updated");
   const mailbox = new MailboxStore(root, join(root, "shared"), database);
@@ -140,6 +145,7 @@ async function setup(options: { remote: boolean; admin: boolean }) {
     tasks: [task],
     assignments: [assignment],
   });
+  services.push(service);
   return { service, channelId, threadId, task };
 }
 

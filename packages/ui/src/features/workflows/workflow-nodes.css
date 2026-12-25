@@ -263,6 +263,17 @@
   color: var(--openbot-text-muted);
 }
 
+.wfn-thread-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--openbot-text-muted);
+}
+
+.wfn-thread-mark > svg {
+  width: var(--openbot-icon-xs);
+  height: var(--openbot-icon-xs);
+}
+
 .wfn-media-pill > svg.wfn-model-logo {
   translate: 0 -1px;
 }
@@ -695,7 +706,8 @@ img[data-picture-loading] {
 }
 
 @container wfn-video-bar (width < 300px) {
-  .wfn-node .media-generation-time {
+  .wfn-node .media-generation-time,
+  .wfn-node .media-generation-speed {
     display: none;
   }
 }
@@ -2025,18 +2037,6 @@ fieldset.wfn-picker-group {
   transition: color var(--openbot-duration-hover) var(--openbot-ease-out);
 }
 
-.wfn-edge:is([data-tone="done"], [data-selected], [data-focus]) .wfn-edge-line {
-  stroke-dasharray: none;
-}
-
-.wfn-edge[data-motion] .wfn-edge-line {
-  animation: wfn-march 1.2s linear infinite;
-}
-
-.wfn-edge:is([data-tone="done"], [data-selected], [data-focus]) .wfn-edge-line {
-  animation: none;
-}
-
 .wfn-edge[data-focus] .wfn-edge-line {
   stroke-width: 2;
 }
@@ -2051,7 +2051,21 @@ fieldset.wfn-picker-group {
   stroke: var(--openbot-text-primary);
   stroke-width: 3;
   stroke-dasharray: 0.12 1;
-  animation: wfn-comet 1.1s var(--openbot-ease-out) infinite;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wfn-edge:not(.wfn-none-edge) .wfn-edge-line {
+    animation: wfn-march 1.2s linear infinite;
+  }
+
+  .wfn-edge-comet {
+    animation: wfn-comet 1.1s var(--openbot-ease-out) infinite;
+  }
+}
+
+.wfn-edge:is([data-tone="done"], [data-selected], [data-focus]) .wfn-edge-line {
+  stroke-dasharray: none;
+  animation: none;
 }
 
 @keyframes wfn-comet {
@@ -3833,6 +3847,18 @@ fieldset.wfn-picker-group {
   overflow-wrap: anywhere;
 }
 
+.wfn-start-wait {
+  align-items: flex-start;
+  background: color-mix(in srgb, var(--openbot-text-primary) 6%, transparent);
+  color: var(--openbot-text-secondary);
+}
+
+.wfn-start-wait > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .wfn-alert[data-tone="danger"] {
   background: var(--openbot-danger-soft);
   color: var(--openbot-danger-text);
@@ -4670,4 +4696,10 @@ svg.wfn-shape-surface {
 
 .wfn-composer-length .ui-slider-thumb:focus-visible {
   box-shadow: 0 0 0 1px var(--openbot-text-muted);
+}
+
+:root[data-openbot-ambient-motion-paused] :is(.wfn-edge .wfn-edge-line, .wfn-edge-comet),
+:root[data-openbot-ambient-motion-paused] .wfn-node[data-status="running"] .wfn-card-frame::before,
+:root[data-openbot-ambient-motion-paused] .wfn-node[data-status="running"] .wfn-card[data-media]::after {
+  animation-play-state: paused;
 }

@@ -87,6 +87,7 @@ describe("Hermes import reader", () => {
           throw new Error("unused");
         },
         installLocal: () => Effect.die("unused"),
+        replaceLocal: () => Effect.die("unused"),
       },
       join(directory, "links.json"),
       () => "UTC",

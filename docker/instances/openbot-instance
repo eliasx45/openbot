@@ -606,13 +606,14 @@ verify() {
   [ "$(id -u)" -eq 0 ] || fail "Run verify as root."
   [ -f "$(env_file "$1")" ] || fail "There is no instance $1."
   [ "$#" -le 2 ] || fail "Unknown option $3."
-  install -d -m 0700 "$DATA/$1/backup-status"
   lock_instance "$1"
   verify_locked "$1" "${2:-}"
 }
 
 verify_locked() {
-  run_step "$DATA/$1/backup-status" verify verify_steps "$1" "$2"
+  local directory="$DATA/$1/backup-status"
+  install -d -m 0700 "$directory"
+  run_step "$directory" verify verify_steps "$1" "$2"
 }
 
 row_count() {
@@ -730,7 +731,6 @@ restore() {
     fail "$data has a .openbot-replaced folder from a restore that did not end. Move its contents back or delete it."
   fi
   lock_instance "$name"
-  install -d -m 0700 "$DATA/$name/backup-status"
   verify_locked "$name" "$backup"
   set +e
   (

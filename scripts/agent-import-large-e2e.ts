@@ -8,8 +8,11 @@ import { fileURLToPath } from "node:url";
 import type { AgentSummary } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
+import { strFromU8, strToU8, zipSync } from "fflate";
+import { parse as parseYaml } from "yaml";
 import { type AgentImportAgents, AgentImportService } from "../src/main/agent-import-service";
 import { LocalSkillLibrary } from "../src/main/local-skill-library";
+import { normalizedFiles, SKILL_FRONTMATTER } from "../src/main/skill-package";
 
 const run = Effect.runPromise;
 const root = await mkdtemp(join(tmpdir(), "openbot-import-large-"));
@@ -36,6 +39,15 @@ interface Report {
   damagedEntry?: { imported: boolean; warnings: string[] };
   wrongCount?: { endRecordCount: number; written: number };
   brokenDeflate?: string[];
+  fullPaths?: { previewWarnings: string[]; skillCount: number; written: string[]; onlyFullPaths: string };
+  unquotedColon?: {
+    imported: string[];
+    skipped: string[];
+    warnings: string[];
+    descriptions: Record<string, string>;
+    savedFrontmatter: string[];
+  };
+  skillFolderNames?: { skillCounts: number[]; warnings: string[]; published: boolean; refused: Record<string, string> };
   reason?: string;
 }
 const report: Report = { status: "running" };
@@ -397,6 +409,160 @@ with open(sys.argv[1], "r+b") as f:
     }),
   ]);
   assert.equal(await readFile(join(importedFolder(brokenResult.agents[0]?.id), "ok.txt"), "utf8"), "ok\n");
+
+  const fullPaths = join(root, "export-full-paths.zip");
+  const fullPathsManifest = JSON.parse(manifest("paths"));
+  fullPathsManifest.agents[0].skills.push(
+    "agents/paths/skills/C:/Users/someone/plan",
+    "agents/paths/skills/C:\\Users\\someone\\review",
+    "agents/paths/skills\\outline",
+  );
+  python(
+    `import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("openbot-import.json", sys.argv[2])
+    z.writestr("agents/paths/files/ok.txt", "ok\\n")
+    z.writestr("C:\\\\Users\\\\someone\\\\Desktop\\\\notes.txt", "notes\\n")
+    z.writestr("agents/paths/files/C:\\\\Users\\\\someone\\\\plan.md", "plan\\n")
+    z.writestr("agents/paths/skills/C:/Users/someone/plan/SKILL.md", "plan\\n")
+    z.writestr("agents\\\\paths\\\\skills\\\\outline\\\\SKILL.md", "---\\nname: outline\\ndescription: Writes outlines.\\n---\\n\\nWrite an outline.\\n")
+`,
+    fullPaths,
+    JSON.stringify(fullPathsManifest),
+  );
+  const fullPathsPreview = await run(local.stage(fullPaths));
+  const fullPathsResult = await run(local.apply({ token: fullPathsPreview.token, keys: ["paths"], channelKeys: [] }));
+  report.fullPaths = {
+    previewWarnings: fullPathsPreview.warnings,
+    skillCount: fullPathsPreview.agents[0]?.skillCount ?? -1,
+    written: [...(await tree(importedFolder(fullPathsResult.agents[0]?.id))).keys()],
+    onlyFullPaths: "",
+  };
+  assert.deepEqual(report.fullPaths.previewWarnings, [
+    sourceText("error.import.fullPathsSkipped", { count: 3 }),
+    sourceText("error.import.fullPathSkillsSkipped", { name: "Agent paths", count: 2 }),
+  ]);
+  assert.equal(report.fullPaths.skillCount, 1);
+  assert.deepEqual(report.fullPaths.written, ["ok.txt"]);
+  assert.deepEqual(fullPathsResult.warnings, []);
+
+  const onlyFullPaths = join(root, "export-only-full-paths.zip");
+  python(
+    `import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("C:\\\\Users\\\\someone\\\\export\\\\openbot-import.json", "{}")
+    z.writestr("C:\\\\Users\\\\someone\\\\export\\\\notes.md", "notes\\n")
+`,
+    onlyFullPaths,
+  );
+  const onlyFullPathsError = await run(Effect.flip(local.stage(onlyFullPaths)));
+  report.fullPaths.onlyFullPaths =
+    onlyFullPathsError.cause instanceof Error ? onlyFullPathsError.cause.message : "No message.";
+  assert.equal(report.fullPaths.onlyFullPaths, sourceText("error.import.onlyFullPaths"));
+
+  const skillNamesExport = (name: string, bareSkill: string): string => {
+    const path = join(root, `export-skill-names-${name}.zip`);
+    const full = JSON.parse(manifest("full"));
+    const bare = JSON.parse(manifest("bare"));
+    full.agents[0].skills = ["agents/full/skills/full-notes"];
+    bare.agents[0].skills = [bareSkill];
+    python(
+      `import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("openbot-import.json", sys.argv[2])
+    for key in ("full", "bare"):
+        z.writestr(f"agents/{key}/files/ok.txt", "ok\\n")
+        z.writestr(f"agents/{key}/skills/{key}-notes/SKILL.md", f"---\\nname: {key}-notes\\ndescription: Keep notes.\\n---\\nKeep {key} notes.\\n")
+`,
+      path,
+      JSON.stringify({ ...full, agents: [...full.agents, ...bare.agents] }),
+    );
+    return path;
+  };
+  const skillNamesPreview = await run(local.stage(skillNamesExport("found", "bare-notes")));
+  const skillNamesResult = await run(
+    local.apply({ token: skillNamesPreview.token, keys: ["full", "bare"], channelKeys: [] }),
+  );
+  const refused: Record<string, string> = {};
+  for (const [name, skill] of [
+    ["missing", "no-such-skill"],
+    ["parent", ".."],
+    ["empty", ""],
+    ["otherAgent", "agents/full/skills/full-notes"],
+  ] as const) {
+    const error = await run(Effect.flip(local.stage(skillNamesExport(name, skill))));
+    refused[name] = error.cause instanceof Error ? error.cause.message : "No message.";
+  }
+  report.skillFolderNames = {
+    skillCounts: skillNamesPreview.agents.map((agent) => agent.skillCount),
+    warnings: [...skillNamesPreview.warnings, ...skillNamesResult.warnings],
+    published: (await run(library.list())).some((candidate) => candidate.slug === "bare-notes"),
+    refused,
+  };
+  const invalidSkillPath = 'Agent "bare" has an invalid skill path.';
+  assert.deepEqual(report.skillFolderNames, {
+    skillCounts: [1, 1],
+    warnings: [],
+    published: true,
+    refused: {
+      missing: sourceText("error.import.skillFolderMissing", {
+        name: "Agent bare",
+        skill: "agents/bare/skills/no-such-skill",
+      }),
+      parent: invalidSkillPath,
+      empty: invalidSkillPath,
+      otherAgent: invalidSkillPath,
+    },
+  });
+
+  const colonSkills = {
+    colon:
+      "name: Web brief\ndescription: Write briefs: short, cited, and in EUR.\nexample-prompt: Brief me: competitors",
+    clash: "name: Web brief\ndescription: Compare sources: news and filings.",
+    unclosed: 'name: Broken brief\ndescription: "Never closed',
+  };
+  const colonKeys = Object.keys(colonSkills);
+  const colon = join(root, "export-colon.zip");
+  const colonManifests = colonKeys.map((key) => JSON.parse(manifest(key, { skill: true })));
+  await writeFile(
+    colon,
+    zipSync({
+      "openbot-import.json": strToU8(
+        JSON.stringify({ ...colonManifests[0], agents: colonManifests.flatMap(({ agents: [agent] }) => agent) }),
+      ),
+      ...Object.fromEntries(
+        Object.entries(colonSkills).flatMap(([key, frontmatter]) => [
+          [`agents/${key}/files/ok.txt`, strToU8("ok\n")],
+          [`agents/${key}/skills/notes/SKILL.md`, strToU8(`---\n${frontmatter}\n---\nWrite a brief.\n`)],
+        ]),
+      ),
+    }),
+  );
+  const colonPreview = await run(local.stage(colon));
+  const colonResult = await run(local.apply({ token: colonPreview.token, keys: colonKeys, channelKeys: [] }));
+  const colonSaved = (await run(library.list())).filter(({ slug }) => slug.startsWith("web-brief"));
+  report.unquotedColon = {
+    imported: colonResult.agents.map((agent) => agent.name),
+    skipped: colonResult.skipped.map(({ key }) => key),
+    warnings: colonResult.warnings,
+    descriptions: Object.fromEntries(colonSaved.map(({ name, description }) => [name, description])),
+    savedFrontmatter: [],
+  };
+  for (const { id, version } of colonSaved) {
+    const saved = strFromU8(normalizedFiles(await run(library.bundle(id, version)))["SKILL.md"] ?? new Uint8Array());
+    const frontmatter = SKILL_FRONTMATTER.exec(saved)?.[1] ?? "";
+    assert.doesNotThrow(() => parseYaml(frontmatter), "The saved frontmatter is valid YAML.");
+    report.unquotedColon.savedFrontmatter.push(frontmatter);
+  }
+  assert.deepEqual(report.unquotedColon.imported, ["Agent colon", "Agent clash"]);
+  assert.deepEqual(report.unquotedColon.skipped, ["unclosed"], "Quotes cannot repair this frontmatter.");
+  assert.deepEqual(report.unquotedColon.warnings, [
+    sourceText("error.import.skillRenamed", { name: "Agent clash", skill: "Web brief", renamed: "Web brief 2" }),
+  ]);
+  assert.deepEqual(report.unquotedColon.descriptions, {
+    "Web brief": "Write briefs: short, cited, and in EUR.",
+    "Web brief 2": "Compare sources: news and filings.",
+  });
 
   report.status = "pass";
 } catch (error) {

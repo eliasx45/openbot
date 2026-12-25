@@ -5,6 +5,7 @@ import {
   CONVERSATION_SNAPSHOT_MESSAGE_LIMIT,
   type ConversationMessage,
   type ConversationSnapshot,
+  type QueueDelivery,
   type QueueDeliveryStatus,
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
@@ -16,6 +17,7 @@ import { withTransaction } from "../database/sqlite-transaction";
 import { MAILBOX_CONVERSATION_MESSAGE_LIMIT } from "../mailbox-store";
 import type { OpenBotDatabase } from "../openbot-database";
 import { perfCount, perfTimed } from "../perf-probe-hooks";
+import { rememberNewest } from "../remember-newest";
 import { conversationContentSignature, conversationMessageHash } from "./delivery-content";
 
 /** Chats whose last sent copy the runtime keeps, so the next event copies only what changed. */
@@ -31,7 +33,9 @@ export const CONVERSATION_CACHE_BYTES_LIMIT = 8 * 1024 * 1024;
 export const CONVERSATION_CACHE_TOTAL_BYTES_LIMIT = 64 * 1024 * 1024;
 
 const UNSTORED_SENDS_WARNING_COUNT = 10;
+const FORGOTTEN_THREAD_LIMIT = 4_096;
 const UNSTORED_SENDS_WARNING_INTERVAL_MS = 60_000;
+const REPLACED_MESSAGE_EMIT_INTERVAL_MS = 250;
 
 const logger = createOpenBotLogger("conversation-runtime");
 
@@ -75,17 +79,28 @@ export function withDatabaseTransaction<T>(
     return result;
   }
   openTransactions.delete(database);
-  const failures: unknown[] = [];
-  for (const effect of [...scope.commit, onCommit]) {
-    try {
-      effect?.();
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-  if (failures.length === 1) throw failures[0];
-  if (failures.length > 1) throw new AggregateError(failures, sourceText("error.agent.commitEffectsFailed"));
+  if (onCommit) scope.commit.push(onCommit);
+  runCommitCallbacks(scope.commit);
   return result;
+}
+
+function runCommitCallbacks(callbacks: readonly (() => void)[]): void {
+  const errors = callbacks.flatMap((callback): unknown[] => {
+    try {
+      callback();
+      return [];
+    } catch (reason) {
+      return [reason];
+    }
+  });
+  switch (errors.length) {
+    case 0:
+      return;
+    case 1:
+      throw errors[0];
+    default:
+      throw new AggregateError(errors, sourceText("error.agent.commitEffectsFailed"));
+  }
 }
 
 const CONVERSATION_SNAPSHOT_IDLE_MS = 10 * 60_000;
@@ -146,6 +161,7 @@ export class ConversationRuntime {
   readonly #deletedMessageIds = new Map<string, Set<string>>();
   readonly #unstoredSends = new Map<string, { since: number; sends: number }>();
   readonly #threadToAgent = new Map<string, string>();
+  #onThreadReleased?: (threadId: string) => void;
   readonly #loadedThreads = new Map<string, AgentClient>();
   readonly #unloadedThreads = new Map<string, AgentClient>();
   readonly #executionSnapshots = new Map<string, ConversationSnapshot>();
@@ -155,7 +171,9 @@ export class ConversationRuntime {
   readonly #taskThreads = new Set<string>();
   readonly #channelThreads = new Map<string, string>();
   readonly #routineSessions = new Map<string, string>();
+  readonly #chatSessions = new Set<string>();
   readonly #beforePublishListeners = new Set<(snapshot: ConversationSnapshot) => void>();
+  readonly #replacedMessageEmits = new Map<ConversationSnapshot, PendingReplacedMessageEmit>();
 
   constructor(store: AgentStore, emit: (event: AgentEvent) => void, listAgents: () => AgentSummary[]) {
     this.#store = store;
@@ -196,7 +214,11 @@ export class ConversationRuntime {
   #setSnapshot(agentId: string, snapshot: ConversationSnapshot, digests: MessageDigests): void {
     if (snapshot.threadId && this.#forgottenExecutionThreads.has(snapshot.threadId)) return;
     const current = this.#snapshots.get(agentId);
-    if (current?.activeTurnId && current.activeTurnId === snapshot.activeTurnId) {
+    if (
+      current?.activeTurnId &&
+      current.threadId === snapshot.threadId &&
+      current.activeTurnId === snapshot.activeTurnId
+    ) {
       const source = this.#windowSource(snapshot);
       const bounded = boundedConversationSnapshot(
         snapshot,
@@ -242,7 +264,7 @@ export class ConversationRuntime {
       try {
         this.evictIdleSnapshots();
       } catch {
-        this.dispose();
+        this.#stopEvictionTimer();
       }
     }, CONVERSATION_SNAPSHOT_IDLE_MS);
     this.#evictionTimer.unref?.();
@@ -399,12 +421,17 @@ export class ConversationRuntime {
       this.#publishedMessages.delete(snapshot.threadId);
       this.#evictedSnapshots.set(agentId, evictedSnapshot(snapshot.threadId, snapshot, cached));
     }
-    if (this.#snapshots.size === 0) this.dispose();
+    if (this.#snapshots.size === 0) this.#stopEvictionTimer();
+  }
+
+  #stopEvictionTimer(): void {
+    if (this.#evictionTimer) clearInterval(this.#evictionTimer);
+    this.#evictionTimer = null;
   }
 
   dispose(): void {
-    if (this.#evictionTimer) clearInterval(this.#evictionTimer);
-    this.#evictionTimer = null;
+    this.#stopEvictionTimer();
+    for (const snapshot of [...this.#replacedMessageEmits.keys()]) this.#takeReplacedMessageEmit(snapshot);
   }
 
   #rememberRead(agentId: string): void {
@@ -524,6 +551,17 @@ export class ConversationRuntime {
     return this.#snapshots.get(agentId) ?? snapshot;
   }
 
+  messageRepliedToByUser(
+    { agentId, threadId, messages }: ConversationSnapshot,
+    { sender, replyToMessageId }: Pick<QueueDelivery, "sender" | "replyToMessageId">,
+  ): ConversationMessage | undefined {
+    if (sender.kind !== "user" || !replyToMessageId) return undefined;
+    return (
+      messages.find((message) => message.id === replyToMessageId) ??
+      this.#store.database.readConversationMessages(agentId, threadId, [replyToMessageId])[0]
+    );
+  }
+
   publicThreadId(agentId: string, fallback: string): string {
     return (
       this.#publicThreads.get(fallback) ??
@@ -547,7 +585,46 @@ export class ConversationRuntime {
   }
 
   emitReplacedMessage(snapshot: ConversationSnapshot, messageId: string, eventType: string): void {
+    const pending = this.#replacedMessageEmits.get(snapshot);
+    if (pending?.messageId === messageId) {
+      pending.waitingEventType = eventType;
+      return;
+    }
+    if (pending) this.#flushReplacedMessageEmit(snapshot);
     this.#emitConversation(snapshot, eventType, { messageId }, messageId);
+    this.#startReplacedMessageWindow(snapshot, messageId);
+  }
+
+  #startReplacedMessageWindow(snapshot: ConversationSnapshot, messageId: string): void {
+    const timer = setTimeout(() => this.#endReplacedMessageWindow(snapshot), REPLACED_MESSAGE_EMIT_INTERVAL_MS);
+    timer.unref();
+    this.#replacedMessageEmits.set(snapshot, { messageId, waitingEventType: null, timer });
+  }
+
+  #endReplacedMessageWindow(snapshot: ConversationSnapshot): void {
+    const messageId = this.#replacedMessageEmits.get(snapshot)?.messageId;
+    if (!this.#flushReplacedMessageEmit(snapshot) || messageId === undefined) return;
+    this.#startReplacedMessageWindow(snapshot, messageId);
+  }
+
+  #takeReplacedMessageEmit(snapshot: ConversationSnapshot): PendingReplacedMessageEmit | undefined {
+    const pending = this.#replacedMessageEmits.get(snapshot);
+    if (!pending) return undefined;
+    clearTimeout(pending.timer);
+    this.#replacedMessageEmits.delete(snapshot);
+    return pending;
+  }
+
+  #flushReplacedMessageEmit(snapshot: ConversationSnapshot): boolean {
+    const pending = this.#takeReplacedMessageEmit(snapshot);
+    if (!pending || pending.waitingEventType === null || !this.#isCurrentSnapshot(snapshot)) return false;
+    this.#emitConversation(snapshot, pending.waitingEventType, { messageId: pending.messageId }, pending.messageId);
+    return true;
+  }
+
+  #isCurrentSnapshot(snapshot: ConversationSnapshot): boolean {
+    if (this.#snapshots.get(snapshot.agentId) === snapshot) return true;
+    return snapshot.threadId !== null && this.#executionSnapshots.get(snapshot.threadId) === snapshot;
   }
 
   #emitConversation(
@@ -557,6 +634,7 @@ export class ConversationRuntime {
     replacedMessageId?: string,
   ): void {
     if (snapshot.threadId && this.#forgottenExecutionThreads.has(snapshot.threadId)) return;
+    this.#takeReplacedMessageEmit(snapshot);
     this.#dropDeletedMessages(snapshot);
     if (snapshot.threadId) this.#store.database.keepNewMessagesAfterStored(snapshot.threadId, snapshot.messages);
     sortConversationMessages(snapshot.messages);
@@ -670,6 +748,7 @@ export class ConversationRuntime {
   }
 
   publishConversation(snapshot: ConversationSnapshot, signature?: string, digests?: MessageDigests): void {
+    this.#flushReplacedMessageEmit(snapshot);
     this.#publish(snapshot, signature, digests);
   }
 
@@ -745,6 +824,7 @@ export class ConversationRuntime {
 
   rememberConversationSignature(snapshot: ConversationSnapshot): void {
     if (snapshot.threadId && this.#forgottenExecutionThreads.has(snapshot.threadId)) return;
+    this.#flushReplacedMessageEmit(snapshot);
     this.#conversationSignatures.set(snapshot.threadId ?? snapshot.agentId, conversationContentSignature(snapshot));
   }
 
@@ -758,12 +838,20 @@ export class ConversationRuntime {
     return agentId && threadId && this.openClientFor(externalThreadId) === client ? { agentId, threadId } : null;
   }
 
+  onThreadReleased(listener: (threadId: string) => void): void {
+    this.#onThreadReleased = listener;
+  }
+
   bindThread(externalThreadId: string, agentId: string, publicThreadId?: string): void {
+    const owner = this.#threadToAgent.get(externalThreadId);
+    if (owner && owner !== agentId) this.#onThreadReleased?.(externalThreadId);
     if (publicThreadId) this.#publicThreads.set(externalThreadId, publicThreadId);
     this.#threadToAgent.set(externalThreadId, agentId);
   }
 
   unbindThread(externalThreadId: string): void {
+    this.#onThreadReleased?.(externalThreadId);
+    this.#chatSessions.delete(externalThreadId);
     this.#threadToAgent.delete(externalThreadId);
     this.#publicThreads.delete(externalThreadId);
   }
@@ -777,11 +865,14 @@ export class ConversationRuntime {
   }
 
   markThreadLoaded(externalThreadId: string, client: AgentClient): void {
+    const previous = this.openClientFor(externalThreadId);
+    if (previous && previous !== client) this.#onThreadReleased?.(externalThreadId);
     this.#loadedThreads.set(externalThreadId, client);
     this.#unloadedThreads.delete(externalThreadId);
   }
 
   unloadThread(externalThreadId: string): void {
+    this.#onThreadReleased?.(externalThreadId);
     this.#loadedThreads.delete(externalThreadId);
     this.#unloadedThreads.delete(externalThreadId);
   }
@@ -795,7 +886,9 @@ export class ConversationRuntime {
   unloadClientThreads(client: AgentClient): void {
     for (const threads of [this.#loadedThreads, this.#unloadedThreads]) {
       for (const [externalThreadId, owner] of threads) {
-        if (owner === client) threads.delete(externalThreadId);
+        if (owner !== client) continue;
+        this.#onThreadReleased?.(externalThreadId);
+        threads.delete(externalThreadId);
       }
     }
   }
@@ -842,8 +935,16 @@ export class ConversationRuntime {
     return this.#routineSessions.has(externalThreadId);
   }
 
+  registerChatSession(externalThreadId: string): void {
+    this.#chatSessions.add(externalThreadId);
+  }
+
+  isChatSession(externalThreadId: string): boolean {
+    return this.#chatSessions.has(externalThreadId);
+  }
+
   forgetExecutionThread(threadId: string): void {
-    this.#forgottenExecutionThreads.add(threadId);
+    rememberNewest(this.#forgottenExecutionThreads, threadId, FORGOTTEN_THREAD_LIMIT);
     this.#taskThreads.delete(threadId);
     this.#channelThreads.delete(threadId);
     this.#executionSnapshots.delete(threadId);
@@ -1002,6 +1103,7 @@ export class ConversationRuntime {
         if (!published) return;
         sortConversationMessages(published.messages);
         const digests = messageDigests();
+        published = copySnapshotContents(current, published);
         this.#setSnapshot(agentId, published, digests);
         this.publishConversation(published, conversationContentSignature(published, digests.hash), digests);
       },
@@ -1171,6 +1273,12 @@ function oldestMessagesToRemove(
     if (bytes >= excessBytes) break;
   }
   return removed;
+}
+
+interface PendingReplacedMessageEmit {
+  readonly messageId: string;
+  waitingEventType: string | null;
+  readonly timer: NodeJS.Timeout;
 }
 
 interface MessageDigests {

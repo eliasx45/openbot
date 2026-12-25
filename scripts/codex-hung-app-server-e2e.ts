@@ -39,13 +39,14 @@ if (process.argv.includes("--version")) {
   process.exit(0);
 }
 const log = (entry) => fs.appendFileSync(process.env.OPENBOT_FAKE_CODEX_LOG, JSON.stringify({ pid: process.pid, ...entry }) + "\\n");
-const mode = () => {
-  try { return JSON.parse(fs.readFileSync(process.env.OPENBOT_FAKE_CODEX_MODES, "utf8"))[process.pid] ?? null; } catch { return null; }
+const mode = (key = process.pid) => {
+  try { return JSON.parse(fs.readFileSync(process.env.OPENBOT_FAKE_CODEX_MODES, "utf8"))[key] ?? null; } catch { return null; }
 };
 log({ start: true });
 const config = { config: { mcp_servers: {} }, layers: [{ name: { type: "user", file: "/fake/.codex/config.toml", profile: null }, version: "1", config: { mcp_servers: {} } }] };
 let buffer = "";
 let turns = 0;
+let threads = 0;
 process.stdout.on("error", (error) => {
   if (error.code === "EPIPE") process.exit(0);
   throw error;
@@ -61,11 +62,19 @@ const answer = (message) => {
     case "plugin/list": return write({ id: message.id, result: { marketplaces: [] } });
     case "config/read": return write({ id: message.id, result: config });
     case "config/batchWrite": return write({ id: message.id, result: {} });
-    case "thread/start": return write({ id: message.id, result: { thread: { id: "thread-" + process.pid, turns: [] } } });
+    case "thread/start": return write({ id: message.id, result: { thread: { id: "thread-" + process.pid + "-" + (++threads), turns: [] } } });
     case "thread/resume": return write({ id: message.id, result: { thread: { id: params.threadId, turns: [] } } });
     case "thread/unsubscribe": return write({ id: message.id, result: { status: "Unsubscribed" } });
     case "thread/archive": return write({ id: message.id, result: {} });
-    case "thread/turns/list":
+    case "thread/turns/list": {
+      const lookupMs = mode("lookupMs");
+      if (!lookupMs) return write({ id: message.id, result: { data: [], nextCursor: null } });
+      setTimeout(() => {
+        log({ lookedUp: params.threadId });
+        write({ id: message.id, error: { code: -32600, message: "thread not loaded: " + params.threadId } });
+      }, lookupMs);
+      return;
+    }
     case "thread/items/list": return write({ id: message.id, result: { data: [], nextCursor: null } });
     case "thread/read": return write({ id: message.id, result: { thread: { id: params.threadId, turns: [] } } });
     case "turn/start": {
@@ -93,7 +102,7 @@ process.stdin.on("data", (chunk) => {
     if (line) {
       const message = JSON.parse(line);
       const current = mode();
-      log({ method: message.method ?? null, mode: current });
+      log({ method: message.method ?? null, mode: current, threadId: message.params?.threadId });
       const silent = current === "hung" || (current === "slow" && message.method === "model/list");
       if (message.method && message.id !== undefined && !silent) answer(message);
     }
@@ -108,6 +117,8 @@ interface ProtocolLine {
   start?: boolean;
   method?: string | null;
   mode?: string | null;
+  threadId?: string;
+  lookedUp?: string;
 }
 
 interface Report {
@@ -121,13 +132,22 @@ interface Report {
     secondTurnPid: number | null;
     nextTurnPid: number | null;
   };
+  slowHistory?: {
+    sessions: number;
+    read: number;
+    mostAtOnce: number;
+    processKept: boolean;
+    errors: string[];
+    readAgain: number;
+    hungProcessReplaced: boolean;
+  };
   error?: string;
 }
 
 const report: Report = { passed: false };
-const modes: Record<number, string> = {};
-const setMode = (pid: number, mode: string) => {
-  modes[pid] = mode;
+const modes: Record<string, string | number> = {};
+const setMode = (key: number | "lookupMs", mode: string | number) => {
+  modes[key] = mode;
   writeFileSync(modesPath, JSON.stringify(modes));
 };
 
@@ -284,7 +304,90 @@ try {
     nextTurnPid: turn.pid,
   };
 
+  for (const name of ["Second", "Third"]) {
+    const other = await runCauseEffect(
+      agents.createAgent({
+        name,
+        description: "Has a saved session that Codex must look up.",
+        avatarSeed: `codex-${name.toLowerCase()}`,
+        avatarHue: null,
+        initialMessage: "First message.",
+      }),
+    );
+    await waitFor(`the first turn of ${name} to end`, () => {
+      const { deliveries } = agents.listQueue(other.id);
+      return deliveries.length > 0 && deliveries.every(({ status }) => status === "completed");
+    });
+  }
+  const errors: string[] = [];
+  agents.on("event", (event) => {
+    if (event.type === "error" && event.code === "provider_history_backfill_pending") errors.push(event.message);
+  });
+  const reads = (pid: number) =>
+    protocol().filter((line) => line.pid === pid && (line.method === "thread/turns/list" || line.lookedUp));
+  const restart = async (pid: number) => {
+    process.kill(pid, "SIGKILL");
+    const next = await waitFor("a replacement process", () => lastStartPid() !== pid && lastStartPid());
+    await waitFor("the replacement to be ready", () => agents.getStatus().phase === "ready");
+    return next;
+  };
+  setMode("lookupMs", REQUEST_TIMEOUT_MS * 2.5);
+  const slowPid = await restart(restarted.pid);
+  const sessions = agents.listAgents().length;
+  await waitFor("each slow history read", () => reads(slowPid).filter((line) => line.lookedUp).length >= sessions);
+  let open = 0;
+  let mostAtOnce = 0;
+  for (const line of reads(slowPid)) {
+    open += line.lookedUp ? -1 : 1;
+    mostAtOnce = Math.max(mostAtOnce, open);
+  }
+  const processKept = lastStartPid() === slowPid && alive(slowPid);
+  const read = new Set(reads(slowPid).map((line) => line.lookedUp ?? line.threadId)).size;
+
+  await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: "Fourth message." }));
+  await waitFor("a turn after the slow reads", () =>
+    protocol().some((line) => line.pid === slowPid && line.method === "turn/start"),
+  );
+  await waitFor("the fourth turn to end", idle);
+  const againPid = await restart(slowPid);
+  await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: "Fifth message." }));
+  await waitFor("a turn on the next process", () =>
+    protocol().some((line) => line.pid === againPid && line.method === "turn/start"),
+  );
+  await waitFor("the fifth turn to end", idle);
+
+  const hungRead = new CodexAppServerClient(fakeCodex, REQUEST_TIMEOUT_MS);
+  let hungReadExit: string | null = null;
+  hungRead.on("exit", (error) => {
+    hungReadExit = error.message;
+  });
+  hungRead.start();
+  await runCauseEffect(hungRead.request("initialize", {}, decodeRecordResponse));
+  setMode(lastStartPid(), "hung");
+  const hungResult = await Effect.runPromise(
+    Effect.result(
+      hungRead.readHistory({ threadId: "thread-hung", items: "full", background: true }, () => Effect.succeed(true)),
+    ),
+  );
+  report.slowHistory = {
+    sessions,
+    read,
+    mostAtOnce,
+    processKept,
+    errors,
+    readAgain: reads(againPid).length,
+    hungProcessReplaced:
+      Result.isFailure(hungResult) && hungReadExit === sourceText("error.provider.codexUnresponsive"),
+  };
+
   report.passed =
+    report.slowHistory.sessions === 3 &&
+    report.slowHistory.read === 3 &&
+    report.slowHistory.mostAtOnce === 1 &&
+    report.slowHistory.processKept &&
+    report.slowHistory.errors.length === 0 &&
+    report.slowHistory.readAgain === 0 &&
+    report.slowHistory.hungProcessReplaced &&
     report.slowProcess.probed &&
     !report.slowProcess.exited &&
     report.slowProcess.answeredAfter &&

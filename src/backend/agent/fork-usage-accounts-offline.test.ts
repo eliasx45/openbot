@@ -91,7 +91,8 @@ describe("fork: usage accounts stay listed when their read fails", () => {
         });
       },
       stopClient: () => Effect.void,
-      agentClient: () => null,
+      agentClients: () => [],
+      defaultSignedOut: () => false,
       isAccountBusy: () => false,
       stopAgentClients: () => Effect.void,
       readUsage: (client) =>

@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentEvent, AgentRuntimeSnapshot } from "@openbot/contracts/ipc";
-import type { AndroidLiveUpdateRelayPush } from "@openbot/contracts/live-activity-relay";
+import type { AndroidLiveUpdateRelayPush, LiveActivityRelayPush } from "@openbot/contracts/live-activity-relay";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import {
@@ -31,6 +31,15 @@ import {
 import { plugin } from "bun";
 import { Effect } from "effect";
 import { openSealedLiveActivity } from "../apps/mobile/src/features/live-activity/model/live-activity-open";
+import {
+  emptyLiveActivityRegistrations,
+  HOST_REGISTRATION_LIFETIME_MS,
+  LiveActivityRemovals,
+} from "../apps/mobile/src/features/live-activity/model/live-activity-removals";
+import {
+  renewedStaleDate,
+  STALE_AFTER_BACKGROUND_MS,
+} from "../apps/mobile/src/features/live-activity/model/live-activity-sync";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import { AgentService } from "../src/backend/agent-service";
 import { AgentStore } from "../src/backend/agent-store";
@@ -239,6 +248,7 @@ const teamBrowser: TeamApiBrowser = {
   navigate: unused,
   reload: unused,
   stop: unused,
+  clearSiteData: unused,
   answerPermission: unused,
   takeUserControl: unused,
   startTeach: unused,
@@ -256,6 +266,7 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused,
   copyViewSelection: unused,
   answerViewDialog: unused,
+  answerViewFileChooser: unused,
   importSignIn: unused,
   answerHttpSignIn: unused,
   changeElementNotes: unused,
@@ -306,6 +317,197 @@ function shownMode(push: AndroidLiveUpdateRelayPush, secret: Uint8Array): string
   const props = JSON.parse(opened);
   assert.ok(isDynamicRecord(props) && typeof props.mode === "string");
   return props.mode;
+}
+
+class VirtualClock {
+  now = Date.parse("2026-12-01T00:00:00.000Z");
+  readonly #timers = new Map<number, { at: number; run: () => void }>();
+  readonly #real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+  #next = 1;
+
+  install(): void {
+    Object.assign(globalThis, {
+      setTimeout: (run: () => void, delay = 0) => {
+        const id = this.#next++;
+        this.#timers.set(id, { at: this.now + Math.max(0, delay), run });
+        return id;
+      },
+      clearTimeout: (id: number) => this.#timers.delete(id),
+    });
+  }
+
+  restore(): void {
+    Object.assign(globalThis, this.#real);
+  }
+
+  async advance(ms: number): Promise<void> {
+    const end = this.now + ms;
+    for (;;) {
+      await settled();
+      const [due] = [...this.#timers].filter(([, timer]) => timer.at <= end).sort(([, a], [, b]) => a.at - b.at);
+      if (!due) break;
+      const [id, timer] = due;
+      this.#timers.delete(id);
+      this.now = Math.max(this.now, timer.at);
+      timer.run();
+    }
+    this.now = end;
+  }
+}
+
+async function settled(): Promise<void> {
+  for (let turn = 0; turn < 3; turn += 1) await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
+}
+
+async function viewPastTheIphoneLimits() {
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  const clock = new VirtualClock();
+  const changes = new EventEmitter<{ event: [AgentEvent] }>();
+  const android: { push: AndroidLiveUpdateRelayPush; at: number }[] = [];
+  const ios: { push: LiveActivityRelayPush; at: number }[] = [];
+  let busy = true;
+  const host = new LiveActivityPushService({
+    agents: {
+      ...pushAgents,
+      on: (event, listener) => changes.on(event, listener),
+      off: (event, listener) => changes.off(event, listener),
+      getRuntimeSnapshot: () => ({
+        ...snapshot(),
+        latestMessages: [],
+        activeTurns: busy ? [{ agentId: FIXTURE_AGENT, threadId: FIXTURE_AGENT, turnId: "long-turn" }] : [],
+      }),
+      listConversationReads: () => ({}),
+    },
+    now: () => clock.now,
+    send: (push) =>
+      Effect.sync(() => {
+        ios.push({ push, at: clock.now });
+        return "sent" as const;
+      }),
+    sendAndroid: (push) =>
+      Effect.sync(() => {
+        android.push({ push, at: clock.now });
+        return "sent" as const;
+      }),
+    memberActive: () => true,
+    randomBytes: (size) => new Uint8Array(randomBytes(size)),
+    logger,
+  });
+  const viewer = {
+    memberId: "fixture-member",
+    hiddenAgentIds: () => new Set<string>(),
+    readOptions: {
+      excludeRoutineEvents: true,
+      excludeRoutineRunEvents: true,
+      excludeHostedSiteEvents: true,
+      excludeRoutineQuietAnswers: true,
+    },
+  };
+  const value: AndroidLiveActivityPushRegistration = {
+    serverId: "fixture-server",
+    token: FCM_TOKEN,
+    secret: encodeLiveActivityBytes(randomBytes(LIVE_ACTIVITY_SECRET_BYTES)),
+    locale: "en",
+    away: true,
+    photos: [],
+  };
+  const longestStale = () => {
+    const ends = [...android.slice(1).map(({ at }) => at), clock.now];
+    return Math.max(...android.map(({ push }, index) => (ends[index] ?? 0) - (push.staleAt ?? 0) * 1000));
+  };
+  const start = clock.now;
+  await settled();
+  clock.install();
+  try {
+    host.register("iphone", viewer, { ...value, token: "a".repeat(64), environment: "development" });
+    host.registerAndroid("android", viewer, value);
+    await clock.advance(30 * HOUR);
+    const quietPushes = android.length;
+    assert.ok(longestStale() <= 0, `The view was "Not current" for ${longestStale()} ms in 30 hours.`);
+    assert.ok(quietPushes <= 30 * 6 + 1, `The host sent ${quietPushes} updates of an unchanged view in 30 hours.`);
+    const lastIos = ios.at(-1);
+    assert.ok(lastIos && lastIos.at < start + 8 * HOUR, "The host updated an iPhone activity older than 8 hours.");
+
+    host.registerAndroid("android", viewer, { ...value, away: false });
+    await clock.advance(MINUTE);
+    assert.equal(android.length, quietPushes, "The host sent an update to a phone in the foreground.");
+    host.registerAndroid("android", viewer, value);
+    await clock.advance(0);
+    assert.equal(android.length, quietPushes + 1, "A phone that goes away did not get the view at once.");
+
+    for (let refresh = 0; refresh < 2 * 60 * 2; refresh += 1) {
+      await clock.advance(MINUTE / 2);
+      host.registerAndroid("android", viewer, value);
+    }
+    await clock.advance(0);
+    const refreshPushes = android.length - quietPushes - 1;
+    assert.ok(longestStale() <= 0, "Background refreshes made the view stale.");
+    assert.ok(refreshPushes <= 30, `Background refreshes made the host send ${refreshPushes} updates in 2 hours.`);
+
+    const backgroundAt = clock.now;
+    let phoneStaleAt = new Date(backgroundAt + STALE_AFTER_BACKGROUND_MS);
+    for (const delay of [10_000, 25_000, HOUR]) {
+      await clock.advance(delay);
+      phoneStaleAt = renewedStaleDate(phoneStaleAt, clock.now);
+      host.registerAndroid("android", viewer, value);
+      const before = android.length;
+      await clock.advance(phoneStaleAt.getTime() - clock.now);
+      assert.ok(android.length > before, "A view that the phone published became stale before the host update.");
+    }
+
+    busy = false;
+    changes.emit("event", {
+      type: "turn-completed",
+      agentId: FIXTURE_AGENT,
+      threadId: FIXTURE_AGENT,
+      turnId: "long-turn",
+      status: "completed",
+    });
+    await clock.advance(MINUTE);
+    assert.equal(android.at(-1)?.push.event, "end", "An idle state did not end the view.");
+    const ended = android.length;
+    await clock.advance(HOUR);
+    assert.equal(android.length, ended, "The host sent an update after the end.");
+    return { quietPushes, refreshPushes, iosPushes: ios.length, end: true };
+  } finally {
+    clock.restore();
+    await Effect.runPromise(host.dispose());
+  }
+}
+
+async function lateRemoval() {
+  const removedBy = async (platform: "ios" | "android") => {
+    let offset = 0;
+    let saved = emptyLiveActivityRegistrations();
+    const removed: string[] = [];
+    const phone = new LiveActivityRemovals({
+      storage: {
+        load: () => saved,
+        save: (state) => {
+          saved = state;
+        },
+      },
+      remove: async (serverId) => {
+        removed.push(serverId);
+      },
+      now: () => Date.now() + offset,
+      ...(platform === "android" ? { hostRegistrationLifetimeMs: Number.POSITIVE_INFINITY } : {}),
+    });
+    const known = new Set(["old-server", "new-server"]);
+    await phone.observe({ known, online: new Set(), retryNow: false });
+    phone.register("old-server");
+    phone.register("new-server");
+    offset += HOST_REGISTRATION_LIFETIME_MS + 1;
+    await phone.observe({ known, online: known, retryNow: true });
+    phone.dispose();
+    return removed;
+  };
+  const android = await removedBy("android");
+  const ios = await removedBy("ios");
+  assert.deepEqual(android, ["old-server"]);
+  assert.deepEqual(ios, []);
+  return { android, ios };
 }
 
 function advertised(body: unknown): boolean {
@@ -446,6 +648,9 @@ try {
     assert.equal(response.status, 400, `The host accepted the registration: ${JSON.stringify(response.body)}`);
     return { status: response.status };
   });
+
+  await step("The Android view stays current past the iPhone limits, and ends when idle", viewPastTheIphoneLimits);
+  await step("The Android phone keeps a removal that did not reach the host for 12 hours", lateRemoval);
 
   report.passed = true;
 } finally {

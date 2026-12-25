@@ -137,6 +137,27 @@ export interface ProviderAccountStatus {
   models?: AgentModelOption[];
   // Fork #97: shared models that this account does not list.
   missingModels?: AgentModelId[];
+  modelSpeeds?: AccountModelSpeed[];
+}
+
+export type AccountModelSpeed = Pick<AgentModelOption, "id" | "fastServiceTier" | "ultrafastServiceTier">;
+
+export function isAccountModelSpeed(value: unknown): value is AccountModelSpeed {
+  return (
+    isDynamicRecord(value) &&
+    isAgentModel(value.id) &&
+    (value.fastServiceTier === undefined || isBoundedString(value.fastServiceTier, INPUT_LIMITS.serviceTier)) &&
+    (value.ultrafastServiceTier === undefined || isBoundedString(value.ultrafastServiceTier, INPUT_LIMITS.serviceTier))
+  );
+}
+
+export function accountModelSpeed(
+  accounts: readonly ProviderAccountStatus[] | undefined,
+  accountId: string | null | undefined,
+  model: string,
+): AccountModelSpeed | undefined {
+  const account = accounts?.find((candidate) => candidate.id === accountId);
+  return [...(account?.models ?? []), ...(account?.modelSpeeds ?? [])].find((speed) => speed.id === model);
 }
 
 export const PROVIDER_ACCOUNT_LABEL_MAX_LENGTH = 60;
@@ -152,7 +173,9 @@ export function isProviderAccountStatus(value: unknown): value is ProviderAccoun
     (value.usesApiKey === undefined || typeof value.usesApiKey === "boolean") &&
     (value.models === undefined || (Array.isArray(value.models) && value.models.every(isAgentModelOption))) &&
     (value.missingModels === undefined ||
-      (Array.isArray(value.missingModels) && value.missingModels.every(isAgentModel)))
+      (Array.isArray(value.missingModels) && value.missingModels.every(isAgentModel))) &&
+    (value.modelSpeeds === undefined ||
+      (Array.isArray(value.modelSpeeds) && value.modelSpeeds.every(isAccountModelSpeed)))
   );
 }
 
@@ -251,6 +274,36 @@ export interface AccountUsageGroup {
   secondary: AccountUsageWindow | null;
 }
 
+export const ACCOUNT_USAGE_MONEY_KINDS = ["balance", "spentThisMonth"] as const;
+export type AccountUsageMoneyKind = (typeof ACCOUNT_USAGE_MONEY_KINDS)[number];
+
+export interface AccountUsageMoney {
+  kind: AccountUsageMoneyKind;
+  amount: number;
+  currency: string;
+}
+
+export const MAX_USAGE_MONEY = 8;
+
+export function isUsageCurrency(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Z]{3}$/u.test(value);
+}
+
+export function isAccountUsageMoneyList(value: unknown): value is AccountUsageMoney[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= MAX_USAGE_MONEY &&
+    value.every(
+      (money) =>
+        isDynamicRecord(money) &&
+        isOneOf(ACCOUNT_USAGE_MONEY_KINDS, money.kind) &&
+        isFiniteNumber(money.amount) &&
+        isUsageCurrency(money.currency),
+    )
+  );
+}
+
 export interface AccountUsageLimit {
   id: string;
   accountId?: string;
@@ -258,8 +311,10 @@ export interface AccountUsageLimit {
   secondary: AccountUsageWindow | null;
   tertiary?: AccountUsageWindow;
   groups?: AccountUsageGroup[];
+  modelWindows?: AccountUsageGroup[];
   sharedQuotaWith?: AgentProviderId;
   creditsAvailable?: boolean;
+  money?: AccountUsageMoney[];
   readFailed?: true;
   /** Fork: when this reading was taken, in ms since 1970. */
   readAt?: number;
@@ -290,12 +345,11 @@ export function isAccountUsage(value: unknown): value is AccountUsage {
         (limit.primary === null || isAccountUsageWindow(limit.primary)) &&
         (limit.secondary === null || isAccountUsageWindow(limit.secondary)) &&
         (limit.tertiary === undefined || isAccountUsageWindow(limit.tertiary)) &&
-        (limit.groups === undefined ||
-          (Array.isArray(limit.groups) &&
-            limit.groups.length <= MAX_USAGE_GROUPS &&
-            limit.groups.every(isAccountUsageGroup))) &&
+        (limit.groups === undefined || isAccountUsageGroupList(limit.groups)) &&
+        (limit.modelWindows === undefined || isAccountUsageGroupList(limit.modelWindows)) &&
         (limit.sharedQuotaWith === undefined || isAgentProvider(limit.sharedQuotaWith)) &&
         (limit.creditsAvailable === undefined || typeof limit.creditsAvailable === "boolean") &&
+        (limit.money === undefined || isAccountUsageMoneyList(limit.money)) &&
         (limit.readFailed === undefined || limit.readFailed === true) &&
         (limit.readAt === undefined || isFiniteNumber(limit.readAt)) &&
         (limit.stale === undefined || typeof limit.stale === "boolean") &&
@@ -387,6 +441,10 @@ export function withReadCredits(read: AccountUsageLimit | undefined, limit: Acco
 }
 
 export const MAX_USAGE_GROUPS = 16;
+
+function isAccountUsageGroupList(value: unknown): value is AccountUsageGroup[] {
+  return Array.isArray(value) && value.length <= MAX_USAGE_GROUPS && value.every(isAccountUsageGroup);
+}
 
 export function isAccountUsageGroup(value: unknown): value is AccountUsageGroup {
   return (
@@ -492,6 +550,11 @@ export interface HostProviderAccounts {
 export interface HostProviderAccountModels {
   providers: { provider: AgentProviderId; accounts: { accountId: string; models: AgentModelOption[] }[] }[];
 }
+
+export type HostProviderAccountSpeeds = {
+  provider: AgentProviderId;
+  accounts: { accountId: string; models: AccountModelSpeed[] }[];
+}[];
 
 export interface SetAgentProviderAccountInput {
   agentId: string;

@@ -4,10 +4,16 @@ import type { messages as source } from "../en/computerUse";
 export const messages = {
   "computerUse.permission.screenRecording.title": "Grabación de pantalla",
   "computerUse.permission.screenRecording.description": "Permite que OpenBot vea las ventanas de las aplicaciones.",
+  "computerUse.permission.screenRecording.stillMissing":
+    "Si el interruptor ya está activado, quita OpenBot de Grabación de pantalla y audio del sistema con − y añádelo de nuevo. Después, reinicia OpenBot.",
   "computerUse.permission.screenRecording.pane": "Grabación de pantalla y audio del sistema",
   "computerUse.permission.accessibility.title": "Accesibilidad",
   "computerUse.permission.accessibility.description": "Permite que OpenBot haga clic y escriba.",
+  "computerUse.permission.accessibility.stillMissing":
+    "Si el interruptor ya está activado, quita OpenBot de Accesibilidad con − y añádelo de nuevo.",
   "computerUse.permission.accessibility.pane": "Accesibilidad",
+  "computerUse.permission.accessibility.newName":
+    "En macOS 27, «Accesibilidad» se llama «Anulación de las protecciones del sistema y las apps».",
   "computerUse.error.check": "OpenBot no pudo comprobar el uso del equipo.",
   "computerUse.error.openSettings": "OpenBot no pudo abrir los Ajustes del Sistema.",
   "computerUse.error.startDriver": "OpenBot no pudo iniciar el controlador de uso del equipo.",
@@ -16,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "El uso del equipo aún no está disponible",
   "computerUse.permissions.title": "Permisos del sistema",
   "computerUse.permissions.description": "macOS gestiona los permisos.",
+  "computerUse.browserProfileAccess.title": "Usar perfiles del navegador con sesión iniciada",
+  "computerUse.browserProfileAccess.description":
+    "Todos los agentes con acceso al uso de este ordenador pueden usar la depuración remota para acceder a tus cuentas en Chrome y otros navegadores compatibles. Cambiar este ajuste reinicia el uso del ordenador.",
   "computerUse.ready.title": "El uso del equipo está listo",
   "computerUse.ready.description":
     "OpenBot puede ver las aplicaciones de este equipo e interactuar con ellas. Este sistema no solicita permisos adicionales.",

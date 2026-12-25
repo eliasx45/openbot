@@ -2,77 +2,77 @@ import type { QuoteShortcutModifier } from "@openbot/ui/features/conversation/Se
 import {
   parseSendShortcutMode,
   resolveSendShortcut,
-  type SendShortcut,
   type SendShortcutMode,
-  sendShortcutAriaKey,
-  sendShortcutHintKey,
+  type ShortcutPlatform,
 } from "@openbot/ui/features/conversation/send-shortcut";
 import { createSignal } from "solid-js";
 
-export { sendShortcutAriaKey, sendShortcutHintKey };
+export { sendShortcutAriaKey, sendShortcutHintKey } from "@openbot/ui/features/conversation/send-shortcut";
 
-const SEND_SHORTCUT_STORAGE_KEY = "openbot:send-shortcut-mode";
+export function createModePreference<Mode extends string>(key: string, decode: (stored: string | null) => Mode) {
+  return createShortcutPreference(key, decode, (mode) => mode);
+}
 
-export type { SendShortcutMode };
-
-type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
-
-let unsavedPreference: SendShortcutMode | undefined;
-
-export function readSendShortcutMode(storage?: PreferenceStorage): SendShortcutMode {
-  if (unsavedPreference !== undefined) return unsavedPreference;
-  try {
-    return parseSendShortcutMode((storage ?? window.localStorage).getItem(SEND_SHORTCUT_STORAGE_KEY));
-  } catch {
-    return "enter";
+export function createShortcutPreference<Value>(
+  key: string,
+  decode: (stored: string | null) => Value,
+  encode: (value: Value) => string | null,
+  hot = import.meta.hot,
+) {
+  let pending: Value | undefined;
+  function read(storage?: Pick<Storage, "getItem" | "setItem">): Value {
+    if (pending !== undefined) return pending;
+    let stored: string | null = null;
+    try {
+      stored = (storage ?? window.localStorage).getItem(key);
+    } catch {}
+    return decode(stored);
   }
-}
 
-function writeSendShortcutMode(mode: SendShortcutMode, storage?: PreferenceStorage): void {
-  try {
-    (storage ?? window.localStorage).setItem(SEND_SHORTCUT_STORAGE_KEY, mode);
-    unsavedPreference = undefined;
-  } catch {
-    unsavedPreference = mode;
+  const [mode, update] = createSignal<Value>(() => read());
+  function persist(next: Value): Value {
+    try {
+      const stored = encode(next);
+      if (stored === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, stored);
+      pending = undefined;
+    } catch {
+      pending = next;
+    }
+    return next;
   }
+
+  function modify(change: (previous: Value) => Value): void {
+    update((previous) => persist(change(previous)));
+  }
+
+  function save(next: Value): void {
+    modify(() => next);
+  }
+
+  if (typeof window !== "undefined") {
+    const refresh = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) update(() => read());
+    };
+    window.addEventListener("storage", refresh);
+    hot?.dispose(() => window.removeEventListener("storage", refresh));
+  }
+  return { read, save, modify, mode };
 }
 
-function devicePlatform(userAgentDataPlatform?: string, fallbackPlatform?: string): "darwin" | "win32" | "linux" {
-  const platform = (userAgentDataPlatform ?? fallbackPlatform ?? "").toLowerCase();
-  if (platform.includes("mac")) return "darwin";
-  if (platform.includes("win")) return "win32";
-  return "linux";
+const shortcut = createModePreference<SendShortcutMode>("openbot:send-shortcut-mode", parseSendShortcutMode);
+export const readSendShortcutMode = shortcut.read;
+export const setSendShortcutMode = shortcut.save;
+export const useSendShortcutMode = () => shortcut.mode;
+
+export function currentDevicePlatform(): ShortcutPlatform {
+  const platform = navigator.platform;
+  if (/mac/i.test(platform)) return "darwin";
+  return /win/i.test(platform) ? "win32" : "linux";
 }
 
-export function currentDevicePlatform(): "darwin" | "win32" | "linux" {
-  return devicePlatform(undefined, navigator.platform);
-}
-
-const [sendShortcutMode, setSendShortcutModeSignal] = createSignal<SendShortcutMode>(readSendShortcutMode());
-
-function readStorageIntoSignal(event: StorageEvent): void {
-  if (event.key !== null && event.key !== SEND_SHORTCUT_STORAGE_KEY) return;
-  setSendShortcutModeSignal(readSendShortcutMode());
-}
-
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", readStorageIntoSignal);
-  import.meta.hot?.dispose(() => {
-    window.removeEventListener("storage", readStorageIntoSignal);
-  });
-}
-
-export function useSendShortcutMode(): () => SendShortcutMode {
-  return sendShortcutMode;
-}
-
-export function setSendShortcutMode(mode: SendShortcutMode): void {
-  writeSendShortcutMode(mode);
-  setSendShortcutModeSignal(mode);
-}
-
-export function deviceSendShortcut(appPlatform?: "darwin" | "win32" | "linux"): SendShortcut {
-  return resolveSendShortcut(sendShortcutMode(), appPlatform ?? currentDevicePlatform());
+export function deviceSendShortcut(appPlatform: ShortcutPlatform = currentDevicePlatform()) {
+  return resolveSendShortcut(shortcut.mode(), appPlatform);
 }
 
 export function deviceQuoteShortcut(appPlatform?: "darwin" | "win32" | "linux"): QuoteShortcutModifier {

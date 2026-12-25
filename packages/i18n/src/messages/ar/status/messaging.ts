@@ -10,6 +10,10 @@ export const messages = {
   "status.messaging.failed": "تعذّر على OpenBot إنهاء هذا الطلب. التفاصيل لدى مضيف OpenBot.",
   "status.messaging.stalled": "لم يُظهر الوكيل أي تقدّم لمدة طويلة، لذا أنهى OpenBot هذا الطلب. أرسل الرسالة مرة أخرى.",
   "status.messaging.noAnswer": "انتهى OpenBot دون إجابة مكتوبة.",
+  "status.messaging.answerNotPosted":
+    "أنهى الوكيل عمله، لكن OpenBot لم يتمكن من التأكد من نشر الإجابة هنا. إذا لم ترها، أرسل رسالتك مرة أخرى.",
+  "status.messaging.answerNotConfirmed":
+    "لم يتمكن OpenBot من التأكد من نشر هذه الإجابة، لذا قد لا يكون الشخص قد استلمها.",
   "status.messaging.noAgent": "لا يوجد وكيل يستطيع الإجابة هنا بعد. أضف Slack Orchestrator في OpenBot.",
   "status.messaging.delegated": "يعمل زميل على ذلك. ستصل الإجابة هنا.",
   "status.messaging.delegatedBehindOtherWork": "سيبدأ زميل العمل على ذلك بعد إنهاء عمله الحالي. ستصل الإجابة هنا.",
@@ -43,22 +47,24 @@ export const messages = {
     "لا يوجد وكيل يستطيع الإجابة هنا بعد. في OpenBot، افتح المتجر > التطبيقات > Telegram وانقر على إضافة وكيل.",
   "status.messaging.telegramLinked": "OpenBot متصل بهذه الدردشة. اذكر {bot} أو ردّ على رسالة من OpenBot لسؤال الوكلاء.",
   "status.messaging.telegramNotLinked":
-    "OpenBot غير متصل بهذه الدردشة. لربطه، افتح تطبيق OpenBot وانتقل إلى المتجر ← التطبيقات ← Telegram، ثم اختر «إضافة إلى مجموعة» أو «فتح دردشة مباشرة».",
+    "OpenBot غير متصل بهذه الدردشة. لربطه، افتح تطبيق OpenBot وانتقل إلى المتجر ← التطبيقات ← Telegram. على الكمبيوتر، اختر أولًا «ربط Telegram»، أو «ربط دردشة» إذا كانت لديك دردشات مرتبطة. ثم اختر «إضافة إلى مجموعة» أو «فتح دردشة مباشرة».",
   "status.messaging.telegramLinkTaken":
     "حساب OpenBot آخر متصل بهذه الدردشة. لربطها بحسابك في OpenBot، اقطع الاتصال أولًا في الحساب الآخر: المتجر ← التطبيقات ← Telegram ← «قطع الاتصال».",
   "status.messaging.telegramLinkLimit":
     "وصل خادم OpenBot هذا إلى الحد الأقصى لدردشات Telegram. لربط هذه الدردشة، اقطع الاتصال بدردشة أخرى في OpenBot: المتجر ← التطبيقات ← Telegram.",
   "status.messaging.telegramLinkExpired":
-    "انتهت صلاحية هذا الرابط أو سبق استخدامه. في OpenBot، انتقل إلى المتجر ← التطبيقات ← Telegram واختر «فتح دردشة مباشرة» أو «إضافة إلى مجموعة» مرة أخرى.",
+    "انتهت صلاحية هذا الرابط أو سبق استخدامه. في OpenBot، انتقل إلى المتجر ← التطبيقات ← Telegram. على الكمبيوتر، اختر أولًا «ربط Telegram»، أو «ربط دردشة» إذا كانت لديك دردشات مرتبطة. ثم اختر «فتح دردشة مباشرة» أو «إضافة إلى مجموعة» مرة أخرى.",
   "status.messaging.telegramLinkFailed":
-    "تعذّر على OpenBot ربط هذه الدردشة. انتظر بضع دقائق، ثم في OpenBot انتقل إلى المتجر ← التطبيقات ← Telegram واختر «إضافة إلى مجموعة» أو «فتح دردشة مباشرة» مرة أخرى.",
+    "تعذّر على OpenBot ربط هذه الدردشة. انتظر بضع دقائق، ثم في OpenBot انتقل إلى المتجر ← التطبيقات ← Telegram. على الكمبيوتر، اختر أولًا «ربط Telegram»، أو «ربط دردشة» إذا كانت لديك دردشات مرتبطة. بعد ذلك اختر «إضافة إلى مجموعة» أو «فتح دردشة مباشرة» مرة أخرى.",
   "status.messaging.telegramLinkRefusedGroup":
-    "تعذّر على OpenBot ربط هذه المجموعة. الأسباب المحتملة: انتهت صلاحية الرابط، أو وصل خادم OpenBot إلى الحد الأقصى للدردشات، أو أن حساب OpenBot آخر متصل بهذه المجموعة. في OpenBot، انتقل إلى المتجر ← التطبيقات ← Telegram واختر «إضافة إلى مجموعة» مرة أخرى.",
+    "تعذّر على OpenBot ربط هذه المجموعة. الأسباب المحتملة: انتهت صلاحية الرابط، أو وصل خادم OpenBot إلى الحد الأقصى للدردشات، أو أن حساب OpenBot آخر متصل بهذه المجموعة. في OpenBot، انتقل إلى المتجر ← التطبيقات ← Telegram. على الكمبيوتر، اختر أولًا «ربط Telegram»، أو «ربط دردشة» إذا كانت لديك دردشات مرتبطة. ثم اختر «إضافة إلى مجموعة» مرة أخرى.",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "يجيب في Telegram ويسأل الفريق",
+  "status.messaging.whatsappGroupFailed": "تعذّر عليّ إكمال طلبك.",
   "status.messaging.whatsappNoAgent": "لا يوجد وكيل يستطيع الإجابة هنا بعد. أضف WhatsApp Orchestrator في OpenBot.",
   "status.messaging.whatsappApprovalMenu": "أرسل 1 للموافقة أو 2 للرفض.",
   "status.messaging.whatsappStopMenu": "أرسل stop للإيقاف.",
+  "status.messaging.whatsappQuotedMedia": "مرفق",
   "status.messaging.whatsappPairingCode":
     "يجيب هذا الرقم عن الأشخاص الذين سمح لهم مالكه فقط. أعطِ المالك هذا الرمز: {code}",
   "status.messaging.whatsappPairingApproved": "يمكنك الآن إرسال الطلبات إلى هذا الرقم.",

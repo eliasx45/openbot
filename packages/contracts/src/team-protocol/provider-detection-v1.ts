@@ -80,9 +80,9 @@ export const PROVIDER_DETECTION_CODECS: ReadonlyMap<string, OptionalRouteCodec> 
           apiKey: nullable(string(4096)),
           headers: list(fields({ name: string(128), value: string(4096) }), 32),
         },
-        { savedProviderId: identifier },
+        { savedProviderId: identifier, readsBaseUrl: boolean },
       ),
-      fields({ models }),
+      fields({ models }, { baseUrl: string(2048) }),
     ),
   ],
 ]);

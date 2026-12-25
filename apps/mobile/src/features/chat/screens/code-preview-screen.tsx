@@ -1,4 +1,4 @@
-import { parseChatChart } from "@openbot/contracts/chat-chart";
+import { chatChartSource, parseChatChart } from "@openbot/contracts/chat-chart";
 import { GlassView } from "expo-glass-effect";
 import * as Linking from "expo-linking";
 import { router, useLocalSearchParams } from "expo-router";
@@ -25,7 +25,6 @@ import HtmlPreview from "@/features/chat/components/html-preview.dom";
 import { PdfPreview } from "@/features/chat/components/pdf-preview";
 import { RemoteContentHold } from "@/features/chat/components/remote-content-hold";
 import { copyToClipboard } from "@/features/chat/components/use-copy-message";
-import { chatChartSource } from "@/features/chat/model/chat-chart-table";
 import { type CodePreviewEntry, codePreview } from "@/features/chat/model/code-preview-store";
 import { type MarkdownPreviewPart, markdownPreviewSeries } from "@/features/chat/model/markdown-preview-parts";
 import { loadMermaidDiagram, useMermaidDiagram } from "@/features/chat/model/mermaid-diagrams";
@@ -222,6 +221,7 @@ function PreviewContent({ entry }: { entry: CodePreviewEntry }) {
             source={entry.source}
             remoteContent={remoteContent}
             looseTables={entry.looseTables === true}
+            math={entry.math !== false}
             insets={{ top: headerBottom, bottom: insets.bottom }}
           />
         ) : entry.kind === "chart" ? (
@@ -428,20 +428,22 @@ function MarkdownPreview({
   source,
   remoteContent,
   looseTables,
+  math,
   insets,
 }: {
   source: string;
   remoteContent: boolean;
   looseTables: boolean;
+  math: boolean;
   insets: { top: number; bottom: number };
 }) {
   const sides = useSafeAreaInsets();
   const text = useMemo(() => source.replace(/\r\n?/gu, "\n"), [source]);
-  const [series, setSeries] = useState(() => markdownPreviewSeries(text));
+  const [series, setSeries] = useState(() => markdownPreviewSeries(text, 0, {}, math));
   const readNext = () =>
     setSeries((current) => {
       if (current.next === null) return current;
-      const next = markdownPreviewSeries(text, current.next, current.definitions);
+      const next = markdownPreviewSeries(text, current.next, current.definitions, math);
       return { ...next, parts: [...current.parts, ...next.parts] };
     });
   return (
@@ -473,6 +475,7 @@ function MarkdownPreview({
               selectable
               remoteContent={remoteContent}
               looseTables={looseTables}
+              math={math}
             />
           )}
         </View>

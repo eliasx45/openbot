@@ -1,7 +1,8 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { ChannelMemory } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
-import { MemoryStore, type MemoryTables } from "./memory-store";
+import { withTransaction } from "./database/sqlite-transaction";
+import { MemoryStore, type MemoryTables, normalizeMemoryText } from "./memory-store";
 import type { OpenBotDatabase } from "./openbot-database";
 
 const CHANNEL_MEMORY_TABLES: MemoryTables = {
@@ -35,19 +36,37 @@ export class ChannelMemoryStore extends MemoryStore {
     return { ...super.updateManual(channelId, memoryId, text), channelId };
   }
 
-  saveFromTool(channelId: string, text: string, sourceTurnId: string, commandId: string): ChannelMemory {
-    const memory = this.saveAutomaticEntry(channelId, { text, sourceTurnId, commandId });
-    if (!memory) throw new Error(sourceText("error.backend.memoryGone"));
-    return { ...memory, channelId };
+  saveFromTool(
+    channelId: string,
+    text: string,
+    sourceTurnId: string,
+    commandId: string,
+    forgetMemoryIds: readonly string[] = [],
+  ): ChannelMemory {
+    return withTransaction(this.database.connection, () => {
+      for (const memoryId of forgetMemoryIds) this.delete(channelId, memoryId);
+      const memory = this.saveAutomaticEntry(channelId, { text, sourceTurnId, commandId });
+      if (!memory) throw new Error(sourceText("error.backend.memoryGone"));
+      return { ...memory, channelId };
+    });
+  }
+
+  memoriesWhenFullFor(channelId: string, text: string, forgetting: number): ChannelMemory[] | null {
+    if (this.count(channelId) - forgetting < this.limit()) return null;
+    if (this.findByNormalizedText(channelId, normalizeMemoryText(text.trim()))) return null;
+    return this.list(channelId);
   }
 
   deleteByText(channelId: string, text: string): boolean {
     const target = text.trim();
-    const entries = this.list(channelId);
-    const memory =
-      entries.find((entry) => entry.text === target) ??
-      entries.find((entry) => entry.text.toLowerCase() === target.toLowerCase()) ??
-      onlySimilar(entries, target);
+    const memories = this.list(channelId);
+    const lower = target.toLowerCase();
+    let match: ChannelMemory | undefined;
+    for (const memory of memories) {
+      if (memory.text === target) return this.delete(channelId, memory.id);
+      if (!match && memory.text.toLowerCase() === lower) match = memory;
+    }
+    const memory = match ?? onlySimilar(memories, target);
     return memory ? this.delete(channelId, memory.id) : false;
   }
 }

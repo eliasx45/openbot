@@ -16,6 +16,8 @@ export const messages = {
   "error.voice.transcriptionTimedOut": "Ses yazıya dökme zaman aşımına uğradı.",
   "error.voice.prepareRequired":
     "Yerel ses yazıya dökme kullanılamıyor. `bun run voice:prepare` komutunu çalıştırıp OpenBot'u yeniden başlatın.",
+  "error.voice.runtimeLoadFailed":
+    "Yerel ses yazıya dökme başlatılamadı. OpenBot'u güncelleyin veya Ayarlar → Ses bölümünde bir bulut dikte modeli ya da bir ses sunucusu seçin.",
   "error.voice.transcriptionFailed": "OpenBot bu kaydı yazıya dökemedi.",
   "error.voice.notUnderstood":
     "OpenBot bu kaydı anlayamadı. Yeniden konuşun veya Ayarlar → Ses bölümünde dili ve konuşma tanıma modelini kontrol edin.",
@@ -37,7 +39,8 @@ export const messages = {
   "error.voice.speech.failed": "OpenBot yanıtı sesli okuyamadı.",
   "error.voice.speech.providerRefused": "{provider} sesi oluşturmayı reddetti: {reason}",
   "error.voice.recordingNotKept": "OpenBot ses kaydını saklayamadı.",
-  "error.voice.live.timedOut": "Codex canlı ses zamanında başlamadı. Tekrar dene.",
+  "error.voice.live.timedOut":
+    "Codex canlı ses zamanında başlamadı. İnternet bağlantısını kontrol edip tekrar deneyin veya sesle konuşmak için Ayarlar'dan canlı sesi kapatın.",
   "error.voice.live.failed": "Canlı ses durdu: {reason}",
   "error.voice.live.disconnected": "Canlı ses bağlantısı kesildi.",
   "error.voice.live.connectionLost": "Canlı ses bağlantısı koptu. Yeniden başlatmak için mikrofonun sesini açın.",
@@ -64,4 +67,7 @@ export const messages = {
     "Gemini canlı ses bağlantısı koptu. Yeniden başlatmak için mikrofonun sesini açın.",
   "error.voice.server.modelUnsupported":
     "{host}, {model} ile yazıya dökemiyor. Ayarlar → Ses bölümünde ses sunucusu için başka bir dikte modeli seçin.",
+  "error.voice.server.speechModelUnsupported":
+    "{host}, {model} ile yanıtları sesli okuyamıyor. Ayarlar → Ses bölümünde ses sunucusu için başka bir sesli yanıt modeli seçin.",
+  "error.voice.server.noModels": "{host} dikte veya sesli yanıtlar için model sunmuyor. Adresi kontrol edin.",
 } as const satisfies PartialTranslation<typeof source>;

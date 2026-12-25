@@ -1,5 +1,7 @@
 import type { MarketplaceListingLink } from "@openbot/contracts/marketplace-links";
+import type { McpInstallServer } from "@openbot/contracts/mcp-install-links";
 import { ConfirmDialog } from "@openbot/ui";
+import { connectorNeedsAgent } from "@openbot/ui/features/connectors/ConnectorDetailPanel";
 import { AgentUpdateDialog } from "@openbot/ui/features/marketplace/AgentUpdateDialog";
 import { Marketplace } from "@openbot/ui/features/marketplace/Marketplace";
 import type { MarketplaceApp } from "@openbot/ui/features/marketplace/marketplace-model";
@@ -8,6 +10,11 @@ import {
   createMarketplaceNavigation,
   openAppSetup,
 } from "@openbot/ui/features/marketplace/marketplace-view";
+import {
+  T3CodeAgentsDialog,
+  T3CodeSignInStepper,
+  T3CodeWhereDialog,
+} from "@openbot/ui/features/marketplace/T3CodeConnect";
 import { McpConnectDialog } from "@openbot/ui/features/settings/McpConnectDialog";
 import { McpSignInPageDialog, McpSignInRelayDialog } from "@openbot/ui/features/settings/McpSignInPage";
 import { PluginUninstallDialog } from "@openbot/ui/features/settings/PluginUninstallDialog";
@@ -21,6 +28,7 @@ import {
   type MarketplaceControllerProps,
   type PendingSkillConfirm,
 } from "./marketplace-controller";
+import { T3_CODE_ICON, T3_CODE_NAME } from "./t3-code-app";
 
 export interface MarketplaceModalProps extends MarketplaceControllerProps {
   initialPluginSlug?: string | undefined;
@@ -28,6 +36,8 @@ export interface MarketplaceModalProps extends MarketplaceControllerProps {
   onInitialPluginSlugConsumed?: (() => void) | undefined;
   initialListing?: MarketplaceListingLink | undefined;
   onInitialListingConsumed?: (() => void) | undefined;
+  initialMcpInstall?: McpInstallServer | undefined;
+  onInitialMcpInstallConsumed?: (() => void) | undefined;
   onBack?: ((back: SettingsPageBack | null) => void) | undefined;
 }
 
@@ -35,7 +45,7 @@ export function MarketplaceModal(props: MarketplaceModalProps) {
   const { t } = useText();
   const nav = createMarketplaceNavigation();
   const controller = createMarketplaceController(props, (tools) => ({
-    form: (form) => <McpServerForm tools={tools} id={form.id} onClose={form.onClose} />,
+    form: (form) => <McpServerForm tools={tools} id={form.id} draft={form.draft} onClose={form.onClose} />,
     controls: (controls) => <McpServerControls tools={tools} id={controls.id} />,
   }));
   const skillConfirmTitle = (confirm: PendingSkillConfirm) =>
@@ -54,9 +64,10 @@ export function MarketplaceModal(props: MarketplaceModalProps) {
     const app = model.apps().find((candidate) => candidate.id === slug);
     if (!app || app.status === "connected") return;
     if (app.kind === "connector") {
-      if (app.status !== "idle") return;
-      if (connectorOpensSetup(app)) openAppSetup(nav, app.id);
-      else model.connector(app.connector)?.connect?.();
+      const connector = model.connector(app.connector);
+      const needsAgent = connector !== undefined && connectorNeedsAgent(connector.detail);
+      if (needsAgent || (app.status === "idle" && connectorOpensSetup(app))) openAppSetup(nav, app.id);
+      else if (app.status === "idle") connector?.connect?.();
     } else if (app.kind === "x") nav.go({ kind: "app", id: app.id, setup: true });
     else if (app.kind === "plugin" && model.canConnectApps()) void model.connectApp(app);
   };
@@ -75,6 +86,16 @@ export function MarketplaceModal(props: MarketplaceModalProps) {
         });
       }
       untrack(() => props.onInitialPluginSlugConsumed)?.();
+    },
+  );
+
+  createEffect(
+    () => (props.open ? props.initialMcpInstall : undefined),
+    (draft) => {
+      if (!draft) return;
+      nav.reset();
+      nav.show("apps", { kind: "server", id: null, draft });
+      untrack(() => props.onInitialMcpInstallConsumed)?.();
     },
   );
 
@@ -222,6 +243,32 @@ export function MarketplaceModal(props: MarketplaceModalProps) {
           />
         )}
       </Show>
+      <Show when={controller.t3Connect.step === "where"}>
+        <T3CodeWhereDialog
+          open={true}
+          name={T3_CODE_NAME}
+          iconUrl={T3_CODE_ICON}
+          steps={controller.t3Connect.steps}
+          found={controller.t3Connect.found}
+          finding={controller.t3Connect.finding}
+          connectedUrls={controller.t3Connect.connectedUrls}
+          hostName={props.pluginHostName}
+          onContinue={(url) => void controller.continueT3Code(url)}
+          onCancel={controller.cancelT3Code}
+        />
+      </Show>
+      <Show when={controller.t3Connect.step === "agents"}>
+        <T3CodeAgentsDialog
+          open={true}
+          name={T3_CODE_NAME}
+          iconUrl={T3_CODE_ICON}
+          steps={controller.t3Connect.steps}
+          agents={controller.model.agents()}
+          busy={controller.t3Connect.agentsBusy}
+          onDone={(agentIds) => void controller.finishT3CodeAgents(agentIds)}
+          onClose={controller.closeT3CodeAgents}
+        />
+      </Show>
       <Show when={controller.connecting()} keyed>
         {(pending) => (
           <McpConnectDialog
@@ -235,6 +282,7 @@ export function MarketplaceModal(props: MarketplaceModalProps) {
             hostName={props.pluginHostName}
             signInHostName={props.pluginSignInRelay ? props.pluginHostName : undefined}
             onCancelSignIn={controller.cancelSignIn}
+            signInStepper={pending.steps ? <T3CodeSignInStepper steps={pending.steps} /> : undefined}
             onCopySignInLink={props.pluginHostName ? undefined : controller.copySignInLink()}
             onPasteSignInAddress={props.pluginHostName ? undefined : controller.pasteSignInAddress()}
             signInExtra={

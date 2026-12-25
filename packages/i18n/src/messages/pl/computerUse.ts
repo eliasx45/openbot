@@ -4,10 +4,16 @@ import type { messages as source } from "../en/computerUse";
 export const messages = {
   "computerUse.permission.screenRecording.title": "Nagrywanie ekranu",
   "computerUse.permission.screenRecording.description": "Pozwala OpenBot widzieć okna aplikacji.",
+  "computerUse.permission.screenRecording.stillMissing":
+    "Jeśli przełącznik jest już włączony, usuń OpenBot z Nagrywania ekranu i dźwięku systemowego przyciskiem − i dodaj go ponownie. Następnie uruchom ponownie OpenBot.",
   "computerUse.permission.screenRecording.pane": "Nagrywanie ekranu i dźwięku systemowego",
   "computerUse.permission.accessibility.title": "Dostępność",
   "computerUse.permission.accessibility.description": "Pozwala OpenBot klikać i pisać.",
+  "computerUse.permission.accessibility.stillMissing":
+    "Jeśli przełącznik jest już włączony, usuń OpenBot z Dostępności przyciskiem − i dodaj go ponownie.",
   "computerUse.permission.accessibility.pane": "Dostępność",
+  "computerUse.permission.accessibility.newName":
+    "W macOS 27 strona „Dostępność” nazywa się „Obejście ochrony systemowej i aplikacji”.",
   "computerUse.error.check": "OpenBot nie mógł sprawdzić Sterowania komputerem.",
   "computerUse.error.openSettings": "OpenBot nie mógł otworzyć Ustawień systemowych.",
   "computerUse.error.startDriver": "OpenBot nie mógł uruchomić sterownika Sterowania komputerem.",
@@ -16,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "Sterowanie komputerem nie jest jeszcze dostępne",
   "computerUse.permissions.title": "Uprawnienia systemowe",
   "computerUse.permissions.description": "Uprawnieniami zarządza macOS.",
+  "computerUse.browserProfileAccess.title": "Używaj zalogowanych profili przeglądarki",
+  "computerUse.browserProfileAccess.description":
+    "Wszyscy agenci z dostępem do tego komputera mogą korzystać ze zdalnego debugowania, aby uzyskać dostęp do Twoich kont w Chrome i innych obsługiwanych przeglądarkach. Zmiana ustawienia ponownie uruchamia funkcję obsługi komputera.",
   "computerUse.ready.title": "Sterowanie komputerem jest gotowe",
   "computerUse.ready.description":
     "OpenBot widzi aplikacje na tym komputerze i może ich używać. Ten system nie wymaga dodatkowych uprawnień.",

@@ -1,6 +1,7 @@
 import type { AccountUsage } from "@openbot/contracts/ipc";
 import { Effect, Exit, Scope } from "effect";
 import type { AgentProvider } from "../agent-client";
+import type { ModelAccountUsage } from "./account-usage";
 
 const UNTIMED_HOLD_MS = 10 * 60_000;
 
@@ -12,11 +13,15 @@ const READ_TRIES = 3;
 
 const RETURN_READ_TIMEOUT_MS = 35_000;
 
-const RESET_GRACE_MS = 30_000;
+export const RESET_GRACE_MS = 30_000;
 
 const USAGE_RECHECK_MS = 15 * 60_000;
 
 const MAX_TIMER_MS = 2_147_483_647;
+
+const FULL_WINDOW_PERCENT = 100;
+
+const ANTIGRAVITY_REFUSED_WINDOW_PERCENT = 99;
 
 export interface RecoveryKey {
   provider: AgentProvider;
@@ -27,7 +32,7 @@ export interface RecoveryKey {
 export type ReturnCheck = "wait" | "confirmed" | "trial";
 
 export interface ModelRecoveryHooks {
-  readUsage(limit: RecoveryKey): Effect.Effect<AccountUsage | null, unknown>;
+  readUsage(limit: RecoveryKey): Effect.Effect<ModelAccountUsage | null, unknown>;
   readsUsage(provider: AgentProvider): boolean;
   available(limit: RecoveryKey): Effect.Effect<void>;
 }
@@ -43,6 +48,7 @@ interface Recovery {
   strikes: number;
   needsProof: boolean;
   resetAt: number | null;
+  windowResetAt: number | null;
   check: "reading" | "spent" | "waiting" | null;
   spent: boolean;
   unknownReads: number;
@@ -74,12 +80,18 @@ export class ModelRecovery {
       strikes: holding && previous ? previous.strikes : recent && previous ? previous.strikes + 1 : 1,
       needsProof: needsProof || previous?.needsProof === true,
       resetAt: resetAt ?? null,
+      windowResetAt: null,
       check: null,
       spent: false,
       unknownReads: 0,
       trial: false,
       timer: null,
     });
+  }
+
+  windowRead(key: string, resetsAt: number): void {
+    const state = this.#states.get(key);
+    if (state) state.windowResetAt = resetsAt * 1_000 + RESET_GRACE_MS;
   }
 
   untimedHoldMs(key: string): number {
@@ -89,6 +101,14 @@ export class ModelRecovery {
   startedBefore(key: string, turnStartedAt: number | null): boolean {
     const blockedAt = this.#states.get(key)?.lastBlockedAt;
     return turnStartedAt !== null && blockedAt !== undefined && turnStartedAt < blockedAt;
+  }
+
+  lastFailed(key: string): boolean {
+    return this.#states.get(key)?.needsProof === false;
+  }
+
+  seen(key: string): boolean {
+    return this.#states.has(key) || this.#known.has(key);
   }
 
   holds(key: string): boolean {
@@ -126,6 +146,7 @@ export class ModelRecovery {
         strikes: 1,
         needsProof: true,
         resetAt: null,
+        windowResetAt: null,
         check: null,
         spent: false,
         unknownReads: 0,
@@ -178,7 +199,16 @@ export class ModelRecovery {
       this.#unknown(key, state);
       return;
     }
-    const resetsAt = spentWindowReset(usage);
+    const knownResetAt = state.resetAt ?? state.windowResetAt;
+    const resetsAt = refusedWindowReset(
+      state.limit.provider,
+      usage,
+      knownResetAt === null ? null : (knownResetAt - RESET_GRACE_MS) / 1_000,
+    );
+    if (resetsAt === null && usage.modelWindowUnknown) {
+      this.#unknown(key, state);
+      return;
+    }
     if (resetsAt === null) {
       this.proven(key);
       yield* this.#hooks.available(state.limit);
@@ -223,14 +253,37 @@ function untimedHoldMs(strikes: number): number {
   return Math.min(UNTIMED_HOLD_MAX_MS, UNTIMED_HOLD_MS * 2 ** (strikes - 1));
 }
 
+export function refusedWindowReset(
+  provider: AgentProvider,
+  usage: AccountUsage,
+  knownReset: number | null,
+  creditsRefused = false,
+): number | null {
+  const creditsContinue = !creditsRefused && (provider === "claude" || provider === "grok");
+  const fullReset = spentWindowReset(creditsContinue ? withoutCreditCoveredLimits(usage) : usage);
+  if (fullReset !== null || provider !== "antigravity") return fullReset;
+  const nearlyFullResets = futureResets(usage, ANTIGRAVITY_REFUSED_WINDOW_PERCENT);
+  if (nearlyFullResets.length === 0) return null;
+  if (knownReset === null) return Math.min(...nearlyFullResets);
+  return knownReset * 1_000 + RESET_GRACE_MS > Date.now() ? knownReset : null;
+}
+
+function withoutCreditCoveredLimits(usage: AccountUsage): AccountUsage {
+  return { limits: usage.limits.filter((limit) => limit.creditsAvailable !== true) };
+}
+
 export function spentWindowReset(usage: AccountUsage): number | null {
+  const fullResets = futureResets(usage, FULL_WINDOW_PERCENT);
+  return fullResets.length === 0 ? null : Math.max(...fullResets);
+}
+
+function futureResets(usage: AccountUsage, usedPercent: number): number[] {
   const now = Date.now() / 1_000;
-  let latest: number | null = null;
-  for (const limit of usage.limits) {
-    for (const window of [limit.primary, limit.secondary]) {
-      if (!window || window.usedPercent < 100 || window.resetsAt === null || window.resetsAt <= now) continue;
-      latest = Math.max(latest ?? window.resetsAt, window.resetsAt);
-    }
-  }
-  return latest;
+  return usage.limits
+    .flatMap((limit) => [limit.primary, limit.secondary])
+    .flatMap((window) =>
+      window && window.usedPercent >= usedPercent && window.resetsAt !== null && window.resetsAt > now
+        ? [window.resetsAt]
+        : [],
+    );
 }

@@ -20,11 +20,19 @@ import {
   withModelSources,
 } from "@openbot/contracts/ipc";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
+import type { AgentTaskConversationChangeEvent } from "@openbot/contracts/team-protocol/agent-task-conversation-changes-v1";
+import { AGENT_TASKS_ROUTES } from "@openbot/contracts/team-protocol/agent-tasks-v1";
 import { AGENT_USAGE_LIMIT_ROUTES, type AgentUsageLimits } from "@openbot/contracts/team-protocol/agent-usage-limit-v1";
 import { AGENT_WAITS_ROUTES, decodeAgentWaitsResponse } from "@openbot/contracts/team-protocol/agent-waits-v1";
 import { PROVIDER_MODEL_SOURCE_ROUTES } from "@openbot/contracts/team-protocol/provider-model-source-v1";
+import { type AgentTaskConversationRead, AgentTaskConversations } from "@openbot/team-client/agent-task-conversations";
 import { Clock, Deferred, Duration, Effect, Result } from "effect";
-import { decodeAgentSummaries, decodeQueueSnapshot, decodeRemoteAgentUsageLimits } from "./remote-agent-decoding";
+import {
+  decodeAgentSummaries,
+  decodeQueueSnapshot,
+  decodeRemoteAgentUsageLimits,
+  decodeRemoteTaskConversation,
+} from "./remote-agent-decoding";
 import { decodeConversationPageFromHost } from "./remote-conversation-decoding";
 import type { RemoteRequestFn } from "./remote-server-client";
 import { addRemotePreviewUrls, pageQuery } from "./remote-server-urls";
@@ -33,6 +41,7 @@ import type { RemoteWorkflowError } from "./remote-service-effects";
 interface ConversationRefresh {
   revision: number;
   sequence: number;
+  wake?: Deferred.Deferred<void> | undefined;
 }
 
 interface QueueRefresh {
@@ -44,6 +53,7 @@ const MODEL_SOURCE_READ_INTERVAL_MS = 1_000;
 const USAGE_LIMIT_READ_INTERVAL_MS = 1_000;
 const WAITS_READ_INTERVAL_MS = 500;
 const INVALIDATED_CONVERSATION_LIMIT = 50;
+const INVALIDATED_CONVERSATION_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
 const AGENT_STATE_REFRESH_CONCURRENCY = 4;
 
 export interface RemoteEventRefreshOptions {
@@ -92,6 +102,7 @@ export class RemoteEventRefresh {
   readonly #statuses = new Map<string, AgentStatus>();
   readonly #modelSources = new Map<string, ProviderModelSourceEntry[]>();
   readonly #modelSourceReads = new Map<string, QueueRefresh>();
+  readonly #taskConversations = new Map<string, AgentTaskConversations>();
 
   constructor(options: RemoteEventRefreshOptions) {
     this.#request = options.request;
@@ -109,17 +120,23 @@ export class RemoteEventRefresh {
   readonly forward = Effect.fn("RemoteEvents.forward")(function* (
     this: RemoteEventRefresh,
     serverId: string,
-    event: AgentEvent,
+    received: AgentEvent | AgentTaskConversationChangeEvent,
     bufferedLive = false,
   ) {
     this.#advance(serverId);
+    const { event, read } = this.#taskConversationsOf(serverId).receive<AgentEvent>(received);
+    if (read) yield* this.#readTaskConversation(serverId, read);
+    if (!event) return;
     if (event.type === "runtime-snapshot") this.#onReceivedRuntimeSnapshot(serverId, event.snapshot);
     if (event.type === "agents-changed") this.#rosterLoads.delete(serverId);
     if (event.type === "conversation-invalidated") {
       if (!this.#hasSyncedConversation(serverId, event.agentId))
-        yield* this.#refreshConversationPage(serverId, event.agentId, event.revision);
+        yield* this.refreshConversationPage(serverId, event.agentId, event.revision);
     } else if (event.type === "queue-invalidated") {
       yield* this.#refreshQueue(serverId, event.agentId);
+    } else if (event.type === "waits-invalidated") {
+      if (this.#hasAgentWaits(serverId))
+        yield* this.#refreshWaits(serverId, event.agentId, bufferedLive ? 0 : WAITS_READ_INTERVAL_MS);
     } else if (event.type === "agent-colors-changed") {
       this.rememberAgentColors(serverId, event);
     } else if (event.type === "chat-colors-changed") {
@@ -180,6 +197,42 @@ export class RemoteEventRefresh {
       yield* this.#refreshWaits(serverId, event.agentId, bufferedLive ? 0 : WAITS_READ_INTERVAL_MS);
     }
   }).bind(this);
+
+  #taskConversationsOf(serverId: string): AgentTaskConversations {
+    const known = this.#taskConversations.get(serverId);
+    if (known) return known;
+    const conversations = new AgentTaskConversations();
+    this.#taskConversations.set(serverId, conversations);
+    return conversations;
+  }
+
+  readonly #readTaskConversation = Effect.fn("RemoteEvents.readTaskConversation")(function* (
+    this: RemoteEventRefresh,
+    serverId: string,
+    read: AgentTaskConversationRead,
+  ) {
+    const { agentId, taskId } = read;
+    yield* this.#taskConversationsOf(serverId).recover(
+      read,
+      this.#request(serverId, AGENT_TASKS_ROUTES.read, decodeRemoteTaskConversation, {
+        method: "POST",
+        body: { agentId, taskId },
+      }),
+      (event) =>
+        Effect.sync(() => {
+          if (this.#hasServer(serverId)) this.#emit(serverId, addRemotePreviewUrls(event, serverId));
+        }),
+    );
+  });
+
+  resetTaskConversations(serverId: string): void {
+    this.#taskConversations.get(serverId)?.reset();
+  }
+
+  forgetTaskConversations(serverId: string): void {
+    this.#taskConversations.get(serverId)?.clear();
+    this.#taskConversations.delete(serverId);
+  }
 
   #withBrowserHolds(
     serverId: string,
@@ -434,6 +487,7 @@ export class RemoteEventRefresh {
   }
 
   forget(serverId: string): void {
+    this.forgetTaskConversations(serverId);
     this.#rosterLoads.delete(serverId);
     this.#agentColors.delete(serverId);
     this.#agentRosters.delete(serverId);
@@ -444,6 +498,7 @@ export class RemoteEventRefresh {
     this.#browserPageStates.delete(serverId);
     this.#browserPermissions.delete(serverId);
     this.#browserHttpSignIns.delete(serverId);
+    this.#browserElementNotes.delete(serverId);
     this.#browserStates.delete(serverId);
     this.#runtimeSnapshots.delete(serverId);
     this.#usageLimits.delete(serverId);
@@ -464,6 +519,7 @@ export class RemoteEventRefresh {
   }
 
   clear(): void {
+    for (const serverId of [...this.#taskConversations.keys()]) this.forgetTaskConversations(serverId);
     this.#rosterLoads.clear();
     this.#agentColors.clear();
     this.#agentRosters.clear();
@@ -474,10 +530,13 @@ export class RemoteEventRefresh {
     this.#browserPageStates.clear();
     this.#browserPermissions.clear();
     this.#browserHttpSignIns.clear();
+    this.#browserElementNotes.clear();
     this.#browserStates.clear();
     this.#runtimeSnapshots.clear();
     this.#usageLimits.clear();
     this.#usageLimitReads.clear();
+    this.#statuses.clear();
+    this.#modelSources.clear();
     this.#modelSourceReads.clear();
     this.#generations.clear();
     this.#conversations.clear();
@@ -485,7 +544,7 @@ export class RemoteEventRefresh {
     this.#waitReads.clear();
   }
 
-  readonly #refreshConversationPage = Effect.fn("RemoteEvents.refreshConversationPage")(function* (
+  readonly refreshConversationPage = Effect.fn("RemoteEvents.refreshConversationPage")(function* (
     this: RemoteEventRefresh,
     serverId: string,
     agentId: string,
@@ -496,28 +555,43 @@ export class RemoteEventRefresh {
     if (pending) {
       if (pending.revision === revision) pending.sequence += 1;
       pending.revision = Math.max(pending.revision, revision);
+      if (pending.wake) yield* Deferred.succeed(pending.wake, undefined);
       return;
     }
-    const request = { revision, sequence: 0 };
+    const request: ConversationRefresh = { revision, sequence: 0 };
     this.#conversations.set(key, request);
+    const current = () =>
+      this.#hasServer(serverId) &&
+      this.#conversations.get(key) === request &&
+      !this.#hasSyncedConversation(serverId, agentId);
     yield* Effect.gen({ self: this }, function* () {
-      while (this.#hasServer(serverId)) {
+      let retries = 0;
+      while (current()) {
         const requestedRevision = request.revision;
         const requestedSequence = request.sequence;
         const result = yield* this.#conversationPageEffect(serverId, agentId, INVALIDATED_CONVERSATION_LIMIT).pipe(
           Effect.result,
         );
-        if (Result.isFailure(result)) {
-          if (request.sequence !== requestedSequence || request.revision !== requestedRevision) continue;
+        if (
+          Result.isSuccess(result) &&
+          request.sequence === requestedSequence &&
+          result.success.revision >= request.revision
+        ) {
+          if (current()) this.#emit(serverId, { type: "conversation-page", page: result.success });
           return;
         }
-        const page = result.success;
-        if (request.sequence !== requestedSequence) continue;
-        if (page.revision >= request.revision) {
-          this.#emit(serverId, { type: "conversation-page", page });
-          return;
+        if (request.sequence !== requestedSequence || request.revision !== requestedRevision) {
+          retries = 0;
+          continue;
         }
-        if (request.revision === requestedRevision) return;
+        const delay = INVALIDATED_CONVERSATION_RETRY_DELAYS_MS[retries];
+        if (delay === undefined) return;
+        retries += 1;
+        const wake = Deferred.makeUnsafe<void>();
+        request.wake = wake;
+        yield* Effect.race(Effect.sleep(Duration.millis(delay)), Deferred.await(wake));
+        request.wake = undefined;
+        if (request.sequence !== requestedSequence || request.revision !== requestedRevision) retries = 0;
       }
     }).pipe(
       Effect.ensuring(

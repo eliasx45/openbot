@@ -4,11 +4,13 @@ import { Duration, Effect, Fiber, Option, Schema } from "effect";
 import type { AccountLive } from "./account-live-object";
 import { sha256 } from "./crypto";
 import type { HostState } from "./host-state-object";
+import type { HostTruthValidSession } from "./host-truth";
 import type { HostTruthSessionAnswer, HostTruthStartAnswer } from "./host-truth-object";
 import { clientBookmarkD1 } from "./observed-d1";
 import { SessionCache } from "./session-cache";
 import type { SessionTruthTicketInput, SessionTruthTicketRead } from "./session-truth-store";
-import { sendTruthCounts, TRUTH_COUNTER_SEND_MS, type TruthCounterBindings, truthCounterSink } from "./truth-counters";
+import { countTruthLater, type TruthCounterBindings } from "./truth-counters";
+import type { TruthAnswerKey, TruthLocalCache } from "./truth-local-cache";
 
 type TicketTruthMode = "compare" | "read";
 
@@ -89,11 +91,12 @@ export type PickedTruth<T, R> = { readonly truth: T } | { readonly truth: null; 
 
 type ObjectReply<A> = A | { readonly state: "slow" | "failed" };
 
+type TicketAccountValid = Extract<SessionTruthTicketRead, { readonly state: "valid" }>;
+
 const DEFAULT_SAMPLE = 100;
 const DEFAULT_READ_WAIT_MS = 150;
 const MAX_READ_WAIT_MS = 5_000;
 const OBJECT_CALL_LIMIT = "2 seconds";
-const COUNT_FLUSH_MS = 300_000;
 const REPAIR_GAP_MS = 60_000;
 const REPAIRS_KEPT = 10_000;
 const DIRECTORY_MEMO_LIMIT = 10_000;
@@ -109,10 +112,6 @@ const decodeDirectoryEntry = Schema.decodeUnknownOption(
 );
 
 const directory = new Map<string, RemoteSessionDirectoryEntry>();
-const pendingCounts: { readonly counts: Map<string, number>; flushedAt: number | null } = {
-  counts: new Map<string, number>(),
-  flushedAt: null,
-};
 const repairs = new Map<string, number>();
 
 function ticketTruthMode(value: string | undefined): TicketTruthMode | null {
@@ -125,35 +124,13 @@ function positive(value: string | undefined, fallback: number, limit: number): n
   return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, limit) : fallback;
 }
 
-function flushCounts(bindings: TruthCounterBindings, database: D1Database, now: number): Effect.Effect<void> {
-  if (pendingCounts.counts.size === 0) return Effect.void;
-  const counts = Object.fromEntries(pendingCounts.counts);
-  pendingCounts.counts.clear();
-  pendingCounts.flushedAt = now;
-  return sendTruthCounts(bindings, database, "host", now, counts).pipe(
-    Effect.flatMap((counted) =>
-      counted ? Effect.void : Effect.sync(() => console.error("Ticket truth counters could not be written.")),
-    ),
-  );
-}
-
 function countLater(
   bindings: TruthCounterBindings,
   database: D1Database,
   now: number,
   kind: string,
 ): Effect.Effect<void> {
-  pendingCounts.flushedAt ??= now;
-  pendingCounts.counts.set(kind, (pendingCounts.counts.get(kind) ?? 0) + 1);
-  const flushMs = truthCounterSink(bindings) ? TRUTH_COUNTER_SEND_MS : COUNT_FLUSH_MS;
-  return now - pendingCounts.flushedAt >= flushMs ? flushCounts(bindings, database, now) : Effect.void;
-}
-
-export function flushTicketTruthCounts(
-  bindings: Pick<TicketTruthBindings, "DB" | "TRUTH_COUNTERS" | "TRUTH_COUNTER_SINK">,
-  now: number,
-): Effect.Effect<void> {
-  return flushCounts(bindings, bindings.DB, now);
+  return countTruthLater(bindings, database, "host", now, [kind]);
 }
 
 function claimRepair(key: string, now: number): boolean {
@@ -260,12 +237,33 @@ export interface LocalTicketAccount {
   readonly read: (input: SessionTruthTicketInput, now: number) => SessionTruthTicketRead;
 }
 
+interface TicketHostSessions {
+  readonly cached: (hostId: string, sessionId: string, now: number) => Effect.Effect<HostTruthValidSession | null>;
+  readonly keep: (
+    hostId: string,
+    sessionId: string,
+    answer: HostTruthValidSession,
+    cachedAt: number,
+  ) => Effect.Effect<void>;
+}
+
 export interface TicketTruthOptions {
   readonly schedule: TicketTruthSchedule;
   readonly repairHost: (hostId: string) => void;
   readonly repairUser: (userId: string) => void;
   readonly random?: () => number;
   readonly localAccount?: LocalTicketAccount | undefined;
+  readonly hostSessions?: TicketHostSessions | undefined;
+  readonly accountAnswers?: TruthLocalCache | undefined;
+}
+
+function ticketAccountKey(userId: string, input: SessionTruthTicketInput): TruthAnswerKey {
+  const caller = "id" in input.caller ? `id:${input.caller.id}` : `hash:${input.caller.tokenHash}`;
+  return `ticketaccount:${userId}:${caller}:${input.ownerHash ?? "-"}`;
+}
+
+function openAccountAnswer(answer: TicketAccountValid, now: number): boolean {
+  return typeof answer.validUntil === "number" && answer.validUntil > now;
 }
 
 export function ticketTruth(bindings: TicketTruthBindings, options: TicketTruthOptions): TicketTruth | null {
@@ -283,10 +281,32 @@ export function ticketTruth(bindings: TicketTruthBindings, options: TicketTruthO
   const hostStub = (hostId: string) => hosts.get(hosts.idFromName(hostId));
   const accountStub = (userId: string) => accounts.get(accounts.idFromName(userId));
   const local = options.localAccount;
-  const askAccount = (userId: string, input: SessionTruthTicketInput, now: number) =>
-    local?.owns(userId)
-      ? objectCall<SessionTruthTicketRead>(async () => local.read(input, now))
-      : objectCall<SessionTruthTicketRead>(async () => await accountStub(userId).sessionTruthTicket(input, now));
+  const accountAnswers = options.accountAnswers;
+  const askAccount = Effect.fn("TicketTruth.askAccount")(function* (
+    place: string,
+    userId: string,
+    input: SessionTruthTicketInput,
+    now: number,
+  ) {
+    if (local?.owns(userId)) return yield* objectCall<SessionTruthTicketRead>(async () => local.read(input, now));
+    const key = ticketAccountKey(userId, input);
+    const cached = accountAnswers
+      ? yield* accountAnswers.lookup<TicketAccountValid>(key, now, [`user:${userId}`])
+      : null;
+    if (cached && openAccountAnswer(cached, now)) {
+      count(`${place}.account.cached`, now);
+      return cached;
+    }
+    const answer = yield* objectCall<SessionTruthTicketRead>(
+      async () => await accountStub(userId).sessionTruthTicket(input, now),
+    );
+    if (!accountAnswers) return answer;
+    count(`${place}.account.read`, now);
+    if (answer.state === "valid" && openAccountAnswer(answer, now)) {
+      options.schedule(accountAnswers.store(key, answer, now));
+    }
+    return answer;
+  });
   const repair = (place: string, hostId: string, userId: string, host: string, account: string, now: number) => {
     if ((host === "unsynced" || host === "stale") && claimRepair(`host:${hostId}`, now)) options.repairHost(hostId);
     if ((account === "unsynced" || account === "stale" || place === "changed") && claimRepair(`user:${userId}`, now)) {
@@ -300,6 +320,27 @@ export function ticketTruth(bindings: TicketTruthBindings, options: TicketTruthO
   const countNewer = (place: string, copyBookmark: string | null, now: number) => {
     if (newerThanCopy(clientBookmarkD1(database), copyBookmark)) count(`${place}.newer`, now);
   };
+  const hostSessions = options.hostSessions;
+  const readHostSession = Effect.fn("TicketTruth.readHostSession")(function* (
+    hostId: string,
+    sessionId: string,
+    now: number,
+  ) {
+    const cached = hostSessions ? yield* hostSessions.cached(hostId, sessionId, now) : null;
+    if (cached) {
+      count("ticket.host.cached", now);
+      return cached;
+    }
+    const answer = yield* objectCall<HostTruthSessionAnswer>(
+      async () => await hostStub(hostId).readTruthSession(sessionId, now),
+    );
+    if (!hostSessions) return answer;
+    count("ticket.host.read", now);
+    if (answer.state === "valid") {
+      options.schedule(hostSessions.keep(hostId, sessionId, answer, now));
+    }
+    return answer;
+  });
 
   const session = Effect.fn("TicketTruth.session")(function* ({ account, sessionId, bound, now }: TicketSessionInput) {
     const entry = yield* readSessionDirectory(sessionId);
@@ -310,8 +351,8 @@ export function ticketTruth(bindings: TicketTruthBindings, options: TicketTruthO
     const caller = "authSessionId" in account ? { id: account.authSessionId } : { tokenHash: account.authSessionHash };
     const [host, owner] = yield* Effect.all(
       [
-        objectCall<HostTruthSessionAnswer>(async () => await hostStub(entry.hostId).readTruthSession(sessionId, now)),
-        askAccount(entry.userId, { caller, ownerHash: entry.authSessionHash }, now),
+        readHostSession(entry.hostId, sessionId, now),
+        askAccount("ticket", entry.userId, { caller, ownerHash: entry.authSessionHash }, now),
       ],
       { concurrency: 2 },
     );
@@ -365,7 +406,7 @@ export function ticketTruth(bindings: TicketTruthBindings, options: TicketTruthO
         objectCall<HostTruthStartAnswer>(
           async () => await hostStub(hostId).readTruthStart(userId, authSessionHash, now),
         ),
-        askAccount(userId, { caller: { tokenHash: authSessionHash }, ownerHash: null }, now),
+        askAccount("start", userId, { caller: { tokenHash: authSessionHash }, ownerHash: null }, now),
       ],
       { concurrency: 2 },
     );

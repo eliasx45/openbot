@@ -83,11 +83,20 @@ Type-only imports (`import type`) are erased by the compiler and stay allowed in
 ## Pull requests
 
 1. Make sure that the change is one you can send: see [What you can send](#what-you-can-send).
-2. Create a branch from `main`.
+2. Start a new branch from the current `main`. If `origin` points to this repository, run
+   `git fetch origin main` and `git switch -c my-change origin/main`. For a fork, use the
+   remote that points to `openbot-hub/openbot` in both commands.
 3. Test behavior changes and reproduced bugs as [AGENTS.md, Tests](AGENTS.md#tests) describes.
 4. Run `bun run check`. Coding agents do not: see [AGENTS.md, Checks](AGENTS.md#checks).
 5. Describe user-visible changes, risks, and manual verification in the pull request. Link the
    issue that the pull request closes.
+
+The `Main history` check rejects branches that include the old history, even after you merge
+the current `main` into them. To reuse work from an old branch, start a new branch as in step 2.
+Use `git cherry-pick <commit>` for each new change, oldest first. Check the result with
+`git diff origin/main...HEAD` before you open a new pull request.
+
+Keep the branch up to date with `main`. After the required checks pass, use **Squash and merge**.
 
 Do not commit generated `out`, `dist`, coverage, local browser profiles, Electron `userData`, CLI
 state, `.env` files, credentials, real conversations, or user attachments.
@@ -111,44 +120,117 @@ guide.
 
 ### Answering the NorbiAI review
 
-Every push to a branch in this repository runs the automated reviewer, and it blocks the merge on
-an unresolved P0 or P1 finding. A pull request from a fork is the exception: GitHub gives a fork's
-push run a read-only token, so it could not publish a review even if it produced one. Ask a
-maintainer to comment `/norbiai review`. The comment runs this repository's own copy of the
-workflow, where the token can publish, and it can be repeated after a push. A draft gets no review
-on push either; the same comment asks for one. Two ways past a finding:
+Every push to a branch in this repository runs the automated reviewer and publishes a structured
+JSON comment (`<!-- norbiai-review -->`). The `NorbiAI review` commit status blocks merge when any
+unresolved `blocker` finding remains (`advisory` findings do not block merge). A pull request from
+a fork gets no push review because GitHub gives fork runs a read-only token; ask a maintainer to
+comment `/norbiai review`. A draft gets no review on push either; the same comment asks for one.
 
-1. Fix it and push. The next review classifies the finding `[RESOLVED]`.
-2. Show it is wrong. Comment the concrete reason — the guard it misses, the line that already
-   handles it — and include `/norbiai review` anywhere in the same comment. The reviewer rechecks
-   that finding against your argument and marks it `[WITHDRAWN]`, which stops blocking and stays
-   recorded under `## Withdrawn Findings` so a later push does not raise it again.
+Two ways past a finding:
 
-A rebuttal needs something checkable in it. "Intended", "out of scope", or a promise to fix it
-later leaves the finding `[REMAINS]`, and the reviewer says which part it could not verify. Only
-comments from someone who can merge the pull request are read — organization membership on its own
-is not enough, and on a fork that means the recheck has to be asked for by a maintainer rather than
-by you — and only those written after the review being answered, plus the comment that asked for
-the recheck whatever its timestamp says. That one is passed to the reviewer whole; the older
-responses share a size budget and are dropped from the oldest end.
+1. Fix it and push. For each resolved blocker, the reviewer gives the original ID, the file, the
+   line and the reason in `fixed`. The runner checks the line against the changes since the last
+   review, including changes that restore another file to its base version. For a deletion with no
+   replacement, it checks the old line. The model checks how the cited change corrects the problem.
+2. Show it is wrong. Comment the finding `id` and the concrete code reason (the guard or contract
+   with `file:line`), and include `/norbiai review` in the same comment when no push follows. The
+   reviewer verifies the reason against the code and moves the finding to `withdrawn` so later
+   pushes do not raise it again.
+
+A rebuttal needs checkable evidence. "Intended", "out of scope", or a promise to fix it later
+leaves the finding active. Put the finding ID and the exact `file:line` in the same comment.
+The runner checks that the cited line exists at the PR head. The model checks the explanation.
+The runner reads only comments from someone with `write` or `admin` access, and
+only those written after the last review plus the triggering comment. A review command alone
+starts a review and supplies no evidence for a withdrawal. If evidence for a blocker is missing,
+the check fails and the last completed report stays on the PR.
 
 ### The reviewer
 
-Every review runs on `claude-opus-5-5` at `high` reasoning effort, on Claude Code with the Claude
-login on the runner mac. This is set in
-[`.github/workflows/norbiai-review.yml`](.github/workflows/norbiai-review.yml). A pull request, a
-review request or the changed files cannot choose another model or effort. A slow review on a very
-large diff can reach the job's time limit: split the pull request.
+NorbiAI uses `claude-opus-5-6` through Claude Code CLI (`claude`) on the runner Mac, always at `high`
+effort.
 
-A review after a push reads only the commits since the last successful review, and rechecks the
-earlier findings against the full current code. A rebuttal on an unchanged commit reads no new code.
-The first review, a review after a rebase or a merge of the base branch, and a review asked for with
-a `/norbiai full review` comment read the whole pull request. Use that comment when a change since
-the last review needs the whole pull request read again.
+The [workflow](.github/workflows/norbiai-review.yml) loads the runner, the
+[review profile](.github/norbiai-review-prompt.md) and the applicable nested `AGENTS.md` files from one
+commit. Automatic reviews use the PR base commit. Reviews requested in a comment use the default
+branch commit that triggered the workflow. The PR base still determines the full diff.
+Bun uses an empty config, `--no-env-file` and `--no-install`.
 
-Claude Code can only read: it gets the Read, Grep and Glob tools and the `git diff`, `git show`,
-`git log` and `git ls-files` commands. It does not load the pull request's own settings, hooks,
-`CLAUDE.md` or MCP servers.
+A review after a push inspects only the changes since the last completed review and rechecks
+previous active findings against the full current code. A rebuttal on an unchanged commit inspects
+no new diff. The first review, a rebase or base-branch merge, and `/norbiai full review` inspect
+the full pull request diff. A cancelled review or a review for an old head stops before publication.
+If a rebase removes the previous commit from the checkout and findings remain open, the runner
+tries to fetch that commit from `origin`. If it cannot, a maintainer can still give code evidence
+in a rebuttal. The runner keeps the previous report if it cannot verify a fix.
+
+The runner skips release notes, lockfiles, generated files, binary assets and changes to text alone
+in existing non-English catalogs. It reviews English text and code changes in all catalogs.
+A changed file with an open finding stays in the review.
+If there are no files to review and no open findings, it posts a pass without starting `claude`.
+
+The runner supplies six lines of context on each side of a change and numbers added lines when
+they fit. Each prompt has a limit of 180,000 bytes, including rules, PR details and review history.
+This leaves space for the CLI to add its own text. The runner masks known keys, bearer tokens and
+quoted credential values before it divides a diff. If three lines of context still do not fit, the
+runner reviews the changes in sections, one at a time. It keeps file changes together when possible.
+The first section also checks open findings. All sections share a 45-minute limit. Each must return
+a valid result with the unique code at the end of its prompt. A missing code or a failed section
+leaves the previous report in place.
+For a review with multiple sections, `meta.sections` gives the total and `meta.completed` gives the
+number completed. Usage includes all attempts.
+For PRs that use the template, the runner skips the verification, screenshot and council vote
+sections. It keeps the change summary, risks, exceptions and maintainer evidence.
+
+The JSON `meta` object records the reviewer commit (`reviewerSha`), effort, seconds, tokens and
+successful tool calls (`toolCalls`). `repeatReads` counts repeated successful reads, searches and
+commands with the same arguments, excluding tool summaries. It is `null` if tools ran but no read
+had comparable arguments. The report does not include the arguments.
+
+Claude Code runs in an empty temporary workspace without GitHub credentials. The review profile
+replaces the default system prompt. Only `Read`, `Grep`, `Glob`, `Bash` and `StructuredOutput` for
+the structured result are available. `Read`, `Grep` and `Glob` can open only the checkout. With
+`--permission-prompts none`, other tools and paths that are not allowed are refused. `Bash` runs in the sandbox. It cannot
+read the home folder except the checkout, cannot write to the checkout, and has no network. Git commands
+in the sandbox do not read the global or system Git configuration. The runner loads no user,
+project or local settings, hooks, MCP servers or slash commands, and saves no session.
+From the `env` of `~/.claude/settings.json` on the runner Mac, it uses only the sign-in values
+(`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`).
+`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` removes the credentials from the `Bash` environment. It does
+not load the pull request's rules, skills, hooks, plugins or MCP servers.
+
+### Check NorbiAI review quality
+
+Run `bun scripts/norbiai-review-e2e.ts` to check the workflow. Run
+`bun scripts/norbiai-review-bench.ts` to verify the [20 benchmark cases](scripts/norbiai-review-cases.ts)
+and the scoring rules with scripted replies. Neither command needs a model or writes to GitHub.
+Use a checkout with the recorded Git history.
+
+The [benchmark](scripts/norbiai-review-bench.ts) copies the full tree of the first parent of each
+fix, so the reviewer can read callers as it does in CI. The broken review is a small pull request:
+its base does not have the code unit that holds the bug, and its change adds that unit back. A
+unit is the declaration, class member, switch case or object property around the target lines. If
+one unit is 150 lines or more, the benchmark goes into its outermost block that holds the target
+lines. The result file gives the added lines in `added`. The fixed review gets the real fix as its
+change, with the real title and body of the fix pull request from
+[`norbiai-review-case-prs.json`](scripts/norbiai-review-case-prs.json), as CI sends them. A blocker
+after the fix is then a possible false alarm. The broken review gets a neutral title and no body,
+because the real text describes the bug. Each run has a separate temporary repository with no
+original commit messages, prior findings or expected answers.
+
+- Add `--case=34502` for one pair. By default, the benchmark reads the local runner, profile and
+  directory rules once at the start. To compare the same cases across the input reduction,
+  run with `--reviewer=bf21c48fad` and then with `--reviewer=937dc880fc`.
+- Add `--live` to use the signed-in local `claude` with `claude-opus-5-6` at high effort. A full
+  benchmark uses 40 reviews in sequence. GitHub stays local to the test. The benchmark does not run in CI.
+- Read `.openbot-build/norbiai-review-bench-*.json`. Only a complete live run gives a score.
+  A match needs a blocker in the expected file and line range. Its text must match patterns for
+  both the trigger and the failure. The PR title alone cannot give a match.
+  `failedReviews` lists reviews that did not complete, for example after the 45-minute limit. A
+  failed review counts as a miss or as a blocked fix. `missed` lists cases without a match.
+  `blockedAfterFix` lists fixes with any blocker.
+  `repeatedAfterFix` lists fixes that still match the original issue. Check the recorded findings
+  before you classify an alert as false. A different bug can remain, and the wording can vary.
 
 ## Security-sensitive changes
 

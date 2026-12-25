@@ -16,11 +16,14 @@ export function parseDiscoverModels(input: unknown): DiscoverModelsInput {
   if (savedProviderId !== undefined && !isCustomProviderId(savedProviderId)) {
     throw new Error(sourceText("error.provider.idInvalid"));
   }
+  const readsBaseUrl = input.readsBaseUrl;
+  if (readsBaseUrl !== undefined && !isBoolean(readsBaseUrl)) throw new Error("Invalid endpoint.");
   return {
     baseUrl: parseBaseUrl(input.baseUrl),
     apiKey: parseApiKey(input.apiKey),
     headers: parseHeaders(input.headers),
     ...(savedProviderId === undefined ? {} : { savedProviderId }),
+    ...(readsBaseUrl === undefined ? {} : { readsBaseUrl }),
   };
 }
 

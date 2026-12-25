@@ -14,6 +14,11 @@ export const messages = {
   "status.provider.retryUnreachableAgain": "{provider} não consegue se conectar ao servidor e está tentando de novo.",
   "status.provider.retryServerErrorAgain":
     "O servidor do {provider} está ocupado ou com erro. {provider} está tentando de novo.",
+  "status.provider.retryNow": "Tentando {provider} de novo…",
+  "status.provider.retryEmptyAnswer":
+    "O modelo enviou ao {provider} uma resposta vazia. Nova tentativa {attempt} de {maxAttempts}.",
+  "status.provider.retryEmptyAnswerAgain":
+    "O modelo enviou ao {provider} uma resposta vazia. {provider} está tentando de novo.",
   "status.provider.modelRetryUnreachable":
     "{provider} não consegue se conectar ao provedor do modelo. Tentando de novo: tentativa {attempt}.",
   "status.provider.modelRetryServerError":
@@ -47,6 +52,10 @@ export const messages = {
     "O Claude respondeu na velocidade padrão. O Claude Code não pôde usar o modo rápido neste turno.",
   "status.provider.claudeOwnApiKey":
     "O Claude Code está configurado para usar uma chave de API da Anthropic. A Anthropic cobra cada solicitação no crédito de API da chave, não no seu plano do Claude. Para usar o seu plano, remova a chave das configurações do Claude Code ou das variáveis de ambiente e reinicie o OpenBot.",
+  "status.provider.claudeCustomApiHost":
+    "O Claude Code envia as solicitações desta conta para {host}, não para a Anthropic. As configurações do Claude Code ou as variáveis de ambiente definem este endereço.",
+  "status.provider.codexAccountShared":
+    "Esta conta de {provider} também está conectada em outra linha ({account}), por isso as duas linhas usam os mesmos limites do plano. Para usar outra conta aqui, selecione Desconectar, saia do chatgpt.com no seu navegador e depois selecione Entrar novamente.",
   "status.provider.accountRemovesAfterTurn":
     "O OpenBot remove esta conta quando os turnos em andamento terminam. Os agentes dela passam a usar outras contas.",
 } as const satisfies PartialTranslation<typeof source>;

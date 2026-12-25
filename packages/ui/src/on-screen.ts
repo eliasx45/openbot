@@ -1,19 +1,31 @@
-const onScreenListeners = new WeakMap<Element, (onScreen: boolean) => void>();
-let onScreenObserver: IntersectionObserver | undefined;
+type OnScreenListener = (onScreen: boolean) => void;
 
-// Fork (perf-idle): module-level, so the shared observer's callback does not keep the first observed
-// element and its listener (a closure made inside `observeOnScreen` held that scope for the whole session).
-function notifyOnScreen(entries: IntersectionObserverEntry[]): void {
-  for (const entry of entries) onScreenListeners.get(entry.target)?.(entry.isIntersecting);
+const NEAR_SCREEN_MARGIN = "1000px";
+
+const observeVisible = screenObserver({});
+const observeNear = screenObserver({ rootMargin: NEAR_SCREEN_MARGIN, scrollMargin: NEAR_SCREEN_MARGIN });
+
+export function observeOnScreen(element: Element, onChange: OnScreenListener): () => void {
+  return observeVisible(element, onChange);
 }
 
-export function observeOnScreen(element: Element, onChange: (onScreen: boolean) => void): () => void {
-  if (typeof IntersectionObserver === "undefined") return () => {};
-  onScreenObserver ??= new IntersectionObserver(notifyOnScreen);
-  onScreenListeners.set(element, onChange);
-  onScreenObserver.observe(element);
-  return () => {
-    onScreenObserver?.unobserve(element);
-    onScreenListeners.delete(element);
+export function observeNearScreen(element: Element, onChange: OnScreenListener): () => void {
+  return observeNear(element, onChange);
+}
+
+function screenObserver(options: IntersectionObserverInit) {
+  const listeners = new WeakMap<Element, OnScreenListener>();
+  let observer: IntersectionObserver | undefined;
+  return (element: Element, onChange: OnScreenListener): (() => void) => {
+    if (typeof IntersectionObserver === "undefined") return () => {};
+    observer ??= new IntersectionObserver((entries) => {
+      for (const entry of entries) listeners.get(entry.target)?.(entry.isIntersecting);
+    }, options);
+    listeners.set(element, onChange);
+    observer.observe(element);
+    return () => {
+      observer?.unobserve(element);
+      listeners.delete(element);
+    };
   };
 }

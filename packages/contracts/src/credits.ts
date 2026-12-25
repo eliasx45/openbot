@@ -155,6 +155,7 @@ export interface CreditModelCost {
 }
 
 export const CREDIT_MODEL_COSTS: readonly CreditModelCost[] = [
+  { modelId: "seedance-2.6", name: "Seedance 2.6", maker: "bytedance", kind: "video", unit: "clip", credits: 35 },
   {
     modelId: "wand-vega-1.5-pro",
     name: "WAND-Vega 1.5 Pro",
@@ -164,6 +165,15 @@ export const CREDIT_MODEL_COSTS: readonly CreditModelCost[] = [
     credits: 31,
   },
   { modelId: "seedance-2.5", name: "Seedance 2.5", maker: "bytedance", kind: "video", unit: "clip", credits: 30 },
+  { modelId: "kling-4.0", name: "Kling 4.0", maker: "kling", kind: "video", unit: "clip", credits: 29 },
+  {
+    modelId: "kling-4.5-preview",
+    name: "Kling 4.5 Preview",
+    maker: "kling",
+    kind: "video",
+    unit: "clip",
+    credits: 27.5,
+  },
   { modelId: "kling-4.0-omni", name: "Kling 4.0 Omni", maker: "kling", kind: "video", unit: "clip", credits: 26.5 },
   { modelId: "happy-horse-1.0", name: "Happy Horse 1.0", maker: "alibaba", kind: "video", unit: "clip", credits: 23 },
   { modelId: "happy-horse-1.1", name: "Happy Horse 1.1", maker: "alibaba", kind: "video", unit: "clip", credits: 23 },
@@ -186,7 +196,7 @@ export const CREDIT_MODEL_COSTS: readonly CreditModelCost[] = [
     unit: "clip",
     credits: 20,
   },
-  { modelId: "kling-4.0", name: "Kling 4.0", maker: "kling", kind: "video", unit: "clip", credits: 19.5 },
+  { modelId: "wan-3.0", name: "Wan 3.0", maker: "alibaba", kind: "video", unit: "clip", credits: 18.5 },
   { modelId: "vidu-q3-mix", name: "Vidu Q3 Mix", maker: "vidu", kind: "video", unit: "clip", credits: 17 },
   {
     modelId: "wand-vega-1.0-pro-fast",
@@ -216,6 +226,14 @@ export const CREDIT_MODEL_COSTS: readonly CreditModelCost[] = [
     credits: 13.5,
   },
   { modelId: "vidu-v4", name: "Vidu v4", maker: "vidu", kind: "video", unit: "clip", credits: 13 },
+  {
+    modelId: "kling-video-v3-pro",
+    name: "Kling Video v3 Pro",
+    maker: "kling",
+    kind: "video",
+    unit: "clip",
+    credits: 12.5,
+  },
   { modelId: "magi-2", name: "MAGI-2", maker: "sandai", kind: "video", unit: "clip", credits: 11 },
   {
     modelId: "wand-vega-1.0-pro-mini",
@@ -226,16 +244,7 @@ export const CREDIT_MODEL_COSTS: readonly CreditModelCost[] = [
     credits: 11,
   },
   { modelId: "vidu-q3", name: "Vidu Q3", maker: "vidu", kind: "video", unit: "clip", credits: 10 },
-  {
-    modelId: "kling-video-v3-pro",
-    name: "Kling Video v3 Pro",
-    maker: "kling",
-    kind: "video",
-    unit: "clip",
-    credits: 9.5,
-  },
   { modelId: "kling-3.0-omni", name: "Kling 3.0 Omni", maker: "kling", kind: "video", unit: "clip", credits: 9.5 },
-  { modelId: "wan-3.0", name: "Wan 3.0", maker: "alibaba", kind: "video", unit: "clip", credits: 9.5 },
   { modelId: "kling-o1-video", name: "Kling O1", maker: "kling", kind: "video", unit: "clip", credits: 9.5 },
   { modelId: "pixverse-c1", name: "PixVerse C1", maker: "pixverse", kind: "video", unit: "clip", credits: 9.5 },
   {
@@ -248,6 +257,7 @@ export const CREDIT_MODEL_COSTS: readonly CreditModelCost[] = [
     variant: "768p",
   },
   { modelId: "veo-3.1-fast", name: "Veo 3.1 Fast", maker: "google", kind: "video", unit: "clip", credits: 9 },
+  { modelId: "muse-video-2", name: "Muse Video 2", maker: "meta", kind: "video", unit: "clip", credits: 9 },
   { modelId: "kling-2.6", name: "Kling 2.6", maker: "kling", kind: "video", unit: "clip", credits: 9 },
   {
     modelId: "minimax-h3",
@@ -611,6 +621,7 @@ export interface CreditServerWallet {
   name: string;
   role: CreditServerRole;
   balance: number;
+  personalCredits?: true;
   expiring?: CreditExpiring;
 }
 
@@ -622,6 +633,34 @@ export interface CreditsState {
   servers: CreditServerWallet[];
   expiring?: CreditExpiring;
   welcome?: number;
+}
+
+export function personalCreditServer(credits: CreditsState): CreditServerWallet | null {
+  const [server] = credits.servers;
+  return credits.servers.length === 1 && server?.role === "owner" && server.personalCredits ? server : null;
+}
+
+export function primaryCreditServer(credits: CreditsState): CreditServerWallet | null {
+  const server = personalCreditServer(credits);
+  return server && credits.balance === 0 && server.balance > 0 ? server : null;
+}
+
+export interface ServerCreditBalances {
+  server: number;
+  personal: number | null;
+}
+
+export function serverCreditBalances(credits: CreditsState, server: CreditServerWallet): ServerCreditBalances {
+  return {
+    server: server.balance,
+    personal: personalCreditServer(credits)?.serverId === server.serverId ? creditsMovable(credits) : null,
+  };
+}
+
+export function hasSingleCreditBalance(credits: CreditsState): boolean {
+  if (!credits.servers.length) return true;
+  const server = personalCreditServer(credits);
+  return server !== null && (server.balance === 0 || credits.balance === 0);
 }
 
 export const CREDITS_UNAVAILABLE_STATE: CreditsState = {
@@ -715,6 +754,7 @@ function parseServerWallet(value: unknown): CreditServerWallet | null {
     role: value.role,
     balance: value.balance,
   };
+  if (wallet.role === "owner" && value.personalCredits === true) wallet.personalCredits = true;
   const expiring = parseExpiring(value.expiring);
   if (expiring) wallet.expiring = expiring;
   return wallet;

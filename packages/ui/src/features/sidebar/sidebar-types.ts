@@ -12,6 +12,7 @@ import type { AppTextKey } from "@openbot/i18n";
 import type { JSX } from "@solidjs/web";
 import type { AvatarMood } from "../../bloub-avatar";
 import type { AgentProfile } from "../../data";
+import type { ChatLinkCopy } from "../chat-links/chat-link-copy";
 import type { ThreadItem } from "../conversation/threads/thread-types";
 import type { ServerMenuProps } from "../servers/ServerMenu";
 import type { SidebarPinnedItem } from "./sidebar-pins";
@@ -42,8 +43,14 @@ export function sidebarChatOrderSortsSections(order: SidebarChatOrder | undefine
   return order === "recent" || order === "unread-first";
 }
 
+export interface SidebarPrimaryAgent {
+  agentId: string | null;
+  choose: (agentId: string, agentName: string) => void;
+}
+
 export interface SidebarProps {
   deleteSupported?: boolean | undefined;
+  providerHistoryDeleted?: boolean | undefined;
   marketplaceSupported?: boolean | undefined;
   channels?: ChannelSummary[] | undefined;
   deletedChannels?: ChannelSummary[] | undefined;
@@ -58,6 +65,7 @@ export interface SidebarProps {
   onDeleteChannel?: ((channelId: string) => Promise<void>) | undefined;
   onRestoreChannel?: ((channelId: string) => void) | undefined;
   serverName: string;
+  serverId?: string | undefined;
   onOpenServerSettings?: ((trigger: HTMLElement) => void) | undefined;
   serverMenu?: Omit<ServerMenuProps, "serverName" | "compact"> | undefined;
   chatHistory?: SidebarChatHistory | undefined;
@@ -121,19 +129,23 @@ export interface SidebarProps {
   onMarkAgentUnread?: ((agentId: string) => void) | undefined;
   mutedAgentIds?: ReadonlySet<string> | undefined;
   onSetAgentMuted?: ((agentId: string, muted: boolean) => void) | undefined;
+  primaryAgent?: SidebarPrimaryAgent | undefined;
   onHideAgent?: ((agentId: string) => void) | undefined;
   onRestoreAgent?: ((agentId: string) => void) | undefined;
   onNewAgentThread?: ((agentId: string) => void) | undefined;
   agentThreads?: SidebarAgentThreads | undefined;
+  channelThreads?: SidebarAgentThreads | undefined;
+  chatLinks?: ChatLinkCopy | undefined;
   onOpenAgentWindow?: ((agentId: string) => void) | undefined;
   windowAgentIds?: ReadonlySet<string> | undefined;
   compact: boolean;
   footer?: JSX.Element;
   onExpand: () => void;
   onCollapse?: (() => void) | undefined;
-  onOpenSearch: () => void;
+  onOpenSearch: (event: MouseEvent) => void;
   onOpenMarketplace: () => void;
   agentsConnecting?: boolean | undefined;
+  agentsDisconnected?: boolean | undefined;
   emptyAction?:
     | {
         label: string;
@@ -148,6 +160,7 @@ export interface SidebarProps {
 export interface SidebarAgentThreads {
   threads: (agentId: string) => readonly ThreadItem[];
   openId: (agentId: string) => string | undefined;
+  withoutChatLinks?: boolean | undefined;
   load: (agentId: string) => void;
   onOpen: (agentId: string, threadId: string) => void;
   onNew?: ((agentId: string) => void) | undefined;

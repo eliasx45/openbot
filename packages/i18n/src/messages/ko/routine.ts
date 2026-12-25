@@ -9,6 +9,7 @@ export const messages = {
   "routine.kind.monthly": "매월",
   "routine.kind.yearly": "매년",
   "routine.kind.custom": "사용자 지정",
+  "routine.kind.interval": "일정 간격",
 
   "routine.feed.calendarName": "OpenBot 루틴",
   "routine.feed.eventAgent": "에이전트: {name}",
@@ -102,6 +103,8 @@ export const messages = {
   "routine.picker.cronExpression": "Cron 표현식",
   "routine.picker.lateMonthDay": "{day}일이 없는 달에는 건너뛰어요.",
   "routine.picker.cronHint": "필드 5개: 분, 시, 일, 월, 요일.",
+  "routine.picker.intervalFirstRun": "첫 실행: {start}",
+  "routine.picker.intervalStarted": "시작: {start}",
 
   "routine.history.title": "기록",
   "routine.history.empty": "아직 실행 기록이 없어요.",
@@ -118,9 +121,19 @@ export const messages = {
   "routine.history.skipped": { other: "{count}회 건너뜀: 예정 시간에 실행되지 않음" },
   "routine.history.skippedMore": { other: "{count}회 넘게 건너뜀: 예정 시간에 실행되지 않음" },
   "routine.history.ranLate": "{time}에 늦게 실행됨",
+  "routine.history.nothingNew": "새 소식 없음",
+  "routine.history.linkedFailed": "{name} 실패: {reason}",
+  "routine.history.linkedUnfinished": "{name}이(가) 완료하지 못했습니다.",
   "routine.history.range": "{from} – {until}",
   "routine.history.activityFailed": "웹훅 요청을 불러올 수 없어요.",
 
+  "routine.card.running": { other: "루틴 {count}개 실행 중" },
+  "routine.card.ran": { other: "루틴 {count}개 실행함" },
+  "routine.card.settings": "루틴 설정",
+  "routine.card.stopped": { other: "{count}개 중지됨" },
+  "routine.card.showEarlier": { other: "이전 실행 {count}개 보기" },
+  "routine.card.progressLabel": "종료된 루틴",
+  "routine.card.actions": "{name} 추가 작업",
   "routine.runStatus.queued": "대기 중",
   "routine.runStatus.running": "실행 중",
   "routine.runStatus.needsAttention": "확인 필요",
@@ -216,6 +229,9 @@ export const messages = {
   "routine.calendar.loadFailed": "루틴을 불러올 수 없어요.",
   "routine.calendar.tomorrowAt": "내일 {time}",
   "routine.calendar.entryMeta": "{when} · {schedule} · {status}",
+  "routine.calendar.workflowRunLabel": "워크플로 {name}, {time}, {status}",
+  "routine.calendar.openWorkflow": "워크플로 {name} 열기",
+  "routine.calendar.workflowEntryMeta": "워크플로 · {when} · {schedule} · {status}",
   "routine.calendar.openAgent": "{name} 열기",
   "routine.calendar.completed": "완료됨",
   "routine.calendar.new": "새 루틴",
@@ -269,6 +285,7 @@ export const messages = {
   "routine.trigger.monthlyDescription": "정해진 날짜에 매월",
   "routine.trigger.yearlyDescription": "정해진 날짜에 매년",
   "routine.trigger.customDescription": "cron 일정에 따라",
+  "routine.trigger.intervalDescription": "정해진 간격으로",
   "routine.trigger.webhookDescription": "이 웹훅이 요청을 받을 때",
 
   "routine.webhook.url": "엔드포인트",
@@ -300,6 +317,10 @@ export const messages = {
   "routine.webhook.secretWarning": "지금 이 시크릿을 복사하세요. 다시 표시되지 않아요.",
   "routine.webhook.secretHidden": "숨김",
   "routine.webhook.copySecret": "시크릿 복사",
+  "routine.webhook.secretUrl": "시크릿 포함 URL",
+  "routine.webhook.copySecretUrl": "시크릿 포함 URL 복사",
+  "routine.webhook.secretUrlHint":
+    "OpenBot 서명을 만들 수 없는 발신자(예: Tally, Gumroad)에게 이 URL을 주세요. 모든 JSON 본문이나 폼 본문을 받습니다.",
   "routine.webhook.regenerateSecret": "서명 시크릿 다시 생성",
   "routine.webhook.regenerateTitle": "서명 시크릿을 다시 생성할까요?",
   "routine.webhook.regenerateDescription":
@@ -346,6 +367,9 @@ export const messages = {
   "routine.settings.instructionPlaceholderChannel": "이 채널이 할 일을 설명해 주세요.",
   "routine.settings.instructionNoUpdateHint":
     "보고할 내용이 없을 때 조용히 있으려면 에이전트에게 [[no-update]]로 답하도록 요청하세요.",
+  "routine.settings.model.agent": "에이전트와 동일 ({model}, {effort})",
+  "routine.settings.model.own": "다른 모델",
+  "routine.settings.model.saveFailed": "루틴은 저장됐지만 모델은 저장되지 않았어요. 다시 시도해 주세요.",
   "routine.settings.limitPolicy": "계정이 한도에 도달했을 때",
   "routine.settings.limitPolicy.wait": "초기화될 때까지 기다렸다가 실행",
   "routine.settings.limitPolicy.skip": "이번 실행 건너뛰기",
@@ -353,6 +377,7 @@ export const messages = {
   "routine.settings.missedPolicy.skip": "이번 실행 건너뛰기",
   "routine.settings.missedPolicy.runOnce": "OpenBot을 열 때 한 번 실행",
   "routine.settings.runInThread": "별도 스레드에서 실행",
+  "routine.settings.keepReportsInThread": "루틴 스레드에 보고서 보관",
   "routine.settings.runInSaveFailed": "루틴은 저장됐지만 별도 스레드 설정은 저장되지 않았어요. 다시 시도해 주세요.",
   "routine.settings.checkScript.label": "확인 스크립트",
   "routine.settings.checkScript.help":
@@ -378,5 +403,16 @@ export const messages = {
   "routine.webhook.domainHint":
     "이 도메인의 프록시는 각 요청을 변경하지 않고 hooks.openbot.run으로 보내야 합니다. 이 서버의 모든 웹훅 엔드포인트가 이 도메인을 사용합니다. 기본 도메인을 사용하려면 비워 두세요.",
   "routine.webhook.domainChecking": "도메인을 확인하는 중…",
+  "routine.end.cutoffNotice": '루틴 "{name}"이(가) 종료 시간에 도달해 멈췄어요. 더 이상 확인하지 않아요.',
+  "routine.settings.endTime.label": "종료 시간",
+  "routine.settings.endTime.help":
+    "이 시간에 OpenBot이 루틴을 멈추고 채팅에 업데이트를 한 번 올려요. 작업이 끝나면 에이전트가 더 일찍 끝낼 수 있어요.",
+  "routine.settings.endTime.add": "종료 시간 추가",
+  "routine.settings.endTime.remove": "종료 시간 제거",
+  "routine.settings.endsAt": "종료: {time}",
+  "routine.settings.endedDone": "완료 · {time}",
+  "routine.settings.endedCutoff": "종료 시간에 멈춤 · {time}",
+  "routine.settings.endTime.resumeHint":
+    "이 루틴을 다시 시작하려면 더 늦은 종료 시간을 정하거나 종료 시간을 제거하세요.",
   "routine.webhook.domainFailed": "도메인을 저장하지 못했습니다.",
 } as const satisfies PartialTranslation<typeof source>;

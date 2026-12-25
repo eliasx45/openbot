@@ -26,7 +26,7 @@ import {
   sealLiveActivity,
 } from "@openbot/team-client/live-activity-seal";
 import { Effect, Exit, Schema, Scope } from "effect";
-import type { PushNotificationSubject } from "./push-notifications";
+import type { NotifiedReplies, PushNotificationSubject } from "./push-notifications";
 import type { TeamApiAgents } from "./team-api/dependencies";
 import type { markerExclusionsForCapabilities } from "./team-api/request-helpers";
 
@@ -34,10 +34,11 @@ const EVENT_DELAY_MS = 1_000;
 const CHANGE_INTERVAL_MS = 30_000;
 const STALE_AFTER_MS = 15 * 60 * 1000;
 const KEEPALIVE_MS = 10 * 60 * 1000;
+const ANDROID_REPEAT_MS = 4 * 60 * 1000;
 const RETRY_MS = 15_000;
 const RETRY_MAX_MS = 5 * 60 * 1000;
-const ACTIVITY_LIFETIME_MS = 8 * 60 * 60 * 1000;
-const REGISTRATION_LIFETIME_MS = ACTIVITY_LIFETIME_MS + 4 * 60 * 60 * 1000;
+const IOS_ACTIVITY_LIFETIME_MS = 8 * 60 * 60 * 1000;
+const IOS_REGISTRATION_LIFETIME_MS = IOS_ACTIVITY_LIFETIME_MS + 4 * 60 * 60 * 1000;
 
 type LiveActivityPushAgents = Pick<
   TeamApiAgents,
@@ -61,6 +62,7 @@ export interface LiveActivityPushOptions {
   memberActive(memberId: string): boolean;
   sideThreadOfTurn?(agentId: string, turnId: string): string | null;
   quietAgentIds?(memberId: string): ReadonlySet<string>;
+  notifiedReplies?(sessionId: string): NotifiedReplies | null;
   logger?: { warn(message: string, ...values: unknown[]): void };
 }
 
@@ -82,6 +84,7 @@ interface Registration {
   coordinator: DynamicIslandCoordinator;
   expiresAt: number;
   startedAt: number;
+  keepaliveMs: number;
   alert: LiveActivityRelayPush["alert"];
   connected: boolean;
   timer: { handle: ReturnType<typeof setTimeout>; at: number } | null;
@@ -132,6 +135,7 @@ export class LiveActivityPushService {
     const others = [...this.#registrations.values()].filter(
       (other) => other.sessionId !== sessionId && other.value.token === value.token,
     );
+    const repeated = same && previous && repeatsAndroidAway(previous, target) ? previous.sent : null;
     const registration: Registration = {
       sessionId,
       viewer,
@@ -143,12 +147,13 @@ export class LiveActivityPushService {
         same && previous
           ? previous.coordinator
           : new DynamicIslandCoordinator(() => liveActivityIslandText(phoneText(value.locale))),
-      expiresAt: now + REGISTRATION_LIFETIME_MS,
+      expiresAt: target.platform === "ios" ? now + IOS_REGISTRATION_LIFETIME_MS : Number.POSITIVE_INFINITY,
       startedAt: Math.min(same && previous ? previous.startedAt : now, ...others.map((other) => other.startedAt)),
+      keepaliveMs: repeated ? ANDROID_REPEAT_MS : KEEPALIVE_MS,
       alert: null,
       connected: true,
       timer: null,
-      sent: null,
+      sent: repeated,
       timestamp: Math.max(same && previous ? previous.timestamp : 0, ...others.map((other) => other.timestamp)),
       sending: false,
       failures: 0,
@@ -186,13 +191,18 @@ export class LiveActivityPushService {
     const registration = this.#registrations.get(sessionId);
     if (!registration || !away(registration)) return false;
     if (registration.failures > 0) return false;
-    if (startedAt === null || this.#now() >= startedAt + ACTIVITY_LIFETIME_MS) return false;
+    if (startedAt === null || this.#now() >= startedAt + IOS_ACTIVITY_LIFETIME_MS) return false;
     if (!presentationShows(this.#read(registration).presentation, subject)) return false;
     if (alert) {
       registration.alert = alert;
       this.#schedule(registration, EVENT_DELAY_MS);
     }
     return true;
+  }
+
+  replyNotificationSettled(sessionId: string): void {
+    const registration = this.#registrations.get(sessionId);
+    if (registration?.target.platform === "android") this.#schedule(registration, 0);
   }
 
   remove(sessionId: string): void {
@@ -232,7 +242,7 @@ export class LiveActivityPushService {
       this.#stop(registration);
       return;
     }
-    if (now >= registration.startedAt + ACTIVITY_LIFETIME_MS) {
+    if (registration.target.platform === "ios" && now >= registration.startedAt + IOS_ACTIVITY_LIFETIME_MS) {
       this.#schedule(registration, registration.expiresAt - now);
       return;
     }
@@ -245,21 +255,25 @@ export class LiveActivityPushService {
       return;
     }
     const view = this.#view(registration);
+    if (view.waitsForNotification) return;
     const props = view.props;
     const item = props ? view.item : null;
     const workers = props ? view.workers : null;
     const key = JSON.stringify(props);
     const sent = registration.sent;
     const alert = props ? registration.alert : null;
-    if (!alert && sent && sent.key === key && now - sent.at < KEEPALIVE_MS) {
-      if (props) this.#schedule(registration, sent.at + KEEPALIVE_MS - now);
+    if (!alert && sent && sent.key === key && now - sent.at < registration.keepaliveMs) {
+      if (props) this.#schedule(registration, sent.at + registration.keepaliveMs - now);
       return;
     }
     const shownWorkers = sent?.workers ?? null;
     const finished = shownWorkers !== null && (workers === null || shownWorkers.some((id) => !workers.includes(id)));
     const repeats = !sent && registration.value.away && registration.connected;
     const urgent =
-      alert !== null || (item !== null && !repeats && item !== sent?.item) || finished || (!props && !sent);
+      alert !== null ||
+      (item !== null && !repeats && item !== sent?.item) ||
+      finished ||
+      (!props && (!sent || view.notified));
     const sameItem = sent !== null && props !== null && item === sent.item;
     if (!urgent && sameItem && now - sent.at < CHANGE_INTERVAL_MS) {
       this.#schedule(registration, sent.at + CHANGE_INTERVAL_MS - now);
@@ -305,6 +319,7 @@ export class LiveActivityPushService {
         Effect.sync(() => {
           registration.failures = 0;
           registration.retryAt = 0;
+          registration.keepaliveMs = KEEPALIVE_MS;
           if (registration.alert === alert) registration.alert = null;
           if (result === "gone" || !props) this.#stop(registration);
           else this.#schedule(registration, KEEPALIVE_MS);
@@ -352,18 +367,33 @@ export class LiveActivityPushService {
     const snapshot = visibleSnapshot(this.#options.agents.getRuntimeSnapshot(), hidden, viewer.closedThread);
     coordinator.applyEvent({ serverId: value.serverId, event: { type: "runtime-snapshot", snapshot } }, value.serverId);
     const reads = this.#options.agents.listConversationReads(viewer.memberId, viewer.readOptions);
-    const counts = new Map(
-      Object.entries(reads).flatMap(([agentId, read]) =>
-        read.unreadCount > 0 && !hidden.has(agentId) ? [[agentId, read.unreadCount] as const] : [],
-      ),
-    );
+    const replies =
+      registration.target.platform === "android" ? this.#options.notifiedReplies?.(registration.sessionId) : null;
+    const unread = Object.entries(reads).filter(([agentId, read]) => read.unreadCount > 0 && !hidden.has(agentId));
+    const shown = unread.filter(([agentId, read]) => {
+      const notified = replies?.sent.get(agentId);
+      return !(
+        notified &&
+        notified.firstUnreadMessageId === read.firstUnreadMessageId &&
+        notified.unreadCount >= read.unreadCount
+      );
+    });
+    const counts = new Map(shown.map(([agentId, read]) => [agentId, read.unreadCount] as const));
     coordinator.replaceUnreadReplies(value.serverId, Object.fromEntries(counts));
-    return { snapshot, counts, presentation: coordinator.presentation([value.serverId]) };
+    const presentation = coordinator.presentation([value.serverId]);
+    return {
+      snapshot,
+      counts,
+      presentation,
+      notified: shown.length < unread.length,
+      waitsForNotification:
+        presentation.mode === "message" && replies?.sending.some((agentId) => counts.has(agentId)) === true,
+    };
   }
 
   #view(registration: Registration) {
     const { value } = registration;
-    const { snapshot, counts, presentation } = this.#read(registration);
+    const { snapshot, counts, presentation, notified, waitsForNotification } = this.#read(registration);
     const unreadAgents: LiveActivityUnreadAgent[] = snapshot.agents.flatMap((agent) => {
       const count = counts.get(agent.id);
       return count && agent.notifications ? [{ ...agent, serverId: value.serverId, count }] : [];
@@ -382,6 +412,8 @@ export class LiveActivityPushService {
     });
     return {
       props,
+      notified,
+      waitsForNotification,
       item: shownItem(presentation),
       workers: presentation.mode === "working" ? presentation.working.map((work) => work.agent.id) : null,
     };
@@ -453,6 +485,10 @@ function shownItem(presentation: DynamicIslandPresentation): string | null {
   }
 }
 
+function repeatsAndroidAway(previous: Registration, target: LiveActivityPushTarget): boolean {
+  return target.platform === "android" && target.value.away && previous.value.away && !previous.sending;
+}
+
 function away(registration: Registration): boolean {
   return registration.value.away || !registration.connected;
 }
@@ -478,6 +514,7 @@ function visibleSnapshot(
     pendingBrowserTakeovers: visible(snapshot.pendingBrowserTakeovers),
     failedTurns: visible(snapshot.failedTurns),
     ...(snapshot.planSteps ? { planSteps: visible(snapshot.planSteps) } : {}),
+    ...(snapshot.workingAgents ? { workingAgents: visible(snapshot.workingAgents) } : {}),
   };
 }
 

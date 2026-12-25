@@ -25,8 +25,9 @@ export function OpenBotHostedServers() {
         boat sandbox, as before.
       </p>
       <p>
-        The server provides a place for OpenBot to run; it doesn’t include AI model access. You connect a provider
-        separately, and your agents use the models available through that provider.
+        The server provides a place for OpenBot to run; the plan doesn’t include AI model access. You connect a provider
+        separately, and your agents use the models available through that provider. Agents can also make images and
+        videos with OpenBot credits, which are separate from the server plan.
       </p>
       <p>
         Prefer a Mac as your server? That’s an option too. We can run OpenBot on a dedicated Mac mini. Get in touch, and
@@ -48,7 +49,7 @@ export function OpenBotHostedServers() {
         research, and preparing project notes.
       </p>
       <p>
-        Pro supports up to 10 members, with 150 GB of storage and four times the base speed. It’s aimed at larger teams
+        Pro supports up to 25 members, with 150 GB of storage and four times the base speed. It’s aimed at larger teams
         or heavier workloads, especially those involving more browser-based work.
       </p>
       <p>You can pay monthly or yearly. The yearly option saves 20%.</p>

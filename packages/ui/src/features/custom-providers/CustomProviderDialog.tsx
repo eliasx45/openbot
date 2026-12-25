@@ -60,6 +60,7 @@ import {
   tokenCountRestText,
   tokenCountText,
   validateCustomProvider,
+  versionedBaseUrl,
 } from "./custom-provider-form";
 import { FoundModelPicker } from "./FoundModelPicker";
 import { ModelChoiceMenu } from "./ModelChoiceMenu";
@@ -213,41 +214,37 @@ export function CustomProviderDialog(props: CustomProviderDialogProps) {
     },
   ];
 
-  const contextWindowColumn: RepeatableColumn<ModelRow> = {
-    label: (number) => t("customProvider.model.contextWindow", { number }),
-    placeholder: () => t("customProvider.model.contextWindowPlaceholder"),
-    maxlength: 16,
-    identifier: true,
-    numeric: true,
-    read: (row) => row.contextWindow ?? "",
-    editText: tokenCountEditText,
-    restText: (value) => tokenCountRestText(value, format),
-    write: (index, value) =>
-      setDraft((state) => {
-        const model = state.models[index];
-        if (model) model.contextWindow = value;
-      }),
-  };
-  const maxOutputColumn: RepeatableColumn<ModelRow> = {
-    label: (number) => t("customProvider.model.maxOutput", { number }),
-    placeholder: () => t("customProvider.model.maxOutputPlaceholder"),
-    maxlength: 16,
-    identifier: true,
-    numeric: true,
-    read: (row) => row.maxOutput ?? "",
-    editText: tokenCountEditText,
-    restText: (value) => tokenCountRestText(value, format),
-    write: (index, value) =>
-      setDraft((state) => {
-        const model = state.models[index];
-        if (model) model.maxOutput = value;
-      }),
-  };
+  function tokenColumn(field: "contextWindow" | "maxOutput"): RepeatableColumn<ModelRow> {
+    return {
+      label: (number) =>
+        t(field === "contextWindow" ? "customProvider.model.contextWindow" : "customProvider.model.maxOutput", {
+          number,
+        }),
+      placeholder: () =>
+        t(
+          field === "contextWindow"
+            ? "customProvider.model.contextWindowPlaceholder"
+            : "customProvider.model.maxOutputPlaceholder",
+        ),
+      identifier: true,
+      numeric: true,
+      maxlength: 16,
+      editText: tokenCountEditText,
+      restText: (value) => tokenCountRestText(value, format),
+      read: (row) => row[field] ?? "",
+      write(index, value) {
+        setDraft((state) => {
+          const row = state.models[index];
+          if (row) row[field] = value;
+        });
+      },
+    };
+  }
   const tableColumns: readonly RepeatableColumn<ModelRow>[] = [
     { ...modelNameColumns[0], mono: true },
     modelNameColumns[1],
-    contextWindowColumn,
-    maxOutputColumn,
+    tokenColumn("contextWindow"),
+    tokenColumn("maxOutput"),
   ];
   const modelColumns = () => (props.contextWindows ? tableColumns : modelNameColumns);
 
@@ -399,6 +396,15 @@ export function CustomProviderDialog(props: CustomProviderDialogProps) {
     const fill = fillNextList;
     fillNextList = false;
     if (!fill || list.status !== "found") return;
+    const baseUrl = untrack(() =>
+      askedEndpoint() === endpointKey() ? versionedBaseUrl(draft.baseUrl, list.baseUrl) : undefined,
+    );
+    if (baseUrl) {
+      setAskedEndpoint(untrack(() => JSON.stringify(customProviderEndpoint({ ...draft, baseUrl }))));
+      setDraft((state) => {
+        state.baseUrl = baseUrl;
+      });
+    }
     const models = list.models;
     if (models.length > 0) setPicking(true);
     if (!untrack(() => props.contextWindows)) return;
@@ -682,7 +688,6 @@ export function CustomProviderDialog(props: CustomProviderDialogProps) {
                   rows={draft.models}
                   limit={CUSTOM_PROVIDER_LIMITS.models}
                   busy={busy()}
-                  sectionError={shown()?.models}
                   rowError={(index) => shown()?.modelRows[index]}
                   table={modelsTable()}
                   onAdd={() =>
@@ -821,6 +826,13 @@ export function CustomProviderDialog(props: CustomProviderDialogProps) {
               </div>
 
               <footer class="custom-provider-actions">
+                <Show when={shown()?.models}>
+                  {(message) => (
+                    <Text class="custom-provider-submit-error" tone="danger" variant="caption" role="alert">
+                      {message()}
+                    </Text>
+                  )}
+                </Show>
                 <Show when={props.submitError}>
                   {(message) => (
                     <Text class="custom-provider-submit-error" tone="danger" variant="caption" role="alert">

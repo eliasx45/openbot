@@ -10,7 +10,7 @@ import { LIBRARY_FOLDERS_CAPABILITY } from "@openbot/contracts/team-protocol/lib
 import { classifyFailure } from "@openbot/telemetry";
 import type { AgentProfile } from "@openbot/ui/data";
 import type { AttachmentMediaSource } from "@openbot/ui/features/conversation/AttachmentCards";
-import type { FileTransferProgress } from "@openbot/ui/features/conversation/FilePreviewPanel";
+import type { FileTransferProgress } from "@openbot/ui/features/conversation/FileTransferTooltip";
 import type { StoredFileAction, StoredFileRow } from "@openbot/ui/features/files/files-view";
 import { LibraryPage } from "@openbot/ui/features/files/LibraryPage";
 import { useText } from "@openbot/ui/text";
@@ -33,7 +33,7 @@ import {
   saveLibraryCollapsedRows,
   saveLibraryFavorites,
 } from "./library-rows-storage";
-import { canManageStorage, createServerAgents, createStorageUsage } from "./storage-usage";
+import { canManageStorage, createServerAgents, createStorageUsage, LIBRARY_FILES_INPUT } from "./storage-usage";
 import { escapeClosesViewer } from "./viewer-escape";
 
 const FilePreviewPanel = lazy(() => import("../conversation/FilePreviewPanel"));
@@ -60,12 +60,13 @@ export interface ServerLibraryProps {
   onOpenUrl: (url: string) => void;
   mediaSource?: AttachmentMediaSource | undefined;
   opensFiles?: boolean | undefined;
+  onPlayGame?: ((agentId: string) => void) | undefined;
 }
 
 export function ServerLibrary(props: ServerLibraryProps) {
   const { t, errorMessage } = useText();
   const platform = usePlatform();
-  const storage = createStorageUsage(() => ({ serverId: props.serverId, input: { scope: "host" } }), props.calls);
+  const storage = createStorageUsage(() => ({ serverId: props.serverId, input: LIBRARY_FILES_INPUT }), props.calls);
   const agents = createServerAgents(() => props.serverId, props.calls);
   const remoteChatContent = useRemoteChatContent();
   const [viewing, setViewing] = createSignal<Viewing | null>(null);
@@ -140,14 +141,27 @@ export function ServerLibrary(props: ServerLibraryProps) {
     return storage.fileAction(file, action, { onShowInChat: showInChat });
   }
 
+  let openRequest = 0;
+  const cancelOpen = () => {
+    openRequest += 1;
+  };
+  createEffect(
+    () => props.serverId,
+    () => cancelOpen(),
+  );
+  onCleanup(cancelOpen);
+
   async function open(file: StoredFileRow, origin: HTMLElement | undefined): Promise<void> {
     if (!canPreviewAttachment(file) || !file.previewUrl) return act(file, "open");
+    const request = ++openRequest;
     try {
       const preview = await attachmentFilePreview(file);
+      if (request !== openRequest) return;
       if (preview.previewKind === "none") return act(file, "open");
       const focused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
       setViewing({ file, preview, origin: origin ?? focused });
     } catch (error) {
+      if (request !== openRequest) return;
       actionToast.error(t("files.storage.openFailed", { name: file.name }), {
         description: errorMessage(error, t("files.storage.tryAgain")),
         report: { operation: "other", source: "action", cause_code: classifyFailure(error) },
@@ -156,6 +170,7 @@ export function ServerLibrary(props: ServerLibraryProps) {
   }
 
   function closeViewer(): void {
+    cancelOpen();
     const origin = viewing()?.origin;
     setViewing(null);
     flush();
@@ -190,6 +205,7 @@ export function ServerLibrary(props: ServerLibraryProps) {
               mediaSource={props.mediaSource}
               pictureUrl={thumbnailUrl}
               opensFiles={props.opensFiles}
+              onPlayGame={props.onPlayGame}
             />
           )}
         </Show>

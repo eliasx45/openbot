@@ -31,8 +31,15 @@ import {
   ANALYTICS_SCHEMA_VERSION,
   configureDesktopReports,
   configureErrorReports,
+  setReportsTelemetry,
   webAnalyticsInstallId,
 } from "./error-reports";
+import {
+  GOAL_IDS,
+  type GoalId,
+  ONBOARDING_FOCUSES,
+  type OnboardingFocus,
+} from "./features/onboarding/first-run-profile";
 import { marketplacePlugins } from "./features/settings/marketplace-plugin-source";
 
 const OPENPANEL_API_URL = "https://analytics.openbot.run/api";
@@ -81,6 +88,21 @@ const WORKFLOW_ACTIONS = [
 ] as const;
 export type WorkflowAnalyticsAction = (typeof WORKFLOW_ACTIONS)[number];
 
+const GAME_STUDIO_ACTIONS = ["create", "play", "restore_version", "share", "stop_share", "save_app", "delete"] as const;
+const GAME_STUDIO_PROBLEMS = [
+  "broken",
+  "busy",
+  "changed",
+  "empty",
+  "failed",
+  "large",
+  "limit",
+  "offline",
+  "secret",
+  "sign_in",
+  "space",
+] as const;
+
 interface DesktopAnalyticsEvents {
   desktop_app_opened: { setup_completed: boolean; signed_in: boolean };
   app_updated: { from_version: string; to_version: string };
@@ -88,9 +110,19 @@ interface DesktopAnalyticsEvents {
   account_sign_in_completed: { result: AnalyticsResult; failure_code?: string };
   account_sign_out: { result: AnalyticsResult; failure_code?: string };
   onboarding_completed: { preferred_provider: AgentProviderId; path?: OnboardingPath; skipped?: boolean };
+  onboarding_answers: {
+    goals: readonly GoalId[];
+    goal_count: number;
+    goal_typed: boolean;
+    weekly: OnboardingWeeklyChoice;
+    weekly_focus?: OnboardingFocus;
+    agent_count: number;
+    resumed: boolean;
+  };
   onboarding_step: { step: OnboardingStep; action: "viewed" | "next" | "back" | "skipped"; path?: OnboardingPath };
   agent_action:
     | ({ action: "create" } & Partial<AgentAnalyticsProperties> & {
+          in_setup?: boolean;
           result: AnalyticsResult;
           failure_code?: string;
         })
@@ -147,6 +179,12 @@ interface DesktopAnalyticsEvents {
     duration_ms: number;
     result: AnalyticsResult;
     failure_code?: string;
+  };
+  game_studio_action: {
+    action: (typeof GAME_STUDIO_ACTIONS)[number];
+    server_kind: ServerKind;
+    result: AnalyticsResult;
+    problem?: (typeof GAME_STUDIO_PROBLEMS)[number] | undefined;
   };
   server_opened: {
     server_kind: ServerKind;
@@ -315,7 +353,7 @@ interface DesktopAnalyticsEvents {
   };
   limit_reached: {
     kind: "servers" | "members" | "license_users";
-    action: "shown" | "manage_clicked" | "confirmed" | "dismissed" | "contact_clicked";
+    action: "shown" | "manage_clicked" | "confirmed" | "dismissed" | "contact_clicked" | "link_only";
     role?: "admin" | "member";
   };
   license_action: {
@@ -388,8 +426,21 @@ interface DesktopAnalyticsEvents {
   analytics_preference_changed: { enabled: false };
 }
 
-type OnboardingStep = "existing" | "choose" | "plan" | "computer" | "language";
-type OnboardingPath = "free" | "plan" | "existing";
+type OnboardingStep =
+  | "existing"
+  | "choose"
+  | "plan"
+  | "computer"
+  | "language"
+  | "meet"
+  | "work"
+  | "name"
+  | "weekly"
+  | "phone"
+  | "agents";
+type OnboardingPath = "free" | "plan" | "existing" | "join";
+const ONBOARDING_WEEKLY_CHOICES = ["offered", "typed", "skipped", "not_asked"] as const;
+type OnboardingWeeklyChoice = (typeof ONBOARDING_WEEKLY_CHOICES)[number];
 type AttachmentKind = "image" | "document" | "spreadsheet" | "zip" | "other";
 const ATTACHMENT_KINDS: readonly AttachmentKind[] = ["image", "document", "spreadsheet", "zip", "other"];
 
@@ -413,9 +464,11 @@ const EVENT_PROPERTY_ALLOWLIST = {
   account_sign_in_completed: ["result", "failure_code"],
   account_sign_out: ["result", "failure_code"],
   onboarding_completed: ["preferred_provider", "path", "skipped"],
+  onboarding_answers: ["goals", "goal_count", "goal_typed", "weekly", "weekly_focus", "agent_count", "resumed"],
   onboarding_step: ["step", "action", "path"],
   agent_action: [
     "action",
+    "in_setup",
     "provider",
     "model",
     "reasoning_effort",
@@ -442,6 +495,7 @@ const EVENT_PROPERTY_ALLOWLIST = {
   credits_card_action: ["card", "action", "server_kind", "media_kind", "still_short", "result", "failure_code"],
   routine_action: ["action", "trigger_type", "duration_ms", "result", "failure_code"],
   workflow_action: ["action", "node_kind", "duration_ms", "result", "failure_code"],
+  game_studio_action: ["action", "server_kind", "result", "problem"],
   team_action: ["action", "result", "server_kind", "role", "email_bound", "entry_point", "failure_code"],
   server_opened: ["server_kind", "connection_state", "result", "duration_ms", "saved_ms"],
   browser_action: ["action", "result", "failure_code"],
@@ -595,6 +649,7 @@ const SAFE_FAILURE_CODES = new Set([
   "large_memory_pages",
   "ipv6_missing",
   "windows_blocked",
+  "program_refused",
   "runtime_install_failed",
   "runtime_setup_failed",
   "cli_update_failed",
@@ -612,6 +667,7 @@ const EVENT_ACTIONS: Partial<Record<AnalyticsEventName, readonly string[]>> = {
   credits_card_action: CREDITS_CARD_ACTIONS,
   routine_action: ["create", "update", "delete", "test"],
   workflow_action: WORKFLOW_ACTIONS,
+  game_studio_action: GAME_STUDIO_ACTIONS,
   team_action: [
     "server_selected",
     "server_joined",
@@ -667,7 +723,7 @@ const EVENT_ACTIONS: Partial<Record<AnalyticsEventName, readonly string[]>> = {
     "closed",
     "join_opened",
   ],
-  limit_reached: ["shown", "manage_clicked", "confirmed", "dismissed", "contact_clicked"],
+  limit_reached: ["shown", "manage_clicked", "confirmed", "dismissed", "contact_clicked", "link_only"],
   license_action: [
     "reminder_shown",
     "reminder_dismissed",
@@ -710,6 +766,7 @@ const EVENT_ENUMS: Partial<Record<AnalyticsEventName, Readonly<Record<string, re
   agent_template_action: { entry_point: ["deep_link", "in_app"] },
   usage_viewed: { scope: ["agent", "server"] },
   workflow_action: { node_kind: WORKFLOW_NODE_KINDS },
+  game_studio_action: { problem: GAME_STUDIO_PROBLEMS },
   credits_card_action: { card: ["hold", "approval"], media_kind: ["image", "video"] },
 };
 
@@ -729,8 +786,10 @@ const PROPERTY_ENUMS: Readonly<Record<string, readonly string[]>> = {
   currency: BILLING_CURRENCIES,
   direction: ["up", "down"],
   outcome: ["completed", "cancelled"],
-  step: ["existing", "choose", "plan", "computer", "language"],
-  path: ["free", "plan", "existing"],
+  step: ["existing", "choose", "plan", "computer", "language", "meet", "work", "name", "weekly", "phone", "agents"],
+  path: ["free", "plan", "existing", "join"],
+  weekly: ONBOARDING_WEEKLY_CHOICES,
+  weekly_focus: ONBOARDING_FOCUSES,
   connector: ["slack", "discord", "telegram", "whatsapp", "github", "onepassword", "bitwarden", "protonpass"],
   permission: ["screen-recording", "accessibility"],
   method: ["browser", "code", "api_key"],
@@ -825,6 +884,10 @@ function sanitizeDesktopProperty(
     if (!Array.isArray(value)) return undefined;
     return [...new Set(value.filter((item) => safeEnum(item, ATTACHMENT_KINDS) !== undefined))];
   }
+  if (key === "goals") {
+    if (!Array.isArray(value)) return undefined;
+    return GOAL_IDS.filter((goal) => value.includes(goal));
+  }
   if (key === "changed_fields") {
     if (!Array.isArray(value)) return undefined;
     return value.flatMap((item) => (isString(item) ? (CHANGED_FIELDS.get(item) ?? []) : [])).slice(0, 16);
@@ -835,7 +898,7 @@ function sanitizeDesktopProperty(
   if (key === "from_version" || key === "to_version") {
     return isString(value) && /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/u.test(value) ? value : undefined;
   }
-  if (key === "attachment_count") return safeInteger(value, 0, 100);
+  if (key === "attachment_count" || key === "goal_count" || key === "agent_count") return safeInteger(value, 0, 100);
   if (key === "delivery_count") return safeInteger(value, 0, 1_000);
   if (key === "result_count") return safeInteger(value, 0, 1_000_000);
   if (key === "turn_count") return safeInteger(value, 0, 100_000);
@@ -854,6 +917,9 @@ function sanitizeDesktopProperty(
       "skipped",
       "filtered",
       "still_short",
+      "goal_typed",
+      "resumed",
+      "in_setup",
     ].includes(key)
   ) {
     return isBoolean(value) ? value : undefined;
@@ -884,6 +950,8 @@ class DesktopAnalytics {
   #client: OpenPanelClient | null = null;
   #anonymousClient: OpenPanelClient | null = null;
   #disabled = false;
+  #telemetryKnown = false;
+  #telemetryOff = false;
   #trackingEnabled = true;
   #installId: string | null = null;
   #identity: AnalyticsIdentity | null = null;
@@ -900,6 +968,7 @@ class DesktopAnalytics {
   }
 
   configure(appInfo: AppInfo): boolean {
+    if (!this.#telemetryKnown) this.setTelemetryOff(appInfo.telemetryOff === true, appInfo.analyticsInstallId ?? null);
     configureDesktopReports(appInfo, this.#trackingEnabled, this.#identity);
     if (this.#client) return true;
     if (!shouldEnableDesktopAnalytics(appInfo, this.#productionBuild)) {
@@ -914,7 +983,6 @@ class DesktopAnalytics {
       };
       const client = this.#createClient(clientOptions);
       const anonymousClient = this.#createClient(clientOptions);
-      this.#installId = appInfo.analyticsInstallId ?? null;
       const globalProperties = {
         __referrer: "",
         surface: "desktop",
@@ -993,6 +1061,22 @@ class DesktopAnalytics {
     this.setUser(null);
   }
 
+  setTelemetryOff(off: boolean, installId: string | null): void {
+    this.#telemetryKnown = true;
+    this.#telemetryOff = off;
+    this.#installId = off ? null : installId;
+    setReportsTelemetry(off, this.#installId);
+    if (!off) {
+      if (this.#trackingEnabled && this.#identity) this.#identifyClient(this.#identity);
+      return;
+    }
+    this.#pending = [];
+    this.#clientQueue.operations = [];
+    this.#anonymousQueue.operations = [];
+    this.#enqueue(this.#clientQueue, "clear", () => this.#client?.clear());
+    this.#enqueue(this.#anonymousQueue, "clear", () => this.#anonymousClient?.clear());
+  }
+
   setTrackingEnabled(enabled: boolean, options: { recordOptOut?: boolean } = {}): void {
     if (this.#trackingEnabled === enabled) return;
     this.#trackingEnabled = enabled;
@@ -1038,7 +1122,7 @@ class DesktopAnalytics {
     properties: DesktopAnalyticsEvents[Name],
     accountId: string | null,
   ): void {
-    if (this.#disabled) return;
+    if (this.#disabled || this.#telemetryOff) return;
     const profileId = this.#trackingEnabled ? accountId : null;
     const sanitized = sanitizeDesktopAnalyticsEvent(name, properties);
     if (!this.#client) {
@@ -1055,6 +1139,7 @@ class DesktopAnalytics {
     profileId: string | null,
     timestamp?: string,
   ): void {
+    if (this.#telemetryOff) return;
     const subject = profileId ?? (this.#trackingEnabled ? null : this.#installId);
     if (!subject && !this.#trackingEnabled) return;
     const client = profileId ? this.#client : this.#anonymousClient;
@@ -1076,6 +1161,7 @@ class DesktopAnalytics {
   }
 
   #identifyClient(user: AnalyticsIdentity): void {
+    if (this.#telemetryOff) return;
     this.#enqueue(this.#clientQueue, "identify", () =>
       this.#client?.identify({ profileId: user.id, email: user.email }),
     );

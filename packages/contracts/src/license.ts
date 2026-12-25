@@ -9,6 +9,8 @@ import {
   type BillingSubscriptionStatus,
   isStripeCheckoutUrl,
 } from "./billing";
+import { type CancelFeedback, parseCancelFeedback } from "./cancel-feedback";
+import { parseConfiguredServer } from "./configured-server";
 import { isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "./runtime-values";
 
 export type LicenseTier = "starter" | "team";
@@ -23,8 +25,6 @@ export interface LicensePlan {
 export const LICENSE_PLANS: readonly LicensePlan[] = LICENSE_TIERS.flatMap((tier) =>
   BILLING_INTERVALS.flatMap((interval) => [false, true].map((bundle) => ({ tier, interval, bundle }))),
 );
-
-export const LICENSE_LOOKUP_KEY = "openbot_license_month";
 
 export function licenseLookupKey(plan: LicensePlan): string {
   const bundle = plan.bundle ? "bundle_" : "";
@@ -141,10 +141,6 @@ export const LICENSE_PLAN_PRICES: Readonly<Record<LicensePlanKey, Readonly<Recor
 
 export function licenseIncludedUsers(tier: LicenseTier) {
   return tier === "team" ? LICENSE_INCLUDED_USERS : 1;
-}
-
-export function licenseMaxUsers(tier: LicenseTier) {
-  return tier === "team" ? LICENSE_MAX_USERS : 1;
 }
 
 export const LICENSE_MONTHLY_CREDITS: Readonly<Record<LicenseTier, { base: number; extraUser: number }>> = {
@@ -287,6 +283,7 @@ export interface LicenseUsersRequest {
 
 export interface LicenseRenewalRequest {
   cancel: boolean;
+  feedback?: CancelFeedback;
 }
 
 export const LICENSE_UNAVAILABLE_STATE: LicenseState = {
@@ -358,6 +355,10 @@ function parseLicenseCoverage(value: unknown): LicenseCoverage | null {
   return { ownerName: value.ownerName, ownerEmail: value.ownerEmail };
 }
 
+export function parseLicenseReminderClaim(value: unknown): boolean | null {
+  return isDynamicRecord(value) && isBoolean(value.claimed) ? value.claimed : null;
+}
+
 export function parseLicenseState(value: unknown): LicenseState | null {
   if (
     !isDynamicRecord(value) ||
@@ -415,7 +416,8 @@ export function parseLicenseUsersRequest(value: unknown): LicenseUsersRequest | 
 
 export function parseLicenseRenewalRequest(value: unknown): LicenseRenewalRequest | null {
   if (!isDynamicRecord(value) || !isBoolean(value.cancel)) return null;
-  return { cancel: value.cancel };
+  const feedback = value.cancel ? parseCancelFeedback(value.feedback) : null;
+  return { cancel: value.cancel, ...(feedback ? { feedback } : {}) };
 }
 
 export function parseLicenseOrder(value: unknown): LicenseOrder | null {
@@ -429,19 +431,24 @@ export function parseLicenseOrder(value: unknown): LicenseOrder | null {
 }
 
 export interface PricingOrder {
+  configuration?: string;
   server: BillingPlanId | null;
   license: LicenseOrder | null;
   interval: BillingInterval;
   currency: BillingCurrency;
 }
 
-export const PRICING_ORDER_PARAMS = ["plan", "license", "users", "interval", "currency"] as const;
+export const PRICING_ORDER_PARAMS = ["plan", "configuration", "license", "users", "interval", "currency"] as const;
 
 export function pricingOrderSearch(
   order: PricingOrder,
 ): Partial<Record<(typeof PRICING_ORDER_PARAMS)[number], string | number>> {
   return {
-    ...(order.server ? { plan: order.server } : {}),
+    ...(order.configuration
+      ? { plan: "custom", configuration: order.configuration }
+      : order.server
+        ? { plan: order.server }
+        : {}),
     ...(order.license ? { license: order.license.tier, users: order.license.users } : {}),
     interval: order.interval,
     currency: order.currency,
@@ -454,6 +461,13 @@ export function parsePricingOrder(params: URLSearchParams): PricingOrder | null 
   const interval = params.get("interval");
   const currency = params.get("currency");
   if (!isOneOf(BILLING_INTERVALS, interval) || !isOneOf(BILLING_CURRENCIES, currency)) return null;
+  const configuration = params.get("configuration");
+  if (plan === "custom") {
+    if (!configuration || tier || interval !== "month" || parseConfiguredServer(configuration)?.currency !== currency)
+      return null;
+    return { server: "pro", license: null, configuration, interval, currency };
+  }
+  if (configuration !== null) return null;
   if (plan !== null && !isOneOf(BILLING_PLAN_IDS, plan)) return null;
   const license = tier === null ? null : parseLicenseOrder({ tier, users: Number(params.get("users")) });
   if (tier !== null && license === null) return null;

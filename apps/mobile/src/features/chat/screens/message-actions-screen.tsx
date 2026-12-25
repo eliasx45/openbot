@@ -234,7 +234,7 @@ export function MessageActionsScreen() {
               leading={reading ? <Square size={ICON_SIZE} color={icon} /> : <Volume2 size={ICON_SIZE} color={icon} />}
               disclosure={false}
               disabled={!canReadAloud}
-              onPress={() => run(() => toggleReadAloud(readAloudId, request.copyText))}
+              onPress={() => run(() => toggleReadAloud(readAloudId, request.sourceText))}
               trailing={
                 speedReady ? (
                   <Button

@@ -11,6 +11,10 @@ export const messages = {
   "status.messaging.stalled":
     "エージェントが長い間進まなかったため、OpenBot はこのリクエストを終了しました。もう一度メッセージを送ってください。",
   "status.messaging.noAnswer": "OpenBot はテキストの回答を返さずに終了しました。",
+  "status.messaging.answerNotPosted":
+    "エージェントは終了しましたが、OpenBot は回答がここに投稿されたことを確認できませんでした。回答が表示されない場合は、もう一度メッセージを送ってください。",
+  "status.messaging.answerNotConfirmed":
+    "OpenBot はこの回答が投稿されたことを確認できませんでした。相手に届いていない可能性があります。",
   "status.messaging.noAgent":
     "ここで回答できるエージェントはまだいません。OpenBot で Slack Orchestrator を追加してください。",
   "status.messaging.delegated": "チームメイトが対応しています。回答はここに届きます。",
@@ -48,23 +52,25 @@ export const messages = {
   "status.messaging.telegramLinked":
     "OpenBot はこのチャットに接続されています。エージェントに依頼するには、{bot} をメンションするか、OpenBot のメッセージに返信してください。",
   "status.messaging.telegramNotLinked":
-    "OpenBot はこのチャットに接続されていません。接続するには、OpenBot アプリを開き、マーケットプレイス → アプリ → Telegram で「グループに追加」または「ダイレクトチャットを開く」を選択してください。",
+    "OpenBot はこのチャットに接続されていません。接続するには、OpenBot アプリを開き、マーケットプレイス → アプリ → Telegram を開きます。パソコンでは、まず「Telegram を接続」を選択します。すでにリンク済みのチャットがある場合は「チャットをリンク」を選択します。次に「グループに追加」または「ダイレクトチャットを開く」を選択してください。",
   "status.messaging.telegramLinkTaken":
     "別の OpenBot アカウントがこのチャットに接続されています。あなたの OpenBot に接続するには、まず別のアカウントで切断してください: マーケットプレイス → アプリ → Telegram →「切断」。",
   "status.messaging.telegramLinkLimit":
     "この OpenBot サーバーの Telegram チャット数は上限に達しています。このチャットを接続するには、OpenBot で別のチャットを切断してください: マーケットプレイス → アプリ → Telegram。",
   "status.messaging.telegramLinkExpired":
-    "このリンクは期限切れか、すでに使用されています。OpenBot でマーケットプレイス → アプリ → Telegram を開き、もう一度「ダイレクトチャットを開く」または「グループに追加」を選択してください。",
+    "このリンクは期限切れか、すでに使用されています。OpenBot でマーケットプレイス → アプリ → Telegram を開きます。パソコンでは、まず「Telegram を接続」を選択します。すでにリンク済みのチャットがある場合は「チャットをリンク」を選択します。次に、もう一度「ダイレクトチャットを開く」または「グループに追加」を選択してください。",
   "status.messaging.telegramLinkFailed":
-    "OpenBot はこのチャットを接続できませんでした。数分待ってから、OpenBot でマーケットプレイス → アプリ → Telegram を開き、もう一度「グループに追加」または「ダイレクトチャットを開く」を選択してください。",
+    "OpenBot はこのチャットを接続できませんでした。数分待ってから、OpenBot でマーケットプレイス → アプリ → Telegram を開きます。パソコンでは、まず「Telegram を接続」を選択します。すでにリンク済みのチャットがある場合は「チャットをリンク」を選択します。その後、もう一度「グループに追加」または「ダイレクトチャットを開く」を選択してください。",
   "status.messaging.telegramLinkRefusedGroup":
-    "OpenBot はこのグループを接続できませんでした。考えられる原因: リンクの期限切れ、OpenBot サーバーのチャット数が上限に達している、または別の OpenBot アカウントがこのグループに接続されている。OpenBot でマーケットプレイス → アプリ → Telegram を開き、もう一度「グループに追加」を選択してください。",
+    "OpenBot はこのグループを接続できませんでした。考えられる原因: リンクの期限切れ、OpenBot サーバーのチャット数が上限に達している、または別の OpenBot アカウントがこのグループに接続されている。OpenBot でマーケットプレイス → アプリ → Telegram を開きます。パソコンでは、まず「Telegram を接続」を選択します。すでにリンク済みのチャットがある場合は「チャットをリンク」を選択します。次に、もう一度「グループに追加」を選択してください。",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "Telegram で回答し、チームに依頼します",
+  "status.messaging.whatsappGroupFailed": "リクエストを完了できませんでした。",
   "status.messaging.whatsappNoAgent":
     "ここで回答できるエージェントはまだいません。OpenBot で WhatsApp Orchestrator を追加してください。",
   "status.messaging.whatsappApprovalMenu": "承認する場合は 1、拒否する場合は 2 と返信してください。",
   "status.messaging.whatsappStopMenu": "停止するには「stop」と返信してください。",
+  "status.messaging.whatsappQuotedMedia": "添付ファイル",
   "status.messaging.whatsappPairingCode":
     "この番号は、所有者が許可した人にだけ回答します。所有者にこのコードを伝えてください: {code}",
   "status.messaging.whatsappPairingApproved": "この番号にリクエストを送れるようになりました。",

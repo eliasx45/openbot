@@ -8,12 +8,13 @@ import { translateFor } from "@openbot/i18n";
 import { Effect } from "effect";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import {
+  MCP_OAUTH_REDIRECT_PORT,
   MCP_OAUTH_RELAY_URL,
   McpOAuth,
   type McpOAuthRecord,
   mcpOAuthRecordSchema,
 } from "../src/backend/mcp-oauth-provider";
-import { MCP_OAUTH_REDIRECT_PORT, startMcpOAuthRedirectServer } from "../src/main/mcp-oauth-redirect-server";
+import { startMcpOAuthRedirectServer } from "../src/main/mcp-oauth-redirect-server";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = resolve(ROOT, ".openbot-build/mcp-sign-in-https-relay-e2e");

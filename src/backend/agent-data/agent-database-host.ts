@@ -1,4 +1,15 @@
-import { accessSync, chmodSync, existsSync, constants as fileAccess, statSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  closeSync,
+  existsSync,
+  constants as fileAccess,
+  fstatSync,
+  openSync,
+  readSync,
+  statSync,
+} from "node:fs";
+import { freemem } from "node:os";
 import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { constants, DatabaseSync, type StatementSync } from "node:sqlite";
@@ -40,6 +51,8 @@ const ALLOWED_VTABLE_MODULES = new Set(["fts5", "fts5vocab", "rtree", "rtreechec
 const MODULE_PRAGMAS = new Set(["data_version", "page_size"]);
 
 const SCHEMA_READ_PRAGMAS = new Set(["table_info", "table_xinfo"]);
+const READ_AHEAD_CHUNK_BYTES = 8 * 1024 * 1024;
+const READ_AHEAD_MEMORY_SHARE = 0.8;
 
 const SQLITE_BUSY = 5;
 const SQLITE_FULL = 13;
@@ -47,6 +60,13 @@ const SQLITE_READONLY_ROLLBACK = 776;
 const SQLITE_READONLY = 8;
 const SQLITE_IOERR = 10;
 const SQLITE_CORRUPT = 11;
+
+const LARGEST_PROBLEM_COUNT = 2_147_483_647;
+const REBUILD_TIME_PER_QUICK_CHECK = 2;
+const TIMED_LOOKUPS = 20_000;
+const LOOKUP_MS_WITHOUT_ROWID = 0.01;
+const INDEX_PROBLEM =
+  /^(?:row \d+ missing from index|row \d+ values differ from index|wrong # of entries in index|non-unique entry in index) (.+)$/u;
 
 const DENIED_FUNCTIONS = new Set(["load_extension", "readfile", "writefile", "edit", "fts3_tokenizer"]);
 
@@ -61,6 +81,8 @@ let provisioning = false;
 
 let protectedTables = new Set<string>();
 
+let alteredTable: string | null = null;
+
 function authorize(
   action: number,
   first: string | null,
@@ -74,7 +96,8 @@ function authorize(
       return constants.SQLITE_DENY;
     case constants.SQLITE_PRAGMA:
       if (first !== null && SCHEMA_READ_PRAGMAS.has(first.toLowerCase())) return constants.SQLITE_OK;
-      return second === null && first !== null && MODULE_PRAGMAS.has(first.toLowerCase())
+      return isAddedColumnCheck(first, second) ||
+        (second === null && first !== null && MODULE_PRAGMAS.has(first.toLowerCase()))
         ? constants.SQLITE_OK
         : constants.SQLITE_DENY;
     case constants.SQLITE_CREATE_VTABLE:
@@ -95,16 +118,27 @@ function authorize(
     case constants.SQLITE_DROP_VTABLE:
       return tableOwnedByAnother(first);
     case constants.SQLITE_ALTER_TABLE:
+      alteredTable = second;
       return tableOwnedByAnother(second);
+    case constants.SQLITE_CREATE_INDEX:
+    case constants.SQLITE_DROP_INDEX:
+    case constants.SQLITE_CREATE_TEMP_INDEX:
+    case constants.SQLITE_DROP_TEMP_INDEX:
     case constants.SQLITE_CREATE_TRIGGER:
     case constants.SQLITE_DROP_TRIGGER:
     case constants.SQLITE_DROP_TEMP_TRIGGER:
       return tableOwnedByAnother(second);
     case constants.SQLITE_CREATE_TEMP_TRIGGER:
+    case constants.SQLITE_CREATE_VIEW:
+    case constants.SQLITE_CREATE_TEMP_VIEW:
       return constants.SQLITE_DENY;
     default:
       return constants.SQLITE_OK;
   }
+}
+
+function isAddedColumnCheck(pragma: string | null, table: string | null): boolean {
+  return pragma === "quick_check" && table !== null && table === alteredTable;
 }
 
 function tableOwnedByAnother(table: string | null): number {
@@ -227,45 +261,53 @@ function readRows(
   parameters: readonly AgentDatabaseParameter[],
   limits: AgentDatabaseLimits,
 ): AgentDatabaseRows {
-  const columns = statement.columns().map((column, index) => column.name ?? column.column ?? `column${index + 1}`);
   statement.setReturnArrays(true);
-  const rows: AgentDatabaseValue[][] = [];
-  const result = { columns, rows, truncated: false, changes: 0, lastInsertRowid: null };
-  let bytes = Buffer.byteLength(JSON.stringify(result));
-  if (bytes > limits.maxResultBytes) {
-    throw new HostFailure(
-      "size-limit",
-      "The column names exceed the page size. Select fewer columns or use shorter aliases.",
-    );
-  }
-  for (const raw of statement.iterate(...parameters)) {
-    if (rows.length >= limits.maxRows) {
-      result.truncated = true;
-      break;
+  statement.setReadBigInts(true);
+  const iterator = statement.iterate(...parameters);
+  try {
+    let next = iterator.next();
+    const columns = statement.columns().map((column, index) => column.name ?? column.column ?? `column${index + 1}`);
+    const rows: AgentDatabaseValue[][] = [];
+    const result = { columns, rows, truncated: false, changes: 0, lastInsertRowid: null };
+    let bytes = Buffer.byteLength(JSON.stringify(result));
+    if (bytes > limits.maxResultBytes) {
+      throw new HostFailure(
+        "size-limit",
+        "The column names exceed the page size. Select fewer columns or use shorter aliases.",
+      );
     }
-    const cells: unknown[] = Array.isArray(raw) ? raw : Object.values(raw);
-    const row: AgentDatabaseValue[] = [];
-    let added = 2 + (rows.length === 0 ? 0 : 1);
-    for (const cell of cells) {
-      const value = cellValue(cell, limits.maxCellChars);
-      added += Buffer.byteLength(JSON.stringify(value)) + (row.length === 0 ? 0 : 1);
-      if (bytes + added > limits.maxResultBytes) break;
-      row.push(value);
-    }
-    if (bytes + added > limits.maxResultBytes) {
-      if (rows.length === 0) {
-        throw new HostFailure(
-          "size-limit",
-          "The first row exceeds the page size. Select fewer columns or read long text in parts with substr().",
-        );
+    for (; !next.done; next = iterator.next()) {
+      if (rows.length >= limits.maxRows) {
+        result.truncated = true;
+        break;
       }
-      result.truncated = true;
-      break;
+      const raw = next.value;
+      const cells: unknown[] = Array.isArray(raw) ? raw : Object.values(raw);
+      const row: AgentDatabaseValue[] = [];
+      let added = 2 + (rows.length === 0 ? 0 : 1);
+      for (const cell of cells) {
+        const value = cellValue(cell, limits.maxCellChars);
+        added += Buffer.byteLength(JSON.stringify(value)) + (row.length === 0 ? 0 : 1);
+        if (bytes + added > limits.maxResultBytes) break;
+        row.push(value);
+      }
+      if (bytes + added > limits.maxResultBytes) {
+        if (rows.length === 0) {
+          throw new HostFailure(
+            "size-limit",
+            "The first row exceeds the page size. Select fewer columns or read long text in parts with substr().",
+          );
+        }
+        result.truncated = true;
+        break;
+      }
+      bytes += added;
+      rows.push(row);
     }
-    bytes += added;
-    rows.push(row);
+    return result;
+  } finally {
+    iterator.return?.();
   }
-  return result;
 }
 
 function runStatement(statement: StatementSync, parameters: readonly AgentDatabaseParameter[]): AgentDatabaseRows {
@@ -312,7 +354,7 @@ function toFailure(error: unknown, request: AgentDatabaseStatement): AgentDataba
     return {
       kind: "not-authorized",
       message:
-        "SQLite refused part of this statement. ATTACH, DETACH, PRAGMA, VACUUM, extensions, and TEMP triggers are not available, and a table another agent created cannot be dropped, altered, or given a trigger.",
+        "SQLite refused part of this statement. ATTACH, DETACH, PRAGMA, VACUUM, extensions, new views, and TEMP triggers are not available, and a table another agent created cannot be dropped, altered, or have a trigger or index added or removed.",
       ...(code === undefined ? {} : { sqliteCode: code }),
     };
   }
@@ -323,16 +365,104 @@ function redactFailure(failure: AgentDatabaseFailure, databasePath: string): Age
   return { ...failure, message: failure.message.replaceAll(databasePath, basename(databasePath)) };
 }
 
-function checkIntegrity(databasePath: string): Effect.Effect<AgentDatabaseRows, HostFailure> {
+function loadFileIntoSystemCache(path: string): void {
+  try {
+    const file = openSync(path, "r");
+    try {
+      const memory = Math.min(freemem(), process.constrainedMemory() || Number.POSITIVE_INFINITY);
+      if (fstatSync(file).size > memory * READ_AHEAD_MEMORY_SHARE) return;
+      const chunk = Buffer.allocUnsafe(READ_AHEAD_CHUNK_BYTES);
+      while (readSync(file, chunk, 0, chunk.length, null) > 0);
+    } finally {
+      closeSync(file);
+    }
+  } catch {}
+}
+
+function quickCheckProblems(database: DatabaseSync): AgentDatabaseValue[][] {
+  return database
+    .prepare("PRAGMA quick_check(20)")
+    .all()
+    .map((row) => [String(row.quick_check)]);
+}
+
+function damagedIndexes(database: DatabaseSync): AgentDatabaseValue[][] {
+  const tables = new Map(
+    database
+      .prepare("SELECT name, tbl_name FROM sqlite_schema WHERE type = 'index'")
+      .all()
+      .map((row) => [String(row.name), String(row.tbl_name)]),
+  );
+  const damaged = new Map<string, string>();
+  for (const row of database.prepare(`PRAGMA integrity_check(${LARGEST_PROBLEM_COUNT})`).iterate()) {
+    const problem = String(row.integrity_check);
+    if (problem === "ok") break;
+    const index = INDEX_PROBLEM.exec(problem)?.[1];
+    const table = index === undefined ? undefined : tables.get(index);
+    if (index === undefined || table === undefined) throw new Error("The database has damage outside its indexes.");
+    damaged.set(index, table);
+  }
+  const checked = new Set<string>();
+  const rebuildMs = new Map(
+    [...new Set(damaged.values())].map((table) => [table, estimatedRebuildMs(database, table)]),
+  );
+  return [...damaged].map(([index, table]) => {
+    const tableCheckMs = checked.has(table) ? 0 : estimatedLookupsMs(database, table);
+    checked.add(table);
+    return [index, Math.round((rebuildMs.get(table) ?? 0) + tableCheckMs)];
+  });
+}
+
+function quoteName(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
+function estimatedRebuildMs(database: DatabaseSync, table: string): number {
+  const startedAt = performance.now();
+  database.prepare(`PRAGMA quick_check(${quoteName(table)})`).all();
+  return (performance.now() - startedAt) * REBUILD_TIME_PER_QUICK_CHECK;
+}
+
+function estimatedLookupsMs(database: DatabaseSync, table: string): number {
+  const rows = Number(
+    database.prepare(`SELECT count(*) AS total FROM ${quoteName(table)} NOT INDEXED`).get()?.total ?? 0,
+  );
+  const indexes = Number(
+    database.prepare("SELECT count(*) AS total FROM sqlite_schema WHERE type = 'index' AND tbl_name = ?").get(table)
+      ?.total ?? 0,
+  );
+  return rows * indexes * lookupMs(database, table);
+}
+
+function lookupMs(database: DatabaseSync, table: string): number {
+  const withoutRowid = database.prepare("SELECT 1 FROM pragma_table_list WHERE name = ? AND wr = 1").get(table);
+  if (withoutRowid) return LOOKUP_MS_WITHOUT_ROWID;
+  const lookups = database.prepare(
+    `WITH RECURSIVE
+       last(id) AS MATERIALIZED (SELECT max(rowid) FROM ${quoteName(table)}),
+       pick(step, id) AS (
+         VALUES (1, abs(random() % 1000000007))
+         UNION ALL SELECT step + 1, abs(random() % 1000000007) FROM pick WHERE step < ${TIMED_LOOKUPS}
+       )
+     SELECT count(row.rowid) AS found
+     FROM pick CROSS JOIN last CROSS JOIN ${quoteName(table)} AS row ON row.rowid = 1 + pick.id % last.id`,
+  );
+  const startedAt = performance.now();
+  lookups.get();
+  return (performance.now() - startedAt) / TIMED_LOOKUPS;
+}
+
+function checkDatabase(
+  databasePath: string,
+  columns: string[],
+  check: (database: DatabaseSync) => AgentDatabaseValue[][],
+): Effect.Effect<AgentDatabaseRows, HostFailure> {
   return Effect.try({
     try: () => {
+      loadFileIntoSystemCache(databasePath);
       const database = new DatabaseSync(databasePath, { readOnly: true, timeout: 5_000 });
       try {
-        const rows = database
-          .prepare("PRAGMA quick_check(20)")
-          .all()
-          .map((row): AgentDatabaseValue[] => [String(row.quick_check)]);
-        return { columns: ["quick_check"], rows, truncated: false, changes: 0, lastInsertRowid: null };
+        return { columns, rows: check(database), truncated: false, changes: 0, lastInsertRowid: null };
       } finally {
         database.close();
       }
@@ -425,7 +555,10 @@ class AgentDatabaseHost extends Context.Service<
           yield* Effect.sync(() => closePath(request.databasePath));
           return { columns: [], rows: [], truncated: false, changes: 0, lastInsertRowid: null };
         }
-        if (request.kind === "integrity-check") return yield* checkIntegrity(request.databasePath);
+        if (request.kind === "integrity-check")
+          return yield* checkDatabase(request.databasePath, ["quick_check"], quickCheckProblems);
+        if (request.kind === "index-check")
+          return yield* checkDatabase(request.databasePath, ["index", "estimated_repair_ms"], damagedIndexes);
         return yield* Effect.acquireUseRelease(
           Effect.sync(() => {
             provisioning = request.provision;
@@ -460,6 +593,7 @@ class AgentDatabaseHost extends Context.Service<
             Effect.sync(() => {
               provisioning = false;
               protectedTables = new Set();
+              alteredTable = null;
             }),
         );
       });

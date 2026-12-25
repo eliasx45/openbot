@@ -8,6 +8,7 @@ export const messages = defineMessages("routine", {
   "routine.kind.monthly": "Monthly",
   "routine.kind.yearly": "Yearly",
   "routine.kind.custom": "Custom",
+  "routine.kind.interval": "Interval",
 
   "routine.feed.calendarName": "OpenBot routines",
   "routine.feed.eventAgent": "Agent: {name}",
@@ -101,6 +102,8 @@ export const messages = defineMessages("routine", {
   "routine.picker.cronExpression": "Cron expression",
   "routine.picker.lateMonthDay": "Skipped in months without day {day}.",
   "routine.picker.cronHint": "Five fields: minute, hour, day of month, month, day of week.",
+  "routine.picker.intervalFirstRun": "First run: {start}",
+  "routine.picker.intervalStarted": "Started: {start}",
 
   "routine.history.title": "History",
   "routine.history.empty": "No runs yet.",
@@ -123,9 +126,19 @@ export const messages = defineMessages("routine", {
     other: "More than {count} skipped: did not run at the scheduled time",
   },
   "routine.history.ranLate": "Ran late at {time}",
+  "routine.history.nothingNew": "Nothing new",
+  "routine.history.linkedFailed": "{name} failed: {reason}",
+  "routine.history.linkedUnfinished": "{name} did not finish.",
   "routine.history.range": "{from} – {until}",
   "routine.history.activityFailed": "Could not load the webhook requests.",
 
+  "routine.card.running": { one: "Running {count} routine", other: "Running {count} routines" },
+  "routine.card.ran": { one: "Ran {count} routine", other: "Ran {count} routines" },
+  "routine.card.settings": "Routine settings",
+  "routine.card.stopped": { one: "{count} stopped", other: "{count} stopped" },
+  "routine.card.showEarlier": { one: "Show {count} earlier run", other: "Show {count} earlier runs" },
+  "routine.card.progressLabel": "Routines finished",
+  "routine.card.actions": "More actions for {name}",
   "routine.runStatus.queued": "Queued",
   "routine.runStatus.running": "Running",
   "routine.runStatus.needsAttention": "Needs attention",
@@ -228,6 +241,9 @@ export const messages = defineMessages("routine", {
   "routine.calendar.loadFailed": "Could not load routines.",
   "routine.calendar.tomorrowAt": "Tomorrow at {time}",
   "routine.calendar.entryMeta": "{when} · {schedule} · {status}",
+  "routine.calendar.workflowRunLabel": "Workflow {name}, {time}, {status}",
+  "routine.calendar.openWorkflow": "Open workflow {name}",
+  "routine.calendar.workflowEntryMeta": "Workflow · {when} · {schedule} · {status}",
   "routine.calendar.openAgent": "Open {name}",
   "routine.calendar.completed": "Completed",
   "routine.calendar.new": "New routine",
@@ -281,6 +297,7 @@ export const messages = defineMessages("routine", {
   "routine.trigger.monthlyDescription": "Every month on a chosen day",
   "routine.trigger.yearlyDescription": "Every year on a chosen date",
   "routine.trigger.customDescription": "On a cron schedule",
+  "routine.trigger.intervalDescription": "At a fixed interval",
   "routine.trigger.webhookDescription": "When this webhook receives a request",
 
   "routine.webhook.url": "Endpoint",
@@ -312,6 +329,10 @@ export const messages = defineMessages("routine", {
   "routine.webhook.secretWarning": "Copy this secret now. It is not shown again.",
   "routine.webhook.secretHidden": "Hidden",
   "routine.webhook.copySecret": "Copy secret",
+  "routine.webhook.secretUrl": "URL with secret",
+  "routine.webhook.copySecretUrl": "Copy URL with secret",
+  "routine.webhook.secretUrlHint":
+    "Give this URL to a sender that cannot make the OpenBot signature, such as Tally or Gumroad. It accepts any JSON body or a form body.",
   "routine.webhook.regenerateSecret": "Regenerate signing secret",
   "routine.webhook.regenerateTitle": "Regenerate the signing secret?",
   "routine.webhook.regenerateDescription":
@@ -358,6 +379,9 @@ export const messages = defineMessages("routine", {
   "routine.settings.instructionPlaceholderChannel": "Describe what this channel should do.",
   "routine.settings.instructionNoUpdateHint":
     "To stay silent when there is nothing to report, ask the agent to answer [[no-update]].",
+  "routine.settings.model.agent": "Same as agent ({model}, {effort})",
+  "routine.settings.model.own": "Another model",
+  "routine.settings.model.saveFailed": "The routine is saved, but its model is not. Try again.",
   "routine.settings.limitPolicy": "If the account is at its limit",
   "routine.settings.limitPolicy.wait": "Wait and run after the reset",
   "routine.settings.limitPolicy.skip": "Skip this run",
@@ -365,6 +389,7 @@ export const messages = defineMessages("routine", {
   "routine.settings.missedPolicy.skip": "Skip this run",
   "routine.settings.missedPolicy.runOnce": "Run once when OpenBot opens",
   "routine.settings.runInThread": "Run in a separate thread",
+  "routine.settings.keepReportsInThread": "Keep reports in the routine thread",
   "routine.settings.runInSaveFailed": "The routine is saved, but its separate thread setting is not. Try again.",
   "routine.settings.checkScript.label": "Check script",
   "routine.settings.checkScript.help":
@@ -389,5 +414,15 @@ export const messages = defineMessages("routine", {
   "routine.webhook.domainHint":
     "A proxy on this domain must send each request unchanged to hooks.openbot.run. All webhook endpoints on this server use it. Leave empty to use the default.",
   "routine.webhook.domainChecking": "Checking the domain…",
+  "routine.end.cutoffNotice": 'Routine "{name}" reached its end time and stopped. No more checks will run.',
+  "routine.settings.endTime.label": "End time",
+  "routine.settings.endTime.help":
+    "At this time, OpenBot stops the routine and posts one update in the chat. The agent can end it earlier when the task is done.",
+  "routine.settings.endTime.add": "Add end time",
+  "routine.settings.endTime.remove": "Remove end time",
+  "routine.settings.endsAt": "Ends {time}",
+  "routine.settings.endedDone": "Finished · {time}",
+  "routine.settings.endedCutoff": "Stopped at its end time · {time}",
+  "routine.settings.endTime.resumeHint": "To resume this routine, set a later end time or remove it.",
   "routine.webhook.domainFailed": "Could not save the domain.",
 });

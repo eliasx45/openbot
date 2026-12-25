@@ -1,5 +1,5 @@
 import type { ConversationMessage, QueueDelivery } from "@openbot/contracts/ipc";
-import { speechTextFromMarkdown } from "@openbot/contracts/speech-text";
+import { joinDottedTokens, speechTextFromMarkdown } from "@openbot/contracts/speech-text";
 
 export type LiveConversationPhase = "starting" | "listening" | "sending" | "thinking" | "speaking" | "offline";
 
@@ -25,7 +25,7 @@ export function liveReplyTurn(
 }
 
 export function liveSpeechParts(markdown: string, maximumLength: number, finished: boolean): string[] {
-  const sentences = (speechTextFromMarkdown(markdown).match(SENTENCE) ?? [])
+  const sentences = joinDottedTokens(speechTextFromMarkdown(markdown).match(SENTENCE) ?? [])
     .map((sentence) => sentence.trim())
     .filter(Boolean);
   const parts: string[] = [];

@@ -12,6 +12,7 @@ export const messages = {
   "notification.workflowApproval": "一個步驟正在等待你批准。",
   "notification.workflowOutput": "一個工作流有了新結果。",
   "notification.failed": "因出錯而停止。",
+  "notification.workStopped": "任務在完成前停止了。請繼續或重新分派。",
   "notification.subagentFailed": "一個子助手因錯誤而停止。",
   "notification.subagentFailedFor": "一個子助手因錯誤而停止：{task}",
   "notification.subagentFinished": "一個子助手已完成。",

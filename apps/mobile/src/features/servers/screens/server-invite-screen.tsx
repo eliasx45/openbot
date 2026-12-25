@@ -225,7 +225,12 @@ export function ServerInviteScreen() {
       <SettingsSection
         footer={
           membersFull
-            ? t("mobile.server.members.full", { limit: memberLimit })
+            ? server.planRaisesMemberLimit === true
+              ? t(
+                  server.role === "owner" ? "mobile.server.members.planFull" : "mobile.server.members.planFullAskOwner",
+                  { count: memberLimit },
+                )
+              : t("mobile.server.members.full", { limit: memberLimit })
             : permanentLimitReached
               ? t("mobile.server.members.permanentLimit")
               : activeMembers

@@ -2,17 +2,56 @@ import type { PartialTranslation } from "../../../message";
 import type { messages as source } from "../../en/status/agent";
 
 export const messages = {
+  "status.agent.followUpsFailedTitle": "Controles van {pull} herstellen",
+  "status.agent.followUpsFailedReason": "Een GitHub-controle is mislukt bij de laatste commit.",
+  "status.agent.followUpsMeetingReason": "Met {people}",
   "status.agent.mcpToolApproval": "De app {app} gebruiken: {tool}",
-  "status.agent.claudeWriteOutside": "{path} schrijven, buiten de werkruimte van de agent, de gedeelde map en de tijdelijke mappen.",
+  "status.agent.mcpConsentAllowOnce": "Eén keer toestaan",
+  "status.agent.mcpConsentAllowOnceDetail": "Dit verzoek van {name} toestaan.",
+  "status.agent.mcpConsentAllowAlways": "Altijd toestaan",
+  "status.agent.mcpConsentAllowAlwaysDetail": "Deze toegang onthouden voor volgende verzoeken van {name}.",
+  "status.agent.mcpConsentAllowAlwaysToolDetail":
+    "Niet meer vragen voor deze tool. Andere tools van {name} kunnen nog steeds vragen.",
+  "status.agent.mcpConsentDecline": "Niet toestaan",
+  "status.agent.mcpConsentDeclineDetail": "De toegang blijft geblokkeerd.",
+  "status.agent.claudeWriteOutside":
+    "{path} schrijven, buiten de werkruimte van de agent, de gedeelde map en de tijdelijke mappen.",
   "status.agent.contextCleared": "Context gewist. Hier begint een nieuwe chat.",
   "status.agent.instructionsChanged": "Heeft zijn instructies bijgewerkt",
   "status.agent.modelSwitchedForLimit": "Gebruikslimiet bereikt. Overgeschakeld naar {model}.",
+  "status.agent.modelSwitchedForLimitStartedWork":
+    "Gebruikslimiet bereikt nadat het werk begon. Het werk ging verder op {model}, het eerste beschikbare model in de volgorde van reservemodellen.",
+  "status.agent.modelSwitchedForLowUsage":
+    "{previous} heeft nog {percent}% of minder gebruik over. Overgeschakeld naar {model}.",
+  "status.agent.modelReturnedWithoutBackup": "Geen reservemodel is klaar. Teruggeschakeld naar {model}.",
   "status.agent.modelReturnedAfterLimit": "Gebruikslimiet voorbij. Teruggeschakeld naar {model}.",
-  "status.agent.modelTriedAfterLimit": "Teruggeschakeld naar {model} om het opnieuw te proberen. De provider laat niet zien of de gebruikslimiet voorbij is.",
+  "status.agent.modelTriedAfterLimit":
+    "Teruggeschakeld naar {model} om het opnieuw te proberen. De provider laat niet zien of de gebruikslimiet voorbij is.",
   "status.agent.routineSkippedRunOpen": "Overgeslagen: de vorige uitvoering was nog niet klaar",
+  "status.agent.routineSkippedRunQueued": "Overgeslagen: de vorige uitvoering wacht nog in de wachtrij",
+  "status.agent.routineSkippedRunWaitsOtherWork":
+    "Overgeslagen: de vorige uitvoering wacht tot ander werk van de agent klaar is",
+  "status.agent.routineSkippedRunWaitsUsageLimit":
+    "Overgeslagen: de vorige uitvoering wacht tot de gebruikslimiet voorbij is",
+  "status.agent.routineSkippedRunWaitsSignIn":
+    "Overgeslagen: de vorige uitvoering wacht op aanmelding bij de aanbieder",
+  "status.agent.routineSkippedRunWaitsComputer":
+    "Overgeslagen: de vorige uitvoering wacht op vrije capaciteit op de computer waarop OpenBot draait",
+  "status.agent.routineSkippedRunWaitsProvider": "Overgeslagen: de vorige uitvoering wacht tot de aanbieder start",
   "status.agent.routineSkippedUsageLimit": "Overgeslagen: gebruikslimiet bereikt",
-  "status.agent.modelSwitchedForSpentBalance": "{previous} heeft geen tegoed meer. Overgeschakeld naar {model}. Voeg tegoed toe en selecteer het daarna om het weer te gebruiken.",
-  "status.agent.modelSwitchedForNoLicense": "Google zegt dat je account {previous} niet kan gebruiken. Overgeschakeld naar {model}. Selecteer het om het opnieuw te proberen.",
+  "status.agent.routineSkippedNotRunning": "Overgeslagen: OpenBot was niet actief",
+  "status.agent.modelSwitchedForErrorReason": "Overgeschakeld naar {model} na een fout bij de aanbieder: {reason}",
+  "status.agent.modelSwitchCauseOutputLimit": "Het antwoord van het model was drie keer langer dan de outputlimiet.",
+  "status.agent.modelSwitchCauseContextFull":
+    "Deze chat heeft het contextvenster van het model gevuld, dus het model had geen ruimte meer om te antwoorden.",
+  "status.agent.modelSwitchCauseStalled": "{provider} reageerde niet meer.",
+  "status.agent.modelSwitchCauseConnectionLost": "{provider} heeft de verbinding verloren.",
+  "status.agent.modelSwitchedForNoAnswer":
+    "{previous} beëindigde de beurt zonder antwoord. Overgeschakeld naar {model}.",
+  "status.agent.modelSwitchedForSpentBalance":
+    "{previous} heeft geen tegoed meer. Overgeschakeld naar {model}. Voeg tegoed toe en selecteer het daarna om het weer te gebruiken.",
+  "status.agent.modelSwitchedForNoLicense":
+    "Google zegt dat je account {previous} niet kan gebruiken. Overgeschakeld naar {model}. Selecteer het om het opnieuw te proberen.",
   "status.agent.modelReturnedWhenListed": "{model} is weer beschikbaar. Teruggeschakeld naar dit model.",
   "status.agent.modelSwitchedForRemovedModel": "{previous} is niet meer beschikbaar. Overgeschakeld naar {model}.",
   "status.agent.marketplaceSuggested": "Een app uit de marktplaats voorgesteld: {app}.",
@@ -23,42 +62,72 @@ export const messages = {
   "status.agent.channelRoutineCreated": "{agent} heeft de routine {routine} gemaakt. {person} vroeg erom.",
   "status.agent.channelRoutineUpdated": "{agent} heeft de routine {routine} gewijzigd. {person} vroeg erom.",
   "status.agent.channelRoutineDeleted": "{agent} heeft de routine {routine} verwijderd. {person} vroeg erom.",
-  "status.agent.channelTaskCancelled": "{agent} heeft de taak ‘{task}’ en de subtaken geannuleerd. {person} vroeg erom.",
+  "status.agent.channelTaskCancelled":
+    "{agent} heeft de taak ‘{task}’ en de subtaken geannuleerd. {person} vroeg erom.",
   "status.agent.screenCaptureScreen": "Het hoofdscherm vastleggen en de afbeelding naar het model van de agent sturen.",
-  "status.agent.screenCaptureChannel": "De afbeelding verschijnt in het kanaal {channel}, en elk lid van deze server dat het kanaal leest, kan haar zien.",
+  "status.agent.screenCaptureChannel":
+    "De afbeelding verschijnt in het kanaal {channel}, en elk lid van deze server dat het kanaal leest, kan haar zien.",
   "status.agent.creditImageApproval": "Een afbeelding maken met {model}. Dit kost {credits} credits.",
   "status.agent.creditVideoApproval": "Een video maken met {model}. Dit kost {credits} credits.",
-  "status.agent.creditMediaChannel": "Het resultaat verschijnt in het kanaal {channel}, en elk lid van deze server dat het kanaal leest, kan het zien.",
+  "status.agent.creditMediaChannel":
+    "Het resultaat verschijnt in het kanaal {channel}, en elk lid van deze server dat het kanaal leest, kan het zien.",
   "status.agent.creditsHoldBalance": "Dit gebruikt {credits} credits en het saldo is {balance} credits.",
   "status.agent.creditsHoldAgentsOff": "Agents op deze server kunnen geen credits gebruiken.",
   "status.agent.screenCapturePermissionNext": "macOS kan je daarna vragen om schermopname toe te staan voor OpenBot.",
-  "status.agent.screenCaptureDisplay": "Het beeldscherm {name} vastleggen en de afbeelding naar het model van de agent sturen.",
-  "status.agent.screenCaptureWindow": "Het venster {name} vastleggen en de afbeelding naar het model van de agent sturen.",
-  "status.agent.screenCaptureRegion": "Het schermgebied op {x}, {y}, {width} × {height} punten vastleggen en de afbeelding naar het model van de agent sturen.",
-  "status.agent.vaultCardFill": "De opgeslagen kaart {card} invullen op {site}. Na je goedkeuring kunnen agents deze kaart op deze site invullen zonder goedkeuring. Verwijder de site in Serverinstellingen > Kluis.",
-  "status.agent.reportProblem": "Dit wordt een openbare GitHub-issue, met de appversie en je systeem. Je naam is niet zichtbaar.",
-  "status.agent.reportPhoneProblem": "Dit wordt een openbare GitHub-issue, met de appversie, je systeem en de versie, het systeem en het ondersteuningslog van je telefoon. Je naam is niet zichtbaar.",
+  "status.agent.screenCaptureDisplay":
+    "Het beeldscherm {name} vastleggen en de afbeelding naar het model van de agent sturen.",
+  "status.agent.screenCaptureWindow":
+    "Het venster {name} vastleggen en de afbeelding naar het model van de agent sturen.",
+  "status.agent.screenCaptureRegion":
+    "Het schermgebied op {x}, {y}, {width} × {height} punten vastleggen en de afbeelding naar het model van de agent sturen.",
+  "status.agent.vaultCardPayment":
+    "{amount} betalen aan {site} met de opgeslagen kaart {card}: {item}. Na je goedkeuring kunnen agents deze kaart op deze site gebruiken binnen de limieten van de kaart. Verwijder de site in Serverinstellingen > Kluis.",
+  "status.agent.vaultCardFillNoAmount":
+    "De opgeslagen kaart {card} invullen op {site}. De pagina toont geen bedrag. Na je goedkeuring kunnen agents deze kaart op deze site gebruiken binnen de limieten van de kaart. Verwijder de site in Serverinstellingen > Kluis.",
+  "status.agent.vaultCardUsed": "Kaart {card} ingevuld op {site} voor {amount}: {item}",
+  "status.agent.solveSecurityCheck":
+    "Laat deze agent de beveiligingscontroles (CAPTCHA's) van {site} oplossen. Na je goedkeuring doet hij dit ook in latere taken en routines. Verwijder de herinnering voor {site} in de instellingen van de agent om dit te stoppen. Weiger om deze controle zelf op te lossen.",
+  "status.agent.reportProblem":
+    "Dit wordt een openbare GitHub-issue, met de appversie en je systeem. Je naam is niet zichtbaar.",
+  "status.agent.reportPhoneProblem":
+    "Dit wordt een openbare GitHub-issue, met de appversie, je systeem en de versie, het systeem en het ondersteuningslog van je telefoon. Je naam is niet zichtbaar.",
   "status.agent.sendIdea": "Dit wordt een openbaar GitHub-issue. Je naam wordt niet getoond.",
   "status.agent.feedbackRecentErrors": "Recente fouten in de chat:",
   "status.agent.feedbackSameAs": "Wordt toegevoegd aan issue #{issue}",
+  "status.agent.feedbackKnown": "Naar het OpenBot-team gestuurd: {title}\nAl gemeld",
+  "status.agent.feedbackKnownIssue": "Naar het OpenBot-team gestuurd: {title}\nAl gevolgd in issue #{issue}",
+  "status.agent.feedbackDone": "Naar het OpenBot-team gestuurd: {title}\nKlaar",
+  "status.agent.feedbackDoneVersion": "Naar het OpenBot-team gestuurd: {title}\nKlaar in OpenBot {version}",
   "status.agent.feedbackSent": "Naar het OpenBot-team gestuurd: {title}",
   "status.agent.feedbackWithdrawn": "Verwijderd van GitHub: {title}",
   "status.agent.feedbackWithdrawCommand": "Melding #{issue} van GitHub verwijderen",
-  "status.agent.feedbackWithdrawReason": "Niemand kan deze melding nog op GitHub zien. Je kunt dit niet ongedaan maken. Om de melding te verbeteren, kan de agent een verbeterde melding sturen.",
+  "status.agent.feedbackWithdrawReason":
+    "Niemand kan deze melding nog op GitHub zien. Je kunt dit niet ongedaan maken. Om de melding te verbeteren, kan de agent een verbeterde melding sturen.",
   "status.agent.feedbackWithdrawing": "Je melding wordt van GitHub verwijderd…",
-  "status.agent.serverInstallCommand": "Een eenmalige opdracht maken die OpenBot op een andere computer installeert als de server {name} en die aanmeldt bij je account. De agent voert hem daar uit.",
+  "status.agent.serverInstallCommand":
+    "Een eenmalige opdracht maken die OpenBot op een andere computer installeert als de server {name} en die aanmeldt bij je account. De agent voert hem daar uit.",
   "status.agent.serverInstallCard": "Installatieopdracht voor de server {name}",
-  "status.agent.browserProfileNamed": "Verplaats {agents} naar het browserprofiel {profile}. Ze krijgen de aanmeldingen en cookies ervan. Hun open tabbladen sluiten.",
+  "status.agent.browserProfileNamed":
+    "Verplaats {agents} naar het browserprofiel {profile}. Ze krijgen de aanmeldingen en cookies ervan. Hun open tabbladen sluiten.",
   "status.agent.commitCoAuthorOff": "Stop met OpenBot als co-auteur toevoegen aan de commits van alle agenten.",
   "status.agent.commitCoAuthorOn": "Voeg OpenBot weer als co-auteur toe aan de commits van alle agenten.",
-  "status.agent.browserProfileNew": "Maak het nieuwe browserprofiel {profile} en verplaats {agents} ernaartoe. Het heeft geen aanmeldingen. Hun open tabbladen sluiten.",
-  "status.agent.browserProfileShared": "Verplaats {agents} naar het gedeelde browserprofiel. Ze krijgen de aanmeldingen en cookies ervan. Hun open tabbladen sluiten.",
+  "status.agent.whatsappReadOnly":
+    "Zet {place} op alleen lezen op het WhatsApp-nummer {number}. OpenBot blijft het lezen, maar plaatst en antwoordt daar niet meer.",
+  "status.agent.browserProfileNew":
+    "Maak het nieuwe browserprofiel {profile} en verplaats {agents} ernaartoe. Het heeft geen aanmeldingen. Hun open tabbladen sluiten.",
+  "status.agent.browserProfileShared":
+    "Verplaats {agents} naar het gedeelde browserprofiel. Ze krijgen de aanmeldingen en cookies ervan. Hun open tabbladen sluiten.",
   "status.agent.browserProfileOwn": "Geef {agents} elk een eigen browserprofiel. Hun open tabbladen sluiten.",
   "status.agent.addFolders": "{agent} bestanden laten wijzigen in {folders}.",
   "status.agent.newAgentFolders": "De agent {agent} maken en bestanden laten wijzigen in {folders}.",
   "status.agent.feedbackSending": "Je feedback wordt naar het OpenBot-team gestuurd…",
   "status.agent.workflowDelete": "Verwijder de workflow {title} met zijn runs en versies. Zijn open stappen stoppen.",
   "status.agent.deleteAgents": "Verwijder {agents} met hun chats en bestanden. Je kunt dit niet ongedaan maken.",
+  "status.agent.deleteAgentsWithProviderHistory":
+    "Verwijder {agents} met hun chats, bestanden en aanbiedersgeschiedenis. Codex archiveert zijn chats alleen, en een deel van de aanbiedersgeschiedenis kan blijven. Je kunt dit niet ongedaan maken.",
+  "status.agent.skillReplaceEdits":
+    "De vaardigheid {skill} vervangen door v{version}? Je wijzigingen in {files} gaan verloren.",
+  "status.agent.skillRemoveEdits": "De vaardigheid {skill} verwijderen? Je wijzigingen in {files} gaan verloren.",
   "status.agent.vaultCardFillFrames": "De kaartvelden staan in frames van {origins}.",
   "status.agent.nearSignatureReceived": "OpenBot heeft de handtekening ontvangen. Je kunt dit tabblad sluiten.",
   "status.agent.nearSignatureUnknown": "OpenBot wacht niet op deze handtekening. Start het opnieuw in OpenBot.",
@@ -67,16 +136,34 @@ export const messages = {
   "status.agent.nearPaymentPaid": "{amount} betaald voor {domain}: {reason}",
   "status.agent.nearPaymentNotPaid": "Niet betaald: {amount} voor {domain}: {reason}",
   "status.agent.nearPaymentUncertain": "Niet bevestigd: {amount} voor {domain}: {reason}",
-  "status.agent.nearSummaryCreate": "Alle agents kunnen tot {amount} USD per dag betalen. Je kunt dit later wijzigen in OpenBot.",
+  "status.agent.nearSummaryCreate":
+    "Alle agents kunnen tot {amount} USD per dag betalen. Je kunt dit later wijzigen in OpenBot.",
   "status.agent.nearSummaryGrant": "Laat deze OpenBot-app {days} dagen uit de wallet betalen, binnen je regels.",
   "status.agent.nearSummaryBudget": "Wijzig het dagbudget van de wallet naar {amount} USD.",
-  "status.agent.nearSummaryAutoPay": "Laat OpenBot zonder je handtekening betalen als een betaalregel dat toestaat. Voor andere betalingen krijg je nog steeds een vraag in de chat.",
-  "status.agent.nearSummaryManualPay": "Er is geen betaalregel meer. OpenBot vraagt weer voor elke betaling om je handtekening.",
+  "status.agent.nearSummaryAutoPay":
+    "Laat OpenBot zonder je handtekening betalen als een betaalregel dat toestaat. Voor andere betalingen krijg je nog steeds een vraag in de chat.",
+  "status.agent.nearSummaryManualPay":
+    "Er is geen betaalregel meer. OpenBot vraagt weer voor elke betaling om je handtekening.",
   "status.agent.nearSummaryPayment": "Keur de betaling van {amount} aan {recipient} goed.",
   "status.agent.nearSummaryFreeze": "Agents kunnen niet uit deze wallet betalen tot je de betalingen hervat.",
   "status.agent.nearSummaryUnfreeze": "Agents kunnen weer uit deze wallet betalen, binnen je regels.",
   "status.agent.screenCaptureProgress": "Vraagt om het scherm vast te leggen…",
   "status.agent.screenCaptureReviewing": "Bekijkt de schermopname…",
+  "status.agent.meetSearchNotConnected":
+    "Ik kon niet op het web zoeken. Zoeken op het web tijdens gesprekken heeft ChatGPT nodig. Verbind het of zet het aan in Serverinstellingen → Aanbieders.",
+  "status.agent.meetSearchUsageLimit":
+    "Ik kon niet op het web zoeken. Het ChatGPT-account heeft de gebruikslimiet bereikt. Vraag het me opnieuw als de limiet is hersteld.",
+  "status.agent.meetSearchBusy":
+    "Ik kon niet op het web zoeken. Er lopen te veel zoekopdrachten. Vraag het me over een minuut opnieuw.",
+  "status.agent.meetSearchFailed":
+    "De webzoekopdracht is niet voltooid. Vraag het me opnieuw. Lukt het weer niet, controleer dan ChatGPT in Serverinstellingen → Aanbieders.",
+  "status.agent.meetStepCamera": "De avatarcamera wordt voorbereid.",
+  "status.agent.meetStepOpen": "De vergadering wordt geopend.",
+  "status.agent.meetStepName": "De gastnaam {guest} wordt ingevuld.",
+  "status.agent.meetStepRequest": "Toegang tot Google Meet wordt gevraagd als {guest}.",
+  "status.agent.meetNotStarted": "Het Google Meet-gesprek is niet gestart. Probeer het over een paar minuten opnieuw.",
+  "status.agent.meetStoppedAt": "Google Meet is gestopt bij deze stap: {detail}",
+  "status.agent.meetStoppedWaiting": "Google Meet is gestopt terwijl {guest} wachtte om deel te nemen.",
   "status.agent.browserOpening": "Opent een webpagina…",
   "status.agent.browserReading": "Leest de webpagina…",
   "status.agent.browserClicking": "Klikt op de webpagina…",
@@ -87,15 +174,18 @@ export const messages = {
   "status.agent.memoriesSearching": "Doorzoekt de herinneringen…",
   "status.agent.chatsSearching": "Doorzoekt eerdere chats…",
   "status.agent.memoriesSearched": {
-    "one": "Herinneringen doorzocht: {count} gevonden",
-    "other": "Herinneringen doorzocht: {count} gevonden",
+    one: "Herinneringen doorzocht: {count} gevonden",
+    other: "Herinneringen doorzocht: {count} gevonden",
   },
   "status.agent.memoriesUpdating": "Werkt de herinneringen bij…",
   "status.agent.skillUsing": "Gebruikt de vaardigheid {name}…",
   "status.agent.backdropSetting": "Achtergrond wordt gewijzigd…",
   "status.agent.dashboardUpdating": "Dashboard bijwerken…",
+  "status.agent.followUpsUpdating": "Proactiviteit controleren…",
+  "status.agent.widgetUpdating": "Widget voor het beginscherm bijwerken…",
   "status.agent.skillReading": "Leest een vaardigheid…",
-  "status.agent.toolStepFailed": "Een stap met een tool is mislukt; ik bekijk het resultaat en bepaal wat ik hierna probeer…",
+  "status.agent.toolStepFailed":
+    "Een stap met een tool is mislukt; ik bekijk het resultaat en bepaal wat ik hierna probeer…",
   "status.agent.toolResultReviewing": "Ik bekijk het nieuwste toolresultaat…",
   "status.agent.sourcesSearching": "Ik zoek naar actuele informatie…",
   "status.agent.sourcesReviewing": "Ik bekijk de bronnen en informatie die ik heb gevonden…",
@@ -109,6 +199,10 @@ export const messages = {
   "status.agent.agentResponseReviewing": "Ik bekijk het antwoord van de andere agent…",
   "status.agent.commandRunningUnnamed": "Een opdracht wordt uitgevoerd…",
   "status.agent.toolStepWorking": "Ik werk de volgende stap met een tool af…",
+  "status.agent.toolsFinding": "Zoekt de juiste tool…",
+  "status.agent.toolsReading": "Leest hoe de tools werken…",
+  "status.agent.toolUsing": "Gebruikt de tool ‘{tool}’…",
+  "status.agent.appToolUsing": "Gebruikt ‘{tool}’ in {app}…",
   "status.agent.webSearching": "Zoekt op het web naar ‘{query}’…",
   "status.agent.urlFetching": "Opent {host}…",
   "status.agent.fileReading": "Leest {name}…",
@@ -123,16 +217,22 @@ export const messages = {
   "status.agent.gitChecking": "Controleert de Git-repository…",
   "status.agent.commandRunning": "Voert {program} uit…",
   "status.agent.memoryChanges": "Geheugen: {saved} opgeslagen, {updated} bijgewerkt, {forgotten} vergeten.",
-  "status.agent.memoryChangesWithConflicts": "Geheugen: {saved} opgeslagen, {updated} bijgewerkt, {forgotten} vergeten, {notChanged} niet gewijzigd omdat een andere thread ze eerst heeft gewijzigd.",
-  "status.agent.mcpServerAdd": "De MCP-server {name} toevoegen: {target}. Elke agent op deze server krijgt de tools ervan. OpenBot maakt verbinding om hem te testen.",
-  "status.agent.mcpServerChange": "De MCP-server {name} wijzigen naar {target}. Elke agent op deze server krijgt de tools ervan. OpenBot maakt verbinding om hem te testen.",
+  "status.agent.memoryChangesWithConflicts":
+    "Geheugen: {saved} opgeslagen, {updated} bijgewerkt, {forgotten} vergeten, {notChanged} niet gewijzigd omdat een andere thread ze eerst heeft gewijzigd.",
+  "status.agent.mcpServerAdd":
+    "De MCP-server {name} toevoegen: {target}. Elke agent op deze server krijgt de tools ervan. OpenBot maakt verbinding om hem te testen.",
+  "status.agent.mcpServerChange":
+    "De MCP-server {name} wijzigen naar {target}. Elke agent op deze server krijgt de tools ervan. OpenBot maakt verbinding om hem te testen.",
   "status.agent.mcpServerHeaders": "Het wijzigt ook deze headers: {names}.",
   "status.agent.mcpServerEnable": "De MCP-server {name} aanzetten voor elke agent op deze server.",
   "status.agent.mcpServerDisable": "De MCP-server {name} uitzetten voor elke agent op deze server.",
   "status.agent.mcpServerRemove": "De MCP-server {name} en de inlog ervan verwijderen bij elke agent op deze server.",
   "status.agent.mcpToolCall": "De tool {tool} van de MCP-server {name} uitvoeren.",
-  "status.agent.mcpSignInRequested": "De MCP-server {name} vraagt om in te loggen. Log in via Marktplaats, Apps, {name}.",
+  "status.agent.mcpSignInRequested":
+    "De MCP-server {name} vraagt om in te loggen. Log in via Marktplaats, Apps, {name}.",
+  "status.agent.teammateAnswered": "{name} heeft deze vraag beantwoord.",
   "status.agent.uiBlockClosedByMessage": "Gesloten door een nieuw bericht",
+  "status.agent.emailClosedByMessage": "De e-mail is niet verzonden. Gesloten door een nieuw bericht.",
   "status.agent.vaultAdded": "Opgeslagen in de Kluis: {name}",
   "status.agent.vaultUpdated": "Gewijzigd in de Kluis: {name}",
   "status.agent.vaultDeleted": "Verwijderd uit de Kluis: {name}",
@@ -172,12 +272,21 @@ export const messages = {
   "status.agent.planContinues": "Het plan heeft open stappen. De agent gaat verder ({current} van {limit}).",
   "status.agent.planStopped": "De agent is gestopt met open stappen in het plan. Stuur een bericht om verder te gaan.",
   "status.agent.turnStopped": "De agent is gestopt.",
-  "status.agent.restartStopped": "OpenBot is opnieuw gestart voordat de agent klaar was. Stuur een bericht om verder te gaan.",
+  "status.agent.restartStopped":
+    "OpenBot is opnieuw gestart voordat de agent klaar was. Stuur een bericht om verder te gaan.",
   "status.agent.restartContinues": "OpenBot is opnieuw gestart voordat de agent klaar was. De agent gaat verder.",
-  "status.agent.continuationLimitReached": "De agent is gestopt voordat de aanvraag klaar was. Hij kan niet nog een keer zelf verdergaan. Stuur een bericht om verder te gaan.",
-  "status.agent.compactionContinues": "De verbinding viel weg terwijl de agent zijn context comprimeerde. De agent gaat verder.",
+  "status.agent.continuationLimitReached":
+    "De agent is gestopt voordat de aanvraag klaar was. Hij kan niet nog een keer zelf verdergaan. Stuur een bericht om verder te gaan.",
+  "status.agent.compactionContinues":
+    "De verbinding viel weg terwijl de agent zijn context comprimeerde. De agent gaat verder.",
   "status.agent.providerExitContinues": "De agent stopte voordat zijn antwoord klaar was. De agent gaat verder.",
   "status.agent.branchTitle": "Afgetakte chat",
+  "status.agent.archiveThreads.title": {
+    one: "{count} afgeronde thread archiveren?",
+    other: "{count} afgeronde threads archiveren?",
+  },
+  "status.agent.archiveThreads.archive": "Archiveren",
+  "status.agent.archiveThreads.stillOpen": "Nog open, omdat ze weer in gebruik zijn: {threads}",
   "status.agent.gmailSend.title": "Deze e-mail versturen?",
   "status.agent.gmailSend.from": "Van",
   "status.agent.gmailSend.to": "Aan",
@@ -187,7 +296,15 @@ export const messages = {
   "status.agent.gmailSend.attachments": "Bijlagen",
   "status.agent.gmailSend.noSubject": "(geen onderwerp)",
   "status.agent.gmailSend.bodyCut": "De e-mail is langer. Open het concept in Gmail om alles te lezen.",
+  "status.agent.outlookSend.bodyCut": "De e-mail is langer. Open het concept in Outlook om alles te lezen.",
+  "status.agent.gmailSend.redirectedLinks":
+    "Gmail heeft de links hieronder veranderd in doorstuurlinks van Google. De ontvanger krijgt de doorstuurlinks. Wil je de oorspronkelijke links versturen? Verstuur deze e-mail dan niet en pas het concept aan in Gmail.",
   "status.agent.gmailSend.textVersion": "Mail-apps die alleen platte tekst tonen, tonen deze versie:",
   "status.agent.gmailSend.send": "E-mail versturen",
   "status.agent.gmailSend.cancel": "Niet versturen",
+  "status.agent.gmailSend.sendAlways": "Versturen, niet meer vragen",
+  "status.agent.gmailSend.automaticTitle": "Deze e-mail wordt verstuurd",
+  "status.agent.questionLateSkipped": "Ik heb deze vraag overgeslagen.",
+  "status.agent.channelAssignedTo": "Toegewezen aan {name}.",
+  "status.agent.channelContinuedWith": "{name} gaat verder met het bestaande werk.",
 } as const satisfies PartialTranslation<typeof source>;

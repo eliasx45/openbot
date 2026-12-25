@@ -11,6 +11,9 @@ export const messages = {
   "status.provider.retryServerError": "{provider} 服务器繁忙或出错。第 {attempt}/{maxAttempts} 次重试。",
   "status.provider.retryUnreachableAgain": "{provider} 无法连接到其服务器，正在重试。",
   "status.provider.retryServerErrorAgain": "{provider} 服务器繁忙或出错。{provider} 正在重试。",
+  "status.provider.retryNow": "正在重试 {provider}…",
+  "status.provider.retryEmptyAnswer": "模型向 {provider} 发送了空回复。第 {attempt}/{maxAttempts} 次重试。",
+  "status.provider.retryEmptyAnswerAgain": "模型向 {provider} 发送了空回复。{provider} 正在重试。",
   "status.provider.modelRetryUnreachable": "{provider} 无法连接到模型提供商。正在重试：第 {attempt} 次。",
   "status.provider.modelRetryServerError": "模型提供商繁忙或出错。{provider} 正在重试：第 {attempt} 次。",
   "status.provider.modelRetryOutOfMemory":
@@ -34,5 +37,9 @@ export const messages = {
   "status.provider.claudeFastModeUnavailable": "Claude 以标准速度回答。Claude Code 无法在本轮使用快速模式。",
   "status.provider.claudeOwnApiKey":
     "Claude Code 已设置为使用 Anthropic API 密钥。Anthropic 会从该密钥的 API 额度中扣除每次请求的费用，而不是从你的 Claude 套餐中扣除。要使用你的套餐，请从 Claude Code 设置或环境变量中移除该密钥，然后重启 OpenBot。",
+  "status.provider.claudeCustomApiHost":
+    "Claude Code 将这个账户的请求发送到 {host}，而不是 Anthropic。Claude Code 设置或环境变量中指定了这个地址。",
+  "status.provider.codexAccountShared":
+    "此 {provider} 账户也在另一行（{account}）中连接，因此两行使用相同的套餐限额。要在这里使用其他账户，请选择“断开连接”，在浏览器中退出 chatgpt.com，然后选择“再次登录”。",
   "status.provider.accountRemovesAfterTurn": "当前轮次结束后，OpenBot 会移除这个账号。之后它的助手使用其他账号。",
 } as const satisfies PartialTranslation<typeof source>;

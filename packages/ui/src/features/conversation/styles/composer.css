@@ -1,4 +1,5 @@
 .composer-wrap {
+  container: composer / inline-size;
   position: relative;
   flex: 0 0 auto;
   padding: 0 var(--openbot-space-1-5) var(--openbot-space-1-5);
@@ -277,7 +278,7 @@
 }
 
 .composer[data-compact] {
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   min-height: 48px;
   align-items: center;
   gap: 8px;
@@ -332,10 +333,17 @@
   color: var(--openbot-text-primary);
 }
 
+.composer-add-actions,
 .composer-primary-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+@container composer (width < 520px) {
+  .composer:has(.voice-recording-status, .voice-model-progress, .composer-upload-cancel) .composer-attach-button {
+    display: none;
+  }
 }
 
 .voice-model-progress {
@@ -584,6 +592,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .voice-morph {
+    --voice-morph-duration: 0s;
+    --voice-morph-exit-duration: 0s;
+  }
+
   .voice-morph *,
   .voice-recording-status,
   .voice-recording-finish {
@@ -661,7 +674,7 @@
   display: contents;
 }
 
-.composer[data-compact] .composer-toolbar > .composer-button {
+.composer[data-compact] .composer-toolbar > .composer-add-actions {
   grid-column: 1;
   grid-row: 1;
 }
@@ -926,20 +939,23 @@
   user-select: none;
 }
 
-.composer-file-reference-image {
-  width: var(--openbot-space-4);
-  height: var(--openbot-space-4);
+.composer-file-reference-image,
+.composer-file-reference-size {
   flex: none;
-  border-radius: var(--openbot-radius-sm);
+}
+
+.composer-file-reference-image {
+  inline-size: var(--openbot-space-4);
+  block-size: var(--openbot-space-4);
   object-fit: cover;
+  border-radius: var(--openbot-radius-sm);
 }
 
 .composer-file-reference-size {
-  flex: none;
-  color: var(--openbot-text-muted);
-  font-size: var(--openbot-text-sm);
-  font-weight: var(--openbot-weight-regular);
   font-variant-numeric: tabular-nums;
+  font-weight: var(--openbot-weight-regular);
+  font-size: var(--openbot-text-sm);
+  color: var(--openbot-text-muted);
 }
 
 .mention-picker {
@@ -1031,23 +1047,6 @@
   margin-top: var(--mention-picker-section-gap);
 }
 
-.mention-picker-highlight {
-  position: absolute;
-  top: 0;
-  right: var(--mention-picker-gutter);
-  left: var(--mention-picker-gutter);
-  border-radius: var(--openbot-radius-md);
-  background: var(--openbot-hover);
-  pointer-events: none;
-  transition:
-    transform var(--openbot-duration-fast) var(--openbot-ease-out),
-    height var(--openbot-duration-fast) var(--openbot-ease-out);
-}
-
-.mention-picker-highlight[data-instant] {
-  transition: none;
-}
-
 .mention-picker-list::-webkit-scrollbar {
   display: none;
 }
@@ -1095,6 +1094,10 @@
   text-align: start;
 }
 
+.mention-picker-option-active {
+  background: var(--openbot-hover);
+}
+
 .mention-picker-file-option .attachment-reference-visual {
   width: var(--openbot-icon-md);
   height: var(--openbot-icon-md);
@@ -1136,6 +1139,16 @@
 
 .mention-picker-provider-logo {
   fill: currentColor;
+}
+.mention-picker-app-icon {
+  overflow: hidden;
+  border-radius: var(--openbot-radius-sm);
+}
+
+.mention-picker-app-icon > .skills-marketplace-icon {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
 }
 
 .mention-picker-option > strong {
@@ -1323,8 +1336,23 @@
   border-style: dashed;
 }
 
+.composer-attachment[data-stalled] {
+  width: 320px;
+}
+
 .composer-attachment[data-upload="failed"] {
   border-color: var(--openbot-danger);
+}
+
+.composer-attachment[data-refused] {
+  width: 320px;
+  height: auto;
+  min-height: 52px;
+}
+
+.composer-attachment[data-refused] .composer-attachment-copy small {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .composer-attachment[data-upload="failed"] .composer-attachment-copy small {
@@ -1386,4 +1414,29 @@
  */
 .live-work-dock:has(.live-work-panel) + .composer-wrap {
   padding-top: var(--openbot-space-1);
+}
+.agent-thread-model {
+  min-width: 0;
+}
+
+.agent-thread-model .provider-model-trigger {
+  max-width: 220px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--openbot-text-secondary);
+}
+
+.agent-thread-model .provider-model-trigger:is(:hover, [aria-expanded="true"]):not(:disabled) {
+  border-color: transparent;
+  background: var(--openbot-border);
+  color: var(--openbot-text-primary);
+}
+
+.agent-thread-model .provider-model-trigger :is(.provider-model-trigger-name, .provider-model-trigger-effort) {
+  font-size: var(--openbot-text-sm);
+}
+
+.composer[data-compact] .agent-thread-model :is(.provider-model-trigger-name, .provider-model-trigger-effort) {
+  display: none;
 }

@@ -18,9 +18,6 @@ export const messages = {
   "webClient.login.wait": "Aguarde antes de pedir outro código.",
   "webClient.login.accountInvalid": "A resposta da conta é inválida.",
   "webClient.login.responseInvalid": "A resposta de login é inválida.",
-  "webClient.pane.navigation": "Navegação da área de trabalho",
-  "webClient.pane.chat": "Chat",
-  "webClient.pane.workspace": "Área de trabalho",
   "webClient.phoneApp.title": "Use o app OpenBot",
   "webClient.phoneApp.description": "No celular, o OpenBot funciona melhor no app. Entre com o mesmo e-mail.",
   "webClient.phoneApp.ios": "Baixar para iPhone",
@@ -45,6 +42,11 @@ export const messages = {
   "webClient.otherTab.title": "{name} está aberto em outra aba",
   "webClient.otherTab.description": "O OpenBot pode usar um servidor em uma aba de cada vez.",
   "webClient.otherTab.useHere": "Usar aqui",
+  "webClient.identityChanged.title": "{name} tem uma nova identidade",
+  "webClient.identityChanged.description":
+    "Este navegador conhece outra identidade para {name}. Isso é normal quando o proprietário configura o servidor de novo. Pergunte ao proprietário antes de confiar na nova identidade.",
+  "webClient.identityChanged.code": "Código da nova identidade: {code}",
+  "webClient.identityChanged.trust": "Confiar na nova identidade",
   "webClient.agent.modelsFailed": "Não foi possível carregar os modelos do servidor.",
   "webClient.agent.refreshFailed":
     "O agente foi criado, mas não foi possível atualizar a área de trabalho. Recarregue antes de tentar de novo.",
@@ -56,6 +58,8 @@ export const messages = {
     "O reconhecimento de fala não está configurado neste servidor. O proprietário ou um administrador pode escolher um modelo em Configurações do servidor → Agentes → Reconhecimento de fala.",
   "webClient.voice.notUnderstood":
     "O OpenBot não entendeu esta gravação. Fale de novo. Se isso continuar, o proprietário ou um administrador deste servidor pode escolher outro modelo em Configurações do servidor → Agentes → Reconhecimento de fala.",
+  "webClient.voice.liveTimedOut":
+    "A voz ao vivo do Codex não começou a tempo. Verifique a conexão com a internet e tente novamente.",
   "webClient.settings.preferences.title": "Preferências",
   "webClient.settings.preferences.description": "Defina o idioma e os sons do OpenBot neste navegador.",
   "webClient.error.checkConversation": "Verifique a conversa antes de enviar de novo.",

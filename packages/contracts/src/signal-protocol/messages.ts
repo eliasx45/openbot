@@ -1,9 +1,10 @@
 import type { DiscordDelivery } from "./discord-api";
 import type { GitHubDeliveryStatus } from "./github-route";
+import type { McpRelayHostStatus } from "./mcp-relay";
 import type { TelegramCallFailure, TelegramCallMethod, TelegramCallParams, TelegramCallResult } from "./telegram-route";
-import type { RemoteMemberRole } from "./ticket";
+import type { RemoteClientRole } from "./ticket";
 import type { WatchRelayHostStatus } from "./watch-relay";
-import type { WebhookSignatureFormat } from "./webhook-route";
+import type { WebhookBodyType, WebhookSignatureFormat } from "./webhook-route";
 
 export const SIGNAL_PROTOCOL_VERSION = 1;
 export type SignalProtocolVersion = typeof SIGNAL_PROTOCOL_VERSION;
@@ -107,6 +108,7 @@ export type SignalClientMessage =
       token: string;
       multiplex?: boolean;
       teamRelay?: boolean;
+      peerClients?: boolean;
       waitForHost?: boolean;
       slackRoute?: string;
       discordRoute?: string;
@@ -116,6 +118,7 @@ export type SignalClientMessage =
       queueKey?: string;
       webhookFormats?: string[];
       watchRelay?: boolean;
+      mcpRelay?: boolean;
       goAway?: boolean;
       resumeFrom?: string;
       ingressResume?: boolean;
@@ -166,6 +169,14 @@ export type SignalClientMessage =
       status: WatchRelayHostStatus;
       sealed?: string;
     }
+  | {
+      type: "mcp-delivery-result";
+      version: SignalProtocolVersion;
+      requestId: string;
+      status: McpRelayHostStatus;
+      bodyBase64?: string;
+      more?: boolean;
+    }
   | { type: "team-relay-request"; version: SignalProtocolVersion; connectionId: string }
   | SignalRelayMessage;
 
@@ -194,7 +205,7 @@ export type SignalServerMessage =
       sessionId: string;
       userId: string;
       membershipId: string;
-      role: RemoteMemberRole;
+      role: RemoteClientRole;
       sessionExpiresAt: number;
       resumed: boolean;
     }
@@ -247,6 +258,14 @@ export type SignalServerMessage =
       sealed: string;
     }
   | {
+      type: "mcp-delivery";
+      version: SignalProtocolVersion;
+      requestId: string;
+      routeId: string;
+      token: string;
+      bodyBase64: string;
+    }
+  | {
       type: "webhook-delivery";
       version: SignalProtocolVersion;
       requestId: string;
@@ -256,5 +275,6 @@ export type SignalServerMessage =
       signature: string;
       bodyBase64: string;
       format?: WebhookSignatureFormat;
+      bodyType?: WebhookBodyType;
     }
   | SignalRelayMessage;

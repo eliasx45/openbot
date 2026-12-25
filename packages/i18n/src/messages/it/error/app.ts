@@ -13,4 +13,6 @@ export const messages = {
   "error.app.finishLocalTest": "Prima di cambiare schermo, termina il test locale.",
   "error.app.windowBlockedBySecuritySoftware":
     "Probabilmente un software di sicurezza su questo computer ha fermato la finestra di OpenBot. Nel tuo software di sicurezza, ad esempio Kaspersky, aggiungi OpenBot.exe come applicazione attendibile. Poi avvia di nuovo OpenBot.",
+  "error.app.fileWindowUnavailable":
+    "OpenBot non può aprire una finestra dei file, perché questo desktop Linux non riesce a caricarne le immagini. Installa o ripara bubblewrap e installa un portale desktop con un selettore di file, ad esempio xdg-desktop-portal-gtk. Poi riavvia OpenBot.",
 } as const satisfies PartialTranslation<typeof source>;

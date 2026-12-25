@@ -23,6 +23,27 @@ export const messages = {
   "settings.codeFont.title": "コードのフォント",
   "settings.codeFont.description": "コード、ターミナル、ファイルパスのフォントです。",
   "settings.codeFont.default": "デフォルト",
+  "settings.textWeight.title": "文字の太さ",
+  "settings.textWeight.description": "テキストの文字の太さ。",
+  "settings.textWeight.light": "細め",
+  "settings.textWeight.regular": "標準",
+  "settings.textWeight.medium": "太め",
+  "settings.letterSpacing.title": "文字間隔",
+  "settings.letterSpacing.description": "テキストの文字と文字の間隔。",
+  "settings.letterSpacing.tight": "狭い",
+  "settings.letterSpacing.regular": "標準",
+  "settings.letterSpacing.wide": "広い",
+  "settings.chatTextSize.title": "チャットの文字サイズ",
+  "settings.chatTextSize.description": "チャットのメッセージの文字サイズ。",
+  "settings.chatTextSize.small": "小",
+  "settings.chatTextSize.regular": "標準",
+  "settings.chatTextSize.large": "大",
+  "settings.chatTextSize.larger": "特大",
+  "settings.chatLineSpacing.title": "チャットの行間",
+  "settings.chatLineSpacing.description": "チャットのメッセージの行と行の間隔。",
+  "settings.chatLineSpacing.compact": "狭い",
+  "settings.chatLineSpacing.regular": "標準",
+  "settings.chatLineSpacing.relaxed": "広い",
   "settings.motion.title": "モーション",
   "settings.backgroundBlur.title": "背景のぼかし",
   "settings.backgroundBlur.description":
@@ -33,7 +54,7 @@ export const messages = {
   "settings.iconAnimations.title": "アイコンのアニメーション",
   "settings.iconAnimations.description": "ボタンなどにポインターを合わせると、アイコンが弾みます。",
   "settings.startupAnimation.title": "起動アニメーション",
-  "settings.startupAnimation.description": "OpenBot の起動中にエージェントのアニメーションを表示します。",
+  "settings.startupAnimation.description": "OpenBot の起動中にアニメーションを表示します。",
   "settings.logoColor.title": "ロゴの色",
   "settings.logoColor.description": "Dock、タスクバー、Dynamic Island に表示されます。",
   "settings.logoColor.buildNote": "このビルドは独自のロゴの色を使います。選択はリリース版のアプリに適用されます。",
@@ -62,8 +83,6 @@ export const messages = {
   "settings.chatBackdrop.snowfall": "雪",
   "settings.chatBackdrop.fireflies": "ホタル",
   "settings.chatBackdrop.coast": "ネオンの海岸",
-  "settings.chatBackdrop.brightness.title": "背景の明るさ",
-  "settings.chatBackdrop.brightness.description": "このデバイスでウィンドウの背景を暗くしたり明るくしたりします。",
   "settings.chatBackdrop.upload": "アップロード…",
   "settings.chatBackdrop.uploadRefused":
     "20 MB 以下の PNG、JPEG、GIF、WebP、または AVIF 画像か、100 MB 以下の MP4 または WebM 動画を使ってください。",
@@ -71,7 +90,7 @@ export const messages = {
   "settings.chatBackdrop.removeFailed": "背景を削除できませんでした。",
   "settings.chatColor.title": "チャットの色",
   "settings.chatColor.description":
-    "自分のメッセージの吹き出しに色を付けます。サーバーの他のメンバーにも表示されます。",
+    "自分のメッセージの吹き出しに色を付けます。サーバーの他のメンバーにも表示されます。「なし」にすると、吹き出しがエージェントの色になることがあります。",
   "settings.chatColor.yours": "自分のチャットの色",
   "settings.chatColor.agentLabel": "{name}のチャットの色",
   "settings.chatColor.none": "なし",
@@ -91,7 +110,7 @@ export const messages = {
   "settings.chatColor.blue": "青",
   "settings.bubbleStyle.title": "自分の吹き出し",
   "settings.bubbleStyle.description":
-    "エージェントとのチャットでは、自分の吹き出しがエージェントの色になります。表示されるのは自分だけです。",
+    "エージェントとのチャットでは、「塗りつぶし」と「淡色」は自分のチャットの色を使います。「なし」の場合はエージェントの色を使います。このスタイルが表示されるのは自分だけです。",
   "settings.bubbleStyle.solid": "塗りつぶし",
   "settings.bubbleStyle.tint": "淡色",
   "settings.bubbleStyle.classic": "クラシック",
@@ -103,6 +122,9 @@ export const messages = {
   "settings.keepRunning.description": "ウィンドウを閉じたあとも実行中のタスクを続けます。",
   "settings.menuBar.title": "OpenBot をメニューバーに表示",
   "settings.menuBar.description": "メニューバーから画面について質問したり、OpenBotを開いたりできます。",
+  "settings.showInDock.title": "OpenBot を Dock に表示",
+  "settings.showInDock.description":
+    "オフにすると、OpenBot のウインドウが開いているときだけ Dock にアイコンを表示します。",
   "settings.keepAwake.title": "このコンピュータをスリープさせない",
   "settings.keepAwake.description":
     "電源に接続している間、ルーティンが予定どおりに実行されます。ディスプレイはオフになることがあります。",
@@ -136,6 +158,8 @@ export const messages = {
   "settings.externalLinks.useCommand": "使用",
   "settings.externalLinks.fallback.title": "{name} を開けませんでした",
   "settings.externalLinks.fallback.description": "リンクは既定のブラウザーで開きました。",
+  "settings.linkSource.title": "OpenBot からのアクセスであることをサイトに伝える",
+  "settings.linkSource.description": "チャットから開くウェブリンクに utm_source=openbot を追加します。",
   "settings.sendShortcut.title": "送信ショートカット",
   "settings.sendShortcut.description": "このデバイスとこのブラウザーでメッセージを送信するキーを選びます。",
   "settings.chatOrder.description":
@@ -146,12 +170,15 @@ export const messages = {
   "settings.showAgentSteps.title": "エージェントのステップを表示",
   "settings.showAgentSteps.description":
     "このデバイスとこのブラウザーで、各ターンの思考、ツールのステップ、メモリーの変更を既定で開きます。",
+  "settings.showAcpNotes.title": "ACP エージェントのメモを表示",
+  "settings.showAcpNotes.description":
+    "このデバイスとこのブラウザーで、Gemini、Grok などの ACP エージェントがステップの間に書くメモをチャットメッセージとして表示します。メモにはエージェントの思考が含まれることがあります。",
   "settings.compactMessageActions.title": "コンパクトなメッセージ操作",
   "settings.compactMessageActions.description":
     "メッセージの横にリアクション、返信、その他を表示し、メッセージの間に時刻を表示します。オフにすると、すべての操作と時刻が各メッセージの下に表示されます。",
   "settings.busyMessage.title": "作業中のエージェントの方向を修正",
   "settings.busyMessage.description":
-    "新しいメッセージはキューに入らず、エージェントの現在の作業に加わります。対応していないエージェントでは、キューで待機します。",
+    "新しいメッセージはキューに入らず、エージェントの現在の作業に加わります。対応していないエージェントでは、キューで待機します。エージェントが別のエージェントの依頼を処理している間は、あなたのメッセージはキューで待機します。",
   "settings.agentDefaults.title": "デフォルト",
   "settings.agentDefaults.description": "エージェントごとに変更しない限り、エージェントはこのデフォルトに従います。",
   "settings.agentDefaults.value": "デフォルト: {value}",
@@ -169,6 +196,28 @@ export const messages = {
   "settings.agentDefaults.setAllLabel": "すべてのエージェントの {setting} を設定",
   "settings.agentDefaults.agentLabel": "{agent} の {setting}",
   "settings.agentDefaults.loadFailed": "エージェントを読み込めませんでした。",
+  "settings.agentModels.section": "モデル",
+  "settings.agentModels.title": "モデルと推論レベル",
+  "settings.agentModels.inUse": { other: "{count} 個のモデルを使用中" },
+  "settings.agentModels.agentLabel": "{name} のモデル",
+  "settings.agentModels.changeAll": "すべて変更",
+  "settings.agentModels.changeAllLabel": "複数のエージェントのモデルを変更",
+  "settings.agentModels.shown": { other: "表示中の {count} 個のエージェント" },
+  "settings.agentModels.onModel": "{model} のエージェント",
+  "settings.agentModels.changeOnModel": "{model} のエージェントを変更",
+  "settings.agentModels.change": { other: "{count} 個のエージェントを変更" },
+  "settings.agentModels.newModel": "新しいモデル",
+  "settings.agentModels.keepEffort": "現在の設定を維持",
+  "settings.agentModels.effortReplaced": {
+    other: "{model} には現在の推論の強さがないため、{count} 個のエージェントは{effort}になります。",
+  },
+  "settings.agentModels.alreadyUse": { other: "{count} 個のエージェントはすでに使用しています。" },
+  "settings.agentModels.cannotUse": {
+    other: "{count} 個のエージェントは自分のフォルダー内でのみ動作するため、使用できません。",
+  },
+  "settings.agentModels.changed": { other: "{count} 個のエージェントを {model} に変更しました" },
+  "settings.agentModels.changeFailed": { other: "{count} 個のエージェントを変更できませんでした。" },
+  "settings.agentModels.loadFailed": "モデルを読み込めませんでした。",
   "settings.commitCoAuthor.sectionTitle": "Git コミット",
   "settings.commitCoAuthor.title": "コミットに OpenBot を記載",
   "settings.commitCoAuthor.description":
@@ -232,6 +281,10 @@ export const messages = {
     "受け取りたい通知の種類をオンにします。すべてのサーバー、エージェント、チャンネルの既定になります。",
   "settings.notificationRules.groupNeedsMe": "エージェントが私を必要とするとき",
   "settings.notificationRules.groupUpdates": "更新",
+  "settings.notificationRules.groupAgents": "エージェント",
+  "settings.notificationRules.onlyMyAgents": "自分のエージェントのみ",
+  "settings.notificationRules.onlyMyAgentsDetail":
+    "ロールが他のメンバーだけに与えたエージェントをミュートします。質問と承認もミュートされます。",
   "settings.notificationRules.kindInput": "質問",
   "settings.notificationRules.kindInputDetail": "エージェントが質問して待っています。",
   "settings.notificationRules.kindApproval": "承認",
@@ -337,11 +390,14 @@ export const messages = {
   "settings.notch.xwayland.title": "再起動が必要です",
   "settings.notch.xwayland.description":
     "Wayland では、ほかのアプリの上に Dynamic Island を表示するために OpenBot が XWayland を使う必要があります。それまでは、アイランドは表示されません。",
+  "settings.notch.xwayland.unsupportedTitle": "このデスクトップでは表示されません",
   "settings.notch.xwayland.unsupported":
     "この Wayland デスクトップでは、Dynamic Island をほかのアプリの上に表示できません。",
   "settings.notch.xwayland.restart": "再起動",
   "settings.notch.idle.title": "待機中のアイランドを表示する",
   "settings.notch.idle.description": "表示する状況がないときに OpenBot のロゴとあいさつを表示します。",
+  "settings.notch.idle.descriptionNotch":
+    "表示する状況がないときに OpenBot のロゴとあいさつを表示します。ノッチのあるディスプレイでは、ポインタをノッチに移動すると表示されます。",
   "settings.notch.displays.title": "追加のディスプレイにも表示する",
   "settings.notch.displays.description": "接続された外部ディスプレイにも Dynamic Island を表示します。",
   "settings.notch.haptics.title": "触覚フィードバック",
@@ -406,6 +462,13 @@ export const messages = {
     "オン: 利用状況と安定性のメタデータを、アカウント ID とメールアドレスとともに OpenBot の自社運用の分析基盤に送信します。あなたとエージェントが閲覧した Web サイト、ツールの使用状況、セットアップの日次概要も含みます。オフ: ターン数やトークン数などの基本的な使用状況のみを、ランダムなインストール ID とともに送信します。チャット、ファイル、プロンプトは送信しません。",
   "settings.analytics.webDescription":
     "オン: 利用状況と安定性のメタデータを、アカウント ID とメールアドレスとともに OpenBot の自社運用の分析基盤に送信します。オフ: 同じメタデータをランダムなインストール ID のみとともに送信します。チャット、ファイル、プロンプトは送信しません。この設定はこのブラウザーに適用されます。",
+  "settings.telemetryOff.title": "すべてのテレメトリをオフにする",
+  "settings.telemetryOff.description":
+    "このアプリとこのコンピュータのサーバーから、利用データとエラーレポートを送信しません。OpenBot はランダムなインストール ID を削除します。",
+  "settings.telemetryOff.confirmTitle": "すべてのテレメトリをオフにしますか？",
+  "settings.telemetryOff.confirmDescription":
+    "OpenBot は、このアプリとこのコンピュータのサーバーから利用データとエラーレポートを送信しなくなります。問題が起きても私たちには見えないため、修正が遅くなります。",
+  "settings.telemetryOff.confirm": "オフにする",
   "settings.tab.general.title": "一般",
   "settings.tab.general.description": "チャットの動作と OpenBot が共有する内容を設定します。",
   "settings.tab.agents.title": "エージェント",
@@ -616,7 +679,7 @@ export const messages = {
   },
   "settings.profile.deletion.sharedServers": {
     other:
-      "ほかの人が使っているサーバーを {count} 台所有しています。ほかの人を削除するか、サーバーを新しいオーナーに譲渡してください。",
+      "ほかの人が使っているサーバーを {count} 台所有しています。各サーバーの「サーバーの設定」>「メンバー」で、ほかの人を削除してください。そこに「所有権を移す」が表示されている場合は、代わりにそのサーバーを新しいオーナーに譲渡できます。",
   },
   "settings.profile.deletion.openBilling": "お支払いを開く",
   "settings.profile.deletion.action": "アカウントを削除",
@@ -661,6 +724,8 @@ export const messages = {
   "settings.profile.sessions.kind.hostedServer": "ホスト型サーバー",
   "settings.profile.sessions.hostedServerNote":
     "接続を解除するとサーバーはサインアウトします。もう一度サインインするにはサーバーを再起動してください。",
+  "settings.profile.sessions.hostedServerPoolNote":
+    "このサーバーはサインインしたままになります。削除するには、お支払いを開いてください。",
   "settings.profile.sessions.details": "{kind} · サインイン {signedIn} · 最終利用 {lastActive}",
   "settings.profile.sessions.disconnectLabel": "{signedIn} からの {name} のセッションの接続を解除",
   "settings.profile.sessions.loadFailed": "アカウントのセッションを読み込めませんでした。もう一度お試しください。",
@@ -832,7 +897,7 @@ export const messages = {
   "settings.voice.language.automatic": "自動",
   "settings.voice.pause.title": "送信までの間",
   "settings.voice.pause.description":
-    "音声会話では、この長さだけ話さないと OpenBot が言葉を送信します。ゆっくり話す場合や考えるために止まる場合は、長めの間を選んでください。Codex ライブ音声は終わりを自分で判断します。",
+    "音声会話では、この長さだけ話さないと OpenBot が言葉を送信します。ゆっくり話す場合や考えるために止まる場合は、長めの間を選んでください。Codex と Gemini のライブ音声は終わりを自分で判断します。",
   "settings.voice.pause.seconds": "{seconds} 秒",
   "settings.voice.pause.custom": "カスタム",
   "settings.voice.pause.range": "{min}～{max} 秒の値を入力してください。",
@@ -885,23 +950,49 @@ export const messages = {
   "settings.voice.talkKey.recording": "割り当てるキーを押してください",
   "settings.voice.talkKey.refused": "キーをもう 1 つ追加してください",
   "settings.voice.talkKey.reset": "元に戻す",
+  "settings.voice.talkKey.typesNote":
+    "このキーは文字を入力します。カーソルがテキストボックスにあるときは、話し始めません。Ctrl などのキーをもう 1 つ追加するか、元に戻してください。",
+  "settings.voice.talkKey.pressesNote":
+    "このキーは文字を入力し、ボタンを押します。カーソルがテキストボックスやボタンにあるときは、話し始めません。Ctrl などのキーをもう 1 つ追加するか、元に戻してください。",
   "settings.tab.keyboard.title": "キーボード",
   "settings.tab.keyboard.description": "このデバイスのキーボードショートカットを変更します。",
+  "settings.tab.readAloud.title": "読み上げ",
+  "settings.tab.readAloud.description": "このコンピューターのアプリで選択したテキストを音声で聞けます。",
+  "settings.readAloud.voice.title": "読み上げの声",
+  "settings.readAloud.cloudNotice":
+    "OpenBot は読み上げるテキストを {provider} に送信します。認識したパスワードと API キーは送信前に取り除きます。",
+  "settings.readAloud.checkKey": "「設定」>「読み上げ」で {provider} の API キーを確認してください。",
+  "settings.readAloud.keepLoaded.title": "モデルを読み込んだままにする",
+  "settings.readAloud.keepLoaded.description": "読み上げが早く始まりますが、OpenBot のメモリ使用量が増えます。",
   "settings.shortcuts.section": "ショートカット",
   "settings.shortcuts.fixed.section": "固定ショートカット",
+  "settings.shortcuts.command.readSelection": "選択したテキストを読み上げる",
+  "settings.shortcuts.readSelection.description":
+    "アプリでテキストを選択し、スピーカーのアイコンをクリックします。ショートカットでも読み上げを開始または停止できます。必要に応じて、OpenBot が Supertonic 3（145 MB）をダウンロードします。",
+  "settings.shortcuts.readSelection.permission":
+    "「システム設定」>「プライバシーとセキュリティ」>「アクセシビリティ」で OpenBot を許可してください。",
+  "settings.shortcuts.readSelection.empty":
+    "選択範囲へのアクセスを許可するアプリでテキストを選択し、もう一度お試しください。",
+  "settings.shortcuts.readSelection.tooLong": "一度に選択できるのは 100,000 文字までです。",
+  "settings.shortcuts.readSelection.unsupported": "Supertonic はこの言語の読み上げに対応していません。",
+  "settings.shortcuts.readSelection.failed": "選択したテキストを読み上げられませんでした。",
   "settings.shortcuts.command.newThread": "新しいスレッド",
   "settings.shortcuts.command.previousThread": "前のスレッド",
   "settings.shortcuts.command.nextThread": "次のスレッド",
+  "settings.shortcuts.command.previousAgent": "前のエージェント",
+  "settings.shortcuts.command.nextAgent": "次のエージェント",
   "settings.shortcuts.command.newAgent": "新しいエージェント",
   "settings.shortcuts.command.globalSearch": "すべてを検索",
   "settings.shortcuts.command.searchChat": "チャット内を検索",
   "settings.shortcuts.command.focusComposer": "メッセージ欄にフォーカス",
+  "settings.shortcuts.command.toggleDictation": "音声入力を開始・停止",
   "settings.shortcuts.command.back": "戻る",
   "settings.shortcuts.command.forward": "進む",
   "settings.shortcuts.command.toggleSidebar": "サイドバーの表示/非表示",
   "settings.shortcuts.command.showShortcuts": "キーボードショートカットを表示",
   "settings.shortcuts.command.openSettings": "設定を開く",
   "settings.shortcuts.command.stopAllAgents": "すべてのエージェントを停止",
+  "settings.shortcuts.command.switchAgent": "エージェントを切り替え",
   "settings.shortcuts.command.switchServer": "サーバーを切り替え",
   "settings.shortcuts.command.zoom": "ズーム",
   "settings.shortcuts.refused.invalid": "修飾キーを追加してください",
@@ -916,6 +1007,10 @@ export const messages = {
   "settings.voice.live.accountAutomatic": "自動",
   "settings.voice.live.accountDescription":
     "ライブ音声が使う ChatGPT アカウントです。プランに音声が含まれるアカウントを選んでください。",
+  "settings.voice.live.model": "モデル",
+  "settings.voice.live.modelAutomatic": "自動",
+  "settings.voice.live.modelDescription":
+    "次の音声会話から適用されます。「自動」では標準モデルのままです。古いバージョンの OpenBot のサーバーも標準モデルを使います。",
   "settings.voice.recognition.title": "音声認識",
   "settings.voice.recognition.changeLabel": "音声認識モデルを変更",
   "settings.voice.replyVoice.title": "返信の声",
@@ -947,6 +1042,7 @@ export const messages = {
   "settings.voice.model.results": "結果",
   "settings.voice.model.noMatches": "検索に一致するモデルがありません。",
   "settings.voice.model.noSuggested": "あなたのすべての言語に強いモデルはここにありません。",
+  "settings.voice.model.noneKnowsWell": "これらの言語に強いモデルは、まだここにはありません：{languages}",
   "settings.voice.model.gradeHelp":
     "評価は、モデルがあなたの各言語をどれだけよく扱えるかを OpenBot が見積もったもので、A（最良）から C までです。3 つ以上の言語では、行に最も低い評価を表示します。ダッシュは、モデルがその言語に対応していないことを示します。",
   "settings.voice.model.parakeetUltra.description":
@@ -955,12 +1051,16 @@ export const messages = {
     "低速です。30 言語に対応し、英語まじりの中国語も扱えます。話している言語を自動で判別します。",
   "settings.voice.model.senseVoice.description": "高速です。中国語、広東語、日本語、韓国語、英語に対応します。",
   "settings.voice.model.zipformerThai.description": "高速です。タイ語のみ。ダウンロードサイズは小さめです。",
+  "settings.voice.model.lomasubOpen.description": "Zipformer Thai より誤りが少ないです。タイ語のみ。処理は遅めです。",
   "settings.voice.language.findsItself":
     "このモデルは話している言語を自動で判別します。言語を指定するには Whisper、Cohere または ElevenLabs を使用してください。",
   "settings.voice.language.thaiOnly":
     "Zipformer Thai はタイ語のみ認識します。言語を指定するには Whisper、Cohere または ElevenLabs を使用してください。",
+  "settings.voice.language.lomasubThaiOnly":
+    "Lomasub-open はタイ語のみ認識します。言語を指定するには Whisper、Cohere または ElevenLabs を使用してください。",
   "settings.voice.languages.title": "優先する言語",
-  "settings.voice.languages.description": "これらの言語に強いモデルが、先頭に「おすすめ」として表示されます。",
+  "settings.voice.languages.description":
+    "これらの言語に強いモデルが、先頭に「おすすめ」として表示されます。Codex ライブ音声も、これらの言語で話されるものとして聞き取ります。",
   "settings.voice.languages.edit": "優先する言語を編集",
   "settings.voice.languages.dialogDescription": "OpenBot は、これらの言語に最も強い音声モデルを提案します。",
   "settings.voice.languages.search": "言語を検索",
@@ -1002,6 +1102,7 @@ export const messages = {
     "エクスポートするエージェントが参加しているチャンネルのメッセージと、そのファイル、チャンネルのルーティンの実行履歴です。",
   "settings.transfer.part.files": "ワークスペースのファイル",
   "settings.transfer.part.filesDescription": "エージェントが作成したファイルと共有フォルダーです。",
+  "settings.transfer.part.filesSize": "エージェントが作成したファイル {size} と、共有フォルダーです。",
   "settings.transfer.part.preferences": "サーバーの環境設定",
   "settings.transfer.part.preferencesDescription":
     "名前、ロゴ、タイムゾーン、パーソナリティ、エージェントのデフォルト、モデルの選択、メモリーとスキルの設定、各メンバーの通知レベルとピン留めです。",
@@ -1012,6 +1113,7 @@ export const messages = {
   "settings.transfer.export.agentsLabel": "エクスポートするエージェント",
   "settings.transfer.export.save": "エクスポートファイルを保存…",
   "settings.transfer.export.saving": "エクスポート中…",
+  "settings.transfer.export.preparing": "サーバーがファイルを準備しています…",
   "settings.transfer.export.failed": "エクスポートが完了しませんでした",
   "settings.transfer.export.saved": "エクスポートを保存しました",
   "settings.transfer.export.step1": "ファイルを新しいサーバーのコンピューターにコピーします",
@@ -1033,6 +1135,9 @@ export const messages = {
   "settings.transfer.upload.etaSoon": "残り1分未満",
   "settings.transfer.upload.etaMinutes": "残り約{minutes}分",
   "settings.transfer.upload.etaHours": "残り約{hours}時間{minutes}分",
+  "settings.transfer.download.label": "サーバーからのダウンロード",
+  "settings.transfer.download.receiving": "ファイルをダウンロードしています…",
+  "settings.transfer.download.received": "{total} 中 {sent} をダウンロード済み",
   "settings.transfer.import.openFailed": "ファイルを開けませんでした",
   "settings.transfer.import.contains": "このファイルの内容",
   "settings.transfer.import.source": "OpenBot {version} · {date} にエクスポート",
@@ -1079,6 +1184,12 @@ export const messages = {
     "{server} には次の名前のエージェントがすでにあります: {names}。コピーすると、それぞれ 2 つ目のエージェントが追加されます。各コピーは別のエージェントで、チャット、ファイル、メモリーはそれぞれ独立しています。",
   "settings.transfer.copy.duplicatesConfirm": "重複をコピー",
   "settings.transfer.copy.copying": "コピー中…",
+  "settings.transfer.copy.preparing": "{server} でエージェントを準備しています…",
+  "settings.transfer.copy.downloading": "{server} からエージェントを受信しています…",
+  "settings.transfer.copy.uploading": "{server} へエージェントを送信しています…",
+  "settings.transfer.copy.installing": "{server} にエージェントを追加しています…",
+  "settings.transfer.copy.stalled":
+    "30 秒間データが届いていません。OpenBot が再試行します。サーバーが応答しない場合、コピーは停止してエラーを表示します。",
   "settings.transfer.copy.done": { other: "エージェント {count} 件を {server} にコピーしました。" },
   "settings.transfer.copy.open": "{server} を開く",
   "settings.transfer.copy.loadFailed": "エージェントを読み込めませんでした",
@@ -1131,4 +1242,6 @@ export const messages = {
   "settings.googleApps.apps.bar": "{app}: {month} に {calls}",
   "settings.googleApps.tierNotice":
     "Google は {date} にこれらのアプリのポリシーを変更します。その日から、無料の呼び出し回数と料金が変わる可能性があります。",
+  "settings.chatBackdrop.brightness.title": "背景の明るさ",
+  "settings.chatBackdrop.brightness.description": "このデバイスでウィンドウの背景を暗くしたり明るくしたりします。",
 } as const satisfies PartialTranslation<typeof source>;

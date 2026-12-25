@@ -13,4 +13,6 @@ export const messages = {
   "error.app.finishLocalTest": "Завершите локальную проверку, прежде чем переключать дисплеи.",
   "error.app.windowBlockedBySecuritySoftware":
     "Вероятно, защитная программа на этом компьютере остановила окно OpenBot. Добавьте OpenBot.exe в доверенные программы в защитной программе, например в Kaspersky. Затем снова запустите OpenBot.",
+  "error.app.fileWindowUnavailable":
+    "OpenBot не может открыть окно файлов, потому что этот рабочий стол Linux не может загрузить для него изображения. Установите или исправьте bubblewrap и установите портал рабочего стола с выбором файлов, например xdg-desktop-portal-gtk. Затем перезапустите OpenBot.",
 } as const satisfies PartialTranslation<typeof source>;

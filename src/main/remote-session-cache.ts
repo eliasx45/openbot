@@ -1,174 +1,162 @@
 import { readFile, rm } from "node:fs/promises";
-import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
-import { Effect, Semaphore } from "effect";
+import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { Effect, Schema, Semaphore } from "effect";
 import { writeFileAtomically } from "../backend/atomic-json-file";
 
-export interface CachedRemoteSession {
-  readonly sessionId: string;
-  readonly expiresAt: number;
+const sessionRecord = Schema.Struct({
+  sessionId: Schema.NonEmptyString,
+  expiresAt: Schema.Finite,
+});
+const isSession = Schema.is(sessionRecord);
+
+export type CachedRemoteSession = typeof sessionRecord.Type;
+
+interface SessionCipher {
+  canPersist(): boolean;
+  encrypt(plaintext: string): Buffer;
+  decrypt(ciphertext: Buffer): string;
 }
 
-export interface RemoteSessionCacheOptions {
-  path: string;
-  canPersist: () => boolean;
-  encrypt: (value: string) => Buffer;
-  decrypt: (value: Buffer) => string;
+export interface RemoteSessionCacheOptions extends SessionCipher {
   enabled?: boolean;
+  path: string;
 }
 
-interface CacheState {
-  principalId: string;
+interface AccountSessions {
+  readonly principalId: string;
+  readonly hosts: Map<string, CachedRemoteSession>;
   signalUrl: string | null;
-  sessions: Map<string, CachedRemoteSession>;
 }
 
-const CACHE_VERSION = 1;
+function savedEndpoint(input: unknown): string | null {
+  if (!isString(input)) return null;
+  const url = URL.parse(input);
+  return url?.protocol === "ws:" || url?.protocol === "wss:" ? input : null;
+}
+
+function readAccount(plaintext: string): AccountSessions | null {
+  const data = JSON.parse(plaintext);
+  if (!isDynamicRecord(data) || data.version !== 1) return null;
+  const { principalId, sessions, signalUrl } = data;
+  if (!isString(principalId) || !isDynamicRecord(sessions)) return null;
+  const hosts = new Map<string, CachedRemoteSession>();
+  for (const [host, value] of Object.entries(sessions)) {
+    if (isSession(value)) hosts.set(host, { sessionId: value.sessionId, expiresAt: value.expiresAt });
+  }
+  return { principalId, hosts, signalUrl: savedEndpoint(signalUrl) };
+}
+
+function encodeAccount(account: AccountSessions, cipher: SessionCipher): string {
+  const plaintext = JSON.stringify({
+    version: 1,
+    principalId: account.principalId,
+    signalUrl: account.signalUrl,
+    sessions: Object.fromEntries(account.hosts),
+  });
+  return cipher.encrypt(plaintext).toString("base64");
+}
 
 export class RemoteSessionCache {
-  readonly #options: RemoteSessionCacheOptions;
-  readonly #writes = Semaphore.makeUnsafe(1);
-  #state: CacheState | null = null;
-  #loaded: Effect.Effect<void> | null = null;
-  #enabled: boolean;
+  readonly #file: RemoteSessionCacheOptions;
+  readonly #access = Semaphore.makeUnsafe(1);
+  #account: AccountSessions | null = null;
+  #initialized = false;
+  #reuse: boolean;
 
-  constructor(options: RemoteSessionCacheOptions) {
-    this.#options = options;
-    this.#enabled = options.enabled ?? true;
+  constructor(file: RemoteSessionCacheOptions) {
+    this.#file = file;
+    this.#reuse = file.enabled ?? true;
   }
 
   canPersist(): boolean {
-    if (!this.#enabled) return false;
     try {
-      return this.#options.canPersist();
+      return this.#reuse && this.#file.canPersist();
     } catch {
       return false;
     }
   }
 
-  setEnabled(enabled: boolean): Effect.Effect<void> {
-    return this.#writes.withPermit(
-      Effect.gen({ self: this }, function* () {
-        yield* this.load();
-        this.#enabled = enabled;
-        yield* this.#write();
-      }),
-    );
-  }
-
-  load(): Effect.Effect<void> {
-    this.#loaded ??= Effect.runSync(Effect.cached(this.#read()));
-    return this.#loaded;
+  #lookup(principalId: string): AccountSessions | null {
+    if (this.#reuse && principalId === this.#account?.principalId) return this.#account;
+    return null;
   }
 
   get(principalId: string, hostId: string): CachedRemoteSession | null {
-    if (!this.#enabled || this.#state?.principalId !== principalId) return null;
-    return this.#state.sessions.get(hostId) ?? null;
+    return this.#lookup(principalId)?.hosts.get(hostId) ?? null;
   }
 
   signalUrl(principalId: string): string | null {
-    return this.#enabled && this.#state?.principalId === principalId ? this.#state.signalUrl : null;
+    return this.#lookup(principalId)?.signalUrl ?? null;
+  }
+
+  load(): Effect.Effect<void> {
+    return this.#initialized ? Effect.void : this.#access.withPermit(this.#initialize());
+  }
+
+  setEnabled(enabled: boolean): Effect.Effect<void> {
+    return this.#modify(() => {
+      this.#reuse = enabled;
+      return true;
+    });
   }
 
   set(principalId: string, hostId: string, session: CachedRemoteSession, signalUrl: string): Effect.Effect<void> {
-    return this.#change(() => {
-      if (this.#state?.principalId !== principalId) this.#state = { principalId, signalUrl: null, sessions: new Map() };
-      const current = this.#state.sessions.get(hostId);
-      if (
-        this.#state.signalUrl === signalUrl &&
-        current?.sessionId === session.sessionId &&
-        current.expiresAt === session.expiresAt
-      )
+    return this.#modify(() => {
+      const { sessionId, expiresAt } = session;
+      if (this.#account?.principalId !== principalId) {
+        this.#account = { principalId, signalUrl, hosts: new Map() };
+      }
+      const account = this.#account;
+      const previous = account.hosts.get(hostId);
+      if (previous?.sessionId === sessionId && previous.expiresAt === expiresAt && account.signalUrl === signalUrl)
         return false;
-      this.#state.signalUrl = signalUrl;
-      this.#state.sessions.set(hostId, { sessionId: session.sessionId, expiresAt: session.expiresAt });
+      account.hosts.set(hostId, { sessionId, expiresAt });
+      account.signalUrl = signalUrl;
+      return this.#reuse;
     });
   }
 
   delete(hostId: string): Effect.Effect<void> {
-    return this.#change(() => {
-      if (!this.#state?.sessions.has(hostId)) return false;
-      this.#state.sessions.delete(hostId);
-    });
+    return this.#modify(() => this.#account?.hosts.delete(hostId) === true && this.#reuse);
   }
 
   clear(): Effect.Effect<void> {
-    return this.#change(() => {
-      this.#state = null;
+    return this.#modify(() => {
+      this.#account = null;
+      return this.#reuse;
     });
   }
 
-  #read(): Effect.Effect<void> {
-    if (!this.#enabled) return this.#remove();
-    return Effect.tryPromise(() => readFile(this.#options.path, "utf8")).pipe(
-      Effect.flatMap((encrypted) =>
-        Effect.try(() => decodeCache(JSON.parse(this.#options.decrypt(Buffer.from(encrypted, "base64"))))),
-      ),
-      Effect.tap((state) =>
-        Effect.sync(() => {
-          this.#state ??= state;
-        }),
-      ),
-      Effect.ignore,
-    );
+  #removeFile(): Effect.Effect<void> {
+    return Effect.ignore(Effect.tryPromise(() => rm(this.#file.path, { force: true })));
   }
 
-  #change(update: () => boolean | undefined): Effect.Effect<void> {
-    return this.#writes.withPermit(
-      Effect.gen({ self: this }, function* () {
-        yield* this.load();
-        if (update() === false || !this.#enabled) return;
-        yield* this.#write();
-      }),
-    );
-  }
+  readonly #initialize = Effect.fn("RemoteSessionCache.initialize")(function* (this: RemoteSessionCache) {
+    if (this.#initialized) return;
+    if (this.#reuse) {
+      const file = this.#file;
+      this.#account = yield* Effect.tryPromise(async () => {
+        const encrypted = await readFile(file.path, "utf8");
+        return readAccount(file.decrypt(Buffer.from(encrypted, "base64")));
+      }).pipe(Effect.orElseSucceed(() => null));
+    } else {
+      yield* this.#removeFile();
+    }
+    this.#initialized = true;
+  });
 
-  #write(): Effect.Effect<void> {
-    const state = this.#state;
-    if (!state || state.sessions.size === 0 || !this.canPersist()) return this.#remove();
-    return Effect.try(() =>
-      this.#options
-        .encrypt(
-          JSON.stringify({
-            version: CACHE_VERSION,
-            principalId: state.principalId,
-            signalUrl: state.signalUrl,
-            sessions: Object.fromEntries(state.sessions),
-          }),
-        )
-        .toString("base64"),
-    ).pipe(
-      Effect.flatMap((content) => writeFileAtomically(this.#options.path, content, { createDirectory: true })),
-      Effect.ignore,
-    );
-  }
-
-  #remove(): Effect.Effect<void> {
-    return Effect.tryPromise(() => rm(this.#options.path, { force: true })).pipe(Effect.ignore);
-  }
-}
-
-function decodeCache(value: unknown): CacheState | null {
-  if (!isDynamicRecord(value) || value.version !== CACHE_VERSION || !isString(value.principalId)) return null;
-  if (!isDynamicRecord(value.sessions)) return null;
-  const sessions = new Map<string, CachedRemoteSession>();
-  for (const [hostId, session] of Object.entries(value.sessions)) {
-    if (!isDynamicRecord(session) || !isString(session.sessionId) || !session.sessionId) continue;
-    if (!isNumber(session.expiresAt) || !Number.isFinite(session.expiresAt)) continue;
-    sessions.set(hostId, { sessionId: session.sessionId, expiresAt: session.expiresAt });
-  }
-  return {
-    principalId: value.principalId,
-    signalUrl: isSignalUrl(value.signalUrl) ? value.signalUrl : null,
-    sessions,
-  };
-}
-
-function isSignalUrl(value: unknown): value is string {
-  if (!isString(value)) return false;
-  try {
-    const protocol = new URL(value).protocol;
-    return protocol === "wss:" || protocol === "ws:";
-  } catch {
-    return false;
+  #modify(change: () => boolean): Effect.Effect<void> {
+    const update = Effect.gen({ self: this }, function* () {
+      yield* this.#initialize();
+      if (!change()) return;
+      const account = this.#account;
+      if (!account?.hosts.size || !this.canPersist()) return yield* this.#removeFile();
+      const file = this.#file;
+      yield* Effect.try(() => encodeAccount(account, file)).pipe(
+        Effect.flatMap((data) => writeFileAtomically(file.path, data, { createDirectory: true })),
+        Effect.ignore,
+      );
+    });
+    return this.#access.withPermit(update);
   }
 }

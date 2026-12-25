@@ -10,6 +10,7 @@ import { SIGN_IN_RELAY_ROUTES } from "@openbot/contracts/team-protocol/sign-in-r
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Deferred, Duration, Effect } from "effect";
+import { MCP_OAUTH_REDIRECT_PORT, MCP_OAUTH_RELAY_URL } from "../backend/mcp-oauth-provider";
 import type { LanguageService } from "./language-service";
 import { type LoopbackCallbackServer, startLoopbackCallbackServer } from "./loopback-callback-server";
 
@@ -167,10 +168,12 @@ export class SignInRelayClient {
         (shared) => Effect.promise(() => self.#releaseListener(shared)),
       );
       const own = self.#dependencies.ownListener();
-      const deepLink =
-        callback === null && page.searchParams.get("redirect_uri") === self.#dependencies.deepLinkRedirectUrl();
+      const redirect = page.searchParams.get("redirect_uri");
+      const deepLink = callback === null && redirect === self.#dependencies.deepLinkRedirectUrl();
+      const throughSite = redirect === MCP_OAUTH_RELAY_URL && own?.port === MCP_OAUTH_REDIRECT_PORT;
       const routed =
         deepLink ||
+        throughSite ||
         (callback !== null &&
           (listener !== null || (own?.port === callback.port && own.paths.includes(callback.path))));
       wait({

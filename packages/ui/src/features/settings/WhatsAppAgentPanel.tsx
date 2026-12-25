@@ -31,6 +31,7 @@ import { AgentSearchSelect, type AgentSearchSelectAgent, agentOf } from "../agen
 import { WhatsAppTile } from "./brand-marks";
 import { type ChannelState, channelRowKind } from "./ChannelParts";
 import { IntegrationPage, type IntegrationPageSlots, UNKNOWN_STATUS, WizardDialog } from "./IntegrationLayout";
+import { type MessagingStatusProps, MessagingStatusRow } from "./MessagingStatusRow";
 import { messagingStateUnknown } from "./SlackIntegrationPanel";
 import { WhatsAppIntegrationPanel, type WhatsAppIntegrationPanelProps } from "./WhatsAppIntegrationPanel";
 
@@ -59,7 +60,7 @@ const STATE_HELP: Partial<Record<MessagingConnection["state"], AppTextKey>> = {
 export function whatsappAgentState(
   connections: readonly MessagingConnection[],
   loadError?: string | null,
-): ChannelState {
+): Omit<ChannelState, "missingAgent"> {
   if (messagingStateUnknown({ connections, loadError })) return { ...UNKNOWN_STATUS, attention: 0 };
   const attention = connections.filter((connection) => channelRowKind(connection) === "attention").length;
   if (attention > 0) return { status: "attention", label: "connector.whatsapp.statusAttention", attention };
@@ -83,12 +84,13 @@ interface ConnectStart {
 }
 
 export function WhatsAppAgentPanel(
-  props: IntegrationPageSlots & {
-    setup: WhatsAppAgentSetupProps;
-    hostName?: string | undefined;
-    legacySwitch: JSX.Element;
-    onLinkNumber: () => void;
-  },
+  props: IntegrationPageSlots &
+    MessagingStatusProps & {
+      setup: WhatsAppAgentSetupProps;
+      hostName?: string | undefined;
+      legacySwitch: JSX.Element;
+      onLinkNumber: () => void;
+    },
 ) {
   const { t } = useText();
   const [connecting, setConnecting] = createSignal<ConnectStart | null>(null);
@@ -155,7 +157,6 @@ export function WhatsAppAgentPanel(
         </Show>
       }
       tagline={props.tagline}
-      intro={props.intro}
       details={props.details}
     >
       <Show when={props.setup.connections.length > 0}>
@@ -163,44 +164,52 @@ export function WhatsAppAgentPanel(
           <ItemGroup class="settings-modal-card">
             <For each={props.setup.connections} keyed={(connection) => connection.workspaceId}>
               {(connection) => (
-                <Item class="settings-modal-row" data-status={channelRowKind(connection())}>
-                  <ItemMedia>
-                    <AgentAvatar agent={answerer(connection())} />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>{connection().workspaceName}</ItemTitle>
-                    <ItemDescription>{note(connection())}</ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <Show when={needsNewKey(connection())}>
+                <>
+                  <Item class="settings-modal-row" data-status={channelRowKind(connection())}>
+                    <ItemMedia>
+                      <AgentAvatar agent={answerer(connection())} />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>{connection().workspaceName}</ItemTitle>
+                      <ItemDescription>{note(connection())}</ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      <Show when={needsNewKey(connection())}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={props.setup.busy}
+                          aria-label={rowLabel(t("connector.whatsappAgent.newKey"), connection().workspaceName)}
+                          onClick={() =>
+                            setConnecting({
+                              agentId: answerer(connection())?.id ?? freeAgent(),
+                              replaceWorkspaceId: connection().workspaceId,
+                            })
+                          }
+                        >
+                          {t("connector.whatsappAgent.newKey")}
+                        </Button>
+                      </Show>
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
+                        variant="destructive-ghost"
                         disabled={props.setup.busy}
-                        aria-label={rowLabel(t("connector.whatsappAgent.newKey"), connection().workspaceName)}
-                        onClick={() =>
-                          setConnecting({
-                            agentId: answerer(connection())?.id ?? freeAgent(),
-                            replaceWorkspaceId: connection().workspaceId,
-                          })
-                        }
+                        aria-label={rowLabel(t("connector.whatsapp.disconnect"), connection().workspaceName)}
+                        onClick={() => setDisconnecting(connection())}
                       >
-                        {t("connector.whatsappAgent.newKey")}
+                        {t("connector.whatsapp.disconnect")}
                       </Button>
-                    </Show>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="destructive-ghost"
-                      disabled={props.setup.busy}
-                      aria-label={rowLabel(t("connector.whatsapp.disconnect"), connection().workspaceName)}
-                      onClick={() => setDisconnecting(connection())}
-                    >
-                      {t("connector.whatsapp.disconnect")}
-                    </Button>
-                  </ItemActions>
-                </Item>
+                    </ItemActions>
+                  </Item>
+                  <MessagingStatusRow
+                    connection={connection()}
+                    statusMessages={props.statusMessages}
+                    statusServer={props.statusServer}
+                    busy={props.setup.busy}
+                  />
+                </>
               )}
             </For>
           </ItemGroup>
@@ -419,12 +428,13 @@ export function WhatsAppConnectorPanel(props: WhatsAppConnectorPanelProps) {
       <Show when={agentSetup()} fallback={<WhatsAppIntegrationPanel {...props} legacySwitch={legacySwitch()} />}>
         {(setup) => (
           <WhatsAppAgentPanel
+            statusMessages={props.statusMessages}
+            statusServer={props.statusServer}
             setup={setup()}
             hostName={props.hostName}
             legacySwitch={legacySwitch()}
             onLinkNumber={() => setLegacyChoice(true)}
             tagline={props.tagline}
-            intro={props.intro}
             details={props.details}
           />
         )}

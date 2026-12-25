@@ -108,9 +108,13 @@ SQL query "SELECT properties['model'] AS model, count() AS n FROM events
   identifiers into issues, pull requests or commits.
 - `system_main_loop_profile`: the share of busy time of a frame is `sum(top_<n>_self_pct) / sum(busy_pct)`
   over the profiles. Use `arrayJoin` over the five frames, then group. Only five frames are sent, so a
-  share is a lower limit. Platform and version are `properties['platform']` and `properties['app_version']`.
+  share is a lower limit. `system_renderer_profile` has the same `top_<n>_*` and `busy_pct` for a slow
+  app window; its frames are `name app:<file>:<line>:<column>` of the minified window bundle. Platform and version are `properties['platform']` and `properties['app_version']`.
 - With a tunnel that is already open, set `OPENPANEL_CLICKHOUSE_URL=http://127.0.0.1:<port>/`.
   The script reads the container IP for each run, because Docker can change it.
+- The first query opens one SSH connection and keeps it for 10 minutes after the last query, in
+  `~/.ssh/openbot-op-*`. Later queries reuse it. To close it, run
+  `ssh -O exit -o ControlPath=<that file> sui-alexandria`.
 
 ## Erase a person's data
 
@@ -145,13 +149,28 @@ rm -rf "$D"
 ## Release regression report
 
 `.github/workflows/release-regression.yml` runs `scripts/release-regression-report.ts` every day.
-The report compares the two newest releases and goes to a private Discord channel: turn time and
-first output, startup, failed turns, error codes per 1,000 turns, update failures, and resources
+The report compares the newest release with a baseline and goes to a private Discord channel: turn
+time and first output, startup, failed turns, error codes, update failures, and resources
 (event loop, stalls, database, memory, renderer crashes, crash loops). Startup and first output show
-only when both releases send them. Shares and error rates are red or yellow only when the rise is
-also significant (one-sided z of 3.09 or 1.645). An error code counts only when it has 5 events on
-3 computers in the new release. When fewer than two releases have 30 computers, the run sends
-nothing and does not fail.
+only when both releases send them. Shares are red or yellow only when the rise is also significant
+(one-sided z of 3.09 or 1.645).
+
+The baseline is the newest older release that was the newest one for 3 days. A release that was
+replaced sooner has a small, early sample, and it can hide a regression that it started itself. When
+no release was the newest one for 3 days, the baseline is the older release with the most computers.
+When the release directly before is not the baseline, its values show in brackets with no colour. An
+update event counts for the release that was the newest one at that time.
+
+An error code is judged by the share of computer-days that have it, not by its number of events: one
+computer in a loop can send hundreds of thousands of events. The share uses computer-days, not
+computers, because the computers of an older release had more days to get an error. A code counts
+only when it has 5 events on 3 computers in the new release. The number of events shows with no
+colour. When one computer sends more than 50% of the events of a code, and the code has 0.5 events
+or more per 1,000 turns, a separate yellow row shows the share of that computer.
+
+A release counts when 30 computers with 30 different device IDs
+started it. It starts when the 30th computer starts it, so a test fleet on one machine or a wrong
+clock does not count. When fewer than two releases count, the run sends nothing and does not fail.
 
 The repository is public, so the log must show no data: keep `--quiet`, do not upload the report,
 and do not open issues from it. Run it locally without `--discord` to see the table, or with
@@ -186,21 +205,16 @@ the two units and the script.
 
 ## Release health check
 
-`scripts/release-health.ts <version | latest>` compares a new release with the release before it over
-the same hours after each GitHub Release: finished starts, the share of the computers with a crash,
-a startup crash or a quit hang (each computer counts once, and an exit before a version change is
-skipped), and update arrivals, per platform and for
-servers. Only computers that were seen in the 60 days before the window can fail the check: a new
-install, whose number and region mix change with each release, has its own crash row that shows
-only "?". Finished starts weight the new release by the start kinds of the previous one. Each
-computer counts for the same hours after its first start of the release (half the window, 1 to
-12 hours), and the previous release is scaled by how much the same share changed for the computers
-that ran neither release in those hours, so a rollout that goes faster or a problem that hits all
-versions at once does not count. A row marked `*` is not scaled (fewer than 200 other computers). Crashes per 100 starts show only for information. It is the check before a staged rollout goes to 100%
-(`docs/RELEASING.md`). Exit code 1 means a metric is clearly worse, and 3 means not enough data yet.
-`.github/workflows/release-health.yml` runs it every two hours in the first 72 hours of a release
-with `--quiet`, and posts worse rows once to the same private channel as the regression report, with
-the same secrets and tunnel. Its state cache is `release-health-state-*`, an HMAC as above.
+`scripts/release-health.ts <version | latest>` says if a staged release can go to 100%: GO (exit code 0),
+HOLD (1) or WAIT (3). It compares the computers that updated in the first 2 hours, each followed for
+4 hours, with the same group of the last 5 releases. The signals and limits are in
+[docs/RELEASING.md](../../../docs/RELEASING.md#release-health-after-publishing).
+`.github/workflows/release-health.yml` runs it two times each hour in the first 24 hours of a release with
+`--quiet`, and posts each GO or HOLD once to the same private channel as the regression report, with
+the same secrets and tunnel. Its state cache is `release-health-state-<tag>-*`, an HMAC as above, with
+`failed` on the second line while the check fails, so a long outage posts once. A run uses 2 of the 300
+queries that this user has each hour. When other work uses all of them, the check fails until the next
+hour.
 
 ## Rotate the token
 

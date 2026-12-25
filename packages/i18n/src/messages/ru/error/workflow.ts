@@ -36,6 +36,8 @@ export const messages = {
     "Предыдущий шаг завершился с ошибкой или был остановлен при последнем запуске. Сначала снова запустите тот шаг.",
   "error.workflow.checkInvalid": "Проверка этого шага недействительна. Исправьте её и запустите шаг снова.",
   "error.workflow.modelFailed": "Модель не смогла ответить. Запустите шаг снова.",
+  "error.workflow.modelNoAnswer": "Модель не дала пригодного ответа. Выберите другую модель или запустите шаг снова.",
+  "error.workflow.modelStopped": "Модель остановилась до ответа. Запустите шаг снова или выберите другую модель.",
   "error.workflow.modelTimedOut":
     "Модель не ответила вовремя. Выберите меньшее усилие или более быструю модель для этого шага и запустите его снова.",
   "error.workflow.modelToolUse":
@@ -45,6 +47,8 @@ export const messages = {
   "error.workflow.modelImageType":
     "Шаг модели читает только изображения PNG, JPEG, GIF и WebP. Подключите изображение одного из этих типов.",
   "error.workflow.modelUnavailable": "Модель этого шага недоступна. Выберите другую модель для этого шага.",
+  "error.workflow.providerNoSteps":
+    "{provider} не может выполнять шаги рабочих процессов. Выберите для этого шага модель другого провайдера.",
   "error.workflow.providerBusy": "Провайдер занят. Подождите несколько минут и запустите шаг снова.",
   "error.workflow.providerOffline":
     "OpenBot не смог связаться с провайдером. Проверьте подключение к интернету и запустите шаг снова.",
@@ -75,6 +79,9 @@ export const messages = {
   "error.workflow.stepMissing": "Этого шага больше нет.",
   "error.workflow.nodeMissing": "Этого шага нет в рабочем процессе.",
   "error.workflow.runMissing": "Этого запуска больше нет.",
+  "error.workflow.queuedMissing": "Это событие в очереди больше не существует.",
+  "error.workflow.githubItemBusy":
+    "Запуск для этой задачи или пул-реквеста ещё открыт. Это событие начнётся, когда тот запуск закончится.",
   "error.workflow.notRetryable": "Снова можно запустить только шаг, который завершился ошибкой или был остановлен.",
   "error.workflow.noDecision": "Этот шаг не ждет решения.",
   "error.workflow.outputPlaceMissing": "Выберите место в мессенджере для этого вывода.",
@@ -114,6 +121,8 @@ export const messages = {
   "error.workflow.githubRepositoryMissing": "Выберите репозиторий для этого вывода.",
   "error.workflow.githubItemMissing":
     "У этого вывода нет задачи или пул-реквеста. Запустите процесс из события GitHub или укажите номер на его входе.",
+  "error.workflow.githubItemOtherRepository":
+    "Событие GitHub пришло из {eventRepository}, но для этого вывода задан {repository}. Выберите для него репозиторий «Как в триггере» или укажите номер на его входе.",
   "error.workflow.githubPullRequestOnly": "Это действие работает только с пул-реквестами.",
   "error.workflow.githubTextMissing": "У этого вывода нет текста для отправки. Подключите шаг, который его пишет.",
   "error.workflow.githubEventText":
@@ -149,6 +158,8 @@ export const messages = {
     "Для этой модели Higgsfield нужен тариф Higgsfield. Выберите тариф на higgsfield.ai/pricing или другую модель.",
   "error.workflow.higgsfieldBlocked":
     "Higgsfield не создал файл: его остановила проверка содержимого. Измените промпт или входные изображения и запустите шаг снова.",
+  "error.workflow.higgsfieldFramesWithReferences":
+    "Эта модель Higgsfield не может использовать начальный или конечный кадр вместе с референсами. Уберите кадры или референсы, затем снова запустите шаг.",
   "error.workflow.higgsfieldFailed": "Higgsfield не смог создать файл: {reason}",
   "error.workflow.higgsfieldTimeout":
     "Higgsfield не успел создать файл вовремя. Проверьте историю на higgsfield.ai, прежде чем запускать шаг снова.",

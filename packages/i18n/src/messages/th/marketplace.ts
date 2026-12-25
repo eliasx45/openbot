@@ -91,6 +91,8 @@ export const messages = {
   "marketplace.app.reconnect": "เชื่อมต่อใหม่",
   "marketplace.app.connectNamed": "เชื่อมต่อ {name}",
   "marketplace.app.reconnectNamed": "เชื่อมต่อ {name} ใหม่",
+  "marketplace.app.addAgent": "เพิ่มเอเจนต์",
+  "marketplace.app.addAgentNamed": "เพิ่มเอเจนต์สำหรับ {name}",
   "marketplace.app.connected": "เชื่อมต่อแล้ว",
   "marketplace.app.attention": "ต้องตรวจสอบ",
   "marketplace.app.partialTitle": "{name} ยังไม่สมบูรณ์",
@@ -211,6 +213,36 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "ตอนนี้ Aave V3 หรือ V4 บน Ethereum ให้ผลตอบแทน USDC มากกว่ากัน",
   "marketplace.plugin.aave.prompt.healthFactor":
     "health factor ของ 0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c เป็นเท่าไร และห่างจากการถูกชำระบัญชีแค่ไหน",
+  "marketplace.plugin.t3Code.tagline": "เริ่มและติดตามเธรด T3 Code",
+  "marketplace.plugin.t3Code.description":
+    "เอเจนต์เริ่มเธรด T3 Code ในโปรเจกต์ของคุณ รอจนเสร็จ และอ่านผลลัพธ์ได้ T3 Code เป็นผู้กำหนดสิ่งที่ OpenBot ทำได้: Read only, Supervised หรือ Full access",
+  "marketplace.plugin.t3Code.app": "เธรด โปรเจกต์ และโมเดลของสภาพแวดล้อม T3 Code",
+  "marketplace.plugin.t3Code.prompt.launch": "เริ่มเธรด T3 Code ในโปรเจกต์ของฉันเพื่อแก้เทสต์ที่ล้มเหลว",
+  "marketplace.plugin.t3Code.prompt.wait": "รอให้เธรด T3 Code ของฉันเสร็จ แล้วบอกว่าเธรดไหนต้องการการตอบกลับ",
+  "marketplace.plugin.t3Code.prompt.list": "ตอนนี้มีเธรด T3 Code ไหนกำลังทำงานอยู่บ้าง",
+  "marketplace.t3Code.steps": "ขั้นตอน",
+  "marketplace.t3Code.step.where": "ตำแหน่งที่รัน",
+  "marketplace.t3Code.step.signIn": "ลงชื่อเข้าใช้",
+  "marketplace.t3Code.step.agents": "เอเจนต์",
+  "marketplace.t3Code.where.title": "T3 Code ทำงานอยู่ที่ไหน",
+  "marketplace.t3Code.where.description": "OpenBot จะเชื่อมต่อกับเซิร์ฟเวอร์ MCP ของ T3 Code นั้น",
+  "marketplace.t3Code.where.choice": "ตำแหน่งที่ T3 Code ทำงาน",
+  "marketplace.t3Code.where.here": "คอมพิวเตอร์นี้",
+  "marketplace.t3Code.where.server": "เซิร์ฟเวอร์ {name}",
+  "marketplace.t3Code.where.found": "พบแล้ว",
+  "marketplace.t3Code.where.looking": "กำลังค้นหา",
+  "marketplace.t3Code.where.notRunning": "ไม่ได้ทำงาน",
+  "marketplace.t3Code.where.foundHint": "{address} · เวอร์ชัน {version}",
+  "marketplace.t3Code.where.notRunningHint": "เปิด T3 Code บนคอมพิวเตอร์นี้เพื่อใช้งานที่นี่",
+  "marketplace.t3Code.where.notRunningServerHint": "เริ่ม T3 Code บน {name} เพื่อใช้งานที่นั่น",
+  "marketplace.t3Code.where.other": "คอมพิวเตอร์เครื่องอื่น",
+  "marketplace.t3Code.where.otherHint": "ใช้ MCP URL จาก T3 Code › Settings › Sharing & access",
+  "marketplace.t3Code.where.address": "MCP URL",
+  "marketplace.t3Code.where.invalid": "วาง MCP URL ที่ T3 Code แสดง",
+  "marketplace.t3Code.where.notSecure": "การลงชื่อเข้าใช้ต้องใช้ที่อยู่ https เปิด T3 Connect ใน T3 Code แล้วใช้ MCP URL ของมัน",
+  "marketplace.t3Code.agents.title": "เลือกเอเจนต์ที่ใช้ T3 Code",
+  "marketplace.t3Code.agents.description": "เฉพาะเอเจนต์เหล่านี้เท่านั้นที่ได้รับเครื่องมือ T3 Code คุณเปลี่ยนได้ภายหลังในหน้านี้",
+  "marketplace.t3Code.agents.label": "เอเจนต์ที่ใช้ T3 Code ได้",
   "marketplace.plugin.canva.tagline": "งานออกแบบ แอสเซ็ต และการส่งออก",
   "marketplace.plugin.canva.description":
     "Canva ช่วยให้ผู้ใช้สร้างและแก้ไขงานออกแบบด้วยคำพูด ค้นหาในคลังงานออกแบบของตัวเอง อัปโหลดและจัดระเบียบแอสเซ็ต ส่งออกในรูปแบบที่แต่ละช่องทางต้องการ และแสดงความคิดเห็นในตำแหน่งของงาน ผู้ใช้แต่ละคนลงชื่อเข้าใช้บัญชี Canva ของตัวเอง และเอเจนต์ทำได้ทุกอย่างที่บัญชีนั้นทำได้",
@@ -266,7 +298,7 @@ export const messages = {
   "marketplace.plugin.figma.prompt.handoff": "ส่งมอบไฟล์ checkout: แสดงรายการหน้าจอ คอมโพเนนต์ และสไตล์",
   "marketplace.plugin.figma.prompt.audit": "ตรวจไฟล์นี้หาระยะห่างและการใช้สีที่ไม่สม่ำเสมอ",
   "marketplace.plugin.figma.prompt.assets": "ส่งออกไอคอนการตลาดที่ 2x สำหรับแพ็กเกจแอป",
-  "marketplace.plugin.paper.tagline": "ผืนผ้าใบออกแบบที่สร้างบน HTML และ CSS",
+  "marketplace.plugin.paper.tagline": "ใช้ Paper Desktop",
   "marketplace.plugin.paper.description":
     "Paper ช่วยให้เอเจนต์อ่านและเขียนไฟล์ออกแบบที่เปิดอยู่ใน Paper Desktop: ตรวจดู artboard ส่วนที่เลือก สไตล์ที่คำนวณแล้ว JSX และโทเค็น และสร้างหรือเปลี่ยนเฟรม ข้อความ และสไตล์ ติดตั้ง Paper Desktop เปิดหนึ่งครั้ง และเปิดไฟล์ก่อนเริ่ม OpenBot จะเริ่ม Paper CLI ที่ Paper Desktop ติดตั้งไว้ Paper ไม่ต้องใช้คีย์ เครื่องมือเขียนจะเปลี่ยนไฟล์ที่เปิดอยู่ ดังนั้นให้ตรวจสอบการเขียนแต่ละครั้งก่อนอนุมัติ",
   "marketplace.plugin.paper.app":
@@ -274,6 +306,12 @@ export const messages = {
   "marketplace.plugin.paper.prompt.implement": "สร้างเฟรม Paper ที่เลือกในโค้ดเบสนี้ ตามแนวทางการเขียนโค้ดของเรา",
   "marketplace.plugin.paper.prompt.codeToDesign": "ใช้สไตล์ในรีโพสิทอรีนี้และออกแบบหน้าการตั้งค่าใน Paper",
   "marketplace.plugin.paper.prompt.tokens": "แสดงรายการโทเค็นการออกแบบในไฟล์ Paper ที่เปิดอยู่และเปรียบเทียบกับธีมของเรา",
+  "marketplace.plugin.paperCloud.tagline": "ไม่ต้องใช้ Paper Desktop",
+  "marketplace.plugin.paperCloud.description":
+    "Paper ช่วยให้เอเจนต์อ่านและเขียนไฟล์ออกแบบ Paper ของคุณ: ตรวจดู artboard ส่วนที่เลือก สไตล์ที่คำนวณแล้ว JSX และโทเค็น และสร้างหรือเปลี่ยนเฟรม ข้อความ และสไตล์ ลงชื่อเข้าใช้ด้วยบัญชี Paper ของคุณ OpenBot เชื่อมต่อกับเซิร์ฟเวอร์ MCP ระยะไกลของ Paper คุณจึงไม่ต้องใช้ Paper Desktop แม้เอเจนต์ของคุณจะทำงานบนเซิร์ฟเวอร์ Paper ระบุว่าเซิร์ฟเวอร์นี้เป็นการเข้าถึงก่อนเปิดตัว เครื่องมือเขียนจะเปลี่ยนไฟล์ของคุณ ดังนั้นให้ตรวจสอบการเขียนแต่ละครั้งก่อนอนุมัติ",
+  "marketplace.plugin.paperCloud.app":
+    "อ่านและเขียนไฟล์ Paper ของคุณ ผ่านเซิร์ฟเวอร์ MCP ระยะไกลของ Paper ผู้ใช้แต่ละคนลงชื่อเข้าใช้บัญชี Paper ของตัวเอง",
+  "marketplace.plugin.paperCloud.prompt.tokens": "แสดงรายการโทเค็นการออกแบบในไฟล์ Paper ของฉันและเปรียบเทียบกับธีมของเรา",
   "marketplace.plugin.higgsfield.tagline": "รูปภาพ วิดีโอ และเสียงด้วย AI",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield ช่วยให้เอเจนต์สร้างรูปภาพ วิดีโอ ตัวละคร และเสียงด้วยโมเดลของ Higgsfield เช่น Seedance, Kling, Veo และ MiniMax Hailuo ตรวจสอบยอดเครดิต และเรียกดู Asset Library ผลลัพธ์จะบันทึกไว้ใน Higgsfield Assets ของผู้ใช้ ผู้ใช้แต่ละคนลงชื่อเข้าใช้บัญชี Higgsfield ของตัวเองผ่านเบราว์เซอร์ การสร้างทุกครั้งใช้เครดิตของบัญชีนั้นในอัตรามาตรฐาน แม้ในแพ็กเกจไม่จำกัด",
@@ -408,7 +446,8 @@ export const messages = {
   "marketplace.plugin.obsidian.prompt.recall": "โน้ตของฉันบอกอะไรเกี่ยวกับการตัดสินใจในโปรเจกต์นี้บ้าง",
   "marketplace.plugin.obsidian.prompt.save": "บันทึกการตัดสินใจนี้เป็นโน้ตใหม่ในห้องนิรภัยของฉัน",
   "marketplace.plugin.obsidian.prompt.log": "เพิ่มสรุปงานของวันนี้ลงในโน้ต Work log ของฉัน",
-  "marketplace.plugin.obsidian.hint.apiKey": "ใน Obsidian ให้เปิด Settings > Local REST API แล้วคัดลอกคีย์ API",
+  "marketplace.plugin.obsidian.hint.apiKey":
+    'ใน Obsidian ให้เปิด การตั้งค่า > ปลั๊กอินโดยชุมชน > เลือกดู แล้วติดตั้งและเปิดใช้ "Local REST API with MCP" โดย Adam Coddington จากนั้นคัดลอกคีย์ API จากการตั้งค่าของปลั๊กอิน',
   "marketplace.plugin.resend.tagline": "อีเมลธุรกรรม",
   "marketplace.plugin.resend.description":
     "Resend ช่วยให้เอเจนต์ส่งอีเมลธุรกรรมและตรวจสอบการนำส่งผ่าน API เดียว คีย์ API จากแดชบอร์ด Resend จะส่งไปยังเซิร์ฟเวอร์ในเครื่องเป็นตัวแปรสภาพแวดล้อมหนึ่งตัว",
@@ -645,6 +684,7 @@ export const messages = {
   "marketplace.skills.github.openName": "เปิด {repository} บน GitHub",
   "marketplace.skills.status.notAdded": "ยังไม่ได้เพิ่ม",
   "marketplace.skills.status.on": "อยู่ใน {agents}",
+  "marketplace.skills.status.newAgents": "อยู่ในเอเจนต์ใหม่",
   "marketplace.skills.agentCount": { other: "เอเจนต์ {count} ตัว" },
   "marketplace.skills.allAgents": "เอเจนต์ทั้งหมด",
   "marketplace.skills.agentsTitle": "เอเจนต์ · {total}",
@@ -663,6 +703,11 @@ export const messages = {
   "marketplace.skills.addToAgents": "เพิ่มให้เอเจนต์",
   "marketplace.skills.onOf": "อยู่ใน {have} จาก {total}",
   "marketplace.skills.chooseAgents": "{name} อยู่ใน {agents} เลือกเอเจนต์",
+  "marketplace.skills.newAgents.choice": "เพิ่มให้เอเจนต์ใหม่ด้วย",
+  "marketplace.skills.newAgents.title": "เอเจนต์ใหม่",
+  "marketplace.skills.newAgents.description": "เอเจนต์ที่สร้างภายหลังจะได้สกิลนี้",
+  "marketplace.skills.newAgents.inline": "เอเจนต์ใหม่",
+  "marketplace.skills.newAgents.removeName": "นำ {name} ออกจากเอเจนต์ใหม่",
   "marketplace.skills.dialog.list": "เอเจนต์ที่มี {name}",
   "marketplace.skills.dialog.search": { other: "ค้นหาเอเจนต์ {count} ตัว" },
   "marketplace.skills.dialog.all": { other: "ทั้งหมด {count} ตัว" },
@@ -701,6 +746,8 @@ export const messages = {
   "marketplace.notice.skillRemoved": {
     other: "นำ {name} ออกจากเอเจนต์ {count} ตัวแล้ว",
   },
+  "marketplace.notice.newAgentsOn": "จะเพิ่ม {name} ให้เอเจนต์ใหม่ทุกตัว",
+  "marketplace.notice.newAgentsOff": "จะไม่เพิ่ม {name} ให้เอเจนต์ใหม่อีก",
   "marketplace.error.skillPartial": "{name} ไม่ได้เปลี่ยนในเอเจนต์เหล่านี้: {agents} {reason}",
   "marketplace.error.openLink": "ไม่สามารถเปิดลิงก์ได้",
   "marketplace.error.copyLink": "ไม่สามารถคัดลอกลิงก์ได้",
@@ -716,4 +763,20 @@ export const messages = {
   "marketplace.error.uninstallPartial": "นำบางส่วนของ {name} ออกไม่สำเร็จ {failures}",
   "marketplace.error.actionFailed": "ดำเนินการในมาร์เก็ตเพลสไม่สำเร็จ ลองอีกครั้ง",
   "marketplace.thisAgent": "เอเจนต์นี้",
+  "marketplace.plugin.outlookMail.tagline": "ค้นหาอีเมล ฉบับร่าง และโฟลเดอร์",
+  "marketplace.plugin.outlookMail.description":
+    "Outlook Mail ช่วยให้เอเจนต์ค้นหาและอ่านอีเมลและบทสนทนา เขียนและแก้ไขฉบับร่าง จัดระเบียบโฟลเดอร์ และทำเครื่องหมายว่าอ่านแล้วหรือติดธง เอเจนต์จะส่งอีเมลเมื่อได้รับอนุมัติเท่านั้น โดยจะสร้างฉบับร่างแล้ว OpenBot จะแสดงผู้รับ หัวเรื่อง และเนื้อหา อีเมลจะถูกส่งเมื่อเจ้าของเซิร์ฟเวอร์หรือผู้ดูแลกดส่งเท่านั้น เอเจนต์ไม่สามารถลบอีเมลปกติแบบถาวรได้ ใช้งานได้กับบัญชี Outlook.com ส่วนตัวและบัญชีงานหรือโรงเรียนของ Microsoft 365 ผ่าน Microsoft Graph โดยตรงจากเซิร์ฟเวอร์นี้ อีเมลจากผู้อื่นอาจมีคำสั่งแฝงสำหรับเอเจนต์ จึงควรตรวจสอบการทำงานของเอเจนต์หลังอ่านอีเมลที่ไม่น่าเชื่อถือ",
+  "marketplace.plugin.outlookMail.app":
+    "ค้นหา อ่าน สร้างฉบับร่าง และจัดโฟลเดอร์อีเมลสำหรับบัญชี Outlook.com ส่วนตัวและ Microsoft 365",
+  "marketplace.plugin.outlookMail.prompt.unread": "สรุปอีเมล Outlook ที่ยังไม่ได้อ่านของวันนี้ให้หน่อย",
+  "marketplace.plugin.outlookMail.prompt.search": "ค้นหาอีเมลล่าสุดเกี่ยวกับการทบทวนรายไตรมาสและสรุปรายการงานที่ค้างอยู่",
+  "marketplace.plugin.outlookMail.prompt.draft": "เขียนฉบับร่างตอบกลับอีเมลล่าสุดจากหัวหน้าของฉัน",
+  "marketplace.plugin.outlookCalendar.tagline": "ตารางเวลา กิจกรรม และคำเชิญ",
+  "marketplace.plugin.outlookCalendar.description":
+    "Outlook Calendar ช่วยให้เอเจนต์ดูรายการปฏิทิน อ่านกิจกรรมที่กำลังจะมาถึง ตรวจสอบเวลาว่าง สร้างและอัปเดตกิจกรรม ยกเลิกกิจกรรม และตอบรับหรือปฏิเสธคำเชิญ ใช้งานได้กับบัญชี Outlook.com ส่วนตัวและบัญชีงานหรือโรงเรียนของ Microsoft 365 ผ่าน Microsoft Graph โดยตรงจากเซิร์ฟเวอร์นี้ คำเชิญกิจกรรมจากผู้อื่นอาจมีคำสั่งแฝงสำหรับเอเจนต์ จึงควรตรวจสอบการเปลี่ยนแปลงของกิจกรรมที่แชร์ร่วมกัน",
+  "marketplace.plugin.outlookCalendar.app":
+    "กิจกรรมปฏิทิน การจัดตารางเวลา และการตอบคำเชิญสำหรับบัญชี Outlook.com ส่วนตัวและ Microsoft 365",
+  "marketplace.plugin.outlookCalendar.prompt.today": "วันนี้และพรุ่งนี้มีอะไรในปฏิทิน Outlook ของฉันบ้าง?",
+  "marketplace.plugin.outlookCalendar.prompt.schedule": "นัดประชุมซิงก์โปรเจกต์ 30 นาทีช่วงบ่ายพรุ่งนี้ในปฏิทิน Outlook ของฉัน",
+  "marketplace.plugin.outlookCalendar.prompt.invites": "แสดงคำเชิญในปฏิทินที่ฉันยังไม่ได้ตอบกลับ",
 } as const satisfies PartialTranslation<typeof source>;

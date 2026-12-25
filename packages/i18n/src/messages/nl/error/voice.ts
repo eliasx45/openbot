@@ -17,6 +17,8 @@ export const messages = {
   "error.voice.transcriptionTimedOut": "De spraaktranscriptie duurde te lang.",
   "error.voice.prepareRequired":
     "Lokale spraaktranscriptie is niet beschikbaar. Voer `bun run voice:prepare` uit en start OpenBot opnieuw.",
+  "error.voice.runtimeLoadFailed":
+    "Lokale spraaktranscriptie kon niet starten. Werk OpenBot bij, of kies een clouddicteermodel of een spraakserver in Instellingen → Spraak.",
   "error.voice.transcriptionFailed": "OpenBot kon deze opname niet transcriberen.",
   "error.voice.notUnderstood":
     "OpenBot kon deze opname niet verstaan. Spreek opnieuw of controleer in Instellingen → Spraak de taal en het spraakherkenningsmodel.",
@@ -39,7 +41,8 @@ export const messages = {
   "error.voice.speech.failed": "OpenBot kon het antwoord niet voorlezen.",
   "error.voice.speech.providerRefused": "{provider} weigerde de audio te maken: {reason}",
   "error.voice.recordingNotKept": "OpenBot kon de spraakopname niet bewaren.",
-  "error.voice.live.timedOut": "Codex live spraak is niet op tijd gestart. Probeer het opnieuw.",
+  "error.voice.live.timedOut":
+    "Codex live spraak is niet op tijd gestart. Controleer de internetverbinding en probeer het opnieuw, of zet live spraak uit in Instellingen om met je stem te praten.",
   "error.voice.live.failed": "Live spraak is gestopt: {reason}",
   "error.voice.live.disconnected": "Live spraak is verbroken.",
   "error.voice.live.connectionLost":
@@ -68,4 +71,8 @@ export const messages = {
     "Gemini live spraak heeft de verbinding verloren. Zet de microfoon weer aan om opnieuw te starten.",
   "error.voice.server.modelUnsupported":
     "{host} kan niet transcriberen met {model}. Kies in Instellingen een ander dicteermodel voor de spraakserver.",
+  "error.voice.server.speechModelUnsupported":
+    "{host} kan geen antwoorden voorlezen met {model}. Kies in Instellingen een ander model voor gesproken antwoorden voor de spraakserver.",
+  "error.voice.server.noModels":
+    "{host} heeft geen modellen voor dicteren of gesproken antwoorden. Controleer het adres.",
 } as const satisfies PartialTranslation<typeof source>;

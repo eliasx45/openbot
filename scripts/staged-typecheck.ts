@@ -1,16 +1,17 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix, relative, resolve } from "node:path";
 import { MOBILE_CODEGEN_INPUTS } from "./mobile-codegen";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
+const PROJECTS_AT_THE_SAME_TIME = 2;
 const TYPE_INPUT = /\.(ts|tsx|mts|cts|js|mjs|cjs)$|(^|\/)(tsconfig[^/]*\.json|package\.json)$/;
 const SELECTS_ALL = /^(tsconfig[^/]*\.json|package\.json|bun\.lock)$/;
 
 const RELATIVE_IMPORTS: Record<string, string[]> = {
   "typecheck:node": ["apps/mobile/src", "apps/auth-api/src", "apps/mobile-updates/src"],
-  "typecheck:updates": ["scripts/mobile-ota-lib.ts"],
+  "typecheck:updates": ["scripts/mobile-ota-lib.ts", "scripts/mobile-ota-patch.ts"],
   "typecheck:api": ["apps/site-router/src", "apps/landing", "apps/web"],
   "typecheck:renderer": ["src/preload/clipboard-files.ts"],
   "typecheck:storybook": ["src/renderer/src"],
@@ -106,6 +107,17 @@ function projects(): Project[] {
     });
 }
 
+function runScript(script: string): Promise<{ status: number; output: string }> {
+  return new Promise((done, fail) => {
+    const child = spawn("bun", ["run", script], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.on("error", fail);
+    child.on("close", (status) => done({ status: status ?? 1, output: Buffer.concat(chunks).toString("utf8") }));
+  });
+}
+
 const contains = (root: string, path: string) => root === "." || path === root || path.startsWith(`${root}/`);
 
 function selectTypechecks(paths: string[]): Map<string, string> {
@@ -150,14 +162,15 @@ if (import.meta.main) {
   if (dryRun) process.exit(0);
 
   const failed: string[] = [];
-  for (const script of selection.keys()) {
-    process.stdout.write(`\n$ bun run ${script}\n`);
-    try {
-      execFileSync("bun", ["run", script], { cwd: ROOT, stdio: "inherit" });
-    } catch {
-      failed.push(script);
+  const queue = [...selection.keys()];
+  const runNext = async (): Promise<void> => {
+    for (let script = queue.shift(); script !== undefined; script = queue.shift()) {
+      const { status, output } = await runScript(script);
+      process.stdout.write(`\n$ bun run ${script}\n${output}`);
+      if (status !== 0) failed.push(script);
     }
-  }
+  };
+  await Promise.all(Array.from({ length: PROJECTS_AT_THE_SAME_TIME }, runNext));
   if (failed.length > 0) {
     process.stderr.write(`\nType checks failed: ${failed.join(", ")}\n`);
     process.exit(1);

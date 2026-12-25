@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { ConversationMessage, ConversationSearchPage } from "@openbot/contracts/ipc";
+import {
+  type ConversationMessage,
+  type ConversationSearchPage,
+  PLAN_CONTINUATION_ITEM_TYPE,
+} from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect, Exit } from "effect";
 import { build } from "esbuild";
@@ -18,6 +22,7 @@ const CONCURRENT_SEARCHES = 4;
 const TICK_MS = 10;
 const CANCEL_AFTER_MS = 20;
 const QUEUED_SEARCHES = 12;
+const IDLE_STOP_MS = 400;
 const BUSY_QUEUE_LIMIT_MS = 20;
 const MAIN_START_AT = Date.parse("2026-11-01T00:00:00.000Z");
 const TASK_START_AT = Date.parse("2026-12-01T00:00:00.000Z");
@@ -50,6 +55,7 @@ const report: {
   queue: { deadlineMs: number; searches: number; wallMs: number; busyTag: string };
   close: { closeMs: number; inFlightFailed: boolean; closedDuringStartWalLeft: boolean };
   retry: { firstStartFailed: boolean; laterStartRan: boolean };
+  idle: { stoppedAfterMs: number; warmSearchMs: number; searchAfterStopMs: number };
   checks: string[];
   passed: boolean;
 } = {
@@ -60,6 +66,7 @@ const report: {
   queue: { deadlineMs: 0, searches: QUEUED_SEARCHES, wallMs: 0, busyTag: "" },
   close: { closeMs: 0, inFlightFailed: false, closedDuringStartWalLeft: true },
   retry: { firstStartFailed: false, laterStartRan: false },
+  idle: { stoppedAfterMs: 0, warmSearchMs: 0, searchAfterStopMs: 0 },
   checks: [],
   passed: false,
 };
@@ -132,6 +139,28 @@ function failingFirstWorker(workerPath: string, failFlag: string, startedFlag: s
     ].join("\n"),
   );
   return path;
+}
+
+function loggedWorker(workerPath: string, log: string): string {
+  const path = join(OUT, "logged-worker.cjs");
+  writeFileSync(
+    path,
+    [
+      'const fs = require("node:fs");',
+      `fs.appendFileSync(${JSON.stringify(log)}, "start\\n");`,
+      `process.on("exit", () => fs.appendFileSync(${JSON.stringify(log)}, "stop\\n"));`,
+      `require(${JSON.stringify(workerPath)});`,
+      "",
+    ].join("\n"),
+  );
+  return path;
+}
+
+async function untilLines(log: string, lines: readonly string[]): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  const read = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
+  while (read().length < lines.length && Date.now() < deadline) await new Promise((done) => setTimeout(done, TICK_MS));
+  assert.deepEqual(read(), lines);
 }
 
 function median(values: readonly number[]): number {
@@ -246,6 +275,7 @@ try {
     agentIds.push(agent.id);
   }
   while (!database.isMessageSearchReady()) database.backfillMessageSearchBatch();
+  await database.messageSearchIndexed();
 
   const main = mainThreadConversationSearch(database);
   const worker = await runCreate(database, workerPath);
@@ -296,18 +326,39 @@ try {
   for (const [index, explained] of queryPlans(database.path, plans).entries()) {
     assert.match(explained.plain, /SCAN|SEARCH/, `Query plan ${index} is empty.`);
     assert.equal(explained.live, explained.plain, `The live check changes query plan ${index}.`);
+    assert.doesNotMatch(explained.plain, /SCAN queued_message/, `Query plan ${index} reads every message.`);
   }
   check("the live check does not change the query plans");
+  assert.match(queryPlans(database.path, plans)[0]?.plain ?? "", /SEARCH queued_message USING/);
+  check("a search finds the messages that wait for the index by their key");
 
   await assert.rejects(run(worker, { query: "kalo", cursor: "not-a-cursor" }), /cursor is invalid/);
   check("an invalid cursor fails with the same message");
 
   const threadId = await runCauseEffect(store.ensureThreadId(agentIds[5] ?? ""));
+  const continuation: ConversationMessage = {
+    id: "automatic-next-step",
+    author: "system",
+    source: "system",
+    status: "completed",
+    itemType: PLAN_CONTINUATION_ITEM_TYPE,
+    text: sourceText("status.agent.nextStepContinues", { current: 2, limit: 30 }),
+    createdAt: new Date().toISOString(),
+  };
   database.persistConversationChanges({
     agentId: agentIds[5] ?? "",
     threadId,
     activeTurnId: null,
     changedMessages: [
+      {
+        id: "quotation",
+        author: "user",
+        text: continuation.text,
+        status: "completed",
+        createdAt: continuation.createdAt,
+      },
+      { ...continuation, id: "final:plan-stopped", text: sourceText("status.agent.continuationLimitReached") },
+      continuation,
       {
         id: "fresh-1",
         author: "user",
@@ -321,6 +372,21 @@ try {
   const fresh = await run(worker, { query: "zephyrine", limit: 5 });
   assert.equal(fresh.total, 1, "The worker does not see a committed write.");
   check("the worker sees a write committed after it started");
+
+  await database.messageSearchIndexed();
+  const stopped = await run(worker, { query: "stopped", limit: 1, includeSideThreads: true });
+  assert.equal(stopped.total, 2);
+  assert.equal(stopped.results[0]?.message.id, "final:plan-stopped");
+  assert.ok(stopped.nextCursor);
+  const last = await run(worker, { query: "stopped", limit: 1, includeSideThreads: true, cursor: stopped.nextCursor });
+  assert.equal(last.results[0]?.message.id, "quotation");
+  assert.equal(last.nextCursor, null);
+  const quoted = await run(worker, { query: "next step", agentId: agentIds[5] });
+  assert.deepEqual(
+    quoted.results.map(({ message }) => message.id),
+    ["quotation"],
+  );
+  check("search skips automatic next-step notices before pagination and keeps final stops and quotations");
 
   const holder = new DatabaseSync(database.path);
   holder.exec("PRAGMA busy_timeout = 100");
@@ -437,6 +503,24 @@ try {
   assert.ok(report.retry.firstStartFailed, "The first worker start did not fail.");
   assert.ok(report.retry.laterStartRan, "The service did not start the worker again after a failed start.");
   check("a worker that fails to start once starts again on a later search");
+
+  const idleLog = join(OUT, "logged-worker.log");
+  writeFileSync(idleLog, "");
+  const idle = await runCreate(database, loggedWorker(workerPath, idleLog), { idleStopMs: IDLE_STOP_MS });
+  await run(idle, { query: "quorra", limit: 20 });
+  report.idle.warmSearchMs = Math.round((await longestGapWhile(() => run(idle, { query: "quorra", limit: 20 }))).ms);
+  const idleSince = performance.now();
+  await untilLines(idleLog, ["start"]);
+  await untilLines(idleLog, ["start", "stop"]);
+  report.idle.stoppedAfterMs = Math.round(performance.now() - idleSince);
+  assert.ok(report.idle.stoppedAfterMs >= IDLE_STOP_MS / 2, "The worker stopped before it was idle long enough.");
+  const afterStop = await longestGapWhile(() => run(idle, { query: "quorra", limit: 20 }));
+  report.idle.searchAfterStopMs = Math.round(afterStop.ms);
+  assert.deepEqual(afterStop.value, expectedQuorra);
+  await untilLines(idleLog, ["start", "stop", "start"]);
+  await Effect.runPromise(idle.close());
+  await untilLines(idleLog, ["start", "stop", "start", "stop"]);
+  check("an idle worker stops and the next search starts it again");
 
   database.connection.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   const copyPath = join(dir, "close-during-start.db");

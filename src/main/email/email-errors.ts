@@ -1,3 +1,4 @@
+import { domainToASCII } from "node:url";
 import type { EmailAuthKind, EmailErrorCode } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
@@ -26,6 +27,11 @@ const ERROR_KEYS = {
   missing: "error.email.missing",
   "too-large": "error.email.tooLarge",
   "files-gone": "error.email.filesGone",
+  "sender-refused": "error.email.senderRefused",
+  "recipient-refused": "error.email.recipientRefused",
+  "message-refused": "error.email.messageRefused",
+  busy: "error.email.busy",
+  "maybe-sent": "error.email.maybeSent",
 } as const satisfies Record<EmailErrorCode, string>;
 
 export function emailError(code: EmailErrorCode): EmailError {
@@ -282,4 +288,97 @@ export function mailFailure(cause: unknown, context: MailFailureContext): EmailE
   const code = classifyMailFailure(cause, context);
   if (code === "server" && !(cause instanceof EmailError)) logUnexplainedFailure(cause);
   return emailError(code);
+}
+
+const SEND_STEPS: ReadonlySet<string> = new Set(["MAIL FROM", "RCPT TO", "DATA"]);
+const UNCONFIRMED_SEND_CODES: ReadonlySet<EmailErrorCode> = new Set(["server", "network", "timeout"]);
+const ENHANCED_STATUS_PATTERN = /^\d{3}[ -][245]\.((\d{1,3})\.\d{1,3})\b/u;
+const SYSTEM_STATUS_SUBJECTS: ReadonlySet<string> = new Set(["3", "4", "6"]);
+const SENDER_STATUSES: ReadonlySet<string> = new Set(["1.7", "1.8"]);
+const ADDRESS_STATUS_SUBJECT = "1";
+const MAILBOX_STATUS_SUBJECT = "2";
+const ADDRESS_TEXT_PATTERN = /\S+@\S+/gu;
+const LIMIT_TEXT_PATTERN = /\b(?:limits?|quota|exceed(?:s|ed|ing)?|too many|rate)\b/iu;
+const CLIENT_TEXT_PATTERN =
+  /\bclient host\b|\bhelo\b|\bip\b|\b(?:black|block) ?list(?:ed)?\b|\bblocked using\b|\bspam\b|\breputation\b|\b(?:spf|dkim|dmarc)\b/iu;
+const OWN_ACCOUNT_TEXT_PATTERN = /\byour (?:account|mailbox|server|host)\b/iu;
+const ACCOUNT_STATE_TEXT_PATTERN = /\b(?:suspended|disabled|locked|banned)\b/iu;
+const SENDER_TEXT_PATTERN = /\bsender\b|\bsend(?:ing)? (?:as|from|on behalf)\b|\bfrom address\b|\breturn[- ]path\b/iu;
+const RECIPIENT_TEXT_PATTERN =
+  /\brecipient\b|\bmailbox\b|\brelay(?:ing)?\b|\bno such\b|\b(?:unknown|invalid) (?:user|address|account)\b|\b(?:user|address|account) (?:is )?(?:unknown|invalid|not found|does(?:n't| not) exist)\b/iu;
+const LONGER_LOCAL_PART_PATTERN = /[\p{L}\p{N}._+-]$|[\p{L}\p{N}]'$/u;
+const LONGER_DOMAIN_PATTERN = /^\.?[\p{L}\p{N}-]/u;
+
+export interface SendEnvelope {
+  from: string;
+  to: readonly string[];
+}
+
+function asciiDomainAddress(address: string): string {
+  const domain = address.lastIndexOf("@") + 1;
+  return address.slice(0, domain) + domainToASCII(address.slice(domain));
+}
+
+function namesExactAddress(reply: string, address: string): boolean {
+  for (let start = reply.indexOf(address); start >= 0; start = reply.indexOf(address, start + 1)) {
+    const longer =
+      LONGER_LOCAL_PART_PATTERN.test(reply.slice(0, start)) ||
+      LONGER_DOMAIN_PATTERN.test(reply.slice(start + address.length));
+    if (!longer) return true;
+  }
+  return false;
+}
+
+function namesAddress(reply: string, envelopeAddress: string): boolean {
+  const address = envelopeAddress.toLowerCase();
+  return namesExactAddress(reply, address) || namesExactAddress(reply, asciiDomainAddress(address));
+}
+
+function refusedPart(record: FailureRecord, envelope: SendEnvelope): EmailErrorCode {
+  if (record.command === "DATA") return "message-refused";
+  const [, status = "", subject = ""] = ENHANCED_STATUS_PATTERN.exec(record.response) ?? [];
+  if (SYSTEM_STATUS_SUBJECTS.has(subject)) return "message-refused";
+  if (SENDER_STATUSES.has(status)) return "sender-refused";
+
+  const reply = record.response.toLowerCase();
+  const text = record.response.replace(ADDRESS_TEXT_PATTERN, " ");
+  const atRecipient = record.command === "RCPT TO";
+  const namesSender = namesAddress(reply, envelope.from);
+  const namesRecipient = envelope.to.some((address) => namesAddress(reply, address));
+  const senderText = SENDER_TEXT_PATTERN.test(text);
+  const ownAccount = OWN_ACCOUNT_TEXT_PATTERN.test(text) || (namesSender && ACCOUNT_STATE_TEXT_PATTERN.test(text));
+  const recipientText = atRecipient && RECIPIENT_TEXT_PATTERN.test(text) && !ownAccount;
+
+  if (namesRecipient && !namesSender) return "recipient-refused";
+  if (atRecipient && subject === MAILBOX_STATUS_SUBJECT && !namesSender) return "recipient-refused";
+  if (LIMIT_TEXT_PATTERN.test(text)) return "message-refused";
+  if (namesSender && !namesRecipient && (senderText || recipientText || subject === ADDRESS_STATUS_SUBJECT))
+    return "sender-refused";
+  if (CLIENT_TEXT_PATTERN.test(text)) return "message-refused";
+  if (senderText) return recipientText ? "message-refused" : "sender-refused";
+  if (subject === ADDRESS_STATUS_SUBJECT) return atRecipient ? "recipient-refused" : "sender-refused";
+  return recipientText ? "recipient-refused" : "message-refused";
+}
+
+function sendRefusal(cause: unknown, envelope: SendEnvelope): EmailErrorCode | null {
+  for (const record of causeChain(cause)) {
+    const reply = Number(record.responseCode);
+    if (!SEND_STEPS.has(record.command) || !Number.isInteger(reply)) continue;
+    if (reply < 400 || reply >= 600) continue;
+    return reply < 500 || isThrottle(record) ? "busy" : refusedPart(record, envelope);
+  }
+  return null;
+}
+
+export function sendFailure(
+  cause: unknown,
+  context: MailFailureContext,
+  envelope: SendEnvelope,
+  dataSent: boolean,
+): EmailError {
+  const failure = mailFailure(cause, context);
+  if (!UNCONFIRMED_SEND_CODES.has(failure.code)) return failure;
+  const refusal = sendRefusal(cause, envelope);
+  if (refusal) return emailError(refusal);
+  return dataSent ? emailError("maybe-sent") : failure;
 }

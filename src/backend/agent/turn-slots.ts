@@ -1,11 +1,14 @@
-import type { QueueDelivery } from "@openbot/contracts/ipc";
+export interface SlotHead {
+  createdAt: string;
+  fromPerson: boolean;
+}
 
 export interface TurnSlotsOptions {
   limit(): number | null;
   lanes(): readonly string[];
   isRunning(lane: string): boolean;
   isWaiting(lane: string): boolean;
-  head(lane: string): QueueDelivery | null;
+  head(lane: string): SlotHead | null;
 }
 
 export class TurnSlots {
@@ -61,7 +64,7 @@ export class TurnSlots {
     return readOnce(this.#round?.waiting, lane, (key) => this.#options.isWaiting(key));
   }
 
-  #head(lane: string): QueueDelivery | null {
+  #head(lane: string): SlotHead | null {
     return readOnce(this.#round?.heads, lane, (key) => this.#options.head(key));
   }
 }
@@ -70,10 +73,10 @@ interface RoundReads {
   lanes: readonly string[] | null;
   running: Map<string, boolean>;
   waiting: Map<string, boolean>;
-  heads: Map<string, QueueDelivery | null>;
+  heads: Map<string, SlotHead | null>;
 }
 
-function readOnce<T extends boolean | QueueDelivery | null>(
+function readOnce<T extends boolean | SlotHead | null>(
   reads: Map<string, T> | undefined,
   lane: string,
   read: (lane: string) => T,
@@ -86,10 +89,8 @@ function readOnce<T extends boolean | QueueDelivery | null>(
   return value;
 }
 
-function startsBefore(left: QueueDelivery, leftLane: string, right: QueueDelivery, rightLane: string): boolean {
-  const leftPerson = left.sender.kind === "user";
-  const rightPerson = right.sender.kind === "user";
-  if (leftPerson !== rightPerson) return leftPerson;
+function startsBefore(left: SlotHead, leftLane: string, right: SlotHead, rightLane: string): boolean {
+  if (left.fromPerson !== right.fromPerson) return left.fromPerson;
   if (left.createdAt !== right.createdAt) return left.createdAt < right.createdAt;
   return leftLane < rightLane;
 }

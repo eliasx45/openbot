@@ -7,6 +7,8 @@ export const messages = {
   "error.email.auth": "Il server di posta non accetta questo nome utente e questa password.",
   "error.email.appPassword":
     "Questo provider richiede una password per le app, non la tua password normale. Crea una password per le app nelle impostazioni dell'account e usala qui.",
+  "error.email.appPasswordRefused":
+    "Il provider non ha accettato il nome utente o la password per le app. Controlla entrambi: una password normale non funziona e il nome utente in «Impostazioni del server» può essere diverso dal tuo indirizzo email.",
   "error.email.oauthOnly":
     "Questo provider accetta solo il proprio accesso, non una password. OpenBot non può ancora collegarsi.",
   "error.email.network":
@@ -15,6 +17,16 @@ export const messages = {
     "Il server di posta non ha fornito una connessione sicura valida. Controlla il nome del server e l'impostazione di sicurezza.",
   "error.email.timeout": "Il server di posta non ha risposto in tempo. Riprova.",
   "error.email.server": "Il server di posta ha rifiutato la richiesta. Riprova più tardi.",
+  "error.email.senderRefused":
+    "Il server di posta non consente a questa casella di inviare da questo indirizzo. Scegli un altro indirizzo Da.",
+  "error.email.recipientRefused":
+    "Il server di posta ha rifiutato un destinatario. Controlla gli indirizzi in A, Cc e Ccn.",
+  "error.email.messageRefused":
+    "Il server di posta ha rifiutato questa email e non l’ha inviata. Modifica l’email o chiedi il motivo al tuo provider di posta.",
+  "error.email.busy":
+    "Il server di posta non può accettare questa email ora, quindi non è stata inviata. Riprova più tardi.",
+  "error.email.maybeSent":
+    "Il server di posta non ha confermato questa email, quindi potrebbe essere già stata inviata. Chiedi a un destinatario prima di inviarla di nuovo.",
   "error.email.keywords": "Questo server di posta non può salvare i tag sui messaggi.",
   "error.email.duplicate": "Esiste già.",
   "error.email.limit":

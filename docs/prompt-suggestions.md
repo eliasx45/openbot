@@ -41,7 +41,11 @@ T3 Code.
 - One sample runs for each thread. A new turn or a newer sample stops the older one
   (`PromptSuggestions.sample`), which also stops a Pi copy.
 - The host masks the text with the chat text mask (`redactPostText` and the saved secret values),
-  and drops a text with no letter or digit or a text longer than 500 characters. Then it emits the
+  and drops a text with no letter or digit or a text longer than 500 characters. It also drops a
+  text with letters of a script (for example Han, Cyrillic or Arabic) that the last 5 user messages
+  of the chat do not use (#32858). Prompts of routines and hidden prompts of OpenBot (the welcome
+  prompt and reminders) do not count. Latin always passes, Han, Hiragana and Katakana count as one
+  script, and a chat whose user messages have no letter skips this check. Then it emits the
   AgentEvent `prompt-suggestion` with the public thread ID.
 - Each suggestion is one more short model request on the same provider account. Most of its input
   comes from the prompt cache.
@@ -75,16 +79,7 @@ event.
 
 ## Tests
 
-- `scripts/claude-prompt-suggestion-smoke.ts`: two real Claude sessions. One starts with the switch
-  off and turns it on, the other starts on and turns it off. It checks that the CLI makes no
-  suggestion while the switch is off and that a suggestion comes for the last turn while it is on.
 - `scripts/claude-prompt-suggestion-e2e.ts`: the agent service with a stand-in Claude CLI: masking,
-  the flag changes in a running session, the host drop while off, and no suggestion for a turn from
-  another agent.
-- `scripts/pi-prompt-suggestion-e2e.ts`: the agent service with a stand-in Pi: the copy keeps the
-  session ID and the live arguments, a reply with no words is dropped, a new turn stops a slow copy,
-  no copy starts while the switch is off, and each copy folder is deleted.
-- `scripts/acp-prompt-suggestion-e2e.ts`: the agent service with a stand-in OpenCode: the capability
-  follows the switch, a suggestion before and after the prompt answer, the first text-only
-  suggestion, and the host drop while off.
+  the flag changes in a running session, the host drop while off, no suggestion for a turn from
+  another agent, and the script check.
 - `scripts/team-api-routes-e2e.ts`: the admin routes and the capability.

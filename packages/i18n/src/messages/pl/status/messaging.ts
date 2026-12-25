@@ -11,6 +11,10 @@ export const messages = {
   "status.messaging.stalled":
     "Agent przez długi czas nie robił postępów, więc OpenBot zakończył to żądanie. Wyślij wiadomość ponownie.",
   "status.messaging.noAnswer": "OpenBot zakończył pracę bez odpowiedzi tekstowej.",
+  "status.messaging.answerNotPosted":
+    "Agent skończył, ale OpenBot nie mógł potwierdzić, że odpowiedź została tu opublikowana. Jeśli jej nie widzisz, wyślij wiadomość ponownie.",
+  "status.messaging.answerNotConfirmed":
+    "OpenBot nie mógł potwierdzić, że ta odpowiedź została opublikowana, więc ta osoba mogła jej nie dostać.",
   "status.messaging.noAgent": "Żaden agent nie może tu jeszcze odpowiadać. Dodaj Slack Orchestrator w OpenBot.",
   "status.messaging.delegated": "Członek zespołu nad tym pracuje. Odpowiedź pojawi się tutaj.",
   "status.messaging.delegatedBehindOtherWork":
@@ -48,23 +52,25 @@ export const messages = {
   "status.messaging.telegramLinked":
     "OpenBot jest połączony z tym czatem. Oznacz {bot} lub odpowiedz na wiadomość OpenBot, aby zapytać agentów.",
   "status.messaging.telegramNotLinked":
-    "OpenBot nie jest połączony z tym czatem. Aby go połączyć, otwórz aplikację OpenBot, przejdź do Marketplace → Aplikacje → Telegram i wybierz „Dodaj do grupy” lub „Otwórz czat prywatny”.",
+    "OpenBot nie jest połączony z tym czatem. Aby go połączyć, otwórz aplikację OpenBot, przejdź do Marketplace → Aplikacje → Telegram. Na komputerze najpierw wybierz „Połącz Telegram” albo „Połącz czat”, jeśli masz już połączone czaty. Następnie wybierz „Dodaj do grupy” lub „Otwórz czat prywatny”.",
   "status.messaging.telegramLinkTaken":
     "Inne konto OpenBot jest połączone z tym czatem. Aby połączyć go z Twoim OpenBot, najpierw odłącz go na tamtym koncie: Marketplace → Aplikacje → Telegram → „Odłącz”.",
   "status.messaging.telegramLinkLimit":
     "Ten serwer OpenBot ma maksymalną liczbę czatów Telegram. Aby połączyć ten czat, odłącz inny czat w OpenBot: Marketplace → Aplikacje → Telegram.",
   "status.messaging.telegramLinkExpired":
-    "Ten link wygasł lub został już użyty. W OpenBot przejdź do Marketplace → Aplikacje → Telegram i ponownie wybierz „Otwórz czat prywatny” lub „Dodaj do grupy”.",
+    "Ten link wygasł lub został już użyty. W OpenBot przejdź do Marketplace → Aplikacje → Telegram. Na komputerze najpierw wybierz „Połącz Telegram” albo „Połącz czat”, jeśli masz już połączone czaty. Następnie ponownie wybierz „Otwórz czat prywatny” lub „Dodaj do grupy”.",
   "status.messaging.telegramLinkFailed":
-    "OpenBot nie mógł połączyć tego czatu. Poczekaj kilka minut. Następnie w OpenBot przejdź do Marketplace → Aplikacje → Telegram i ponownie wybierz „Dodaj do grupy” lub „Otwórz czat prywatny”.",
+    "OpenBot nie mógł połączyć tego czatu. Poczekaj kilka minut. Następnie w OpenBot przejdź do Marketplace → Aplikacje → Telegram. Na komputerze najpierw wybierz „Połącz Telegram” albo „Połącz czat”, jeśli masz już połączone czaty. Potem ponownie wybierz „Dodaj do grupy” lub „Otwórz czat prywatny”.",
   "status.messaging.telegramLinkRefusedGroup":
-    "OpenBot nie mógł połączyć tej grupy. Możliwe przyczyny: link wygasł, serwer OpenBot ma maksymalną liczbę czatów albo inne konto OpenBot jest połączone z tą grupą. W OpenBot przejdź do Marketplace → Aplikacje → Telegram i ponownie wybierz „Dodaj do grupy”.",
+    "OpenBot nie mógł połączyć tej grupy. Możliwe przyczyny: link wygasł, serwer OpenBot ma maksymalną liczbę czatów albo inne konto OpenBot jest połączone z tą grupą. W OpenBot przejdź do Marketplace → Aplikacje → Telegram. Na komputerze najpierw wybierz „Połącz Telegram” albo „Połącz czat”, jeśli masz już połączone czaty. Następnie ponownie wybierz „Dodaj do grupy”.",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "Odpowiada w Telegramie i pyta zespół",
+  "status.messaging.whatsappGroupFailed": "Nie udało mi się wykonać Twojej prośby.",
   "status.messaging.whatsappNoAgent":
     "Żaden agent nie może tu jeszcze odpowiadać. Dodaj WhatsApp Orchestrator w OpenBot.",
   "status.messaging.whatsappApprovalMenu": "Odpowiedz 1, aby zatwierdzić, lub 2, aby odrzucić.",
   "status.messaging.whatsappStopMenu": "Odpowiedz „stop”, aby zatrzymać.",
+  "status.messaging.whatsappQuotedMedia": "Załącznik",
   "status.messaging.whatsappPairingCode":
     "Ten numer odpowiada tylko osobom, którym pozwolił właściciel. Przekaż właścicielowi ten kod: {code}",
   "status.messaging.whatsappPairingApproved": "Możesz teraz wysyłać prośby na ten numer.",

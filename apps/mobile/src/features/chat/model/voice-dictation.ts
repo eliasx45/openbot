@@ -1,9 +1,11 @@
 import type { MobileTextKey, MobileTranslate } from "@openbot/i18n/mobile";
-import type { ExpoSpeechRecognitionErrorCode } from "expo-speech-recognition";
+import type { ExpoSpeechRecognitionErrorCode, ExpoSpeechRecognitionErrorEvent } from "expo-speech-recognition";
 import { isIOS } from "@/shared/lib/platform";
 import { localeName } from "./language-names";
 
 export type DictationPhase = "idle" | "starting" | "listening" | "stopping";
+
+export type DictationEnd = "complete" | "empty" | "incomplete";
 
 export interface DictationTranscript {
   committed: string[];
@@ -53,10 +55,40 @@ export function dictationDraft(base: string, spoken: string): string {
 
 const normalizeLocale = (locale: string) => locale.replace(/_/g, "-").toLowerCase();
 
+const LEGACY_LANGUAGE_CODES: Readonly<Record<string, string>> = {
+  iw: "he",
+  nb: "no",
+  nn: "no",
+  jv: "jw",
+  cmn: "zh",
+};
+
+export function dictationLanguageCode(locale: string): string {
+  const language = normalizeLocale(locale).split("-")[0] ?? "";
+  return LEGACY_LANGUAGE_CODES[language] ?? language;
+}
+
 function localeKey(locale: string): { language: string; region: string | null } {
-  const [language = "", ...rest] = normalizeLocale(locale).split("-");
+  const rest = normalizeLocale(locale).split("-").slice(1);
   const region = rest.find((part) => /^([a-z]{2}|\d{3})$/.test(part)) ?? null;
-  return { language, region };
+  return { language: dictationLanguageCode(locale), region };
+}
+
+export function recognizerLanguage(
+  chosen: string,
+  supported: readonly string[],
+  phoneLocales: readonly string[],
+): string | null {
+  if (supported.length === 0) return chosen;
+  const { language, region } = localeKey(chosen);
+  if (!supported.some((locale) => localeKey(locale).language === language)) return null;
+  const regional = region ? [] : phoneLocales.filter((locale) => localeKey(locale).language === language);
+  return pickRecognitionLocale([...regional, chosen], supported);
+}
+
+export function serviceLanguage(chosen: string, languages: readonly string[]): string {
+  const code = dictationLanguageCode(chosen);
+  return languages.includes(code) ? code : chosen;
 }
 
 export function pickRecognitionLocale(preferred: readonly string[], supported: readonly string[]): string {
@@ -112,6 +144,11 @@ export const dictationFailedNotice: DictationNotice = {
   message: "mobile.chat.dictation.tryAgain",
 };
 
+export const noWordsNotice: DictationNotice = {
+  title: "mobile.chat.dictation.stopped",
+  message: "mobile.chat.dictation.noWords",
+};
+
 export function dictationNotice(code: ExpoSpeechRecognitionErrorCode): DictationNotice | null {
   switch (code) {
     case "aborted":
@@ -139,8 +176,16 @@ export function dictationNotice(code: ExpoSpeechRecognitionErrorCode): Dictation
   }
 }
 
-export function retriesWithSystemService(code: ExpoSpeechRecognitionErrorCode): boolean {
-  return ["audio-capture", "service-not-allowed", "client", "unknown"].includes(code) || (isIOS && code === "network");
+const IOS_LANGUAGE_NOT_ON_DEVICE = "On-device recognition is unavailable for this locale";
+
+export function retriesWithSystemService({
+  error,
+  message,
+}: Pick<ExpoSpeechRecognitionErrorEvent, "error" | "message">): boolean {
+  return (
+    ["audio-capture", "service-not-allowed", "client", "unknown"].includes(error) ||
+    (isIOS && (error === "network" || (error === "not-allowed" && message === IOS_LANGUAGE_NOT_ON_DEVICE)))
+  );
 }
 
 export interface ComposerControlsInput {

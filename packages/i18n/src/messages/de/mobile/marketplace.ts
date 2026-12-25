@@ -47,6 +47,9 @@ export const messages = {
   "mobile.marketplace.installed": "Installiert",
   "mobile.marketplace.row.installed": "{name}, installiert",
   "mobile.marketplace.empty": "Keine Treffer. Lösche den Filter oder ändere die Suche.",
+  "mobile.marketplace.emptySearch": "Keine Treffer. Ändere die Suche.",
+  "mobile.marketplace.library.title": "Fähigkeiten auf diesem Server",
+  "mobile.marketplace.library.loadFailed": "Die Fähigkeiten auf diesem Server konnten nicht geladen werden.",
   "mobile.marketplace.loadFailed": "Der Marketplace konnte nicht geladen werden.",
   "mobile.marketplace.loadMore": "Mehr laden",
   "mobile.marketplace.installFailed": "Die Installation wurde nicht abgeschlossen.",
@@ -87,6 +90,11 @@ export const messages = {
   "mobile.marketplace.skill.adding": "Fähigkeit wird hinzugefügt",
   "mobile.marketplace.skill.chooseAgents": "Agenten wählen",
   "mobile.marketplace.skill.loadFailed": "Die Fähigkeit konnte nicht geladen werden.",
+  "mobile.marketplace.skill.newAgents": "Auch zu neuen Agenten hinzufügen",
+  "mobile.marketplace.skill.newAgentsHint": "Später erstellte Agenten erhalten diese Fähigkeit.",
+  "mobile.marketplace.skill.newAgentsUnsupported":
+    "Aktualisiere OpenBot auf diesem Server, um hier Fähigkeiten für neue Agenten zu wählen.",
+  "mobile.marketplace.skill.newAgentsFailed": "Die Auswahl für neue Agenten konnte nicht gespeichert werden.",
   "mobile.marketplace.skill.addNamed": "{name} hinzufügen zu",
   "mobile.marketplace.skill.addToHint": "Wähle die Agenten, die diese Fähigkeit erhalten.",
   "mobile.marketplace.skill.hasIt": "Hinzugefügt",
@@ -116,6 +124,8 @@ export const messages = {
   "mobile.marketplace.app.connected": "Verbunden",
   "mobile.marketplace.app.connectedHint":
     "Deine Agenten können diese App nutzen. Verwalte sie in den MCP-Einstellungen des Servers.",
+  "mobile.marketplace.app.connectAgainHint":
+    "Der Server behält die Anmeldung. Um die App hinzuzufügen, führe denselben Schritt noch einmal aus.",
   "mobile.marketplace.app.connectFailed": "Die App konnte nicht verbunden werden.",
   "mobile.marketplace.app.linkInvalid": "Verwende einen https-Link auf {hostname}.",
   "mobile.marketplace.app.docs": "Schlüssel holen",

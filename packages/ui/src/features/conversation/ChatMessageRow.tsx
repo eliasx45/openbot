@@ -4,6 +4,7 @@ import {
   BubbleContent,
   BubbleReactions,
   Button,
+  Clock3,
   ContextMenu,
   MessageAvatar,
   MessageContent,
@@ -16,13 +17,14 @@ import { children, createEffect, createMemo, createSignal, For, Show } from "sol
 import { avatarHeadColor } from "../../bloub-avatar";
 import type { AgentMessage, AgentProfile } from "../../data";
 import { useText } from "../../text";
+import { prefersReducedMotion } from "../../utils";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import type { AttachmentDownloads, AttachmentMediaSource } from "./AttachmentCards";
 import { chatBubbleColor, useBackdropBubbles } from "./BackdropBubbles";
 import { watchBubbleHolds, watchChildHold } from "./bubble-holds";
 import type { FileChipPeek } from "./FilePagePeek";
 import type { ImageCopies } from "./ImageLightbox";
-import type { MessageImageFile } from "./MarkdownMessageText";
+import type { MessageImageFile, MessagePages } from "./MarkdownMessageText";
 import { conversationBubbleVariant, MessageBody } from "./MessageRendering";
 import { solidBubbleTakesDarkText } from "./own-bubble";
 
@@ -50,6 +52,8 @@ export interface ChatMessageRowProps {
   referencedAuthorName?: string | undefined;
   onOpenReference?: (() => void) | undefined;
   referenceState?: "loading" | "unavailable" | undefined;
+
+  stillWorking?: boolean | undefined;
   reactions?: readonly ConversationReaction[] | undefined;
   reactionOverflowCount?: number | undefined;
   onRemoveReaction?: (() => void) | undefined;
@@ -59,6 +63,7 @@ export interface ChatMessageRowProps {
   pinned?: boolean | undefined;
   children?: JSX.Element;
   steps?: JSX.Element;
+  failedSteps?: JSX.Element;
   actionsBeside?: boolean | undefined;
   actionRow?: boolean | undefined;
   actionTime?: boolean | undefined;
@@ -66,9 +71,10 @@ export interface ChatMessageRowProps {
   "data-chat-search-message"?: string | undefined;
   onSelectAgent: (agentId: string) => void;
   onOpenLink: (url: string) => void;
+  mailLinks?: boolean | undefined;
   onPreview: (attachment: AttachmentSummary) => void;
   onAttachmentAction: (attachment: AttachmentSummary, action: "open" | "reveal" | "download") => void;
-  onOpenSharedFile?: ((path: string, asWritten?: string) => void) | undefined;
+  onOpenSharedFile?: ((path: string, asWritten?: string, cutPath?: string) => void) | undefined;
   onOpenWorkspaceFile?: ((path: string, asWritten?: string) => void) | undefined;
   onOpenQuote?: ((messageId: string, text: string) => void) | undefined;
   /** Fork (docs/fork/FEATURES.md #128): quote a file of the message in the message box. */
@@ -86,10 +92,39 @@ export interface ChatMessageRowProps {
   onDownloadImageFile?: ((file: MessageImageFile) => void) | undefined;
   macWindowControls?: boolean | undefined;
   remoteContent?: boolean | undefined;
+  pages?: MessagePages | undefined;
+}
+
+function reactionKey({ actor, emoji }: ConversationReaction): string {
+  return actor.kind === "agent" ? `agent:${actor.agentId}:${emoji}` : `user:${emoji}`;
 }
 
 export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
   const { t } = useText();
+  let reactionGroup: HTMLDivElement | undefined;
+  createEffect(
+    () => ({ messageId: props.message.id, keys: props.reactions?.map(reactionKey) }),
+    ({ messageId, keys }, previous) => {
+      if (!keys?.length || previous?.messageId !== messageId || !reactionGroup?.isConnected || prefersReducedMotion())
+        return;
+      for (const [index, key] of keys.entries()) {
+        if (previous.keys?.includes(key)) continue;
+        reactionGroup.children
+          .item(index)
+          ?.animate([{ scale: "0.86" }, { scale: "1.06", offset: 0.6 }, { scale: "1" }], {
+            duration: 180,
+            easing: "ease-out",
+          });
+      }
+    },
+  );
+  const agentReactionLabel = ({ actor, emoji }: ConversationReaction) =>
+    t("chat.row.agentReaction", {
+      name:
+        props.agents.find((agent) => actor.kind === "agent" && agent.id === actor.agentId)?.name ??
+        t("chat.message.agentFallback"),
+      emoji,
+    });
   const own = () => props.author.kind === "you";
   const member = () => props.author.kind === "member";
   const person = () => own() || member();
@@ -168,14 +203,22 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
           target instanceof HTMLImageElement &&
           target.complete &&
           target.naturalWidth > 0 &&
-          target.closest(".message-author-avatar, [aria-hidden='true']") === null;
+          target.closest(".message-author-avatar, [aria-hidden='true'], [data-picture-menu]") === null;
         if (event.shiftKey || link || image || selected) event.stopPropagation();
       },
       { capture: true },
     );
   };
+  const stillWorkingMark = (): JSX.Element => (
+    <Show when={props.stillWorking}>
+      <span class="message-still-working">
+        <Clock3 aria-hidden="true" />
+        {t("chat.row.stillWorking")}
+      </span>
+    </Show>
+  );
+  const markBelowBubble = () => props.actionRow === false || (beside() && own());
   const extra = children(() => props.children);
-  const steps = children(() => props.steps);
   const messageBody = (frame?: (content: JSX.Element, imagesOnly: () => boolean) => JSX.Element) => (
     <MessageBody
       frame={frame}
@@ -183,6 +226,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
       open={props.open}
       animate={props.animate === true && props.textAtOnce !== true}
       stageMount={props.animate === true}
+      arriving={props.animate}
       message={props.message}
       referencedMessage={props.referencedMessage}
       referencedAuthorName={props.referencedAuthorName}
@@ -192,6 +236,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
       skills={props.skills}
       onSelectAgent={props.onSelectAgent}
       onOpenLink={props.onOpenLink}
+      mailLinks={props.mailLinks}
       onPreview={props.onPreview}
       onAttachmentAction={props.onAttachmentAction}
       onOpenSharedFile={props.onOpenSharedFile}
@@ -209,6 +254,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
       onDownloadImageFile={props.onDownloadImageFile}
       macWindowControls={props.macWindowControls}
       remoteContent={props.remoteContent}
+      pages={props.pages}
     />
   );
   const [bubbleElement, setBubbleElement] = createSignal<HTMLDivElement>();
@@ -237,6 +283,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
         {content}
         {extra()}
       </BubbleContent>
+      <Show when={markBelowBubble()}>{stillWorkingMark()}</Show>
       <Presence when={props.pinned === true}>
         <span class="message-pin-mark" role="img" aria-label={t("chat.row.pinned")} title={t("chat.row.pinned")}>
           <Pin aria-hidden="true" />
@@ -244,6 +291,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
       </Presence>
       <Show when={(props.reactions?.length ?? 0) > 0}>
         <BubbleReactions
+          ref={reactionGroup}
           class="message-reaction-anchor"
           data-single={
             props.reactions?.length === 1 && !(props.reactionOverflowCount && props.reactionOverflowCount > 0)
@@ -257,23 +305,17 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
             emoji: (props.reactions ?? []).map((reaction) => reaction.emoji).join(", "),
           })}
         >
-          <For each={props.reactions ?? []}>
+          <For each={props.reactions ?? []} keyed={reactionKey}>
             {(reaction) => (
               <Show
-                when={reaction.actor.kind === "user"}
+                when={reaction().actor.kind === "user"}
                 fallback={
                   <span
                     class="message-reaction-pill message-reaction-pill-readonly"
                     role="img"
-                    aria-label={t("chat.row.agentReaction", {
-                      name:
-                        props.agents.find(
-                          (agent) => reaction.actor.kind === "agent" && agent.id === reaction.actor.agentId,
-                        )?.name ?? t("chat.message.agentFallback"),
-                      emoji: reaction.emoji,
-                    })}
+                    aria-label={agentReactionLabel(reaction())}
                   >
-                    <span aria-hidden="true">{reaction.emoji}</span>
+                    <span aria-hidden="true">{reaction().emoji}</span>
                   </span>
                 }
               >
@@ -281,10 +323,10 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
                   variant="ghost"
                   type="button"
                   class="message-reaction-pill"
-                  aria-label={t("chat.row.removeReaction", { emoji: reaction.emoji })}
+                  aria-label={t("chat.row.removeReaction", { emoji: reaction().emoji })}
                   onClick={() => props.onRemoveReaction?.()}
                 >
-                  <span aria-hidden="true">{reaction.emoji}</span>
+                  <span aria-hidden="true">{reaction().emoji}</span>
                 </Button>
               </Show>
             )}
@@ -305,6 +347,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
       : undefined;
   const actionRow = (): JSX.Element => (
     <div class="message-action-row" style={pendingBesideWidth() ? { "min-width": pendingBesideWidth() } : undefined}>
+      {props.failedSteps}
       {props.actions}
       <Show when={props.actionTime !== false && (!props.showAuthor || own())}>
         <time class="message-time" datetime={props.message.createdAt}>
@@ -320,9 +363,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
           </span>
         )}
       </Show>
-      <Show when={steps.toArray().length > 0}>
-        <div class="message-steps">{steps()}</div>
-      </Show>
+      <Show when={!markBelowBubble()}>{stillWorkingMark()}</Show>
     </div>
   );
   const body = (): JSX.Element => (
@@ -379,6 +420,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
             </div>
           </Show>
           <Show when={props.actionRow !== false && beside()}>{actionRow()}</Show>
+          {props.steps}
         </div>
         <Show when={props.actionRow !== false && !beside()}>{actionRow()}</Show>
       </MessageContent>

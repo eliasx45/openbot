@@ -1,8 +1,10 @@
 import type { AgentProviderId, AgentProviderRef } from "@openbot/contracts/agent-providers";
 import { chatVisualReply } from "@openbot/contracts/chat-visual";
 import {
+  claudeAsideNotesWithLaterNote,
+  isAcpNoteItemId,
+  isChatProgressItemId,
   isNarrationItemId,
-  isProgressBubbleItemId,
   liftsVisualBlock,
   narrationKey,
   showsNarration,
@@ -10,7 +12,8 @@ import {
 import { sortConversationMessages } from "@openbot/contracts/conversation-order";
 import { itemTypeCountsAsUnread } from "@openbot/contracts/conversation-read";
 import { coordinatorText } from "@openbot/contracts/coordinator-text";
-import { feedbackRequest, feedbackSentIssue } from "@openbot/contracts/feedback";
+import { type CustomWidgetEventAction, customWidgetEvent } from "@openbot/contracts/custom-widgets";
+import { feedbackIssueUrl, feedbackRequest, feedbackSentIssue } from "@openbot/contracts/feedback";
 import { channelHandoff } from "@openbot/contracts/fork-channel-handoffs";
 import type {
   AgentContextState,
@@ -31,10 +34,12 @@ import type {
   RoutineConversationEventAction,
   RoutineRunStatus,
   SkillConversationEvent,
+  SkillSuggestionEvent,
   TurnRetryOffer,
   VideoGenerationInfo,
 } from "@openbot/contracts/ipc";
 import {
+  type AccountUsage,
   AGENT_INSTRUCTIONS_CHANGE_ITEM_TYPE,
   CONVERSATION_MEMORY_CHANGES_ITEM_TYPE,
   CONVERSATION_PLAN_ITEM_TYPE,
@@ -43,6 +48,8 @@ import {
   channelRoutingConversationEvent,
   currentPlanStep,
   DASHBOARD_PAGE_EVENT_ITEM_TYPE_PREFIX,
+  type DashboardPageEventAction,
+  dashboardPageEvent,
   hostedSiteConversationEvent,
   isAgentAnswer,
   isChannelChangeMarker,
@@ -50,6 +57,7 @@ import {
   isNoAnswerNotice,
   isPlanContinuationMarker,
   isPlanStoppedNotice,
+  isTurnFailureNotice,
   isVaultChangeMarker,
   marketplaceSuggestionEvent,
   mcpSignInEvent,
@@ -57,17 +65,37 @@ import {
   parseConversationPlanText,
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
   replacedConversationPlans,
+  routineCardMessageId,
   routineConversationEvent,
   routineRunConversationEvent,
   SETTING_LINK_ITEM_TYPE_PREFIX,
+  settingLinkEvent,
   signInFailureProvider,
   skillConversationEvent,
+  skillSuggestionEvent,
+  usageReadingEvent,
 } from "@openbot/contracts/ipc";
+import { OUTLOOK_MCP_PLUGINS } from "@openbot/contracts/outlook-mcp";
+import {
+  AGENT_FILES_ITEM_TYPE,
+  answersAboveOlderFiles,
+  filesBelowAnswers,
+  type TurnFileRow,
+} from "@openbot/contracts/turn-file-rows";
 import type { ConversationUiBlock } from "@openbot/contracts/ui-blocks";
+import { readFeedbackCardText } from "@openbot/i18n/feedback-card";
 import type { MobileTextKey } from "@openbot/i18n/mobile";
 import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
+import { isNextStepContinuationNotice } from "@openbot/team-client/conversation-visibility";
+import {
+  appendMeetMessage,
+  type MeetTranscript,
+  markMeetWindowEnd,
+  meetWorkNote,
+} from "@openbot/team-client/meet-transcript";
 import { MOBILE_PLUGINS } from "../../marketplace/model/plugin-catalog.generated";
 import { isMobileConnectorId } from "../../servers/model/connectors";
+import type { MobileConversationMessage } from "../../workspace/model/conversation-store";
 import { thinkingRowId } from "./turn-thinking";
 
 export type RoutineMarkerEvent = RoutineConversationEventAction | RoutineRunStatus;
@@ -77,6 +105,7 @@ export type ContextCompactionState = NonNullable<AgentContextState["compaction"]
 export type ChatPlanStepState = "pending" | "active" | "done";
 
 export type ChatNoticeKind =
+  | "meet-work"
   | "model-switch"
   | "channel-change"
   | "vault-change"
@@ -93,6 +122,7 @@ interface RoutineQuietAnswer {
 }
 
 export type ChatMessage =
+  | { id: string; kind: "meet"; call: MeetTranscript<ConversationMessage>; createdAt: string }
   | {
       id: string;
       kind: "channel-routing";
@@ -129,7 +159,12 @@ export type ChatMessage =
   | { id: string; kind: "no-answer"; text: string }
   | { id: string; kind: "plan-stopped"; text: string }
   | { id: string; kind: "app-suggestion"; appId: string }
+  | { id: string; kind: "proactivity-setting" }
+  | { id: string; kind: "usage-reading"; usage: AccountUsage }
   | { id: string; kind: "mcp-sign-in"; mcpServerId: string }
+  | { id: string; kind: "skill-suggestion"; suggestion: SkillSuggestionEvent; saved: boolean }
+  | { id: string; kind: "dashboard-page"; action: DashboardPageEventAction; pageId: string; title: string }
+  | { id: string; kind: "custom-widget"; action: CustomWidgetEventAction; widgetId: string; name: string }
   | {
       id: string;
       kind: "skill";
@@ -159,6 +194,7 @@ export type ChatMessage =
   | {
       id: string;
       kind: "routine";
+      card?: { runId: string; createdAt: string };
       event: RoutineMarkerEvent;
       label: MobileTextKey;
       routineId: string;
@@ -184,15 +220,18 @@ export type ChatMessage =
       superseded?: boolean;
       body: string;
       streaming: boolean;
+      shortened?: true;
       status?: ConversationMessage["status"];
       replyToMessageId?: string | null | undefined;
       attachments?: AttachmentSummary[] | undefined;
+      agentFiles?: true;
       visual?: { height?: number };
       imageGeneration?: ImageGenerationInfo | undefined;
       videoGeneration?: VideoGenerationInfo | undefined;
       failureReason?: string;
       failureLink?: string;
       failureRetry?: TurnRetryOffer;
+      failureOnReply?: true;
       createdAt?: string;
       reactions?: readonly ConversationReaction[] | undefined;
       progress?: true;
@@ -289,8 +328,34 @@ export function presentChatMessages(
   return result;
 }
 
+function turnRowRole(row: ChatRow): TurnFileRow["role"] {
+  if (row.kind === "question" || row.kind === "routine") return "boundary";
+  if (row.kind === "exchange") return row.exchange.direction === "incoming" ? "boundary" : "other";
+  if (row.kind !== "message") return "other";
+  if (row.author === "user") return "boundary";
+  if (row.progress || row.visual || row.imageGeneration || row.videoGeneration) return "other";
+  if (row.body.trim()) return "answer";
+  return row.agentFiles ? "files" : "other";
+}
+
+function readTurnRow(row: ChatRow): TurnFileRow {
+  return {
+    role: turnRowRole(row),
+    turnId: "turnId" in row ? row.turnId : undefined,
+    createdAt: "createdAt" in row ? row.createdAt : undefined,
+  };
+}
+
+export function answersAbovePlacedFiles<Row extends ChatRow>(rows: readonly Row[]): ReadonlyMap<string, Row> {
+  return answersAboveOlderFiles(rows, readTurnRow);
+}
+
 function afterBaseline(messages: readonly ChatMessage[], baseline: ReadonlySet<string>): number {
-  const last = messages.findLastIndex((message) => baseline.has(message.id));
+  const placedFiles = answersAbovePlacedFiles(messages);
+  const last = messages.findLastIndex((message) => {
+    const answerId = placedFiles.get(message.id)?.id;
+    return baseline.has(message.id) && (answerId === undefined || baseline.has(answerId));
+  });
   return last + 1 < messages.length ? last + 1 : -1;
 }
 
@@ -327,16 +392,22 @@ const projectedUpdates = new WeakMap<ConversationMessage, ChatMessage>();
 
 export interface ProgressUpdates {
   provider: (agentId: string | undefined) => AgentProviderRef | undefined;
+  acpNotes?: boolean;
 }
+
+const NO_ASIDE_NOTES: ReadonlySet<string> = new Set();
 
 function shownProgressUpdate(
   message: ConversationMessage,
+  progressUpdates: ProgressUpdates,
   provider: AgentProviderRef | undefined,
   shown: Set<string>,
+  asidesWithLaterNote: ReadonlySet<string>,
 ): boolean {
   return (
     message.status !== "streaming" &&
-    isProgressBubbleItemId(message.id, provider) &&
+    (isChatProgressItemId(message.id, provider, asidesWithLaterNote) ||
+      (progressUpdates.acpNotes === true && isAcpNoteItemId(message.id, provider))) &&
     showsNarration(message.text, shown)
   );
 }
@@ -351,11 +422,23 @@ function shownUpdate(
   progressUpdates: ProgressUpdates | undefined,
   provider: AgentProviderRef | undefined,
   shown: Set<string>,
+  asidesWithLaterNote: ReadonlySet<string> = NO_ASIDE_NOTES,
 ): boolean {
   return (
-    (progressUpdates !== undefined && shownProgressUpdate(message, provider, shown)) ||
+    (progressUpdates !== undefined &&
+      shownProgressUpdate(message, progressUpdates, provider, shown, asidesWithLaterNote)) ||
     shownVisualUpdate(message, shown)
   );
+}
+
+const answerNarrationKeys = new WeakMap<ConversationMessage, { text: string; key: string }>();
+
+function answerNarrationKey(message: ConversationMessage): string {
+  const known = answerNarrationKeys.get(message);
+  if (known?.text === message.text) return known.key;
+  const key = narrationKey(message.text);
+  answerNarrationKeys.set(message, { text: message.text, key });
+  return key;
 }
 
 function turnShownNotes(messages: Iterable<ConversationMessage>): (turnKey: string) => Set<string> {
@@ -363,7 +446,7 @@ function turnShownNotes(messages: Iterable<ConversationMessage>): (turnKey: stri
   for (const message of messages) {
     if (!message.turnId || !isAgentAnswer(message)) continue;
     const answers = byTurn.get(message.turnId) ?? new Set<string>();
-    answers.add(narrationKey(message.text));
+    answers.add(answerNarrationKey(message));
     byTurn.set(message.turnId, answers);
   }
   return (turnKey) => {
@@ -403,12 +486,20 @@ function progressBubble(id: string, message: ConversationMessage): Extract<ChatM
 }
 
 const projectedSuggestions = new WeakMap<ConversationMessage, ChatMessage>();
+const projectedProactivity = new WeakMap<ConversationMessage, ChatMessage>();
 const projectedSignIns = new WeakMap<ConversationMessage, ChatMessage>();
+const projectedWidgets = new WeakMap<ConversationMessage, ChatMessage>();
+const projectedDashboardPages = new WeakMap<ConversationMessage, ChatMessage>();
+const projectedUsageReadings = new WeakMap<ConversationMessage, ChatMessage>();
 
 function suggestedApp(message: ConversationMessage): string | null {
   const appId = marketplaceSuggestionEvent(message)?.appId;
   if (!appId) return null;
-  return isMobileConnectorId(appId) || MOBILE_PLUGINS.some((plugin) => plugin.slug === appId) ? appId : null;
+  return isMobileConnectorId(appId) ||
+    MOBILE_PLUGINS.some((plugin) => plugin.slug === appId) ||
+    OUTLOOK_MCP_PLUGINS.some((plugin) => plugin.slug === appId)
+    ? appId
+    : null;
 }
 
 function desktopOnlyCard(message: ConversationMessage): boolean {
@@ -483,9 +574,13 @@ function routineMarker(message: ConversationMessage) {
 
 function latestRoutineRunMessages(messages: readonly ConversationMessage[]) {
   const latest = new Map<string, string>();
+  const shownRuns = new Set<string>();
   for (const message of messages) {
     const runId = routineMarker(message)?.runId;
-    if (runId) latest.set(runId, message.id);
+    if (!runId) continue;
+    if (message.id === routineCardMessageId(runId) || routineRunConversationEvent(message)) shownRuns.add(runId);
+    else if (shownRuns.has(runId)) continue;
+    latest.set(runId, message.id);
   }
   return new Set(latest.values());
 }
@@ -531,13 +626,18 @@ function projectRoutineMarker(
   const marker = routineMarker(message);
   if (!marker || (marker.runId && !latestRuns.has(message.id))) return null;
   const answers = marker.runId ? quietAnswers.get(marker.runId) : undefined;
+  const card =
+    marker.runId && message.id === routineCardMessageId(marker.runId)
+      ? { runId: marker.runId, createdAt: message.createdAt }
+      : undefined;
   const project = (): ChatMessage => ({
-    id: `routine:${message.id}`,
+    id: card ? message.id : `routine:${message.id}`,
     kind: "routine",
     event: marker.event,
     label: marker.label,
     routineId: marker.routineId,
     routineName: marker.routineName,
+    ...(card ? { card } : {}),
     ...(answers ? { quietAnswers: answers } : {}),
   });
   if (!answers) return projectedMarker(projectedRoutines, message, project);
@@ -551,6 +651,42 @@ function projectRoutineMarker(
 const aliasedMessages = new WeakMap<ChatMessage, ChatMessage>();
 
 const projectedEvents = new WeakMap<ConversationMessage, ChatMessage>();
+const projectedSkillSuggestions = new WeakMap<ConversationMessage, SkillSuggestionRow>();
+
+type SkillSuggestionRow = Extract<ChatMessage, { kind: "skill-suggestion" }>;
+
+function sameSkillName(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+function skillSuggestionSaved(later: readonly ConversationMessage[], suggestion: SkillSuggestionEvent): boolean {
+  let answers = 0;
+  for (const message of later) {
+    if (message.author === "user") answers += 1;
+    const event = skillConversationEvent(message);
+    if (!event) continue;
+    if (
+      suggestion.action === "create"
+        ? event.action === "created" && (answers === 1 || sameSkillName(event.skillName, suggestion.skillName))
+        : event.skillId === suggestion.skillId
+    )
+      return true;
+  }
+  return false;
+}
+
+function projectSkillSuggestion(sorted: readonly ConversationMessage[], index: number): ChatMessage | null {
+  const message = sorted[index];
+  if (message?.author !== "system") return null;
+  const suggestion = skillSuggestionEvent(message);
+  if (!suggestion) return null;
+  const saved = skillSuggestionSaved(sorted.slice(index + 1), suggestion);
+  const cached = projectedSkillSuggestions.get(message);
+  if (cached?.saved === saved) return cached;
+  const row: SkillSuggestionRow = { id: message.id, kind: "skill-suggestion", suggestion, saved };
+  projectedSkillSuggestions.set(message, row);
+  return row;
+}
 const groupedSkillInstalls = new WeakMap<ChatMessage, ChatMessage>();
 
 type SkillRow = Extract<ChatMessage, { kind: "skill" }>;
@@ -622,6 +758,7 @@ type NoticeKind = { notice: ChatNoticeKind; url?: string; problem?: true; provid
 const RECOVERED_MODEL_SWITCHES: ReadonlySet<string> = new Set(["usage-limit-ended", "provider-error-ended"]);
 
 function noticeKind(message: ConversationMessage): NoticeKind | null {
+  if (meetWorkNote(message)) return { notice: "meet-work" };
   const switchReason = modelSwitchReason(message);
   if (switchReason)
     return RECOVERED_MODEL_SWITCHES.has(switchReason)
@@ -636,13 +773,21 @@ function noticeKind(message: ConversationMessage): NoticeKind | null {
     return { notice: "instructions-change" };
   if (feedbackRequest(message)) return { notice: "feedback-request" };
   const issue = feedbackSentIssue(message);
-  if (issue) return { notice: issue.withdrawn ? "feedback-withdrawn" : "feedback-sent", url: issue.url };
+  if (issue) {
+    const { outcome } = readFeedbackCardText(message.text);
+    const original = outcome?.kind === "known" ? outcome.original : null;
+    return {
+      notice: issue.withdrawn ? "feedback-withdrawn" : "feedback-sent",
+      url: original === null ? issue.url : feedbackIssueUrl(original),
+    };
+  }
   return null;
 }
 
 function projectNotice(message: ConversationMessage): ChatMessage | "hidden" | null {
   const kind = noticeKind(message);
   if (!kind) return null;
+  if (isNextStepContinuationNotice(message)) return "hidden";
   if (!message.text.trim()) return "hidden";
   return projectedMarker(projectedEvents, message, () => ({
     id: message.id,
@@ -753,10 +898,11 @@ export function projectChatMessages(
   memberId: string | null = null,
   accountUserId: string | null = null,
   progressUpdates?: ProgressUpdates,
+  detached = false,
 ): ChatMessage[] {
   const member = memberId || null;
   const account = accountUserId ? `local-user:${accountUserId}` : null;
-  const reader: Reader = { key: `${member ?? ""}\n${account ?? ""}`, member, account };
+  const reader: Reader = { key: `${member ?? ""}\n${account ?? ""}\n${detached}`, member, account };
   const streamed = streamedProjection(messages, reader, progressUpdates);
   if (streamed) return streamed;
   const result: ChatMessage[] = [];
@@ -767,6 +913,9 @@ export function projectChatMessages(
   const quietAnswers = quietAnswersByRun(sorted);
   const answered = answerTimes(sorted);
   const shownNotes = turnShownNotes(sorted);
+  const asidesWithLaterNote = progressUpdates
+    ? claudeAsideNotesWithLaterNote(sorted.map((message) => message.id))
+    : NO_ASIDE_NOTES;
   const replacedIds = replacedConversationPlans(
     sorted.map((message) => ({
       id: message.id,
@@ -775,7 +924,18 @@ export function projectChatMessages(
       plan: message.itemType === CONVERSATION_PLAN_ITEM_TYPE,
     })),
   );
-  for (const message of sorted) {
+  let meeting: MeetTranscript<ConversationMessage> | undefined;
+  for (const [index, message] of sorted.entries()) {
+    if (message.author === "system") {
+      const next = appendMeetMessage(meeting, message, message.text);
+      if (next) {
+        if (next !== meeting) {
+          meeting = next;
+          result.push({ id: next.id ?? message.id, kind: "meet", call: next, createdAt: message.createdAt });
+        }
+        continue;
+      }
+    }
     const routine = projectRoutineMarker(message, latestRuns, quietAnswers);
     if (routine) result.push(routine);
     if (message.routine) continue;
@@ -785,7 +945,7 @@ export function projectChatMessages(
       );
       continue;
     }
-    if (isNoAnswerNotice(message)) {
+    if (isNoAnswerNotice(message) || isTurnFailureNotice(message)) {
       result.push(
         projectedMarker(projectedNoAnswers, message, () => ({ id: message.id, kind: "no-answer", text: message.text })),
       );
@@ -809,6 +969,11 @@ export function projectChatMessages(
         );
       continue;
     }
+    const skillSuggestion = projectSkillSuggestion(sorted, index);
+    if (skillSuggestion) {
+      result.push(skillSuggestion);
+      continue;
+    }
     const signIn = mcpSignInEvent(message);
     if (signIn) {
       result.push(
@@ -816,6 +981,38 @@ export function projectChatMessages(
           id: message.id,
           kind: "mcp-sign-in",
           mcpServerId: signIn.mcpServerId,
+        })),
+      );
+      continue;
+    }
+    const widget = customWidgetEvent(message);
+    if (widget) {
+      result.push(
+        projectedMarker(projectedWidgets, message, () => ({
+          id: message.id,
+          kind: "custom-widget",
+          action: widget.action,
+          widgetId: widget.widgetId,
+          name: message.text.trim(),
+        })),
+      );
+      continue;
+    }
+    const usage = usageReadingEvent(message);
+    if (usage) {
+      result.push(
+        projectedMarker(projectedUsageReadings, message, () => ({ id: message.id, kind: "usage-reading", usage })),
+      );
+      continue;
+    }
+    const dashboardPage = dashboardPageEvent(message);
+    if (dashboardPage) {
+      result.push(
+        projectedMarker(projectedDashboardPages, message, () => ({
+          id: message.id,
+          kind: "dashboard-page",
+          ...dashboardPage,
+          title: message.text.trim(),
         })),
       );
       continue;
@@ -835,6 +1032,12 @@ export function projectChatMessages(
     const notice = projectNotice(message);
     if (notice) {
       if (notice !== "hidden") result.push(notice);
+      continue;
+    }
+    if (settingLinkEvent(message)?.settingId === "proactivity.enabled") {
+      result.push(
+        projectedMarker(projectedProactivity, message, () => ({ id: message.id, kind: "proactivity-setting" })),
+      );
       continue;
     }
     if (desktopOnlyCard(message)) continue;
@@ -892,10 +1095,16 @@ export function projectChatMessages(
       }
       const update =
         beforeAnswer(message, answered) &&
-        shownUpdate(message, progressUpdates, progressUpdates?.provider(undefined), shownNotes(key));
+        shownUpdate(
+          message,
+          progressUpdates,
+          progressUpdates?.provider(undefined),
+          shownNotes(key),
+          asidesWithLaterNote,
+        );
       thinking.steps.push({
         id: message.id,
-        text: cleanAgentMessageText(message.text),
+        text: cleanedStepText(message),
         createdAt: message.createdAt,
         ...(update ? { progress: true as const } : {}),
       });
@@ -904,13 +1113,17 @@ export function projectChatMessages(
       result.push(projectBubble(message, reader, replacedIds.has(message.id)));
     }
   }
+  if (detached) markMeetWindowEnd(meeting);
   const keptRows = keptThinkingRows(thinkingByTurn);
   for (let index = 0; index < result.length; index += 1) {
     const row = result[index];
     const kept = row?.kind === "thinking" ? keptRows.get(row) : undefined;
     if (kept) result[index] = kept;
   }
-  const projected = progressUpdates ? withStepsAfterUpdates(result, thinkingByTurn) : result;
+  const projected = filesBelowAnswers(
+    progressUpdates ? withStepsAfterUpdates(result, thinkingByTurn) : result,
+    readTurnRow,
+  );
   rememberProjection({ messages, readerKey: reader.key, progressUpdates, replacedIds, result: projected });
   return projected;
 }
@@ -921,11 +1134,21 @@ interface Reader {
   account: string | null;
 }
 
+const cleanedSteps = new WeakMap<ConversationMessage, { text: string; cleaned: string }>();
+
+function cleanedStepText(message: ConversationMessage): string {
+  const known = cleanedSteps.get(message);
+  if (known?.text === message.text) return known.cleaned;
+  const cleaned = cleanAgentMessageText(message.text);
+  cleanedSteps.set(message, { text: message.text, cleaned });
+  return cleaned;
+}
+
 function messageBody(message: ConversationMessage): string {
   return message.author === "user" ? message.text : cleanAgentMessageText(message.text);
 }
 
-function projectBubble(message: ConversationMessage, reader: Reader, replaced: boolean): ChatMessage {
+function projectBubble(message: MobileConversationMessage, reader: Reader, replaced: boolean): ChatMessage {
   const cached = projectedBubbles.get(message);
   if (cached?.readerKey === reader.key && cached.replaced === replaced) return cached.bubble;
   const sender = message.author === "user" ? message.senderMember : undefined;
@@ -941,8 +1164,10 @@ function projectBubble(message: ConversationMessage, reader: Reader, replaced: b
       ...(ownSender ? { mine: true } : {}),
       body: message.exchange ? "" : messageBody(message),
       streaming: message.status === "streaming",
+      ...(message.shortened ? { shortened: true } : {}),
       status: message.status,
       attachments: message.attachments,
+      ...(message.itemType === AGENT_FILES_ITEM_TYPE ? { agentFiles: true as const } : {}),
       ...visualReply(message),
       imageGeneration: message.imageGeneration,
       videoGeneration: message.videoGeneration,
@@ -1067,10 +1292,11 @@ function streamedProjection(
     if (!before || !after || !sameBubbleContext(before, after)) return null;
     const replaced = entry.replacedIds.has(after.id);
     const previous = projectBubble(before, reader, replaced);
+    const next = projectBubble(after, reader, replaced);
     const position = entry.result.indexOf(previous);
-    if (position < 0) return null;
+    if (position < 0 || turnRowRole(previous) !== turnRowRole(next)) return null;
     const result = entry.result.slice();
-    result[position] = projectBubble(after, reader, replaced);
+    result[position] = next;
     rememberProjection({ ...entry, messages, result });
     return result;
   }
@@ -1100,6 +1326,56 @@ function withStepsAfterUpdates(
   return placed;
 }
 
+function notesForWaitingCard<Note extends { id: string; text: string; createdAt?: string }>(
+  notes: readonly Note[],
+  since: string | undefined,
+  answeredCard: { createdAt?: string } | undefined,
+): Note[] {
+  const asidesWithLaterNote = claudeAsideNotesWithLaterNote(notes.map((note) => note.id));
+  const written = notes.filter(
+    (note) => note.text.trim() && (isNarrationItemId(note.id, "codex") || asidesWithLaterNote.has(note.id)),
+  );
+  const recent = written.filter((note) => !since || !note.createdAt || note.createdAt > since);
+  if (recent.length > 0) return recent;
+  const answeredAt = answeredCard?.createdAt;
+  const afterAnswer = answeredCard
+    ? written.filter((note) => answeredAt && note.createdAt && note.createdAt > answeredAt)
+    : written;
+  return afterAnswer.slice(-1);
+}
+
+export function progressUpdateIds(
+  messages: readonly ConversationMessage[],
+  progressUpdates: ProgressUpdates | undefined,
+  channelAuthor?: (message: ConversationMessage) => string | undefined,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (!progressUpdates) return ids;
+  const ordered = channelAuthor ? messages : sortedConversationMessages(messages);
+  const answered = answerTimes(ordered);
+  const shownNotes = turnShownNotes(ordered);
+  const asidesWithLaterNote = channelAuthor
+    ? NO_ASIDE_NOTES
+    : claudeAsideNotesWithLaterNote(ordered.map((message) => message.id));
+  for (const message of ordered)
+    if (
+      message.author === "assistant" &&
+      message.itemType === "commentary" &&
+      !message.routine &&
+      message.text.trim() &&
+      beforeAnswer(message, answered) &&
+      shownUpdate(
+        message,
+        progressUpdates,
+        progressUpdates.provider(channelAuthor?.(message)),
+        shownNotes(message.turnId ?? message.id),
+        asidesWithLaterNote,
+      )
+    )
+      ids.add(message.id);
+  return ids;
+}
+
 export function withQuestionContext(rows: ChatMessage[], activeTurnId: string | null | undefined): ChatMessage[] {
   if (!activeTurnId) return rows;
   const at = rows.findLastIndex(
@@ -1108,12 +1384,18 @@ export function withQuestionContext(rows: ChatMessage[], activeTurnId: string | 
   if (at < 0) return rows;
   const thinking = rows.findLast((row) => row.kind === "thinking" && row.turnId === activeTurnId);
   if (thinking?.kind !== "thinking") return rows;
-  const turnText = thinking.steps.filter((item) => item.text.trim() && isNarrationItemId(item.id, "codex"));
-  const since = questionContextStart(rows.slice(0, at), activeTurnId);
-  const recent = turnText.filter((item) => !since || !item.createdAt || item.createdAt > since);
+  const earlier = rows.slice(0, at);
+  const answered = earlier.findLast(
+    (row) => row.kind === "question" && row.turnId === activeTurnId && Boolean(row.prompt.resolution),
+  );
+  const notes = notesForWaitingCard(
+    thinking.steps,
+    questionContextStart(earlier, activeTurnId),
+    answered?.kind === "question" ? answered : undefined,
+  );
   const shown = new Set<string>();
-  for (const item of turnText) if (item.progress) showsNarration(item.text, shown);
-  const context = (recent.length > 0 ? recent : turnText.slice(-1)).flatMap((step): ChatBubbleMessage[] =>
+  for (const item of thinking.steps) if (item.progress) showsNarration(item.text, shown);
+  const context = notes.flatMap((step): ChatBubbleMessage[] =>
     step.progress || !showsNarration(step.text, shown)
       ? []
       : [
@@ -1184,12 +1466,26 @@ export type ChatMarkerGroup = ExchangeGroup | RoutineRunGroup | ActivityGroup;
 type ChatRow = ChatMessage | ChatMarkerGroup;
 
 function rowMarkers(row: ChatRow): readonly { id: string }[] {
+  if (row.kind === "meet") return row.call.ids.map((id) => ({ id }));
   if (row.kind === "activity-group") return row.items.flatMap(rowMarkers);
   return row.kind === "exchange-group" ? row.exchanges : row.kind === "routine-run-group" ? row.runs : [row];
 }
 
+export function lastRowMarkerId(row: ChatRow): string {
+  return rowMarkers(row).at(-1)?.id ?? row.id;
+}
+
 const routineRunGroups = new WeakMap<RoutineMarker, RoutineRunGroup>();
 const routineRowIds = new Map<string, string>();
+const REMEMBERED_ROW_IDS = 5_000;
+
+function rememberRowId(rowIds: Map<string, string>, markerId: string, rowId: string) {
+  rowIds.delete(markerId);
+  rowIds.set(markerId, rowId);
+  if (rowIds.size <= REMEMBERED_ROW_IDS) return;
+  const oldest = rowIds.keys().next();
+  if (!oldest.done) rowIds.delete(oldest.value);
+}
 
 export interface RoutineRunGroupStops {
   unreadMessageIds?: ReadonlySet<string> | null;
@@ -1228,7 +1524,7 @@ export function groupRoutineRunMarkers<T extends ChatRow>(
     if (!first) return;
     const id = run.length === 1 ? first.id : routineRowId(first, run, markerIds, usedIds);
     usedIds.add(id);
-    for (const marker of run) routineRowIds.set(marker.id, id);
+    for (const marker of run) rememberRowId(routineRowIds, marker.id, id);
     result.push(run.length === 1 ? first : routineRunGroup(id, first, run));
     run = [];
   };
@@ -1238,7 +1534,8 @@ export function groupRoutineRunMarkers<T extends ChatRow>(
       result.push(row);
       return;
     }
-    if (starts.has(index)) closeRun();
+    const joinsRun = Boolean(run[0]?.card) === Boolean(row.card);
+    if (starts.has(index) || !joinsRun) closeRun();
     run.push(row);
   });
   closeRun();
@@ -1308,7 +1605,7 @@ export function groupActivityRows<T extends ChatRow>(
     if (first && run.length >= ACTIVITY_GROUP_MIN_ROWS) {
       const id = activityRowId(first, run, rowIds, usedIds);
       usedIds.add(id);
-      for (const marker of run.flatMap(rowMarkers)) activityRowIds.set(marker.id, id);
+      for (const marker of run.flatMap(rowMarkers)) rememberRowId(activityRowIds, marker.id, id);
       result.push(activityGroup(id, first, run));
     } else result.push(...run);
     run = [];
@@ -1450,36 +1747,84 @@ export function withFailureReasons(
   deliveries: readonly QueueDelivery[],
   agentError?: { message: string; link?: string; retry?: TurnRetryOffer },
 ): ChatMessage[] {
-  const failures = new Map<string, { reason: string; turnId: string | null }>();
+  const failures = new Map<string, TurnFailureDetail>();
   for (const delivery of deliveries) {
     if (delivery.status === "failed" && delivery.error)
-      failures.set(delivery.id, { reason: delivery.error, turnId: delivery.turnId });
+      failures.set(delivery.id, turnFailureDetail(delivery.error, delivery.turnId, agentError));
   }
   if (failures.size === 0) return messages;
-  return messages.map((message) => {
-    if (message.kind !== "message" || message.author !== "user" || message.status !== "failed") return message;
+  const stoppedReplies = new Map<string, number>();
+  messages.forEach((message, index) => {
+    if (message.kind === "message" && message.author === "agent" && message.turnId && stoppedReplyFailed(message))
+      stoppedReplies.set(message.turnId, index);
+  });
+  const reasonOnReply = new Map<number, string>();
+  for (const failure of failures.values()) {
+    const replyIndex = failure.turnId ? stoppedReplies.get(failure.turnId) : undefined;
+    if (replyIndex !== undefined && !failure.link && !failure.retry && !reasonOnReply.has(replyIndex))
+      reasonOnReply.set(replyIndex, failure.reason);
+  }
+  return messages.map((message, index) => {
+    if (message.kind !== "message") return message;
+    const replyReason = reasonOnReply.get(index);
+    if (replyReason !== undefined) return failedBubble(message, { failureReason: replyReason });
+    if (message.author !== "user" || message.status !== "failed") return message;
     const failure = failures.get(message.id);
     if (!failure) return message;
-    const failureReason = failure.reason;
-    const failureLink = agentError?.message === failureReason ? agentError.link : undefined;
-    const failureRetry = failure.turnId && agentError?.retry?.turnId === failure.turnId ? agentError.retry : undefined;
-    let failed = failedBubbles.get(message);
-    if (
-      failed?.kind !== "message" ||
-      failed.failureReason !== failureReason ||
-      failed.failureLink !== failureLink ||
-      failed.failureRetry !== failureRetry
-    ) {
-      failed = {
-        ...message,
-        failureReason,
-        ...(failureLink ? { failureLink } : {}),
-        ...(failureRetry ? { failureRetry } : {}),
-      };
-      failedBubbles.set(message, failed);
-    }
-    return failed;
+    const replyIndex = failure.turnId ? stoppedReplies.get(failure.turnId) : undefined;
+    const onReply =
+      !failure.link && !failure.retry && replyIndex !== undefined && reasonOnReply.get(replyIndex) === failure.reason;
+    return failedBubble(message, {
+      ...(onReply ? { failureOnReply: true as const } : { failureReason: failure.reason }),
+      ...(failure.link ? { failureLink: failure.link } : {}),
+      ...(failure.retry ? { failureRetry: failure.retry } : {}),
+    });
   });
+}
+
+interface TurnFailureDetail {
+  reason: string;
+  turnId: string | null;
+  link: string | undefined;
+  retry: TurnRetryOffer | undefined;
+}
+
+function turnFailureDetail(
+  reason: string,
+  turnId: string | null,
+  agentError: { message: string; link?: string; retry?: TurnRetryOffer } | undefined,
+): TurnFailureDetail {
+  return {
+    reason,
+    turnId,
+    link: agentError?.message === reason ? agentError.link : undefined,
+    retry: turnId && agentError?.retry?.turnId === turnId ? agentError.retry : undefined,
+  };
+}
+
+export function stoppedReplyFailed(message: ChatBubbleMessage): boolean {
+  return message.status === "failed" && !message.imageGeneration && !message.videoGeneration;
+}
+
+function failedBubble(
+  message: Extract<ChatMessage, { kind: "message" }>,
+  failure: Pick<
+    Extract<ChatMessage, { kind: "message" }>,
+    "failureReason" | "failureLink" | "failureRetry" | "failureOnReply"
+  >,
+): ChatMessage {
+  const cached = failedBubbles.get(message);
+  if (
+    cached?.kind === "message" &&
+    cached.failureReason === failure.failureReason &&
+    cached.failureLink === failure.failureLink &&
+    cached.failureRetry === failure.failureRetry &&
+    cached.failureOnReply === failure.failureOnReply
+  )
+    return cached;
+  const failed: ChatMessage = { ...message, ...failure };
+  failedBubbles.set(message, failed);
+  return failed;
 }
 
 function visualReply(message: Parameters<typeof chatVisualReply>[0]): { visual?: { height?: number } } {
@@ -1551,6 +1896,11 @@ function projectChannelMessage(
     const appId = suggestedApp(entry.message);
     return appId ? { id: entry.id, kind: "app-suggestion", appId } : null;
   }
+  if (settingLinkEvent(entry.message)?.settingId === "proactivity.enabled")
+    return { id: entry.id, kind: "proactivity-setting" };
+  const dashboardPage = dashboardPageEvent(entry.message);
+  if (dashboardPage)
+    return { id: entry.id, kind: "dashboard-page", ...dashboardPage, title: entry.message.text.trim() };
   if (desktopOnlyCard(entry.message)) return null;
   const routing = channelRoutingConversationEvent(entry.message);
   if (routing) return { id: entry.id, kind: "channel-routing", event: routing };
@@ -1591,7 +1941,7 @@ function projectChannelMessage(
     speaker: entry.author,
     superseded: entry.superseded,
     body: coordinatorText(entry.author, entry.message.text, localize),
-    streaming: entry.message.status === "streaming",
+    streaming: entry.message.status === "streaming" && !entry.superseded,
     status: entry.message.status,
     replyToMessageId: entry.message.replyToMessageId,
     attachments: entry.message.attachments,
@@ -1602,14 +1952,48 @@ function projectChannelMessage(
   };
 }
 
+const NO_WAITING_TURNS: ReadonlySet<string> = new Set();
+
+function channelNotesForWaitingCards(
+  messages: readonly ChannelMessage[],
+  liveCardTurnIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const waiting = new Set(liveCardTurnIds);
+  for (const { message, superseded } of messages)
+    if (message.turnId && message.questionPrompt && !message.questionPrompt.resolution && !superseded)
+      waiting.add(message.turnId);
+  const shown = new Set<string>();
+  for (const turnId of waiting) {
+    const turn = messages.filter((entry) => entry.message.turnId === turnId);
+    const newest = (entries: readonly ChannelMessage[]) =>
+      entries.reduce<ConversationMessage | undefined>(
+        (latest, { message }) => (latest && latest.createdAt >= message.createdAt ? latest : message),
+        undefined,
+      );
+    const answeredCard = newest(turn.filter((entry) => entry.message.questionPrompt?.resolution));
+    const start = newest(
+      turn.filter((entry) => entry.author.kind === "member" || entry.message.questionPrompt?.resolution),
+    );
+    const notes = turn.flatMap(({ author, message, superseded }) =>
+      author.kind === "agent" && !superseded && message.itemType === "commentary" && message.status !== "streaming"
+        ? [message]
+        : [],
+    );
+    for (const note of notesForWaitingCard(notes, start?.createdAt, answeredCard)) shown.add(note.id);
+  }
+  return shown;
+}
+
 export function projectChannelMessages(
   messages: ChannelMessage[],
   tasks: readonly ChannelTask[],
   memberId: string | null,
   localize: (text: string) => string,
   progressUpdates?: ProgressUpdates,
+  liveCardTurnIds: ReadonlySet<string> = NO_WAITING_TURNS,
 ): ChatMessage[] {
   const latestRuns = latestRoutineRunMessages(messages.map((entry) => entry.message));
+  const waitingCardNotes = channelNotesForWaitingCards(messages, liveCardTurnIds);
   const answered = answerTimes(messages.map((entry) => entry.message));
   const shownNotes = turnShownNotes(messages.map((entry) => entry.message));
   const replacedIds = replacedConversationPlans(
@@ -1620,17 +2004,17 @@ export function projectChannelMessages(
       plan: entry.message.itemType === CONVERSATION_PLAN_ITEM_TYPE,
     })),
   );
-  const showsUpdate = (entry: ChannelMessage) =>
-    entry.author.kind === "agent" &&
-    !entry.superseded &&
-    entry.message.itemType === "commentary" &&
-    beforeAnswer(entry.message, answered) &&
-    shownUpdate(
-      entry.message,
-      progressUpdates,
-      progressUpdates?.provider(entry.author.id),
-      shownNotes(entry.message.turnId ?? entry.message.id),
+  const showsUpdate = (entry: ChannelMessage) => {
+    const shown = shownNotes(entry.message.turnId ?? entry.message.id);
+    return (
+      entry.author.kind === "agent" &&
+      !entry.superseded &&
+      entry.message.itemType === "commentary" &&
+      beforeAnswer(entry.message, answered) &&
+      (shownUpdate(entry.message, progressUpdates, progressUpdates?.provider(entry.author.id), shown) ||
+        (waitingCardNotes.has(entry.message.id) && showsNarration(entry.message.text, shown)))
     );
+  };
   return messages
     .filter(
       (entry) =>

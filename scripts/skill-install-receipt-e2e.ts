@@ -1,324 +1,233 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentSummary, InstalledSkill, MarketplaceSkillDetail } from "@openbot/contracts/ipc";
-import { Effect, Exit, Result, Schema } from "effect";
+import type { AgentSummary, MarketplaceSkillDetail } from "@openbot/contracts/ipc";
+import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { Effect, Exit, Result } from "effect";
 import { zipSync } from "fflate";
 import { AgentLifecycleFailed } from "../src/backend/agent-service";
 import { isMissingFileError } from "../src/backend/file-errors";
 import { CentralAuthOperationError } from "../src/main/central-auth-effects";
-import { CentralAuthManager } from "../src/main/central-auth-manager";
-import { type SkillMarketplaceFailure, SkillMarketplaceService } from "../src/main/skill-marketplace-service";
+import { SkillMarketplaceService } from "../src/main/skill-marketplace-service";
 
-interface ScenarioOptions {
-  detail?: Partial<MarketplaceSkillDetail>;
-  bytes?: Uint8Array;
-  receiptDefect?: boolean;
-  receiptInterrupt?: boolean;
-  receiptFailure?: boolean;
-  downloadFailure?: boolean;
-  refreshFailure?: boolean;
-  diskFailure?: boolean;
-  reinstall?: boolean;
-  receiptAttempts?: number;
-  refreshes?: number;
-}
-
-interface Receipt {
-  receiptId: string;
-}
-
-interface ScenarioState {
-  workspace: string;
-  service: SkillMarketplaceService;
-  result: Exit.Exit<InstalledSkill, SkillMarketplaceFailure>;
-  receipts: Receipt[];
-  committedReceipts: string[];
-}
-
-interface CaseReport {
-  name: string;
-  status: "pass" | "fail";
-  downloads: number;
-  receiptAttempts: number;
-  receipts: number;
-  refreshes: number;
-  reason?: string;
-}
-
-const lockEntrySchema = Schema.Struct({
-  skillId: Schema.String,
-  versionId: Schema.String,
-  slug: Schema.String,
-  version: Schema.Number,
-  bundleSha256: Schema.String,
-  receiptId: Schema.String,
-  files: Schema.Record(Schema.String, Schema.String),
-});
-const decodeLock = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      version: Schema.Literal(1),
-      skills: Schema.Record(Schema.String, lockEntrySchema),
-    }),
-  ),
-);
-const decodeReceipt = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ receiptId: Schema.String })));
-
-function failureReason(error: unknown, phase: string): string {
-  if (error instanceof assert.AssertionError) return `Assertion failed during ${phase}.`;
-  if (isMissingFileError(error)) return `A required file was missing during ${phase}.`;
-  return `An operation failed during ${phase}.`;
-}
-
-const files = {
-  "SKILL.md": Buffer.from("---\nname: Receipt Skill\ndescription: Test install receipts.\n---\nUse this skill.\n"),
-  "references/example.txt": Buffer.from("Installed bundle bytes.\n"),
+const fixture = {
+  "SKILL.md": Buffer.from("---\nname: Weekly Brief\ndescription: Report weekly tasks.\n---\nRead the task list.\n"),
+  "references/guide.md": Buffer.from("Include the dates of the reporting period.\n"),
 };
-const bundle = zipSync(files);
-const hash = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-const detail: MarketplaceSkillDetail = {
-  id: "receipt-skill",
-  versionId: "receipt-version-1",
-  slug: "receipt-skill",
-  name: "Receipt Skill",
-  description: "Test install receipts.",
-  category: "coding",
-  creatorName: "Test Author",
-  creatorAvatarUrl: null,
-  version: 1,
-  installs: 0,
-  featured: false,
-  iconUrl: null,
-  updatedAt: "2026-10-14T00:00:00.000Z",
-  instructions: "Use this skill.",
-  files: Object.keys(files),
-  bundleSha256: hash(bundle),
-};
-const input = { agentId: "receipt-agent", skillId: detail.id };
-const roots = [".agents/skills", ".claude/skills"];
-const report: { status: "running" | "pass" | "fail"; cases: CaseReport[] } = { status: "running", cases: [] };
+const sum = (body: Uint8Array) => createHash("sha256").update(body).digest("hex");
+const request = { agentId: "editor", skillId: "weekly-brief" };
+const locations = [".claude", ".agents"];
+const lock = ".openbot/skills-lock.json";
 
-async function installedLock(workspace: string) {
-  const lock = decodeLock(await readFile(join(workspace, ".openbot/skills-lock.json"), "utf8"));
-  assert.equal(lock.version, 1);
-  assert.deepEqual(Object.keys(lock.skills), [detail.id]);
-  const entry = lock.skills[detail.id];
-  assert.ok(entry);
-  assert.equal(entry.skillId, detail.id);
-  assert.equal(entry.versionId, detail.versionId);
-  assert.equal(entry.slug, detail.slug);
-  assert.equal(entry.version, detail.version);
-  assert.equal(entry.bundleSha256, detail.bundleSha256);
-  assert.match(entry.receiptId, /^[0-9a-f-]{36}$/u);
-  assert.deepEqual(entry.files, Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, hash(bytes)])));
-  for (const root of roots) {
-    for (const [name, bytes] of Object.entries(files)) {
-      assert.deepEqual(await readFile(join(workspace, root, detail.slug, name)), bytes);
+function editor(workspacePath: string): AgentSummary {
+  return {
+    id: request.agentId,
+    workspacePath,
+    provider: "codex",
+    model: "gpt-5",
+    reasoningEffort: "medium",
+    name: "Editor",
+    avatarSeed: "editor",
+    title: "",
+    description: "",
+    preview: "",
+    avatarHue: null,
+    avatarUrl: null,
+    updatedAt: null,
+    threadId: null,
+    notifications: false,
+  };
+}
+
+async function persistedReceipt(directory: string, listing: MarketplaceSkillDetail) {
+  const stored = JSON.parse(await readFile(join(directory, lock), "utf8"));
+  assert(isDynamicRecord(stored) && stored.version === 1 && isDynamicRecord(stored.skills));
+  assert.deepEqual(Object.keys(stored.skills), [listing.id]);
+  const record = stored.skills[listing.id];
+  assert(isDynamicRecord(record) && isString(record.receiptId));
+  assert.match(record.receiptId, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/u);
+  assert.equal(record.skillId, listing.id);
+  for (const key of ["versionId", "slug", "bundleSha256", "version"] as const) assert.equal(record[key], listing[key]);
+  const hashes: Record<string, string> = {};
+  for (const [file, body] of Object.entries(fixture)) {
+    hashes[file] = sum(body);
+    for (const dir of locations) {
+      const target = join(directory, dir, "skills", listing.slug, file);
+      assert.deepEqual(await readFile(target), body);
     }
   }
-  return entry;
+  assert.deepEqual(record.files, hashes);
+  return record.receiptId;
 }
 
-async function notInstalled(workspace: string): Promise<void> {
-  for (const path of [".openbot/skills-lock.json", ...roots.map((root) => `${root}/${detail.slug}`)]) {
-    await assert.rejects(readFile(join(workspace, path)), isMissingFileError);
-  }
-}
+const scenarios = {
+  normal: "successful receipt",
+  retry: "failed receipt after commit",
+  transport: "download failure",
+  manifest: "invalid bundle",
+  digest: "hash mismatch",
+  filesystem: "local disk failure",
+  refresh: "runtime refresh failure",
+  die: "receipt defect",
+  interrupt: "receipt interruption",
+} as const;
+type Scenario = keyof typeof scenarios;
+type Action = "download" | "commit" | "report" | "refresh";
+const committed: Action[] = ["download", "commit", "report", "refresh"];
+const cases = [];
 
-async function scenario(
-  name: string,
-  options: ScenarioOptions,
-  check: (state: ScenarioState) => Promise<void>,
-): Promise<void> {
-  const workspace = await mkdtemp(join(tmpdir(), "openbot-skill-receipt-"));
-  const receipts: Receipt[] = [];
-  const committedReceipts: string[] = [];
-  let phase = "service setup";
-  let downloads = 0;
-  let refreshes = 0;
-  let receiptAttempts = 0;
-  class ReceiptAuth extends CentralAuthManager {
-    override requestAuthorized<T>(
-      path: string,
-      init: RequestInit,
-      decode: (value: unknown) => T,
-    ): Effect.Effect<T, CentralAuthOperationError> {
-      return Effect.gen(function* () {
-        if (init.method === "GET") {
-          assert.equal(path, `/v1/skills/${detail.id}`);
-          return decode({ ...detail, ...options.detail });
-        }
-        assert.equal(init.method, "POST");
-        assert.equal(path, `/v1/skills/${detail.id}/install`);
-        receiptAttempts += 1;
-        assert.ok(typeof init.body === "string", "Receipt body must be a string.");
-        const receipt = decodeReceipt(init.body);
-        const entry = yield* Effect.promise(() => installedLock(workspace));
-        assert.deepEqual(receipt, { receiptId: entry.receiptId });
-        committedReceipts.push(entry.receiptId);
-        if (options.receiptDefect) return yield* Effect.die(new Error("Test receipt defect."));
-        if (options.receiptInterrupt) return yield* Effect.interrupt;
-        receipts.push(receipt);
-        if (options.receiptFailure) return yield* Effect.fail(new CentralAuthOperationError({ cause: "test-receipt" }));
-        return decode({ installed: true });
-      });
-    }
-
-    override readonly downloadAuthorized = (path: string): Effect.Effect<Uint8Array, CentralAuthOperationError> =>
+async function exercise(scenario: Scenario, workspace: string, events: Action[]) {
+  const archive =
+    scenario === "manifest" ? zipSync({ "references/guide.md": fixture["references/guide.md"] }) : zipSync(fixture);
+  const item: MarketplaceSkillDetail = {
+    id: request.skillId,
+    slug: request.skillId,
+    version: 2,
+    versionId: "revision-2",
+    name: "Weekly Brief",
+    description: "Report weekly tasks.",
+    instructions: "Read the task list.",
+    creatorName: "Editor",
+    category: "coding",
+    creatorAvatarUrl: null,
+    iconUrl: null,
+    installs: 2,
+    featured: false,
+    updatedAt: "2026-10-10T12:30:00Z",
+    files: Object.keys(fixture),
+    bundleSha256: scenario === "digest" ? sum(Buffer.of(42)) : sum(archive),
+  };
+  const path = `/v1/skills/${item.id}`;
+  const agent = editor(workspace);
+  const receipts: string[] = [];
+  const validate = () => Effect.promise(() => persistedReceipt(workspace, item));
+  const service = new SkillMarketplaceService(
+    {
+      resolveApiUrl: (route) => new URL(route, "https://catalog.invalid").href,
+      downloadAuthorized: (route) => {
+        assert.equal(route, `${path}/content`);
+        events.push("download");
+        return scenario === "transport"
+          ? Effect.fail(new CentralAuthOperationError({ cause: "download" }))
+          : Effect.succeed(archive);
+      },
+      requestAuthorized<T>(route: string, init: RequestInit, decode: (input: unknown) => T) {
+        return Effect.gen(function* () {
+          if (route === path) {
+            assert.equal(init.method, "GET");
+            return decode(item);
+          }
+          assert.equal(route, `${path}/install`);
+          assert.equal(init.method, "POST");
+          assert.equal(new Headers(init.headers).get("Content-Type"), "application/json");
+          assert(isString(init.body));
+          const receiptId = yield* validate();
+          assert.deepEqual(JSON.parse(init.body), { receiptId });
+          events.push("commit");
+          if (scenario === "die") return yield* Effect.die(new Error("Unexpected receipt error"));
+          if (scenario === "interrupt") return yield* Effect.interrupt;
+          events.push("report");
+          receipts.push(receiptId);
+          if (scenario === "retry" || scenario === "refresh")
+            return yield* new CentralAuthOperationError({ cause: "receipt" });
+          return decode({ installed: true });
+        });
+      },
+    },
+    () => [agent],
+    (id) =>
       Effect.gen(function* () {
-        assert.equal(path, `/v1/skills/${detail.id}/content`);
-        downloads += 1;
-        if (options.downloadFailure)
-          return yield* Effect.fail(new CentralAuthOperationError({ cause: "test-download" }));
-        return options.bytes ?? bundle;
-      });
+        assert.equal(id, agent.id);
+        assert.equal(yield* validate(), receipts.at(-1));
+        events.push("refresh");
+        if (scenario === "refresh")
+          return yield* new AgentLifecycleFailed({ operation: "refresh agent runtime", cause: "restart" });
+      }),
+  );
+  if (scenario === "filesystem") await writeFile(join(workspace, ".agents"), "This is a regular file.");
+  const attempt = () => Effect.runPromiseExit(service.install(request));
+  const first = await attempt();
+  switch (scenario) {
+    case "transport":
+    case "manifest":
+    case "digest":
+    case "filesystem": {
+      assert(Exit.hasFails(first) && !Exit.hasInterrupts(first) && !Exit.hasDies(first));
+      assert.deepEqual(events, ["download"]);
+      await assert.rejects(stat(join(workspace, lock)), isMissingFileError);
+      if (scenario !== "filesystem") {
+        for (const target of locations)
+          await assert.rejects(stat(join(workspace, target, "skills", item.slug)), isMissingFileError);
+        assert.deepEqual(await Effect.runPromise(service.listInstalled(agent.id)), []);
+      }
+      break;
+    }
+    case "die":
+    case "interrupt":
+      assert(scenario === "die" ? Exit.hasDies(first) : Exit.hasInterrupts(first));
+      assert.deepEqual(events, ["download", "commit"]);
+      await persistedReceipt(workspace, item);
+      break;
+    case "refresh": {
+      const failure = Exit.findError(first);
+      assert(Result.isSuccess(failure));
+      assert.equal(failure.success._tag, "SkillMarketplaceFailure");
+      assert.equal(failure.success.cause, "restart");
+      assert.deepEqual(events, committed);
+      assert.deepEqual(receipts, [await persistedReceipt(workspace, item)]);
+      break;
+    }
+    default: {
+      assert(Exit.isSuccess(first));
+      assert.equal(first.value.skillId, request.skillId);
+      assert.equal(first.value.state, "installed");
+      assert.deepEqual(await Effect.runPromise(service.listInstalled(agent.id)), [first.value]);
+      const id = await persistedReceipt(workspace, item);
+      assert.deepEqual(events, committed);
+      assert.deepEqual(receipts, [id]);
+      if (scenario === "retry") {
+        const again = await attempt();
+        assert(Exit.isSuccess(again));
+        assert.deepEqual(again.value, first.value);
+        assert.deepEqual(events, committed.concat(committed));
+        assert.deepEqual(receipts, [id, id]);
+        assert.equal(await persistedReceipt(workspace, item), id);
+      }
+    }
   }
+}
+
+function isScenario(name: string): name is Scenario {
+  return Object.hasOwn(scenarios, name);
+}
+for (const [scenario, name] of Object.entries(scenarios)) {
+  assert(isScenario(scenario));
+  const events: Action[] = [];
+  const workspace = await mkdtemp(join(tmpdir(), "openbot-receipt-journal-"));
+  const count = (action: Action) => events.filter((e) => e === action).length;
+  let reason: string | undefined;
   try {
-    const auth = new ReceiptAuth({
-      apiUrl: "https://example.invalid",
-      storagePath: join(workspace, "auth.json"),
-      canPersist: () => false,
-      encrypt: (value) => Buffer.from(value),
-      decrypt: (value) => value.toString("utf8"),
-    });
-    const agent: AgentSummary = {
-      id: input.agentId,
-      name: "Receipt Agent",
-      title: "",
-      description: "",
-      notifications: false,
-      provider: "codex",
-      model: "gpt-5",
-      reasoningEffort: "medium",
-      threadId: null,
-      workspacePath: workspace,
-      preview: "",
-      updatedAt: null,
-      avatarSeed: input.agentId,
-      avatarHue: null,
-      avatarUrl: null,
-    };
-    const service = new SkillMarketplaceService(
-      auth,
-      () => [agent],
-      (id) =>
-        Effect.gen(function* () {
-          assert.equal(id, input.agentId);
-          refreshes += 1;
-          yield* Effect.promise(() => installedLock(workspace));
-          if (options.refreshFailure)
-            return yield* Effect.fail(
-              new AgentLifecycleFailed({ operation: "refresh agent runtime", cause: "test-refresh" }),
-            );
-        }),
-    );
-    if (options.diskFailure) await writeFile(join(workspace, ".agents"), "Blocked install directory.\n");
-    phase = "install";
-    const result = await Effect.runPromiseExit(service.install(input));
-    const state = { workspace, service, result, receipts, committedReceipts };
-    phase = "case checks";
-    await check(state);
-    phase = "download count check";
-    assert.equal(downloads, options.reinstall ? 2 : 1);
-    phase = "receipt attempt count check";
-    assert.equal(receiptAttempts, options.receiptAttempts ?? (options.reinstall ? 2 : 1));
-    phase = "runtime refresh count check";
-    assert.equal(refreshes, options.refreshes ?? (options.reinstall ? 2 : 1));
-    report.cases.push({ name, status: "pass", downloads, receiptAttempts, receipts: receipts.length, refreshes });
+    await exercise(scenario, workspace, events);
   } catch (error) {
-    const reason = failureReason(error, phase);
-    report.cases.push({
-      name,
-      status: "fail",
-      reason,
-      downloads,
-      receiptAttempts,
-      receipts: receipts.length,
-      refreshes,
-    });
-    process.stderr.write(`FAIL: ${name}: ${reason}\n`);
+    reason = `${error instanceof assert.AssertionError ? "Check" : "Operation"} failed after ${events.at(-1) ?? "setup"}.`;
   } finally {
-    await rm(workspace, { recursive: true, force: true });
+    await rm(workspace, { force: true, recursive: true });
   }
+  cases.push({
+    name,
+    status: reason ? "fail" : "pass",
+    reason,
+    downloads: count("download"),
+    receiptAttempts: count("commit"),
+    receipts: count("report"),
+    refreshes: count("refresh"),
+  });
 }
-
-async function successfulInstall({
-  workspace,
-  service,
-  result,
-  receipts,
-  committedReceipts,
-}: ScenarioState): Promise<void> {
-  assert.ok(Exit.isSuccess(result));
-  assert.equal(result.value.skillId, detail.id);
-  assert.equal(result.value.state, "installed");
-  const entry = await installedLock(workspace);
-  assert.deepEqual(receipts, [{ receiptId: entry.receiptId }]);
-  assert.deepEqual(committedReceipts, [entry.receiptId]);
-  const installed = await Effect.runPromise(service.listInstalled(input.agentId));
-  assert.deepEqual(installed, [result.value]);
-}
-
-async function rejectedBeforeInstall({ workspace, service, result, receipts }: ScenarioState): Promise<void> {
-  assert.ok(Exit.isFailure(result));
-  assert.ok(!Exit.hasDies(result) && !Exit.hasInterrupts(result));
-  await notInstalled(workspace);
-  assert.deepEqual(await Effect.runPromise(service.listInstalled(input.agentId)), []);
-  assert.deepEqual(receipts, []);
-}
-
-await scenario("successful receipt", {}, successfulInstall);
-await scenario("failed receipt after commit", { receiptFailure: true, reinstall: true }, async (state) => {
-  await successfulInstall(state);
-  const first = await installedLock(state.workspace);
-  const second = await Effect.runPromise(state.service.install(input));
-  assert.ok(Exit.isSuccess(state.result));
-  assert.deepEqual(second, state.result.value);
-  assert.equal((await installedLock(state.workspace)).receiptId, first.receiptId);
-  assert.deepEqual(state.receipts, [{ receiptId: first.receiptId }, { receiptId: first.receiptId }]);
-});
-await scenario("download failure", { downloadFailure: true, receiptAttempts: 0, refreshes: 0 }, rejectedBeforeInstall);
-const invalidBundle = zipSync({ "README.md": Buffer.from("No skill metadata.\n") });
-await scenario(
-  "invalid bundle",
-  { bytes: invalidBundle, detail: { bundleSha256: hash(invalidBundle) }, receiptAttempts: 0, refreshes: 0 },
-  rejectedBeforeInstall,
-);
-await scenario(
-  "hash mismatch",
-  { detail: { bundleSha256: "0".repeat(64) }, receiptAttempts: 0, refreshes: 0 },
-  rejectedBeforeInstall,
-);
-await scenario("local disk failure", { diskFailure: true, receiptAttempts: 0, refreshes: 0 }, async (state) => {
-  assert.ok(Exit.isFailure(state.result));
-  assert.ok(!Exit.hasDies(state.result));
-  await assert.rejects(readFile(join(state.workspace, ".openbot/skills-lock.json")), isMissingFileError);
-  assert.deepEqual(state.receipts, []);
-});
-await scenario("runtime refresh failure", { receiptFailure: true, refreshFailure: true }, async (state) => {
-  const result = await Effect.runPromise(Effect.result(Effect.suspend(() => state.result)));
-  assert.ok(Result.isFailure(result));
-  assert.equal(result.failure._tag, "SkillMarketplaceFailure");
-  assert.equal(result.failure.cause, "test-refresh");
-  await installedLock(state.workspace);
-  assert.equal(state.receipts.length, 1);
-});
-await scenario("receipt defect", { receiptDefect: true, refreshes: 0 }, async (state) => {
-  assert.ok(Exit.hasDies(state.result));
-  await installedLock(state.workspace);
-  assert.deepEqual(state.receipts, []);
-});
-await scenario("receipt interruption", { receiptInterrupt: true, refreshes: 0 }, async (state) => {
-  assert.ok(Exit.hasInterrupts(state.result));
-  await installedLock(state.workspace);
-  assert.deepEqual(state.receipts, []);
-});
-
-report.status = report.cases.every((item) => item.status === "pass") ? "pass" : "fail";
+const status = cases.some((item) => item.reason) ? "fail" : "pass";
+const output = JSON.stringify({ status, cases }, null, 2);
 await mkdir(".openbot-build", { recursive: true });
-await writeFile(".openbot-build/skill-install-receipt-e2e.json", `${JSON.stringify(report, null, 2)}\n`);
-process.stdout.write(`${JSON.stringify(report)}\n`);
-process.exitCode = report.status === "pass" ? 0 : 1;
+await writeFile(".openbot-build/skill-install-receipt-e2e.json", `${output}\n`);
+process.stdout.write(`${output}\n`);
+if (status === "fail") process.exitCode = 1;

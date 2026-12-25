@@ -287,7 +287,35 @@ jobs:
         run: |
           bun run check:desktop
           bun run test:desktop -- --maxWorkers=2
-          NODE_OPTIONS=--max-old-space-size=4096 bun run check:api
+
+  repository-check-api:
+    name: Run account service check (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: validate
+    if: github.event_name == 'push'
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    permissions:
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Run account service check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: bun run check:api "--shard=$SHARD"
 
   # Each architecture builds on a runner of its own kind. The install scripts run every provider
   # runtime they download, and the voice runtime and the remote desktop runtime are downloaded or
@@ -1067,7 +1095,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [validate, repository-check, macos, windows, linux, docker]
+    needs: [validate, repository-check, repository-check-api, macos, windows, linux, docker]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1417,6 +1445,95 @@ jobs:
               --jq '.workflow_runs[].id' || echo "::warning::Could not list the PR workflow runs." >&2
           }
           # The runs of a new PR can appear some seconds after the PR. The runs of an existing PR are there.
+          attempts=1
+          if [ "$created" = true ]; then attempts=12; fi
+          approved=0
+          for attempt in $(seq 1 "$attempts"); do
+            runs="$(waiting_runs)"
+            for run in $runs; do
+              if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/approve" >/dev/null; then
+                approved=$((approved + 1))
+              fi
+            done
+            if [ -z "$runs" ] && { [ "$approved" -ge 1 ] || [ "$created" = false ]; }; then break; fi
+            if [ "$attempt" -lt "$attempts" ]; then sleep 5; fi
+          done
+          if [ -n "$(waiting_runs)" ] || { [ "$created" = true ] && [ "$approved" -eq 0 ]; }; then
+            echo "::warning::Some PR workflow runs were not approved. Approve the waiting runs on the PR so that it can merge."
+          fi
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+
+  released-schemas:
+    name: Open released schemas PR
+    needs: [validate, publish]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out main
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: ./.github/actions/setup-bun
+        with:
+          install: ignore-scripts
+
+      - name: Update the released database schemas
+        run: |
+          git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+          bun scripts/released-schema-fixtures.ts
+
+      - name: Open the PR
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.release_version }}
+          BASE_SHA: ${{ steps.checkout.outputs.commit }}
+        run: |
+          set -euo pipefail
+          path=src/backend/released-schemas/releases.json
+          file="$GITHUB_WORKSPACE/$path"
+          current="$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=$BASE_SHA")"
+          if jq -r .content <<<"$current" | base64 -d | cmp -s - "$file"; then
+            echo "$path needs no change."
+            exit 0
+          fi
+          branch="build/released-schemas-$RELEASE_VERSION"
+          title="Add the database schema of OpenBot $RELEASE_VERSION"
+          created=false
+          if gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json number --jq 'length > 0' | grep -Fx true; then
+            echo "A released schemas PR already exists."
+          else
+            created=true
+            if ! gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$branch" -f "sha=$BASE_SHA" >/dev/null; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" -f "sha=$BASE_SHA" -F force=true >/dev/null
+            fi
+            base64 -w0 "$file" >released-schemas.base64
+            jq -n --arg branch "$branch" --arg sha "$(jq -r .sha <<<"$current")" --arg message "$title" \
+              --rawfile content released-schemas.base64 \
+              '{branch: $branch, sha: $sha, message: $message, content: $content}' |
+              gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$path" --input - >/dev/null
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --label no-changelog \
+              --title "$title" \
+              --body "Adds the database schema of v$RELEASE_VERSION to the migration test data. \`bun scripts/released-schema-fixtures.ts\` made the file from the release tags."
+          fi
+          if ! gh pr merge "$branch" --repo "$GITHUB_REPOSITORY" --auto --squash; then
+            echo "::warning::Auto-merge is not on for the released schemas PR. Merge it when its checks pass."
+          fi
+          head_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)"
+          waiting_runs() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head_sha&event=pull_request&status=action_required" \
+              --jq '.workflow_runs[].id' || echo "::warning::Could not list the PR workflow runs." >&2
+          }
           attempts=1
           if [ "$created" = true ]; then attempts=12; fi
           approved=0

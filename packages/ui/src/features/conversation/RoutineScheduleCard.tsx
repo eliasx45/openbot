@@ -17,9 +17,11 @@ export interface RoutineScheduleCardProps {
   nextRunLabel?: string | undefined;
   timeZoneLabel?: string | undefined;
   pausedLabel?: string | undefined;
+  endLabel?: string | undefined;
   onOpenRoutine?: () => void;
   today?: Date;
   kinds?: RoutineDraftKindOption[];
+  timeZone?: string | undefined;
 }
 
 export function RoutineScheduleCard(props: RoutineScheduleCardProps) {
@@ -28,7 +30,9 @@ export function RoutineScheduleCard(props: RoutineScheduleCardProps) {
   const deleted = () => state() === "deleted";
   const nextRun = () =>
     props.nextRunLabel
-      ? [t("routine.card.nextRun", { when: props.nextRunLabel }), props.timeZoneLabel].filter(Boolean).join(" · ")
+      ? [t("routine.card.nextRun", { when: props.nextRunLabel }), props.timeZoneLabel, props.endLabel]
+          .filter(Boolean)
+          .join(" · ")
       : undefined;
   const status = (): ChatActionCardStatus | undefined => {
     switch (state()) {
@@ -62,6 +66,7 @@ export function RoutineScheduleCard(props: RoutineScheduleCardProps) {
         schedule={props.schedule}
         today={props.today}
         kinds={props.kinds}
+        timeZone={props.timeZone}
         disabled={deleted() || !props.onChange}
         onChange={(schedule) => props.onChange?.(schedule)}
         onEditEnd={() => props.onEditEnd?.()}

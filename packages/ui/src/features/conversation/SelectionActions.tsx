@@ -132,8 +132,8 @@ export function MessageSelectionActions(props: {
   const [documentHolds, setDocumentHolds] = createSignal(true);
   let lastContextKey: string | undefined;
 
-  const clearSelection = () => {
-    if (!selection()) return;
+  const clearSelection = (active = selection()) => {
+    if (!active) return;
     setSelection(null);
     clearPersistentHighlight();
   };
@@ -167,17 +167,10 @@ export function MessageSelectionActions(props: {
   };
 
   createEffect(
-    () => props.contextKey,
-    (contextKey) => {
-      if (lastContextKey !== undefined && contextKey !== lastContextKey) clearSelection();
+    () => ({ contextKey: props.contextKey, disabled: props.disabled, active: selection() }),
+    ({ contextKey, disabled, active }) => {
+      if (disabled || (lastContextKey !== undefined && contextKey !== lastContextKey)) clearSelection(active);
       lastContextKey = contextKey;
-    },
-  );
-
-  createEffect(
-    () => props.disabled && selection(),
-    (active) => {
-      if (active) clearSelection();
     },
   );
 

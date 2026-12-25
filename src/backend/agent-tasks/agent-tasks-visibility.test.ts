@@ -17,6 +17,7 @@ import type { ThreadPersonWait } from "../agent/attention-registry";
 import type { ConversationRuntime } from "../agent/conversation-runtime";
 import { deliveryPromptInput } from "../agent/delivery-content";
 import { HistoryTools } from "../agent/history-tools";
+import { ThreadModels } from "../agent/thread-models";
 import { AgentStore } from "../agent-store";
 import { AgentThreadStore } from "../agent-threads/agent-thread-store";
 import { runCauseEffect } from "../effect-boundary";
@@ -26,7 +27,7 @@ import { AgentTasks, LIST_TASKS_TOOL, READ_TASK_TOOL, START_TASK_TOOL } from "./
 
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 4 })));
 });
 
 const AGENT_ID = "agent-main";
@@ -187,6 +188,20 @@ async function setup() {
   });
 
   const tasks = new AgentTasks({
+    models: new ThreadModels({
+      database: database,
+      hooks: {
+        agent: (id) => (id === AGENT_ID ? agent : undefined),
+        allowed: () => true,
+        offered: () => true,
+        held: () => false,
+        mayTryRefused: () => false,
+        ready: () => true,
+        account: (_agent, choice) => choice,
+        effort: (_choice, wanted) => wanted,
+        changed: () => {},
+      },
+    }),
     store: threadStore,
     mailbox,
     conversation,
@@ -196,6 +211,10 @@ async function setup() {
       defaultTaskLimit: () => 8,
       hold: (_agentId, taskId) => holdsByTask.get(taskId) ?? null,
       queued: () => {},
+      messagedTask: () => {},
+      backgroundWork: () => false,
+      waitsForUser: () => false,
+      activeRoutineIds: () => new Set(),
       reportShown: () => Effect.void,
       turnActive: (_agentId, threadId) => Boolean(snapshots.get(threadId)?.activeTurnId),
       archived: () => Effect.void,
@@ -239,7 +258,13 @@ async function setup() {
 describe("AgentTasks visibility, reading, and subagent-parity notifications", () => {
   it("lists all side threads with status, progress, waiting state, hold, turn count, context usage, and age", async () => {
     const ctx = await setup();
-    const caller = { agentId: AGENT_ID, inExecutionThread: false, requesterIds: [] };
+    const caller = {
+      agentId: AGENT_ID,
+      inExecutionThread: false,
+      laneTaskId: null,
+      requestedModel: () => null,
+      requesterIds: [],
+    };
 
     const running = ctx.tasks.create(AGENT_ID, "Build API", "agent");
     ctx.snapshots.set(running.threadId, {
@@ -412,7 +437,7 @@ describe("AgentTasks visibility, reading, and subagent-parity notifications", ()
           turnId: "t-2",
           arguments: {},
         },
-        { agentId: AGENT_ID, inExecutionThread: true, requesterIds: [] },
+        { agentId: AGENT_ID, inExecutionThread: true, laneTaskId: null, requestedModel: () => null, requesterIds: [] },
       ),
     );
     expect(refused?.success).toBe(false);
@@ -420,7 +445,13 @@ describe("AgentTasks visibility, reading, and subagent-parity notifications", ()
 
   it("reads live mid-turn, finished, and archived side-thread transcripts via read_task and history_read", async () => {
     const ctx = await setup();
-    const caller = { agentId: AGENT_ID, inExecutionThread: false, requesterIds: [] };
+    const caller = {
+      agentId: AGENT_ID,
+      inExecutionThread: false,
+      laneTaskId: null,
+      requestedModel: () => null,
+      requesterIds: [],
+    };
 
     const liveTask = ctx.tasks.create(AGENT_ID, "Live investigation", "agent");
     const liveMessages: ConversationMessage[] = [
@@ -533,7 +564,13 @@ describe("AgentTasks visibility, reading, and subagent-parity notifications", ()
 
   it("delivers deduplicated main-chat notifications for completion, failure, waiting, and user-stop", async () => {
     const ctx = await setup();
-    const caller = { agentId: AGENT_ID, inExecutionThread: false, requesterIds: [] };
+    const caller = {
+      agentId: AGENT_ID,
+      inExecutionThread: false,
+      laneTaskId: null,
+      requestedModel: () => null,
+      requesterIds: [],
+    };
 
     const startedRes = await runCauseEffect(
       ctx.tasks.handleTool(
@@ -586,7 +623,7 @@ describe("AgentTasks visibility, reading, and subagent-parity notifications", ()
       agentNames: new Map([[AGENT_ID, "MainBot"]]),
       snapshot: { agentId: AGENT_ID, threadId: MAIN_THREAD_ID, activeTurnId: null, revision: 1, messages: [] },
       routineRun: null,
-      taskReport: ctx.tasks.taskReport(taskId),
+      taskReport: ctx.tasks.taskReport(taskId, approvalDelivery.delivery.messageId),
     });
     const approvalText = approvalPrompt[0]?.type === "text" ? approvalPrompt[0].text : "";
     expect(approvalText).toContain("waiting for user approval");
@@ -611,7 +648,7 @@ describe("AgentTasks visibility, reading, and subagent-parity notifications", ()
       agentNames: new Map([[AGENT_ID, "MainBot"]]),
       snapshot: { agentId: AGENT_ID, threadId: MAIN_THREAD_ID, activeTurnId: null, revision: 1, messages: [] },
       routineRun: null,
-      taskReport: ctx.tasks.taskReport(taskId),
+      taskReport: ctx.tasks.taskReport(taskId, questionDelivery.delivery.messageId),
     });
     const questionText = questionPrompt[0]?.type === "text" ? questionPrompt[0].text : "";
     expect(questionText).toContain("waiting for user input");
@@ -637,7 +674,7 @@ describe("AgentTasks visibility, reading, and subagent-parity notifications", ()
       agentNames: new Map([[AGENT_ID, "MainBot"]]),
       snapshot: { agentId: AGENT_ID, threadId: MAIN_THREAD_ID, activeTurnId: null, revision: 1, messages: [] },
       routineRun: null,
-      taskReport: ctx.tasks.taskReport(taskId),
+      taskReport: ctx.tasks.taskReport(taskId, failDelivery.delivery.messageId),
     });
     expect(failPrompt[0]?.type === "text" ? failPrompt[0].text : "").toContain("failed");
 
@@ -675,7 +712,7 @@ describe("AgentTasks visibility, reading, and subagent-parity notifications", ()
       agentNames: new Map([[AGENT_ID, "MainBot"]]),
       snapshot: { agentId: AGENT_ID, threadId: MAIN_THREAD_ID, activeTurnId: null, revision: 1, messages: [] },
       routineRun: null,
-      taskReport: ctx.tasks.taskReport(taskId),
+      taskReport: ctx.tasks.taskReport(taskId, stopDelivery.delivery.messageId),
     });
     expect(stopPrompt[0]?.type === "text" ? stopPrompt[0].text : "").toContain("the user stopped task");
 
@@ -686,6 +723,11 @@ describe("AgentTasks visibility, reading, and subagent-parity notifications", ()
       .flatMap((id) => ctx.mailbox.getDelivery(id) ?? [])
       .filter((item) => item.senderTaskId === queuedTask.taskId);
     expect(queuedStopDeliveries).toHaveLength(1);
-    expect(ctx.tasks.taskReport(queuedTask.taskId)?.outcome).toBe("stopped");
+    expect(
+      ctx.tasks.taskReport(
+        queuedTask.taskId,
+        requireValue(queuedStopDeliveries[0], "queued stop delivery").delivery.messageId,
+      )?.outcome,
+    ).toBe("stopped");
   });
 });

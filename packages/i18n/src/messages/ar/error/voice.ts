@@ -15,6 +15,8 @@ export const messages = {
   "error.voice.modelUnavailable": "نموذج الصوت غير متاح.",
   "error.voice.transcriptionTimedOut": "انتهت مهلة التفريغ الصوتي.",
   "error.voice.prepareRequired": "التفريغ الصوتي المحلي غير متاح. شغّل `bun run voice:prepare` وأعد تشغيل OpenBot.",
+  "error.voice.runtimeLoadFailed":
+    "تعذّر بدء التفريغ الصوتي المحلي. حدّث OpenBot، أو اختر نموذج إملاء سحابيًا أو خادم صوت في الإعدادات → الصوت.",
   "error.voice.transcriptionFailed": "تعذّر على OpenBot تفريغ هذا التسجيل.",
   "error.voice.notUnderstood":
     "تعذّر على OpenBot فهم هذا التسجيل. تحدّث مرة أخرى، أو تحقّق من اللغة ونموذج التعرّف على الكلام في الإعدادات → الصوت.",
@@ -35,7 +37,8 @@ export const messages = {
   "error.voice.speech.failed": "تعذّر على OpenBot قراءة الرد بصوت عالٍ.",
   "error.voice.speech.providerRefused": "رفضت {provider} إنشاء الصوت: {reason}",
   "error.voice.recordingNotKept": "تعذّر على OpenBot الاحتفاظ بالتسجيل الصوتي.",
-  "error.voice.live.timedOut": "لم يبدأ صوت Codex المباشر في الوقت المحدد. حاول مرة أخرى.",
+  "error.voice.live.timedOut":
+    "لم يبدأ صوت Codex المباشر في الوقت المحدد. تحقّق من الاتصال بالإنترنت وحاول مرة أخرى، أو أوقف الصوت المباشر من الإعدادات للتحدث بالصوت.",
   "error.voice.live.failed": "توقف الصوت المباشر: {reason}",
   "error.voice.live.disconnected": "انقطع اتصال الصوت المباشر.",
   "error.voice.live.connectionLost": "انقطع اتصال الصوت المباشر. ألغِ كتم الميكروفون لبدئه مرة أخرى.",
@@ -66,4 +69,7 @@ export const messages = {
   "error.voice.server.tooLarge": "الرد من {host} كبير جدًا.",
   "error.voice.server.modelUnsupported":
     "لا يستطيع {host} التفريغ النصي باستخدام {model}. في الإعدادات ← الصوت، اختر نموذج إملاء آخر لخادم الصوت.",
+  "error.voice.server.speechModelUnsupported":
+    "لا يستطيع {host} قراءة الردود بصوت عالٍ باستخدام {model}. في الإعدادات ← الصوت، اختر نموذج ردود منطوقة آخر لخادم الصوت.",
+  "error.voice.server.noModels": "لا يعرض {host} أي نماذج للإملاء أو للردود المنطوقة. تحقّق من العنوان.",
 } as const satisfies PartialTranslation<typeof source>;

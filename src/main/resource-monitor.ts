@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readdir, readFile } from "node:fs/promises";
 import { cpus, totalmem } from "node:os";
 import { join } from "node:path";
 import { getHeapStatistics } from "node:v8";
@@ -26,6 +27,7 @@ import {
   summarizeCpuProfile,
 } from "./main-loop-profile";
 import { readPreferenceFile, writePreferenceFile } from "./preference-file";
+import { type RendererLongTaskProfile, RendererProfiler } from "./renderer-profile";
 import {
   addCount,
   type ChildType,
@@ -41,8 +43,10 @@ import {
   loopPhase,
   MAIN_LOOP_STALL_MS,
   METRIC,
+  type OsProcess,
   type ProcessGroup,
   type ProviderTreeUsage,
+  parseLinuxProcStat,
   parsePsOutput,
   providerTrees,
   type ResourceDay,
@@ -70,6 +74,7 @@ const PROFILE_LONGER_STALL_FACTOR = 10;
 const PS_TIMEOUT_MS = 5_000;
 const PS_MAX_BUFFER = 8 * 1024 * 1024;
 const MAX_ACTIVE_TURNS = 1_000;
+const WINDOW_GONE_WAIT_MS = 10_000;
 const MAX_PENDING_GONE = 1_000;
 const MAX_PENDING_RENDERER_COUNT = 1_000_000;
 const MAX_PENDING_INPUT_DELAYS = 1_000;
@@ -91,6 +96,7 @@ export interface ResourceMonitorOptions {
   tabProcessIds: () => number[];
   appWindowContents?: () => readonly WebContents[];
   turnRunning: () => boolean;
+  localServerProcessIds?: () => ReadonlySet<number>;
   appPath: string;
 }
 
@@ -99,6 +105,20 @@ export interface MainLoopStallProfile extends MainLoopProfileSummary {
   phase: LoopPhase;
   turnActive: boolean;
   hostKind: DeviceClass["hostKind"];
+}
+
+export interface RendererStallProfile extends RendererLongTaskProfile {
+  hostKind: DeviceClass["hostKind"];
+}
+
+export interface WindowGone {
+  reason: GoneReason;
+  hostKind: DeviceClass["hostKind"];
+}
+
+export interface RendererTimingSource {
+  contents: WebContents;
+  mainWindow: boolean;
 }
 
 interface ResourceSample {
@@ -129,6 +149,9 @@ export class ResourceMonitor implements AnalyticsResourceSource {
   #profileKeptStallMs = 0;
   #lastStallProfile: (MainLoopStallProfile & { at: string }) | null = null;
   #onStallProfile: (profile: MainLoopStallProfile) => void = () => {};
+  readonly #rendererProfiler = new RendererProfiler();
+  #onRendererProfile: (profile: RendererStallProfile) => void = () => {};
+  #onWindowGone: (gone: WindowGone) => void = () => {};
   readonly #loop = new EventLoopDelayMonitor(LOOP_RESOLUTION_MS);
   readonly #activeTurns = new Set<string>();
   readonly #writes = Semaphore.makeUnsafe(1);
@@ -152,6 +175,7 @@ export class ResourceMonitor implements AnalyticsResourceSource {
   #persistedAt = 0;
   #timer: NodeJS.Timeout | null = null;
   #sampling = false;
+  #windowGoneTimer: NodeJS.Timeout | null = null;
   #closed = false;
   #loaded = false;
   #onDayClosed: () => void = () => {};
@@ -174,9 +198,16 @@ export class ResourceMonitor implements AnalyticsResourceSource {
     });
   }
 
-  start(onDayClosed: () => void, onStallProfile: (profile: MainLoopStallProfile) => void = () => {}): void {
+  start(
+    onDayClosed: () => void,
+    onStallProfile: (profile: MainLoopStallProfile) => void = () => {},
+    onRendererProfile: (profile: RendererStallProfile) => void = () => {},
+    onWindowGone: (gone: WindowGone) => void = () => {},
+  ): void {
     if (this.#closed || this.#timer) return;
     this.#onStallProfile = onStallProfile;
+    this.#onRendererProfile = onRendererProfile;
+    this.#onWindowGone = onWindowGone;
     this.#onDayClosed = onDayClosed;
     app.on("render-process-gone", this.#rendererGone);
     app.on("child-process-gone", this.#childGone);
@@ -198,14 +229,31 @@ export class ResourceMonitor implements AnalyticsResourceSource {
     );
   }
 
-  observeRendererTiming(report: { longTasks: number; inputs: number; inputDelaysMs: readonly number[] }): void {
+  observeRendererTiming(
+    report: { longTasks: number; inputs: number; inputDelaysMs: readonly number[] },
+    source?: RendererTimingSource,
+  ): void {
     if (this.#closed) return;
+    if (source) this.#profileRenderer(source, report.longTasks);
     const pending = this.#rendererTiming;
     pending.longTasks = Math.min(MAX_PENDING_RENDERER_COUNT, pending.longTasks + report.longTasks);
     const kept = report.inputDelaysMs.slice(0, Math.max(0, MAX_PENDING_INPUT_DELAYS - pending.inputDelaysMs.length));
     pending.inputDelaysMs.push(...kept);
     const dropped = report.inputDelaysMs.length - kept.length;
     pending.inputs = Math.min(MAX_PENDING_RENDERER_COUNT, pending.inputs + report.inputs - dropped);
+  }
+
+  #profileRenderer(source: RendererTimingSource, longTasks: number): void {
+    this.#fork(
+      this.#rendererProfiler.observe(source.contents, longTasks, source.mainWindow).pipe(
+        Effect.tap((profile) =>
+          Effect.sync(() => {
+            if (profile && !this.#closed) this.#onRendererProfile({ ...profile, hostKind: this.#device.hostKind });
+          }),
+        ),
+        Effect.asVoid,
+      ),
+    );
   }
 
   observeAgentEvent(event: AgentEvent): void {
@@ -247,6 +295,7 @@ export class ResourceMonitor implements AnalyticsResourceSource {
     if (this.#closed) return;
     this.#closed = true;
     this.#unschedule();
+    if (this.#windowGoneTimer) clearTimeout(this.#windowGoneTimer);
     app.off("render-process-gone", this.#rendererGone);
     app.off("child-process-gone", this.#childGone);
     powerMonitor.off("suspend", this.#suspend);
@@ -254,6 +303,7 @@ export class ResourceMonitor implements AnalyticsResourceSource {
     app.off("browser-window-focus", this.#measureLoop);
     this.#loop.disable();
     this.#profiler.discard();
+    this.#rendererProfiler.discard();
     yield* Scope.close(this.#scope, Exit.void);
     if (this.#loaded) yield* this.#persist().pipe(Effect.ignore);
   });
@@ -287,6 +337,7 @@ export class ResourceMonitor implements AnalyticsResourceSource {
 
   readonly #suspend = () => {
     this.#profiler.discard();
+    this.#rendererProfiler.discard();
     this.#unschedule();
   };
   readonly #resume = () => {
@@ -329,6 +380,12 @@ export class ResourceMonitor implements AnalyticsResourceSource {
     this.#options.trace.record({ kind: "crash", name, durationMs: 0, outcome: known });
     Effect.runFork(this.#options.trace.flush());
     if (this.#gone.length < MAX_PENDING_GONE) this.#gone.push({ kind, reason: known, type, appWindow });
+    if (appWindow) this.#reportWindowGoneUnlessClosing({ reason: known, hostKind: this.#device.hostKind });
+  }
+
+  #reportWindowGoneUnlessClosing(gone: WindowGone): void {
+    this.#windowGoneTimer ??= setTimeout(() => this.#onWindowGone(gone), WINDOW_GONE_WAIT_MS);
+    this.#windowGoneTimer.unref();
   }
 
   #countGone(day: ResourceDay): void {
@@ -469,10 +526,13 @@ export class ResourceMonitor implements AnalyticsResourceSource {
         const excludedPids = new Set(metrics.map((metric) => metric.pid));
         if (listed.value.pid !== undefined) excludedPids.add(listed.value.pid);
         const result = providerTrees({
-          processes: parsePsOutput(listed.value.text),
+          processes: listed.value.processes,
           rootPid: process.pid,
           excludedPids,
-          registry: providerProcessIds(),
+          registry: new Map<number, ResourceProvider>([
+            ...providerProcessIds(),
+            ...[...(this.#options.localServerProcessIds?.() ?? [])].map((pid) => [pid, "local_server"] as const),
+          ]),
           previousCpuSeconds: this.#previousCpuSeconds,
           elapsedSeconds,
         });
@@ -745,7 +805,7 @@ function loopDelayMs(nanoseconds: number): number {
   return Math.max(0, nanoseconds / 1e6 - LOOP_RESOLUTION_MS);
 }
 
-const listProcesses = Effect.callback<{ text: string; pid: number | undefined }, AnalyticsOperationFailure>(
+const listPsProcesses = Effect.callback<{ text: string; pid: number | undefined }, AnalyticsOperationFailure>(
   (resume) => {
     const child = execFile(
       "ps",
@@ -764,6 +824,52 @@ const listProcesses = Effect.callback<{ text: string; pid: number | undefined },
     });
   },
 );
+
+let linuxPageKb: number | null = null;
+
+function linuxPageKbFromOwnPages(ownRssPages: number | undefined): number {
+  if (linuxPageKb !== null) return linuxPageKb;
+  if (ownRssPages === undefined || ownRssPages <= 0) return 4;
+  const ratio = process.memoryUsage.rss() / 1024 / ownRssPages;
+  linuxPageKb = Math.max(4, 2 ** Math.round(Math.log2(ratio)));
+  return linuxPageKb;
+}
+
+const readLinuxProcStats = async (): Promise<{ pid: number; text: string }[]> => {
+  const names = await readdir("/proc");
+  const stats = await Promise.all(
+    names
+      .filter((name) => /^\d+$/u.test(name))
+      .map((name) =>
+        readFile(`/proc/${name}/stat`, "utf8").then(
+          (text) => ({ pid: Number(name), text }),
+          () => null,
+        ),
+      ),
+  );
+  return stats.filter((stat) => stat !== null);
+};
+
+const listLinuxProcesses = Effect.tryPromise({
+  try: readLinuxProcStats,
+  catch: (cause) => new AnalyticsOperationFailure({ cause }),
+}).pipe(
+  Effect.map((stats) => {
+    const own = stats.find((stat) => stat.pid === process.pid);
+    const pageKb = linuxPageKbFromOwnPages(own ? parseLinuxProcStat(own.text, 1)?.rssKb : undefined);
+    const processes: OsProcess[] = [];
+    for (const stat of stats) {
+      const parsed = parseLinuxProcStat(stat.text, pageKb);
+      if (parsed) processes.push(parsed);
+    }
+    return { processes, pid: undefined };
+  }),
+);
+
+const listProcesses: Effect.Effect<{ processes: OsProcess[]; pid: number | undefined }, AnalyticsOperationFailure> =
+  process.platform === "linux"
+    ? listLinuxProcesses
+    : listPsProcesses.pipe(Effect.map(({ text, pid }) => ({ processes: parsePsOutput(text), pid })));
 
 function sum(values: Iterable<number>): number {
   let total = 0;

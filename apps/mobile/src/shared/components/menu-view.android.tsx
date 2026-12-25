@@ -20,6 +20,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   ArrowUpToLine,
+  AtSign,
   Bell,
   BellOff,
   Calendar,
@@ -33,6 +34,7 @@ import {
   Code,
   Copy,
   CopyPlus,
+  Cpu,
   Crosshair,
   Download,
   Ellipsis,
@@ -48,6 +50,7 @@ import {
   Hash,
   Image,
   Images,
+  Inbox,
   Info,
   LayoutGrid,
   Link,
@@ -62,23 +65,30 @@ import {
   Monitor,
   MousePointerClick,
   type OpenBotIcon,
+  Palette,
   Pause,
   Pencil,
   Pin,
   PinOff,
   Play,
   Plus,
+  ReplyAll,
   RotateCw,
   ScanText,
   Settings,
   Share,
+  Signature,
+  Smile,
+  Sparkles,
   Star,
   StarOff,
   Sun,
   SwitchCamera,
+  Tag,
   TextWrap,
   Trash2,
   TriangleAlert,
+  Undo2,
   Users,
   X,
   Zap,
@@ -104,6 +114,7 @@ const ICONS: Partial<Record<string, OpenBotIcon>> = {
   "bell.slash": BellOff,
   "bubble.left.and.bubble.right": MessagesSquare,
   calendar: Calendar,
+  cpu: Cpu,
   "chart.bar": ChartColumn,
   "chart.bar.xaxis": ChartColumn,
   "display.2": Monitor,
@@ -152,12 +163,21 @@ const ICONS: Partial<Record<string, OpenBotIcon>> = {
   "square.and.arrow.up.on.square": Share,
   scope: Crosshair,
   "square.grid.2x2": LayoutGrid,
+  sparkles: Sparkles,
   star: Star,
   "star.slash": StarOff,
   "stop.circle": CircleStop,
   "text.word.spacing": TextWrap,
   trash: Trash2,
   xmark: X,
+  tray: Inbox,
+  tag: Tag,
+  "face.smiling": Smile,
+  paintpalette: Palette,
+  signature: Signature,
+  at: AtSign,
+  "arrowshape.turn.up.left.2": ReplyAll,
+  "arrow.uturn.backward": Undo2,
 };
 
 type MenuColors = { text: string; muted: string; danger: string; separator: string; pressed: string };
@@ -385,7 +405,7 @@ function OpenedMenu({
         ref={trigger}
         isDisabled
         accessible={false}
-        aria-disabled={false}
+        importantForAccessibility="no-hide-descendants"
         style={StyleSheet.absoluteFill}
         onLayout={() => {
           if (takePendingOpen()) open();

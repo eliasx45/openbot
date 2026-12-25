@@ -43,6 +43,7 @@ export function createSkillsStore(deps: SkillsStoreDeps) {
   let installedSkillsSourceId: string | undefined;
   let failedInstalledSkillsAttempt: { serverId: string; sourceId: string; connectionSequence: number } | undefined;
   let skillsByAgent = new Map<string, InstalledSkill[]>();
+  const agentsToRevalidate = new Set<string>();
   let skillsServerId: string | undefined;
   let skillsConnectionSequence: number | undefined;
   let lastReload = 0;
@@ -157,6 +158,7 @@ export function createSkillsStore(deps: SkillsStoreDeps) {
     }
     if (installedSkillsSourceId !== sourceId) {
       installedSkillsSourceId = sourceId;
+      for (const agentId of agentIds) agentsToRevalidate.add(agentId);
       showLoadedSkills(agentIds);
       setInstalledSkillsLoadFailed(false);
     }
@@ -169,7 +171,9 @@ export function createSkillsStore(deps: SkillsStoreDeps) {
     }
     if (!online) return;
     const canReuseCache = !forcedReload && !settingsOpened && !turnFinished && eventsSupported;
-    const toFetch = canReuseCache ? agentIds.filter((agentId) => !skillsByAgent.has(agentId)) : agentIds;
+    const toFetch = canReuseCache
+      ? agentIds.filter((agentId) => !skillsByAgent.has(agentId) || agentsToRevalidate.has(agentId))
+      : agentIds;
     if (toFetch.length === 0) {
       failedInstalledSkillsAttempt = undefined;
       showLoadedSkills(agentIds);
@@ -181,10 +185,15 @@ export function createSkillsStore(deps: SkillsStoreDeps) {
     void Promise.allSettled(toFetch.map((agentId) => runtime.agent.listInstalledSkills(agentId))).then((results) => {
       if (request !== installedSkillsRequest) return;
       results.forEach((result, index) => {
-        if (result.status === "fulfilled") skillsByAgent.set(toFetch[index] ?? "", result.value);
+        if (result.status !== "fulfilled") return;
+        const agentId = toFetch[index] ?? "";
+        skillsByAgent.set(agentId, result.value);
+        agentsToRevalidate.delete(agentId);
       });
       showLoadedSkills(agentIds);
-      const failed = results.some((result) => result.status === "rejected");
+      const failed = results.some(
+        (result, index) => result.status === "rejected" && !skillsByAgent.has(toFetch[index] ?? ""),
+      );
       failedInstalledSkillsAttempt = failed ? { serverId, sourceId, connectionSequence } : undefined;
       setInstalledSkillsLoadFailed(failed);
     });

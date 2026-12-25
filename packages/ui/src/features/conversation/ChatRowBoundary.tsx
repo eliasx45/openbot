@@ -1,10 +1,12 @@
 import type { JSX } from "@solidjs/web";
 import { Errored } from "solid-js";
 import { Button } from "../../button";
+import type { ComposerAgent } from "../../data";
 import { reportRenderFailure } from "../../render-failures";
 import { useText } from "../../text";
+import { CardAgent } from "./CardAgent";
 
-export function ChatRowBoundary(props: { children: JSX.Element }) {
+export function ChatRowBoundary(props: { agent?: ComposerAgent | undefined; children: JSX.Element }) {
   const { t } = useText();
   return (
     <Errored
@@ -20,7 +22,7 @@ export function ChatRowBoundary(props: { children: JSX.Element }) {
         );
       }}
     >
-      {props.children}
+      <CardAgent agent={props.agent}>{props.children}</CardAgent>
     </Errored>
   );
 }

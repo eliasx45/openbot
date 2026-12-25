@@ -18,9 +18,6 @@ export const messages = {
   "webClient.login.wait": "잠시 기다린 후 코드를 다시 요청해 주세요.",
   "webClient.login.accountInvalid": "계정 응답이 올바르지 않아요.",
   "webClient.login.responseInvalid": "로그인 응답이 올바르지 않아요.",
-  "webClient.pane.navigation": "워크스페이스 탐색",
-  "webClient.pane.chat": "채팅",
-  "webClient.pane.workspace": "워크스페이스",
   "webClient.phoneApp.title": "OpenBot 앱 사용하기",
   "webClient.phoneApp.description": "휴대폰에서는 앱에서 OpenBot이 가장 잘 작동합니다. 같은 이메일로 로그인하세요.",
   "webClient.phoneApp.ios": "iPhone용 다운로드",
@@ -44,6 +41,11 @@ export const messages = {
   "webClient.otherTab.title": "{name}이(가) 다른 탭에서 열려 있습니다",
   "webClient.otherTab.description": "OpenBot은 한 번에 하나의 탭에서만 서버를 사용할 수 있습니다.",
   "webClient.otherTab.useHere": "여기서 사용",
+  "webClient.identityChanged.title": "{name}의 ID가 새로 바뀌었어요",
+  "webClient.identityChanged.description":
+    "이 브라우저는 {name}의 다른 ID를 알고 있어요. 소유자가 서버를 다시 설정하면 이렇게 돼요. 새 ID를 신뢰하기 전에 소유자에게 확인하세요.",
+  "webClient.identityChanged.code": "새 ID 코드: {code}",
+  "webClient.identityChanged.trust": "새 ID 신뢰",
   "webClient.agent.modelsFailed": "서버 모델을 불러올 수 없었어요.",
   "webClient.agent.refreshFailed":
     "에이전트를 만들었지만 워크스페이스를 새로 고치지 못했어요. 다시 시도하기 전에 페이지를 새로 고쳐 주세요.",
@@ -54,6 +56,8 @@ export const messages = {
     "이 서버에는 음성 인식이 설정되어 있지 않아요. 소유자나 관리자가 서버 설정 → 에이전트 → 음성 인식에서 모델을 선택할 수 있어요.",
   "webClient.voice.notUnderstood":
     "OpenBot이 이 녹음을 알아듣지 못했어요. 다시 말해 주세요. 계속 이러면 이 서버의 소유자나 관리자가 서버 설정 → 에이전트 → 음성 인식에서 다른 모델을 선택할 수 있어요.",
+  "webClient.voice.liveTimedOut":
+    "Codex 라이브 음성이 제시간에 시작되지 않았어요. 인터넷 연결을 확인하고 다시 시도하세요.",
   "webClient.settings.preferences.title": "환경설정",
   "webClient.settings.preferences.description": "이 브라우저에서 OpenBot의 언어와 소리를 선택하세요.",
   "webClient.error.checkConversation": "다시 보내기 전에 대화를 확인해 주세요.",

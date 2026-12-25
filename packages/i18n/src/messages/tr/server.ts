@@ -2,6 +2,7 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/server";
 
 export const messages = {
+  "server.mcp.relayHint": "İstekler ve yanıtlar OpenBot üzerinden geçer. OpenBot bunları saklamaz.",
   "server.connection.planEnded": "{name} için plan sona erdi",
   "server.connection.wakeFailed": "{name} başlatılamadı",
   "server.connection.startTimeout": "{name} zamanında başlamadı",
@@ -31,6 +32,7 @@ export const messages = {
   "server.connection.panelsFailed": "Bazı çalışma alanı panelleri yüklenemedi. Tekrar deneyin.",
   "server.connection.retry": "Tekrar dene",
   "server.connection.manage": "Ayarları aç",
+  "server.connection.switchAccount": "Hesap değiştir",
   "server.connection.restored": "{name} ile bağlantı yeniden kuruldu",
   "server.connection.details": "Ayrıntılar",
 
@@ -372,6 +374,14 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "CRM sayfasını sahiplere ve yöneticilere gösterin, ajanların CRM'i okumasına izin verin ve Stripe'ı eşitleyin. Kapattığınızda veriler kalır.",
+  "server.settings.appStudio": "App Studio",
+  "server.settings.appStudioDescription":
+    "App Studio'yu bu sunucunun tüm üyelerine gösterin. Üyeler sohbetle uygulama yapabilir. Kapattığınızda uygulamalar kalır. Diğer bilgisayarlardaki üyeler değişikliği yeniden bağlandıklarında görür.",
+  "server.settings.appStudioLoadFailed": "Bu sunucunun App Studio ayarı yüklenemedi.",
+  "server.settings.backgroundCompaction": "Arka planda sıkıştırma",
+  "server.settings.backgroundCompactionDescription":
+    "Claude ve Pi ajanları çalışırken bir sıkıştırma hazırlar, böylece uzun bir sohbet bunu beklemez. Hazırlanan her sıkıştırma bir model çağrısı daha demektir.",
+  "server.settings.backgroundCompactionLoadFailed": "Bu sunucunun arka planda sıkıştırma ayarı yüklenemedi.",
   "server.settings.email": "E-posta",
   "server.settings.emailDescription":
     "E-posta sayfasını tüm üyelere gösterin ve posta kutularında yeni postaları denetleyin. Kapattığınızda hesaplar kalır.",
@@ -482,6 +492,9 @@ export const messages = {
   "server.settings.memoryReviewOff": "Kapalı",
   "server.settings.memoryReviewTurns": { one: "Her {count} turda", other: "Her {count} turda" },
   "server.settings.memoryReviewLoadFailed": "Bellek incelemesi ayarı yüklenemedi.",
+  "server.settings.skillLimit": "Ajan başına beceri",
+  "server.settings.skillLimitDescription": "Bu sunucudaki her ajanın sahip olabileceği beceri sayısı.",
+  "server.settings.skillLimitLoadFailed": "Bu sunucunun beceri sınırı yüklenemedi.",
   "server.settings.skillLearning": "Beceri öğrenme",
   "server.settings.skillLearningDescription":
     "Bu sunucudaki ajanların öğrendiklerini beceri olarak kaydedip kaydetmeyeceği.",
@@ -498,6 +511,8 @@ export const messages = {
     "Üyelerin kullanabileceği ajanları seçin. Bir üye, Herkes ve kendi rolleri arasındaki en yüksek erişimi alır. Sahipler ve yöneticiler tüm ajanları kullanabilir.",
   "server.settings.remoteOnline": "Ana makine çevrimiçi. Yayını sahibi denetler.",
   "server.settings.remoteOffline": "Ana makine çevrimdışı. Yayını sahibi denetler.",
+  "server.settings.thisComputerPublication":
+    "Oturumunuz açık olduğu sürece OpenBot bu bilgisayardaki sunucuları yayınlar.",
   "server.settings.reachable": "Çevrim içi erişilebilir. Yalnızca davet edilen kişiler oturum açabilir.",
   "server.settings.notReachable": "Çevrimiçi erişilemiyor. Mevcut üyeler ve davetler kalır.",
   "server.settings.notPublished": "Çevrim içi erişilemez.",
@@ -514,14 +529,24 @@ export const messages = {
   "server.settings.hostKeyChanged": "Son değişiklik",
   "server.settings.hostKeyChangedDescription": "{date}. Önceki anahtar ve yeni anahtar bu değişikliği imzaladı.",
   "server.settings.hostKeyOwnerOnly": "Sunucu anahtarını yalnızca sahip değiştirebilir.",
+  "server.settings.newServerTitle": "Yeni sunucu yap",
+  "server.settings.newServerDescription":
+    "Bu bilgisayar başka bir bilgisayardan, örneğin Geçiş Yardımcısı ile kopyalandıysa ve iki bilgisayar birbirinin sunucusunu görmüyorsa bunu kullanın.",
+  "server.settings.newServerAction": "Yeni sunucu",
+  "server.settings.newServerConfirmTitle": "Bu bilgisayar yeni bir sunucu yapılsın mı?",
+  "server.settings.newServerConfirmDescription":
+    "Bu bilgisayar yeni bir sunucu kimliği alır. Ajanları, sohbetleri ve dosyaları burada kalır. Eski sunucu; üyeleri, davetleri, kredileri, yayımlanan siteleri, webhook bağlantıları, diğer sunucularla bağlantıları ve Slack, Discord ve Telegram bağlantılarıyla diğer bilgisayarda kalır. Yeni sunucuda kişileri yeniden davet edin, siteleri yeniden yayımlayın, sunucuları ve sohbet uygulamalarını yeniden bağlayın.",
+  "server.settings.newServerDone": "Bu bilgisayar artık yeni bir sunucu",
   "server.settings.removeTitle": "Sunucuyu kaldır",
   "server.settings.removeDescription":
     "Bu sunucuyu tüm üyeler için hesap hizmetinden kaldırın. Bilgisayarı artık kullanılamadığında bunu kullanın.",
   "server.settings.removeConfirmTitle": "{name} kaldırılsın mı?",
   "server.settings.removeConfirmDescription":
-    "Bu işlem sunucuyu tüm üyeler için hesap hizmetinden kaldırır ve uzaktan erişimi sonlandırır. Bilgisayarındaki dosyalar ve sohbetler olduğu gibi kalır. Yeniden kullanmak için o bilgisayardan kaydedin.",
+    "Bu işlem sunucuyu tüm cihazlarınızda ve tüm üyeler için hesabınızdan kaldırır ve uzaktan erişimi sonlandırır. Bilgisayarındaki dosyalar ve sohbetler olduğu gibi kalır. Yeniden kullanmak için o bilgisayardaki OpenBot uygulamasında Sunucunun ayarları > Katılımcılar bölümünde Bu sunucuyu yayınla seçeneğini açın. O bilgisayarda OpenBot penceresi yoksa orada openbot mobile-connect komutunu çalıştırın. Diğer üyelere yeni bir davet gerekir.",
   "server.settings.removing": "Kaldırılıyor…",
   "server.settings.removedTitle": "{name} kaldırıldı",
+  "server.settings.removedDescription":
+    "Yeniden kullanmak için sunucunun bilgisayarındaki OpenBot uygulamasında Sunucunun ayarları > Katılımcılar bölümünde Bu sunucuyu yayınla seçeneğini açın. O bilgisayarda OpenBot penceresi yoksa orada openbot mobile-connect komutunu çalıştırın.",
   "server.settings.leaveTitle": "Sunucudan çık",
   "server.settings.leaveDescription": "Bu sunucuyu sunucu listenizden kaldırır. Sunucu ve diğer üyeleri kalır.",
   "server.settings.leaveConfirmTitle": "{name} sunucusundan ayrılınsın mı?",
@@ -573,7 +598,6 @@ export const messages = {
     "{name} adlı kişinin bu sunucuyla bağlantısı kesilebilir. Bu durumda yeniden bağlanması gerekir.",
   "server.roles.everyone": "Herkes",
   "server.roles.allMembers": "Tüm üyeler",
-  "server.roles.title": { other: "Roller – {count}" },
   "server.roles.create": "Rol oluştur",
   "server.roles.newRole": "Yeni rol",
   "server.roles.delete": "Sil",
@@ -581,15 +605,27 @@ export const messages = {
   "server.roles.deleteDescription": "Bu role sahip üyeler, rolün verdiği ajanları kaybeder.",
   "server.roles.name": "Rol adı",
   "server.roles.agents": "Ajanlar",
-  "server.roles.noAgents": "Bu sunucuda ajan yok.",
-  "server.roles.open": "{name} öğesini aç",
   "server.roles.memberCount": { one: "{count} üye", other: "{count} üye" },
-  "server.roles.agentList": "Ajanlar: {names}",
   "server.roles.agentLevel": "{role} rolünün {agent} erişimi",
-  "server.roles.changeInEveryone": "Herkes'te değiştir",
-  "server.roles.setAll": "Tümünü ayarla",
-  "server.roles.setAllLabel": "Tümünü ayarla: {role} rolünün tüm ajanlara erişimi",
   "server.roles.loadFailed": "Bu sunucunun rolleri yüklenemedi.",
+  "server.roles.listLabel": "Roller",
+  "server.roles.search": "Rol ara",
+  "server.roles.noMatch": "“{query}” ile eşleşen rol yok.",
+  "server.roles.agentCount": { one: "{count} ajan", other: "{count} ajan" },
+  "server.roles.agentsTitle": { other: "Ajanlar – {count}" },
+  "server.roles.otherAgents": { other: "Diğer ajanlar – {count}" },
+  "server.roles.everyoneLevel": "Herkes: {level}",
+  "server.roles.addAgents": "Ajan ekle",
+  "server.roles.addAgentsTo": "{role} rolüne ajan ekle",
+  "server.roles.addCount": { one: "{count} ajan ekle", other: "{count} ajan ekle" },
+  "server.roles.chooseAgents": "Ajan seçin",
+  "server.roles.levelToGive": "Erişim",
+  "server.roles.removeAgent": "{agent} ajanını {role} rolünden kaldır",
+  "server.roles.actions": "{role} işlemleri",
+  "server.roles.rename": "Yeniden adlandır",
+  "server.roles.deleteRole": "Rolü sil",
+  "server.roles.noRoleAgents": "Bu rol hiçbir ajana erişim vermiyor.",
+  "server.roles.noEveryoneAgents": "Tüm ajanlar varsayılan erişime sahip.",
   "server.agentAccess.level.none": "Erişim yok",
   "server.agentAccess.level.view": "Görüntüleyebilir",
   "server.agentAccess.level.chat": "Sohbet edebilir",
@@ -621,6 +657,18 @@ export const messages = {
     one: "Bu sunucu {count} üye sınırına ulaştı. Yeni bir kişiyi davet etmek için bir üyeyi kaldırın.",
     other: "Bu sunucu {count} üye sınırına ulaştı. Yeni bir kişiyi davet etmek için bir üyeyi kaldırın.",
   },
+  "server.invite.planFull": {
+    one: "Bu sunucunun planı, sahibi dahil {count} üyeye izin verir. Daha fazla kişi davet etmek için Faturalama bölümünde planı değiştirin.",
+    other:
+      "Bu sunucunun planı, sahibi dahil {count} üyeye izin verir. Daha fazla kişi davet etmek için Faturalama bölümünde planı değiştirin.",
+  },
+  "server.invite.planFullAskOwner": {
+    one: "Bu sunucunun planı, sahibi dahil {count} üyeye izin verir. Daha fazla kişi davet etmek için sunucu sahibinden planı değiştirmesini isteyin.",
+    other:
+      "Bu sunucunun planı, sahibi dahil {count} üyeye izin verir. Daha fazla kişi davet etmek için sunucu sahibinden planı değiştirmesini isteyin.",
+  },
+  "server.invite.planFullLicense":
+    "Lisansınızda boş kullanıcı yok, bu yüzden yeni bir kişi lisansınıza da 1 kullanıcı ekler.",
   "server.invite.qrLabel": "Davetin QR kodu",
   "server.invite.qrDescription": "Bu sunucuya katılmak için bu kodu OpenBot Mobile'da tarayın.",
   "server.invite.accepted": "Davet onaylandı",
@@ -762,6 +810,8 @@ export const messages = {
   "server.update.dialog.downloadPreparing": "İndirme hazırlanıyor…",
   "server.update.dialog.downloadRunning": "{progress} · Ajanlar çalışmaya devam ediyor.",
   "server.update.dialog.downloadDone": "İndirildi.",
+  "server.update.dialog.downloadFailed":
+    "Son indirme başarısız oldu. Tekrar başarısız olursa ana makine yöneticisiyle iletişime geçin.",
   "server.update.dialog.restartStep": "{name} sunucusunu yeniden başlat",
   "server.update.dialog.restartPending": "Üyelerin bağlantısı yaklaşık bir dakika kesilir.",
   "server.update.dialog.restartWaiting": "Bitmesi beklenen işler: {reasons}.",
@@ -795,6 +845,7 @@ export const messages = {
   "server.update.reason.fileTransfer": "süren bir dosya aktarımı",
   "server.update.reason.browserControl": "bir ajanın tarayıcı denetimi",
   "server.update.reason.updateOperation": "güncellemenin başka bir adımı",
+  "server.update.reason.temporarySpace": "sunucudaki geçici dosyalar için boş alan",
   "server.update.reason.initialization": "OpenBot'un başlaması",
   "server.update.reason.openQuestion": "bir ajanın sorusuna yanıt",
   "server.update.reason.other": "diğer işler",
@@ -864,6 +915,8 @@ export const messages = {
   "server.settings.computerAccess": "Bu bilgisayarı ajanlarla paylaş",
   "server.settings.computerAccessDescription":
     "Böylece bu sunucudaki ajanlar, siz istediğinizde bu bilgisayarda komut çalıştırabilir, dosya okuyup yazabilir, sayfa açabilir ve ekran görüntüsü alabilir. Bunu yalnızca kendi mesajlarınız kullanabilir ve yalnızca OpenBot burada açıkken.",
+  "server.settings.computerAccessComputerUseDescription":
+    "Bu sunucudaki ajanlar, siz istediğinizde bu bilgisayarda komut çalıştırabilir, dosya okuyup yazabilir, sayfa açabilir, ekran görüntüsü alabilir ve Computer Use ile uygulamalarınızı fare ve klavyeyle kullanabilir. Bunu yalnızca kendi mesajlarınız kullanabilir ve yalnızca OpenBot burada açıkken.",
   "server.settings.computerAccessMode": "Onay",
   "server.settings.computerAccessAsk": "Her seferinde sor",
   "server.settings.computerAccessFull": "Tam erişim",
@@ -882,6 +935,8 @@ export const messages = {
   "server.computer.approve.open": "{target} öğesini aç",
   "server.computer.approve.screenshot": "Ana ekranın ekran görüntüsünü al",
   "server.computer.approve.rename": "Bu bilgisayarın adını {name} olarak değiştir",
+  "server.computer.approve.computerUse":
+    "Bu bilgisayarın faresini, klavyesini ve ekranını kullan: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "Geri çevir",
   "server.computer.approve.allow": "Kabul et",
   "server.computer.approve.always": "Bu ajana her zaman izin ver",

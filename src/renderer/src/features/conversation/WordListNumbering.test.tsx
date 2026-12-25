@@ -26,7 +26,11 @@ function shownNumbers(container: HTMLElement): Record<string, number> {
   const numbers: Record<string, number> = {};
   for (const list of container.querySelectorAll("ol")) {
     Array.from(list.children).forEach((entry, index) => {
-      numbers[entry.textContent ?? ""] = list.start + index;
+      // Nested list text belongs to its own entries.
+      const label = entry.cloneNode(true);
+      if (!(label instanceof Element)) throw new Error("Expected a list item");
+      for (const sublist of label.querySelectorAll("ol,ul")) sublist.remove();
+      numbers[label.textContent ?? ""] = list.start + index;
     });
   }
   return numbers;

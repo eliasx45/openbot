@@ -2,6 +2,7 @@ import {
   AGENT_MEMORY_APP_NAMES,
   type AgentBackupModelSettings,
   type AgentBuiltinMemorySettings,
+  type AgentEmailSendSettings,
   type AgentFastModel,
   type AgentFastModeSettings,
   type AgentHostSettings,
@@ -17,8 +18,10 @@ import {
   agentAutomationAllowed,
   agentComputerUseEnabled,
   agentFastModeSettings,
+  agentMemoryAppHasAuthHeader,
   agentMemoryAppOwnsUrl,
   agentMemoryAppServerId,
+  agentMemoryAppUsesSelfHosted,
   agentMemoryChoice,
   agentNewChatAllowed,
   agentOpenBotMemoryActive,
@@ -27,6 +30,7 @@ import {
   isAgentMemoryApp,
   type UpdateAgentBackupModelsInput,
   type UpdateAgentBuiltinMemoryInput,
+  type UpdateAgentEmailSendInput,
   type UpdateAgentFastModeInput,
   type UpdateAgentHostSettingsInput,
   type UpdateAgentMemorySourceInput,
@@ -35,6 +39,7 @@ import {
   type UpdateAgentSpeedInput,
   type UpdateAgentTaskLimitInput,
 } from "@openbot/contracts/ipc";
+import { withoutMcpAccountFragment } from "@openbot/contracts/mcp-accounts";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect, Schema } from "effect";
 import type { AgentService } from "../backend/agent-service";
@@ -42,6 +47,7 @@ import { causeHelpers } from "../backend/effect-boundary";
 import { AgentNotFoundError } from "./agent-admin-settings";
 import type { AgentDefaultsPreferenceStore } from "./agent-defaults-preference-store";
 import type { BusyMessageModePreferenceStore } from "./busy-message-mode-preference-store";
+import type { EmailService } from "./email/email-operations";
 import type { McpAccessControl } from "./mcp-access-store";
 import type { VoiceAudioControl } from "./voice-audio-preference-store";
 
@@ -56,6 +62,7 @@ export interface AgentHostSettingsDependencies {
   agentDefaults: Pick<AgentDefaultsPreferenceStore, "get">;
   mcpAccess: Pick<McpAccessControl, "get" | "set" | "revision">;
   voiceAudio: Pick<VoiceAudioControl, "enabled">;
+  email: Pick<EmailService, "settings" | "sendsWithoutAsking" | "setSendsWithoutAsking">;
 }
 
 export interface AgentHostSettingsService {
@@ -71,6 +78,8 @@ export interface AgentHostSettingsService {
   updateNewChat(input: UpdateAgentNewChatInput): Effect.Effect<AgentNewChatSettings, AgentHostSettingsFailure>;
   readPlanCard(agentId: string): AgentPlanCardSettings;
   updatePlanCard(input: UpdateAgentPlanCardInput): Effect.Effect<AgentPlanCardSettings, AgentHostSettingsFailure>;
+  readEmailSend(agentId: string): Effect.Effect<AgentEmailSendSettings, AgentHostSettingsFailure>;
+  updateEmailSend(input: UpdateAgentEmailSendInput): Effect.Effect<AgentEmailSendSettings, AgentHostSettingsFailure>;
   readBuiltinMemory(agentId: string): AgentBuiltinMemorySettings;
   updateBuiltinMemory(
     input: UpdateAgentBuiltinMemoryInput,
@@ -95,6 +104,7 @@ export function createAgentHostSettings({
   agentDefaults,
   mcpAccess,
   voiceAudio,
+  email,
 }: AgentHostSettingsDependencies): AgentHostSettingsService {
   function requireAgent(agentId: string): AgentSummary {
     const agent = agents.listAgents().find((candidate) => candidate.id === agentId);
@@ -175,6 +185,28 @@ export function createAgentHostSettings({
     const agent = yield* agents.updateAgent({ agentId, quickAcknowledgement }).pipe(toAgentHostSettingsFailure);
     return planCard(agent);
   });
+  const toEmailFailure = Effect.mapError((cause: unknown) => new AgentHostSettingsFailure({ cause }));
+  const readEmailSend = Effect.fn("AgentHostSettings.readEmailSend")(function* (agentId: string) {
+    yield* Effect.try({
+      try: () => requireAgent(agentId),
+      catch: (cause) => new AgentHostSettingsFailure({ cause }),
+    });
+    const { enabled } = yield* email.settings().pipe(toEmailFailure);
+    if (!enabled) return { emailEnabled: false, sendWithoutAsking: false } satisfies AgentEmailSendSettings;
+    const sendWithoutAsking = yield* email.sendsWithoutAsking(agentId).pipe(toEmailFailure);
+    return { emailEnabled: true, sendWithoutAsking } satisfies AgentEmailSendSettings;
+  });
+  const updateEmailSend = Effect.fn("AgentHostSettings.updateEmailSend")(function* ({
+    agentId,
+    sendWithoutAsking,
+  }: UpdateAgentEmailSendInput) {
+    yield* Effect.try({
+      try: () => requireAgent(agentId),
+      catch: (cause) => new AgentHostSettingsFailure({ cause }),
+    });
+    yield* email.setSendsWithoutAsking(agentId, sendWithoutAsking).pipe(toEmailFailure);
+    return yield* readEmailSend(agentId);
+  });
   const builtinMemory = (agent: AgentSummary): AgentBuiltinMemorySettings => ({
     memory: agentOpenBotMemoryActive(agent),
   });
@@ -196,6 +228,7 @@ export function createAgentHostSettings({
     const source = agent.memorySource;
     if (!source || !isAgentMemoryApp(memory)) return { memory, account: null };
     const config = agents.listMcpServers().find((candidate) => candidate.id === source.mcpServerId);
+    const selfHosted = config !== undefined && agentMemoryAppUsesSelfHosted(source.app, config);
     const signedIn = agents
       .listMcpSignIns()
       .some((state) => state.mcpServerId === source.mcpServerId && state.signedIn);
@@ -204,19 +237,25 @@ export function createAgentHostSettings({
       account: {
         mcpServerId: source.mcpServerId,
         name: (config?.name ?? AGENT_MEMORY_APP_NAMES[source.app]).slice(0, 200),
-        signedIn: config?.enabled === true && signedIn,
+        signedIn: config?.enabled === true && (selfHosted || signedIn),
+        ...(selfHosted
+          ? {
+              selfHosted: true,
+              url: withoutMcpAccountFragment(config.url),
+              ...(agentMemoryAppHasAuthHeader(config) ? { hasApiKey: true } : {}),
+            }
+          : {}),
+        ...(source.bankId ? { bankId: source.bankId } : {}),
       },
     };
   };
   function requireMemoryApp(agentId: string, app: AgentMemoryApp, mcpServerId: string | undefined): string {
     const config = agents.listMcpServers().find((candidate) => candidate.id === mcpServerId);
+    if (config?.transport !== "http" || config.id !== agentMemoryAppServerId(app, agentId))
+      throw new MemorySourceAccountError(sourceText("error.agent.memorySourceAccount"));
+    if (agentMemoryAppUsesSelfHosted(app, config)) return config.id;
     const signedIn = agents.listMcpSignIns().some((state) => state.mcpServerId === mcpServerId && state.signedIn);
-    if (
-      config?.transport !== "http" ||
-      config.id !== agentMemoryAppServerId(app, agentId) ||
-      !agentMemoryAppOwnsUrl(app, config.url) ||
-      !signedIn
-    )
+    if (!agentMemoryAppOwnsUrl(app, config.url) || !signedIn)
       throw new MemorySourceAccountError(sourceText("error.agent.memorySourceAccount"));
     return config.id;
   }
@@ -241,6 +280,7 @@ export function createAgentHostSettings({
     agentId,
     memory,
     mcpServerId,
+    bankId,
   }: UpdateAgentMemorySourceInput) {
     yield* Effect.try({
       try: () => requireAgent(agentId),
@@ -260,7 +300,11 @@ export function createAgentHostSettings({
     });
     yield* keepAppFromAgents(id);
     const agent = yield* agents
-      .updateAgent({ agentId, memory: true, memorySource: { app: memory, mcpServerId: id } })
+      .updateAgent({
+        agentId,
+        memory: true,
+        memorySource: { app: memory, mcpServerId: id, ...(memory === "hindsight" && bankId ? { bankId } : {}) },
+      })
       .pipe(toAgentHostSettingsFailure);
     yield* removeOldMemoryApp(agentId, before, id);
     return memorySource(agent);
@@ -304,6 +348,8 @@ export function createAgentHostSettings({
     updateNewChat: (input) => updateNewChat(input).pipe(Effect.uninterruptible),
     readPlanCard: (agentId) => planCard(requireAgent(agentId)),
     updatePlanCard: (input) => updatePlanCard(input).pipe(Effect.uninterruptible),
+    readEmailSend: (agentId) => readEmailSend(agentId),
+    updateEmailSend: (input) => updateEmailSend(input).pipe(Effect.uninterruptible),
     readBuiltinMemory: (agentId) => builtinMemory(requireAgent(agentId)),
     updateBuiltinMemory: (input) => updateBuiltinMemory(input).pipe(Effect.uninterruptible),
     readMemorySource: (agentId) => memorySource(requireAgent(agentId)),

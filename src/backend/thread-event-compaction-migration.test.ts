@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { releasedDatabaseCases } from "./migration-harness";
+import { releasedDatabaseCases, schemaVersionsThatChange } from "./migration-harness";
 import { migration as progressMigration } from "./migrations/0065-thread-event-compaction";
 import type * as Registry from "./migrations/registry";
 import {
@@ -97,22 +97,25 @@ function expectHealthy(db: DatabaseSync, version = 65): void {
 }
 
 describe("thread event compaction progress migration", () => {
-  it.each(Array.from({ length: 57 }, (_, index) => index + 8))(
-    "preserves every row and the schema from released schema %i",
-    (version) => {
-      const db = databaseAt(version);
-      seed(db, version);
-      if (version < 64) migrateUpTo(db, 64);
-      const before = contents(db);
-      const schemaBefore = schema(db);
-      migrateToProgressTable(db);
-      expect(contents(db)).toEqual({ ...before, thread_event_compaction: [] });
-      expect(schema(db)).toEqual(schemaBefore);
-      if (version >= 29)
-        expect(db.prepare("SELECT payload_json FROM orchestration_events").all()).toEqual([{ payload_json: PAYLOAD }]);
-      expectHealthy(db);
-    },
-  );
+  it.each(
+    schemaVersionsThatChange({
+      tables: ["orchestration_events", "projection_agent_memories", "projection_threads"],
+      from: 8,
+      through: 64,
+    }),
+  )("preserves every row and the schema from released schema %i", (version) => {
+    const db = databaseAt(version);
+    seed(db, version);
+    if (version < 64) migrateUpTo(db, 64);
+    const before = contents(db);
+    const schemaBefore = schema(db);
+    migrateToProgressTable(db);
+    expect(contents(db)).toEqual({ ...before, thread_event_compaction: [] });
+    expect(schema(db)).toEqual(schemaBefore);
+    if (version >= 29)
+      expect(db.prepare("SELECT payload_json FROM orchestration_events").all()).toEqual([{ payload_json: PAYLOAD }]);
+    expectHealthy(db);
+  });
 
   it("rolls back the table and the marker after a late failure, then retries", () => {
     const db = databaseAt(64);

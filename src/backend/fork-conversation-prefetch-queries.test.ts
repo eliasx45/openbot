@@ -200,8 +200,8 @@ describe("chat-switching backend query optimizations", () => {
       hasPublishedConversation: () => false,
       publishConversation: () => undefined,
     };
-    const stubRoutines: Pick<RoutineScheduler, "reconcileDelivery" | "stateChanged"> = {
-      reconcileDelivery: () => false,
+    const stubRoutines: Pick<RoutineScheduler, "reconcileDeliveries" | "stateChanged"> = {
+      reconcileDeliveries: () => false,
       stateChanged: () => undefined,
     };
     const sync = new MailboxSync({
@@ -216,6 +216,7 @@ describe("chat-switching backend query optimizations", () => {
         emit: () => undefined,
         emitError: () => undefined,
         queueHold: () => null,
+        channelRequests: () => [],
         threadRequestsChanged: () => undefined,
       },
     });

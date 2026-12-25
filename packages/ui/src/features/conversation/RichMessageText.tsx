@@ -1,9 +1,21 @@
 import { ProviderLogo } from "@openbot/brand";
 import { type ChatTagKind, chatTagReferences } from "@openbot/contracts/chat-tag-references";
-import { type AttachmentSummary, isAgentProvider } from "@openbot/contracts/ipc";
+import { type AttachmentSummary, isAgentProvider, mailLinkAddress } from "@openbot/contracts/ipc";
 import { isMaskedLinkTarget } from "@openbot/contracts/masked-text";
 import type { AppTextKey } from "@openbot/i18n";
-import { AppWindow, ArrowUp, Blocks, Button, Cpu, Folder, Puzzle, Split, TextQuote } from "@openbot/ui";
+import {
+  AppWindow,
+  ArrowUp,
+  Blocks,
+  Button,
+  Cpu,
+  Folder,
+  InlineFileNameText,
+  isInlineFileNameCut,
+  Puzzle,
+  Split,
+  TextQuote,
+} from "@openbot/ui";
 import { ReferenceChip } from "@openbot/ui/reference-chip";
 import { usesTouchLayout } from "@openbot/ui/utils";
 import type { JSX } from "@solidjs/web";
@@ -34,7 +46,7 @@ export interface RichMessageTextProps {
   onSelectAgent: (agentId: string) => void;
   onOpenLink: (url: string) => void;
   onOpenAttachment?: ((attachment: AttachmentSummary) => void) | undefined;
-  onOpenSharedFile?: ((path: string, asWritten?: string) => void) | undefined;
+  onOpenSharedFile?: ((path: string, asWritten?: string, cutPath?: string) => void) | undefined;
   onOpenWorkspaceFile?: ((path: string, asWritten?: string) => void) | undefined;
   onOpenQuote?: ((messageId: string, text: string) => void) | undefined;
   onOpenTag?: ((kind: "tab" | "thread" | "dashboard", id: string) => void) | undefined;
@@ -93,7 +105,7 @@ export function RichMessageText(props: RichMessageTextProps) {
   } | null>(null);
 
   const openTooltip = (anchor: HTMLElement, content: string, onlyWhenTruncated = false) => {
-    if (onlyWhenTruncated && anchor.scrollWidth <= anchor.clientWidth + 1) {
+    if (onlyWhenTruncated && anchor.scrollWidth <= anchor.clientWidth + 1 && !isInlineFileNameCut(anchor)) {
       setTooltip(null);
       return;
     }
@@ -141,13 +153,11 @@ export function RichMessageText(props: RichMessageTextProps) {
                   if (!usesTouchLayout()) setTooltip(null);
                   else openTooltip(event.currentTarget, name, true);
                   if (attachment) props.onOpenAttachment?.(attachment);
-                  else if (sharedPath) props.onOpenSharedFile?.(sharedPath);
+                  else if (sharedPath) props.onOpenSharedFile?.(sharedPath, undefined, part.sharedCutPath);
                 }}
               >
                 <AttachmentReferenceVisual name={name} />
-                <span class="inline-file-reference-name" dir="auto">
-                  {name}
-                </span>
+                <InlineFileNameText name={name} />
               </Button>
             );
           }
@@ -368,7 +378,7 @@ export function MessageLink(props: {
     >
       <span class="message-link-icon" aria-hidden="true" data-favicon={faviconShown() ? "" : undefined}>
         <LinkIcon />
-        <Show when={props.favicon !== false}>
+        <Show when={props.favicon !== false && !isMailLink(props.url)}>
           <img
             ref={(image) => {
               if (image.complete && image.naturalWidth > 0) setFaviconShown(true);
@@ -463,6 +473,7 @@ interface RichMessagePart {
   citation?: MessageCitation;
   attachment?: AttachmentSummary;
   sharedPath?: string;
+  sharedCutPath?: string | undefined;
   url?: string;
 }
 
@@ -558,7 +569,7 @@ function referencedMessageParts(body: string, attachmentsById: Map<string, Attac
     if (reference.kind === "attachment") {
       parts.push({ text: reference.name, attachment: reference.attachment });
     } else {
-      parts.push({ text: reference.name, sharedPath: reference.path });
+      parts.push({ text: reference.name, sharedPath: reference.path, sharedCutPath: reference.cutPath });
     }
     cursor = reference.end;
   }
@@ -621,6 +632,10 @@ export function safeBrowserUrl(value: string): string | null {
   } catch {
     return null;
   }
+}
+
+function isMailLink(value: string): boolean {
+  return mailLinkAddress(value) !== null;
 }
 
 function faviconUrl(value: string): string {

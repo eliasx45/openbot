@@ -49,12 +49,14 @@ export function remoteServerSummaries(
         logoUrl: server.logoVersion ? remoteServerLogoUrl(server.id, server.logoVersion) : null,
         ...(server.appearance === undefined ? {} : { appearance: server.appearance }),
         role: server.role,
+        ...(server.memberId === undefined ? {} : { memberId: server.memberId }),
         ...(server.username === undefined ? {} : { username: server.username }),
         active: activeServerId === server.id,
         ...(server.memberLimit === undefined ? {} : { memberLimit: server.memberLimit }),
         ...(server.licenseRaisesMemberLimit === undefined
           ? {}
           : { licenseRaisesMemberLimit: server.licenseRaisesMemberLimit }),
+        ...(server.planRaisesMemberLimit === undefined ? {} : { planRaisesMemberLimit: server.planRaisesMemberLimit }),
         ...(server.hosted === undefined ? {} : { hosted: server.hosted }),
         ...(server.restartAvailable === undefined ? {} : { restartAvailable: server.restartAvailable }),
         ...(server.storageGb === undefined ? {} : { storageGb: server.storageGb }),

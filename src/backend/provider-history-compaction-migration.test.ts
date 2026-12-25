@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { releasedDatabaseCases } from "./migration-harness";
+import { releasedDatabaseCases, schemaVersionsThatChange } from "./migration-harness";
 import { migration as compactionMigration } from "./migrations/0064-provider-history-compaction";
 import type * as Registry from "./migrations/registry";
 import { LATEST_SCHEMA_VERSION, migrateOpenBotDatabase, NewerDatabaseError } from "./openbot-database-schema";
@@ -84,22 +84,31 @@ function expectHealthy(db: DatabaseSync, version = 64): void {
 }
 
 describe("provider history compaction marker migration", () => {
-  it.each(Array.from({ length: 56 }, (_, index) => index + 8))(
-    "preserves every row and the schema from released schema %i",
-    (version) => {
-      const db = databaseAt(version);
-      seed(db, version);
-      if (version < 63) migrateUpTo(db, 63);
-      const before = contents(db);
-      const schemaBefore = schema(db);
-      migrateToCompactionMarker(db);
-      expect(contents(db)).toEqual(before);
-      expect(schema(db)).toEqual(schemaBefore);
-      if (version >= 29)
-        expect(db.prepare("SELECT item_json FROM provider_history_staging").all()).toEqual([{ item_json: ITEM }]);
-      expectHealthy(db);
-    },
-  );
+  it.each(
+    schemaVersionsThatChange({
+      tables: [
+        "projection_agent_memories",
+        "projection_threads",
+        "provider_history_imports",
+        "provider_history_staging",
+        "provider_history_turns",
+      ],
+      from: 8,
+      through: 63,
+    }),
+  )("preserves every row and the schema from released schema %i", (version) => {
+    const db = databaseAt(version);
+    seed(db, version);
+    if (version < 63) migrateUpTo(db, 63);
+    const before = contents(db);
+    const schemaBefore = schema(db);
+    migrateToCompactionMarker(db);
+    expect(contents(db)).toEqual(before);
+    expect(schema(db)).toEqual(schemaBefore);
+    if (version >= 29)
+      expect(db.prepare("SELECT item_json FROM provider_history_staging").all()).toEqual([{ item_json: ITEM }]);
+    expectHealthy(db);
+  });
 
   it("rolls back the marker after a late failure, then retries", () => {
     const db = databaseAt(63);

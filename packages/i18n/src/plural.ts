@@ -4,6 +4,24 @@ type PluralRule = (count: number) => PluralCategory;
 
 const english: PluralRule = (count) => (count === 1 ? "one" : "other");
 
+const invariant: PluralRule = () => "other";
+
+function romancePlural(value: number, portuguese = false): PluralCategory {
+  const magnitude = Math.abs(value);
+  if (portuguese ? magnitude < 2 : magnitude === 1) return "one";
+  return magnitude > 0 && magnitude % 1_000_000 === 0 ? "many" : "other";
+}
+
+function slavicPlural(value: number, russian = false): PluralCategory {
+  if (!Number.isInteger(value)) return "other";
+  const n = Math.abs(value);
+  const unit = n % 10;
+  if (n === 1) return "one";
+  if (Math.trunc(n / 10) % 10 === 1) return "many";
+  if (russian && unit === 1) return "one";
+  return [2, 3, 4].includes(unit) ? "few" : "many";
+}
+
 const BUILT_IN_RULES: Readonly<Record<string, PluralRule>> = {
   en: english,
   ar: (count) => {
@@ -18,51 +36,24 @@ const BUILT_IN_RULES: Readonly<Record<string, PluralRule>> = {
     return "other";
   },
   de: (count) => (Math.abs(count) === 1 ? "one" : "other"),
-  es: (count) => {
-    const absolute = Math.abs(count);
-    if (absolute === 1) return "one";
-    return absolute !== 0 && Number.isInteger(absolute) && absolute % 1_000_000 === 0 ? "many" : "other";
-  },
+  es: romancePlural,
   fr: (count) => (count >= 0 && count < 2 ? "one" : "other"),
   he: (count) => {
     const absolute = Math.abs(count);
     if (absolute === 1 || (absolute > 0 && absolute < 1)) return "one";
     return absolute === 2 ? "two" : "other";
   },
-  it: (count) => {
-    const absolute = Math.abs(count);
-    if (absolute === 1) return "one";
-    return absolute !== 0 && Number.isInteger(absolute) && absolute % 1_000_000 === 0 ? "many" : "other";
-  },
-  ja: () => "other",
-  ko: () => "other",
-  th: () => "other",
+  id: invariant,
+  it: romancePlural,
+  ja: invariant,
+  ko: invariant,
+  th: invariant,
   nl: (count) => (Math.abs(count) === 1 ? "one" : "other"),
-  pl: (count) => {
-    const absolute = Math.abs(count);
-    if (!Number.isInteger(absolute)) return "other";
-    if (absolute === 1) return "one";
-    const lastDigit = absolute % 10;
-    const lastTwo = absolute % 100;
-    if (lastDigit >= 2 && lastDigit <= 4 && (lastTwo < 12 || lastTwo > 14)) return "few";
-    return "many";
-  },
-  pt: (count) => {
-    const absolute = Math.abs(count);
-    if (absolute < 2) return "one";
-    return Number.isInteger(absolute) && absolute % 1_000_000 === 0 ? "many" : "other";
-  },
-  ru: (count) => {
-    const absolute = Math.abs(count);
-    if (!Number.isInteger(absolute)) return "other";
-    const lastDigit = absolute % 10;
-    const lastTwo = absolute % 100;
-    if (lastDigit === 1 && lastTwo !== 11) return "one";
-    if (lastDigit >= 2 && lastDigit <= 4 && (lastTwo < 12 || lastTwo > 14)) return "few";
-    return "many";
-  },
-  tr: (count) => (count === 1 ? "one" : "other"),
-  zh: () => "other",
+  pl: slavicPlural,
+  pt: (value) => romancePlural(value, true),
+  ru: (value) => slavicPlural(value, true),
+  tr: english,
+  zh: invariant,
 };
 
 const rulesByLocale = new Map<string, Intl.PluralRules>();

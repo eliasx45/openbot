@@ -98,6 +98,7 @@ export const messages = {
   "mobile.workflow.webhook.newSecret": "Neues Geheimnis",
   "mobile.workflow.webhook.secretTitle": "Webhook-Geheimnis",
   "mobile.workflow.webhook.copySecret": "Kopieren",
+  "mobile.workflow.webhook.copySecretUrl": "URL kopieren",
   "mobile.workflow.webhook.secretFailed": "Das Geheimnis konnte nicht erstellt werden",
   "mobile.workflow.output.notify": "Benachrichtigung",
   "mobile.workflow.output.channel": "Nachrichtenort",
@@ -146,6 +147,7 @@ export const messages = {
   "mobile.workflow.step.gone": "Dieser Schritt ist nicht mehr im Workflow.",
   "mobile.workflow.step.agent": "Agent",
   "mobile.workflow.step.agentHint": "Der Agent erledigt die Aufgabe mit der Ausgabe des vorherigen Schritts.",
+  "mobile.workflow.step.runInThread": "In einem eigenen Thread ausführen",
   "mobile.workflow.step.noAgents": "Dieser Server hat keine Agenten, die du nutzen kannst.",
   "mobile.workflow.step.task": "Aufgabe",
   "mobile.workflow.step.model": "Modell",
@@ -245,6 +247,10 @@ export const messages = {
   "mobile.workflow.run.hideOutput": "Ausgabe ausblenden",
   "mobile.workflow.run.answerYes": "Antwort: ja",
   "mobile.workflow.run.answerNo": "Antwort: nein",
+  "mobile.workflow.run.startWaitRetry": "{provider} ist nicht gestartet. OpenBot versucht es um {time} erneut.",
+  "mobile.workflow.run.startWaitNotReady":
+    "{provider} ist nicht bereit. Dieser Schritt startet, sobald {provider} bereit ist. Öffne zum Prüfen Anbieter auf dem Computer, auf dem OpenBot läuft.",
+  "mobile.workflow.run.inputShortened": "Die Eingabe war zu lang. Dieser Schritt hat nicht alles erhalten.",
   "mobile.workflow.run.approve": "Genehmigen",
   "mobile.workflow.run.decline": "Ablehnen",
   "mobile.workflow.run.retry": "Wiederholen",
@@ -310,7 +316,7 @@ export const messages = {
   "mobile.workflow.github.event.issue.closed": "Issue geschlossen",
   "mobile.workflow.github.event.issue.labeled": "Issue gelabelt",
   "mobile.workflow.github.event.pr.opened": "Pull Request geöffnet",
-  "mobile.workflow.github.event.pr.updated": "Neue Commits",
+  "mobile.workflow.github.event.pr.updated": "Pull-Request-Commits",
   "mobile.workflow.github.event.pr.reviewRequested": "Review angefordert",
   "mobile.workflow.github.event.pr.reviewSubmitted": "Review abgegeben",
   "mobile.workflow.github.event.pr.checksFailed": "Checks fehlgeschlagen",
@@ -334,6 +340,8 @@ export const messages = {
   "mobile.workflow.github.alert.missing": "OpenBot kann {repository} auf GitHub nicht sehen.",
   "mobile.workflow.github.alert.readOnly": "OpenBot kann Issues und Pull Requests in {repository} nicht ändern.",
   "mobile.workflow.github.alert.eventsOff": "GitHub sendet noch keine Ereignisse aus {repository}.",
+  "mobile.workflow.github.alert.notReceiving":
+    "OpenBot empfängt gerade keine Ereignisse aus {repository}. Neue Ereignisse starten keine Läufe, bis die Verbindung wieder steht.",
   "mobile.workflow.github.alert.noEvent":
     "Der Auslöser ist kein GitHub-Ereignis. Wähle ein Repository und nimm die Nummer aus der Eingabe.",
   "mobile.workflow.github.alert.pullRequestOnly":
@@ -430,6 +438,10 @@ export const messages = {
   "mobile.workflow.telegram.event.mention": "OpenBot erwähnt",
   "mobile.workflow.telegram.text": "Text enthält",
   "mobile.workflow.telegram.anyText": "Jeder Text",
+  "mobile.workflow.telegram.directChatText":
+    "Im Direktchat mit dem Bot startet eine Nachricht mit diesem Text den Workflow.",
+  "mobile.workflow.telegram.directChatNoText":
+    "Füge oben Text hinzu, um den Workflow aus einem Direktchat mit dem Bot zu starten.",
   "mobile.workflow.telegram.on": "Bei",
   "mobile.workflow.telegram.sameMessage": "Dieselbe Nachricht",
   "mobile.workflow.telegram.action": "Aktion",

@@ -33,6 +33,7 @@ import {
   type EmailTag,
   type EmailTemplate,
   type EmailThreadSummary,
+  emailSentRecipient,
   type OpenBotDesktopApi,
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
@@ -726,12 +727,18 @@ export function mockEmail(
     );
     const latest = [...inFolder].sort((left, right) => Date.parse(right.at) - Date.parse(left.at))[0] ?? first;
     const sender = [...thread].reverse().find((message) => !message.outgoing) ?? latest;
+    const account = latest && findAccount(latest.accountId);
+    const sentRecipient =
+      account && latest && findFolder(account.id, folderPath)?.role === "sent"
+        ? emailSentRecipient(account, latest.to)
+        : undefined;
     return {
       id: `${first?.accountId}:${first?.threadId}`,
       accountId: first?.accountId ?? "",
       folderPath,
       subject: latest?.subject ?? "",
       from: sender?.from ?? { name: "", address: "" },
+      ...(sentRecipient ? { sentRecipient } : {}),
       preview: preview(latest?.text ?? ""),
       at: latest?.at ?? new Date(0).toISOString(),
       unread: thread.some((message) => message.unread),
@@ -1069,6 +1076,7 @@ export function mockEmail(
         from: { name: account.name, address: from },
         to: input.to.map(person),
         cc: input.cc.map(person),
+        ...(input.bcc?.length ? { bcc: input.bcc.map(person) } : {}),
         subject: input.subject,
         at: new Date().toISOString(),
         text: input.text,
@@ -1102,6 +1110,7 @@ export function mockEmail(
         from: { name: account.name, address: input.from.trim() },
         to: input.to.map(person),
         cc: input.cc.map(person),
+        ...(input.bcc?.length ? { bcc: input.bcc.map(person) } : {}),
         subject: input.subject,
         at: new Date().toISOString(),
         text: input.text,
@@ -1221,7 +1230,22 @@ export function mockEmail(
       if (input.rewrite !== null) return { replies: [rewrittenDraft(input.rewrite, input.draft.trim())] };
       return { replies: suggestedReplies(input.instruction.trim()) };
     },
+    messageLink: async (input) => {
+      const [message] = matching(input.accountId, [input.ref]);
+      return { messageId: message ? mockMessageId(message.threadId) : null };
+    },
+    locate: async (input) => {
+      const group = messages.filter(
+        (message) => message.accountId === input.accountId && mockMessageId(message.threadId) === input.messageId,
+      );
+      const first = group[0];
+      return { thread: first ? summary(group, first.ref.folderPath) : null };
+    },
   };
+}
+
+function mockMessageId(threadId: string): string {
+  return `<${threadId}@preview.openbot.test>`;
 }
 
 const MODEL_REPLY_MS = 1_500;

@@ -1,3 +1,4 @@
+import { customWidgetEvent } from "@openbot/contracts/custom-widgets";
 import { feedbackRequest, feedbackSentIssue } from "@openbot/contracts/feedback";
 import { isOpenBotReportNote, parseReportStatus, type TeamReportStatus } from "@openbot/contracts/fork-team-board";
 import { serverInstallEvent } from "@openbot/contracts/hosted-servers";
@@ -23,16 +24,20 @@ import {
   modelSwitchReason,
   parseConversationPlanText,
   replacedConversationPlans,
+  routineCardMessageId,
   routineConversationEvent,
   routineRunConversationEvent,
   settingLinkEvent,
   signInFailureProvider,
   skillConversationEvent,
   skillSuggestionEvent,
+  usageReadingEvent,
 } from "@openbot/contracts/ipc";
 import { plannerTaskCardEvent } from "@openbot/contracts/planner-slash";
-import { sourceText as englishSourceText } from "@openbot/i18n/source";
+import { readFeedbackCardText } from "@openbot/i18n/feedback-card";
 import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
+import { isNextStepContinuationNotice } from "@openbot/team-client/conversation-visibility";
+import { meetWorkNote } from "@openbot/team-client/meet-transcript";
 
 export { toAgentProfile } from "@openbot/ui/features/agents/agent-profile";
 
@@ -48,15 +53,8 @@ import type {
 import { formatChatTimestamp } from "@openbot/ui/features/conversation/chat-timestamp";
 import type { TaskListItem } from "@openbot/ui/features/conversation/TaskList";
 import { currentText } from "@openbot/ui/text";
+import { messagePromptRequestKey, promptRequestKey } from "./features/conversation/conversation-keys";
 import { isRoutineEventItem } from "./features/conversation/conversation-read-state";
-
-function feedbackSentTitle(text: string): string {
-  for (const key of ["status.agent.feedbackSent", "status.agent.feedbackWithdrawn"] as const) {
-    const prefix = englishSourceText(key, { title: "" });
-    if (text.startsWith(prefix)) return text.slice(prefix.length);
-  }
-  return "";
-}
 
 function conversationMessageBody(message: ConversationMessage): string {
   if (feedbackRequest(message)) return currentText().sourceText(message.text);
@@ -75,7 +73,7 @@ export async function collectThreadMessageMatches(
   for (let page = 0; page < THREAD_MESSAGE_SEARCH_PAGES; page += 1) {
     const result = await readPage(cursor);
     for (const { taskId, message } of result.results) {
-      if (!taskId) continue;
+      if (!taskId || isNextStepContinuationNotice(message)) continue;
       threads.add(taskId);
       matches.push({ threadId: taskId, body: conversationMessageBody(message) });
     }
@@ -83,6 +81,14 @@ export async function collectThreadMessageMatches(
     cursor = result.nextCursor;
   }
   return matches;
+}
+
+export function findPromptMessage(
+  messages: readonly (ConversationMessage | AgentMessage)[] | undefined,
+  prompt: { turnId: string; requestId: string | number },
+) {
+  const key = promptRequestKey(prompt.turnId, prompt.requestId);
+  return messages?.findLast((item) => messagePromptRequestKey(item) === key);
 }
 
 export function toAgentMessage(message: ConversationMessage, ownerAgentId?: string): AgentMessage {
@@ -95,6 +101,8 @@ export function toAgentMessage(message: ConversationMessage, ownerAgentId?: stri
   const subagents = message.itemType === CONVERSATION_SUBAGENTS_ITEM_TYPE ? message.subagents : undefined;
   const memoryChanges = message.author === "system" && message.itemType === CONVERSATION_MEMORY_CHANGES_ITEM_TYPE;
   const senderMember = message.author === "user" ? message.senderMember : undefined;
+  const body = conversationMessageBody(message);
+  const meetingRequest = meetWorkNote(message);
   const status =
     message.exchange || message.routine
       ? undefined
@@ -110,8 +118,10 @@ export function toAgentMessage(message: ConversationMessage, ownerAgentId?: stri
   return {
     id: message.id,
     ...(message.turnId === undefined ? {} : { turnId: message.turnId }),
+    ...(message.turnStartedAt === undefined ? {} : { turnStartedAt: message.turnStartedAt }),
     author: message.author === "user" ? "you" : "agent",
-    body: conversationMessageBody(message),
+    body: meetingRequest?.speaker ? meetingRequest.text : body,
+    ...(meetingRequest?.speaker ? { meetSpeaker: currentText().sourceText(meetingRequest.speaker) } : {}),
     time: formatMessageTime(message.createdAt),
     createdAt: message.createdAt,
     ...(message.author === "user" && message.delivery?.steered
@@ -141,7 +151,7 @@ export function toAgentMessage(message: ConversationMessage, ownerAgentId?: stri
     ...(message.imageGeneration === undefined ? {} : { imageGeneration: message.imageGeneration }),
     ...(message.videoGeneration === undefined ? {} : { videoGeneration: message.videoGeneration }),
     ...(message.questionPrompt === undefined ? {} : { questionPrompt: message.questionPrompt }),
-    ...(message.uiBlock ? { uiBlock: message.uiBlock } : {}),
+    ...(message.uiBlock === undefined ? {} : { uiBlock: message.uiBlock }),
     ...(message.nearPayment ? { nearPayment: message.nearPayment } : {}),
     ...(message.exchange === undefined ? {} : { exchange: message.exchange }),
     ...(message.reaction === undefined ? {} : { reaction: message.reaction }),
@@ -263,8 +273,12 @@ export function toAgentMessages(
   messages: readonly ConversationMessage[],
   ownerAgentId?: string,
   convert?: (message: ConversationMessage, index: number) => AgentMessage,
-  options: { holdStarting?: boolean } = {},
+  optionsOrCommentary:
+    | { holdStarting?: boolean }
+    | ((message: ConversationMessage, index: number) => AgentMessage) = {},
 ): AgentMessage[] {
+  const options = typeof optionsOrCommentary === "function" ? {} : optionsOrCommentary;
+  const commentaryRow = typeof optionsOrCommentary === "function" ? optionsOrCommentary : undefined;
   if (!convert) {
     const key = projectionKey();
     convert = (message) => ({ ...projectedAgentMessage(message, ownerAgentId, key) });
@@ -282,6 +296,7 @@ export function toAgentMessages(
     // (or as the sender's own bubble) until the provider takes it, so it never shows here and then leaves.
     if (options.holdStarting && startingMessageWaits(message)) continue;
     if (message.itemType === AGENT_WELCOME_ITEM_TYPE || message.itemType === CHANNEL_RESUME_ITEM_TYPE) continue;
+    if (isNextStepContinuationNotice(message)) continue;
     if (message.author !== "assistant" || message.itemType !== "commentary") {
       result.push(convert(message, index));
       continue;
@@ -289,8 +304,9 @@ export function toAgentMessages(
 
     const key = message.turnId ?? message.id;
     const existing = thinkingByTurn.get(key);
+    const commentary = commentaryRow?.(message, index);
+    const text = commentary?.body ?? cleanAgentMessageText(message.text);
     if (existing) {
-      const text = cleanAgentMessageText(message.text);
       existing.items = [...(existing.items ?? []), text];
       existing.itemIds = [...(existing.itemIds ?? []), message.id];
       existing.itemCreatedAt = [...(existing.itemCreatedAt ?? []), message.createdAt];
@@ -300,13 +316,12 @@ export function toAgentMessages(
       continue;
     }
 
-    const text = cleanAgentMessageText(message.text);
     const thinking: AgentMessage = {
       id: `thinking:${key}`,
       ...(message.turnId === undefined ? {} : { turnId: message.turnId }),
       author: "agent",
       body: "",
-      time: formatMessageTime(message.createdAt),
+      time: commentary?.time ?? formatMessageTime(message.createdAt),
       createdAt: message.createdAt,
       streaming: message.status === "streaming",
       itemType: "commentary",
@@ -326,6 +341,7 @@ export function toAgentMessages(
 export function agentProfilesEqual(left: AgentProfile, right: AgentProfile): boolean {
   return (
     left.id === right.id &&
+    left.setupGuide === right.setupGuide &&
     left.name === right.name &&
     left.title === right.title &&
     left.description === right.description &&
@@ -338,7 +354,7 @@ export function agentProfilesEqual(left: AgentProfile, right: AgentProfile): boo
     (left.additionalFolders ?? []).join("\n") === (right.additionalFolders ?? []).join("\n") &&
     (left.excludedFolders ?? []).join("\n") === (right.excludedFolders ?? []).join("\n") &&
     JSON.stringify(left.usageLimitReturn) === JSON.stringify(right.usageLimitReturn) &&
-    JSON.stringify(left.pendingRuntime) === JSON.stringify(right.pendingRuntime) &&
+    sameJson(left.pendingRuntime, right.pendingRuntime) &&
     left.access === right.access &&
     left.computerUse === right.computerUse &&
     left.allowAutomation === right.allowAutomation &&
@@ -389,6 +405,7 @@ export function agentMessagesEqual(left: AgentMessage, right: AgentMessage): boo
   return (
     left.id === right.id &&
     left.turnId === right.turnId &&
+    left.turnStartedAt === right.turnStartedAt &&
     left.author === right.author &&
     left.body === right.body &&
     left.time === right.time &&
@@ -507,6 +524,7 @@ function chatActionMarker(
       expectsReply: message.exchange.expectsReply !== false,
       ...(message.exchange.senderTaskId === undefined ? {} : { senderTaskId: message.exchange.senderTaskId }),
       ...forkReportStatus(message.text), // Fork (docs/fork/FEATURES.md #134): the report's status chip.
+      ...(message.exchange.recipientThread === undefined ? {} : { recipientThread: message.exchange.recipientThread }),
     };
   }
   if (isContextResetMarker(message)) return { kind: "context-reset", timestamp: message.createdAt };
@@ -544,8 +562,13 @@ function chatActionMarker(
   if (settingLink) return { kind: "setting-link", settingId: settingLink.settingId, timestamp: message.createdAt };
   const plannerCard = plannerTaskCardEvent(message); // Fork (docs/fork/FEATURES.md #150)
   if (plannerCard) return { kind: "planner-task", taskId: plannerCard.taskId, timestamp: message.createdAt };
+  const usageReading = usageReadingEvent(message);
+  if (usageReading) return { kind: "usage-reading", usage: usageReading, timestamp: message.createdAt };
   const googleAppsStop = googleAppsStopEvent(message);
   if (googleAppsStop) return { kind: "google-apps-stop", ...googleAppsStop, timestamp: message.createdAt };
+  const customWidget = customWidgetEvent(message);
+  if (customWidget)
+    return { kind: "custom-widget", action: customWidget.action, name: message.text, timestamp: message.createdAt };
   const dashboardPage = dashboardPageEvent(message);
   if (dashboardPage)
     return { kind: "dashboard-page", ...dashboardPage, title: message.text, timestamp: message.createdAt };
@@ -561,7 +584,7 @@ function chatActionMarker(
       kind: "feedback-sent",
       messageId: message.id,
       ...issue,
-      title: feedbackSentTitle(message.text),
+      ...readFeedbackCardText(message.text),
       timestamp: message.createdAt,
     };
   if (routineEvent) {
@@ -579,6 +602,7 @@ function chatActionMarker(
     return {
       kind: "routine-run",
       sourceAgentId: ownerAgentId ?? null,
+      card: message.id === routineCardMessageId(routineRunEvent.runId),
       routineId: routineRunEvent.routineId,
       runId: routineRunEvent.runId,
       routineName: routineRunEvent.routineName,
@@ -590,6 +614,7 @@ function chatActionMarker(
     return {
       kind: "routine-run",
       sourceAgentId: ownerAgentId ?? null,
+      card: message.id === routineCardMessageId(message.routine.runId),
       routineId: message.routine.routineId,
       runId: message.routine.runId,
       routineName: message.routine.name,

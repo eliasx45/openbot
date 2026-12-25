@@ -10,9 +10,11 @@ import {
   type VoiceTranscriptionInput,
   type VoiceTranscriptionResult,
 } from "@openbot/contracts/ipc";
+import { Effect } from "effect";
 import type { IpcMainInvokeEvent } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import { agentRequest, agentScope, parseAgentId } from "./agent-inputs";
+import { computerUseIpcHandlers } from "./computer-use-handlers";
 import { eventPayloadHandler, handler, payloadHandler, registerIpcGroup } from "./define-ipc-group";
 import {
   parseGeminiLiveAsk,
@@ -162,4 +164,48 @@ describe("IPC group registration", () => {
     registrations.get("voice:transcribe")?.(TRUSTED_EVENT, "a note");
     expect(events).toEqual([TRUSTED_EVENT]);
   });
+});
+
+it("only accepts browser profile access changes from the main frame of the main window", async () => {
+  const state = { status: "ready", permissions: [], message: null, browserProfileAccess: false } as const;
+  const change = vi.fn((browserProfileAccess: boolean) => Effect.succeed({ ...state, browserProfileAccess }));
+  registerIpcGroup(
+    "computerUse",
+    computerUseIpcHandlers({
+      cuaDriver: {
+        state: () => Effect.succeed(state),
+        setBrowserProfileAccess: change,
+        running: () => false,
+        existingChromeProfileGranted: () => false,
+      },
+      chromeProfile: { get: () => ({ existingProfile: false }) },
+      mainRendererIds: () => new Set([7]),
+      hasScreenRecordingAccess: () => true,
+      openExternal: async () => undefined,
+      permissionHelp: {
+        rendererId: null,
+        show: () => Effect.void,
+        close: () => undefined,
+        permissionApp: () => Effect.succeed(null),
+        startDrag: () => Effect.void,
+        reveal: () => undefined,
+        setGuideVisible: () => undefined,
+      },
+    }).computerUse,
+  );
+  const invoke = registrations.get("computer-use:set-browser-profile-access");
+  if (!invoke) throw new Error("Missing browser profile access handler.");
+  const mainFrame = TRUSTED_EVENT.senderFrame;
+  const event = { senderFrame: mainFrame, sender: { mainFrame, id: 7 } };
+  expect(() => invoke({ ...event, sender: { mainFrame, id: 8 } }, "true")).toThrow("Expected the main window.");
+  expect(() => invoke({ ...event, senderFrame: { ...mainFrame } }, true)).toThrow("Expected the main window.");
+  expect(() => invoke(event, "true")).toThrow("Expected browser profile access.");
+  const legacy = registrations.get("computer-use:set-chrome-profile");
+  if (!legacy) throw new Error("Missing Chrome profile handler.");
+  expect(() => legacy({ ...event, sender: { mainFrame, id: 8 } }, { enabled: true })).toThrow(
+    "Expected the main window.",
+  );
+  expect(change).not.toHaveBeenCalled();
+  await invoke(event, true);
+  expect(change).toHaveBeenCalledWith(true);
 });

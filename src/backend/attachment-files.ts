@@ -23,6 +23,7 @@ import type {
   AttachmentSummary,
   QueueDelivery,
 } from "@openbot/contracts/ipc";
+import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect, Result } from "effect";
 import { isHeldTargetError } from "./atomic-json-file";
@@ -92,6 +93,8 @@ export interface AttachmentFilesOptions {
   sharedRoot: string;
 }
 
+export const TRANSFERS_FOLDER = "Transfers";
+
 export class AttachmentFiles {
   readonly #draftsRoot: string;
   readonly #transfersRoot: string;
@@ -99,7 +102,7 @@ export class AttachmentFiles {
 
   constructor(options: AttachmentFilesOptions) {
     this.#draftsRoot = join(options.userDataPath, "attachment-drafts");
-    this.#transfersRoot = join(options.sharedRoot, "Transfers");
+    this.#transfersRoot = join(options.sharedRoot, TRANSFERS_FOLDER);
   }
 
   readonly initialize = Effect.fn("AttachmentFiles.initialize")(function* (
@@ -326,20 +329,9 @@ export class AttachmentFiles {
         const attachments: StoredAttachment[] = [];
         let total = 0;
         for (const source of inspected) {
-          const sourceName = sanitizeName(source.path);
-          const name = yield* attachmentCall(async () => {
-            while (true) {
-              const candidate = uniqueName(sourceName, usedNames);
-              try {
-                await copyFile(source.path, join(temporaryRoot, candidate), constants.COPYFILE_EXCL);
-                return candidate;
-              } catch (error) {
-                if (error === null || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST") {
-                  throw error;
-                }
-              }
-            }
-          }).pipe(Effect.uninterruptible);
+          const name = yield* attachmentCall(() => copyTransferFile(source.path, temporaryRoot, usedNames)).pipe(
+            Effect.uninterruptible,
+          );
           const id = randomUUID();
           const targetPath = join(temporaryRoot, name);
           const copied = yield* attachmentCall(() => stat(targetPath));
@@ -715,26 +707,56 @@ const inspectSourceEffect = Effect.fn("Attachments.inspectSource")(function* (
   return { path, size: metadata.size };
 });
 
+const NAME_UNITS = 180;
+const NAME_BYTES = 240;
+const ARCHIVE_SEGMENT_UNITS = 120;
+const ARCHIVE_SEGMENT_BYTES = 200;
+const FLAG_TAG_SEQUENCE_OR_INVISIBLE_FORMAT_CHARACTER =
+  /(\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]+\u{E007F})|(?![\u200C\u200D])\p{Cf}/gu;
+const UNSAFE_NAME_CHARACTERS = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}<>:"/\\|?*$`'%[\]]+/gu;
+const SPACES_THAT_MODELS_RETYPE = /(?!\u3000)\p{Zs}/gu;
+const EDGE_DOTS_AND_SPACES = /^[.\s]+|[.\s]+$/gu;
+const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])\s*(?:\.|$)/iu;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 function sanitizeName(path: string): string {
-  const value = basename(path)
-    .normalize("NFC")
-    .replace(/[^\p{L}\p{M}\p{N}._ -]+/gu, "-")
-    .replace(/^\.+/, "")
-    .trim();
-  if (!value) return "attachment";
-  const extension = extname(value);
-  if (!extension || extension.length >= 180) return value.slice(0, 180);
-  const stem = value.slice(0, -extension.length);
-  return `${stem.slice(0, 180 - extension.length)}${extension}`;
+  return safeName(path.normalize("NFC"), NAME_UNITS, NAME_BYTES, "attachment");
 }
 
 function safeArchiveSegment(value: string): string {
-  return (
-    basename(value)
-      .replace(/[^\p{L}\p{M}\p{N}._ -]+/gu, "-")
-      .replace(/^\.+/, "")
-      .slice(0, 120) || "item"
-  );
+  return safeName(value, ARCHIVE_SEGMENT_UNITS, ARCHIVE_SEGMENT_BYTES, "item");
+}
+
+function safeName(path: string, units: number, bytes: number, fallback: string): string {
+  const cleaned = basename(path)
+    .replace(FLAG_TAG_SEQUENCE_OR_INVISIBLE_FORMAT_CHARACTER, (_character, flag?: string) => flag ?? "")
+    .replace(UNSAFE_NAME_CHARACTERS, "-")
+    .replace(SPACES_THAT_MODELS_RETYPE, " ")
+    .replace(EDGE_DOTS_AND_SPACES, "");
+  const value = limitName(cleaned, units, bytes, fallback).replace(EDGE_DOTS_AND_SPACES, "") || fallback;
+  return process.platform === "win32" && WINDOWS_DEVICE_NAME.test(value) ? `_${value}` : value;
+}
+
+function limitName(value: string, units: number, bytes: number, fallback: string): string {
+  if (fitsName(value, units, bytes)) return value;
+  const extension = extname(value);
+  const extensionBytes = Buffer.byteLength(extension);
+  if (!extension || extension.length >= units || extensionBytes >= bytes) return cutGraphemes(value, units, bytes);
+  const stem = cutGraphemes(value.slice(0, -extension.length), units - extension.length, bytes - extensionBytes);
+  return `${stem || fallback}${extension}`;
+}
+
+function cutGraphemes(value: string, units: number, bytes: number): string {
+  let result = "";
+  for (const { segment } of graphemes.segment(value)) {
+    if (!fitsName(result + segment, units, bytes)) break;
+    result += segment;
+  }
+  return result;
+}
+
+function fitsName(value: string, units: number, bytes: number): boolean {
+  return value.length <= units && Buffer.byteLength(value) <= bytes;
 }
 
 function fileNameOutsideAsarArchives(name: string): string {
@@ -742,17 +764,29 @@ function fileNameOutsideAsarArchives(name: string): string {
 }
 
 function uniqueName(name: string, used: Set<string>): string {
-  if (!used.has(name.toLowerCase())) {
-    used.add(name.toLowerCase());
-    return name;
-  }
   const extension = extname(name);
-  const stem = name.slice(0, -extension.length || undefined);
-  let index = 2;
-  while (used.has(`${stem}-${index}${extension}`.toLowerCase())) index += 1;
-  const result = `${stem}-${index}${extension}`;
-  used.add(result.toLowerCase());
-  return result;
+  const base = name.substring(0, name.length - extension.length);
+  for (let suffix = 1; ; suffix++) {
+    const file = suffix === 1 ? name : `${base}-${suffix}${extension}`;
+    const key = file.toLowerCase();
+    if (used.has(key)) continue;
+    used.add(key);
+    return file;
+  }
+}
+
+async function copyTransferFile(source: string, directory: string, used: Set<string>): Promise<string> {
+  const original = sanitizeName(source);
+  for (;;) {
+    const name = uniqueName(original, used);
+    const target = join(directory, name);
+    try {
+      await copyFile(source, target, constants.COPYFILE_EXCL);
+      return name;
+    } catch (cause) {
+      if (!isDynamicRecord(cause) || cause.code !== "EEXIST") throw cause;
+    }
+  }
 }
 
 function attachmentMetadata(

@@ -153,6 +153,7 @@ const teamBrowser: TeamApiBrowser = {
   navigate: unused,
   reload: unused,
   stop: unused,
+  clearSiteData: unused,
   answerPermission: unused,
   takeUserControl: unused,
   startTeach: unused,
@@ -170,6 +171,7 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused,
   copyViewSelection: unused,
   answerViewDialog: unused,
+  answerViewFileChooser: unused,
   importSignIn: unused,
   answerHttpSignIn: unused,
   changeElementNotes: unused,
@@ -241,6 +243,14 @@ function providerAccounts(store: ProviderAccountStore): TeamApiProviderAccounts 
         },
       ],
     }),
+    speeds: () => ({
+      providers: [
+        {
+          provider: PROVIDER,
+          accounts: accountIds(store).map((accountId) => ({ accountId, models: [{ id: "e2e-model" }] })),
+        },
+      ],
+    }),
     pools: () => {
       const pool = store.pool(PROVIDER);
       return { pools: pool ? [{ provider: PROVIDER, leftOut: [...pool.leftOut], inUse: null }] : [] };
@@ -308,8 +318,19 @@ function providersAdmin(store: ProviderAccountStore, agents: AgentService): Team
         cancel: unused,
         checkForUpdates: unused,
         startKeyProviderCli: () => Effect.succeed(false),
+        measureDownload: () => Effect.succeed({ bytes: 0, versions: 0 }),
+        removeDownload: () => Effect.die("unused"),
       },
-      customProviders: { list: notUsed, save: unused, peerUpdate: unused, peerHarnessUpdate: unused, remove: unused },
+      customProviders: {
+        list: notUsed,
+        save: unused,
+        peerUpdate: unused,
+        peerHarnessUpdate: unused,
+        peerModelSettingsUpdate: unused,
+        remove: unused,
+        listUnreadable: notUsed,
+        removeUnreadable: unused,
+      },
       pasteSignIn: false,
     },
   };

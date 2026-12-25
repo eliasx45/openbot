@@ -6,6 +6,7 @@ import {
   lowestPlanLimitsFirst,
   mostLeftAccountPerProvider,
   planLimitListedWindowLabel,
+  planLimitMoney,
   planLimitName,
   planLimitUnavailableText,
   planLimitWindowLabel,
@@ -41,14 +42,19 @@ export function PlanLimitsHeaderButton({
   disabled: boolean;
   androidGlass: ViewStyle;
 }) {
-  const { t } = useText();
+  const text = useText();
+  const { t } = text;
   const lowest = lowestPlanLimitsFirst(rows);
   const shown = mostLeftAccountPerProvider(rows).slice(0, 2);
-  const more = rows.length - shown.length;
+  const more = isAndroid ? rows.length - shown.length : 0;
   const summary = lowest
     .map((row) => {
       if (row.unavailable) return `${planLimitName(row, accounts, t)} ${planLimitUnavailableText(row.unavailable, t)}`;
       const window = lowestListedWindow(row);
+      if (!window && row.money.length > 0)
+        return `${planLimitName(row, accounts, t)} ${planLimitMoney(row, text)
+          .map(({ label, amount }) => `${label} ${amount}`)
+          .join(", ")}`;
       return `${planLimitName(row, accounts, t)} ${t("mobile.server.planLimits.windowUsed", {
         window: window ? planLimitListedWindowLabel(window, t) : planLimitWindowLabel(null, t),
         percent: 100 - (window?.remainingPercent ?? row.remainingPercent),

@@ -32,11 +32,14 @@ const status = fields({
   message: nullable(string(10_000)),
 });
 
-const snapshot = fields({ modelId: identifier, models: list(status, 64) });
+export const hostVoiceModelSnapshot = fields(
+  { modelId: identifier, models: list(status, 64) },
+  { language: identifier },
+);
 
 const change = fields({ action: oneOf(...HOST_VOICE_MODEL_ACTIONS), modelId: oneOf(...LOCAL_VOICE_MODEL_IDS) });
 
 export const HOST_VOICE_MODEL_CODECS: ReadonlyMap<string, OptionalRouteCodec> = new Map([
-  [HOST_VOICE_MODEL_ROUTES.settings, adminRoute(empty, snapshot)],
-  [HOST_VOICE_MODEL_ROUTES.change, adminRoute(change, snapshot)],
+  [HOST_VOICE_MODEL_ROUTES.settings, adminRoute(empty, hostVoiceModelSnapshot)],
+  [HOST_VOICE_MODEL_ROUTES.change, adminRoute(change, hostVoiceModelSnapshot)],
 ]);

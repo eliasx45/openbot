@@ -4,7 +4,7 @@ import type { messages as source } from "../en/connector";
 export const messages = {
   "connector.github.title": "GitHub",
   "connector.github.description":
-    "이 컴퓨터의 모든 에이전트가 내 GitHub 저장소, 이슈, 풀 리퀘스트와 gh, git을 사용할 수 있어요.",
+    "이 컴퓨터의 에이전트가 내 GitHub 저장소, 이슈, 풀 리퀘스트와 gh, git을 사용할 수 있어요.",
   "connector.github.connect": "GitHub 연결",
   "connector.github.pendingTitle": "GitHub에 이 코드를 입력하세요",
   "connector.github.pendingDescription": "브라우저에서 GitHub가 열렸어요. 연결하려면 그곳에 코드를 입력하세요.",
@@ -16,6 +16,8 @@ export const messages = {
   "connector.github.connectedAs": "@{login}(으)로 연결됨",
   "connector.github.repositoriesTitle": "저장소",
   "connector.github.repositoriesDescription": "에이전트는 OpenBot GitHub 앱이 설치된 저장소만 사용할 수 있어요.",
+  "connector.github.agentsNote":
+    "GitHub 도구, gh, git에 적용돼요. 에이전트가 실행되는 컴퓨터에 저장된 GitHub 로그인 정보는 여전히 찾을 수 있어요.",
   "connector.github.chooseRepositories": "저장소 선택",
   "connector.github.repositoriesLoading": "GitHub에서 저장소를 읽는 중",
   "connector.github.repositoriesFailed": "OpenBot이 GitHub에서 저장소를 읽지 못했어요.",
@@ -43,7 +45,7 @@ export const messages = {
   "connector.github.failedTitle": "GitHub에 연결하지 못했어요",
   "connector.github.cancelConnecting": "GitHub 연결 취소",
   "connector.github.connectedSummary": {
-    other: "저장소 {count}개 · 이 컴퓨터의 모든 에이전트",
+    other: "저장소 {count}개",
   },
   "connector.github.done": "완료",
   "connector.github.later": "나중에",
@@ -53,14 +55,24 @@ export const messages = {
   "connector.github.disconnectEffectRevoke": "그다음 GitHub가 열리면 OpenBot의 접근 권한을 취소할 수 있어요.",
   "connector.github.disconnectEffectKept": "채팅, 파일, 에이전트 메모리는 이 컴퓨터에 그대로 남아요.",
   "connector.github.descriptionHost":
-    "{host}의 모든 에이전트가 내 GitHub 저장소, 이슈, 풀 리퀘스트와 gh, git을 사용할 수 있어요.",
-  "connector.github.connectedSummaryHost": {
-    other: "저장소 {count}개 · {host}의 모든 에이전트",
-  },
+    "{host}의 에이전트가 내 GitHub 저장소, 이슈, 풀 리퀘스트와 gh, git을 사용할 수 있어요.",
   "connector.github.disconnectConfirmDescriptionHost": "연결을 해제하면 {host}에서 @{login}의 로그인 정보가 삭제돼요.",
   "connector.github.disconnectEffectKeptHost": "채팅, 파일, 에이전트 메모리는 {host}에 그대로 남아요.",
   "connector.github.keepConnected": "연결 유지",
   "connector.github.close": "닫기",
+  "connector.github.accountsTitle": "계정",
+  "connector.github.accountsDescription":
+    "에이전트는 각 저장소에 접근할 수 있는 계정을 사용합니다. 첫 번째 계정이 기본값입니다.",
+  "connector.github.addAccount": "계정 추가",
+  "connector.github.addAccountHint":
+    "브라우저에서 GitHub가 열렸습니다. 추가할 계정으로 로그인한 다음 코드를 입력하세요.",
+  "connector.github.removeAccount": "제거",
+  "connector.github.removeAccountLabel": "@{login} 제거",
+  "connector.github.removeAccountConfirmTitle": "@{login}을(를) 제거할까요?",
+  "connector.github.removeAccountConfirmDescription":
+    "에이전트는 @{login}만 접근할 수 있는 저장소를 잃습니다. 다른 GitHub 계정은 연결된 상태로 유지됩니다.",
+  "connector.github.disconnectAllDescription": "연결을 해제하면 이 컴퓨터에서 모든 GitHub 계정이 제거됩니다.",
+  "connector.github.disconnectAllDescriptionHost": "연결을 해제하면 {host}에서 모든 GitHub 계정이 제거됩니다.",
   "connector.dangerZone": "위험 구역",
   "connector.statusUnknown": "알 수 없음",
   "connector.readFailed": "OpenBot이 이 연결의 상태를 읽지 못했어요.",
@@ -74,6 +86,9 @@ export const messages = {
   "connector.slack.summaryNoAgent": "{workspace} · 아직 답변하는 에이전트 없음",
   "connector.slack.attentionTitle": { other: "워크스페이스 {count}개 확인 필요" },
   "connector.slack.attentionDescription": "아래 상태에서 해야 할 일을 확인하세요.",
+  "connector.slack.noAgentTitle": {
+    other: "워크스페이스 {count}개에 에이전트 없음",
+  },
   "connector.slack.connect": "Slack 연결",
   "connector.slack.addAgent": "에이전트 추가",
   "connector.slack.actionFailed": "Slack이 변경 사항을 받아들이지 않았어요",
@@ -109,6 +124,7 @@ export const messages = {
   "connector.slack.connectStepReturn": "Slack에서 마치면 이 대화상자가 이어져요",
   "connector.slack.connectInSlack": "Slack에서 연결",
   "connector.slack.connectWaiting": "Slack 대기 중이에요. 브라우저에서 설치를 마쳐 주세요.",
+  "connector.slack.connectFailed": "Slack 연결을 마치지 못했어요. 아래 버튼을 선택해 다시 시도하세요.",
   "connector.slack.agentStepTitle": "Slack 오케스트레이터 추가",
   "connector.slack.agentStepDescription": "이 새 에이전트가 {workspace}에서 @OpenBot에 보내는 모든 요청에 답해요.",
   "connector.slack.orchestratorName": "Slack 오케스트레이터",
@@ -143,6 +159,9 @@ export const messages = {
   "connector.discord.summaryNoAgent": "{workspace} · 아직 답변하는 에이전트 없음",
   "connector.discord.attentionTitle": { other: "Discord 서버 {count}개 확인 필요" },
   "connector.discord.attentionDescription": "아래 상태에서 해야 할 일을 확인하세요.",
+  "connector.discord.noAgentTitle": {
+    other: "Discord 서버 {count}개에 에이전트 없음",
+  },
   "connector.discord.connect": "Discord 연결",
   "connector.discord.addAgent": "에이전트 추가",
   "connector.discord.actionFailed": "Discord가 변경 사항을 받아들이지 않았어요",
@@ -178,6 +197,13 @@ export const messages = {
   "connector.discord.connectStepReturn": "Discord에서 마치면 이 대화상자가 이어져요",
   "connector.discord.connectInDiscord": "Discord에서 연결",
   "connector.discord.connectWaiting": "Discord 대기 중이에요. 브라우저에서 승인을 마쳐 주세요.",
+  "connector.discord.connectFailed": "Discord 연결을 마치지 못했어요. 아래 버튼을 선택해 다시 시도하세요.",
+  "connector.messaging.pasteLinkLabel": "브라우저 페이지의 링크",
+  "connector.messaging.pasteLinkHint":
+    "브라우저에서 OpenBot이 열리지 않았나요? 그 페이지에서 OpenBot 열기, 링크 복사를 차례로 선택한 다음 여기에 링크를 붙여넣으세요.",
+  "connector.messaging.pasteLinkFinish": "연결 완료",
+  "connector.messaging.pasteLinkFailed":
+    "이 링크가 작동하지 않았습니다. 브라우저 페이지에서 링크를 다시 복사하거나, 이 창을 닫고 다시 연결하세요.",
   "connector.discord.agentStepTitle": "Discord 오케스트레이터 추가",
   "connector.discord.agentStepDescription": "이 새 에이전트가 {workspace}에서 @OpenBot에 보내는 모든 요청에 답해요.",
   "connector.discord.orchestratorName": "Discord 오케스트레이터",
@@ -228,6 +254,9 @@ export const messages = {
   "connector.telegram.summaryNoAgent": { other: "채팅 {count}개 · 아직 답변하는 에이전트 없음" },
   "connector.telegram.attentionTitle": { other: "채팅 {count}개 확인 필요" },
   "connector.telegram.attentionDescription": "아래 상태에서 해야 할 일을 확인하세요.",
+  "connector.telegram.noAgentTitle": {
+    other: "채팅 {count}개에 에이전트 없음",
+  },
   "connector.telegram.connect": "Telegram 연결",
   "connector.telegram.addAgent": "에이전트 추가",
   "connector.telegram.actionFailed": "Telegram이 변경 사항을 받아들이지 않았어요",
@@ -269,10 +298,15 @@ export const messages = {
   "connector.telegram.connectTitle": "Telegram 채팅 연결",
   "connector.telegram.connectDescription":
     "OpenBot 봇을 그룹에 추가하거나 봇과 1:1 채팅을 시작하세요. 봇 하나가 모든 채팅을 담당해요.",
-  "connector.telegram.connectStepBrowser": "브라우저에서 Telegram이 열려요",
+  "connector.telegram.connectStepBrowser": "브라우저에서 Telegram 링크가 열려요",
   "connector.telegram.connectStepPick": "그룹을 선택하거나 1:1 채팅에서 시작을 누르세요",
   "connector.telegram.connectStepReturn": "채팅이 연결되면 이 대화상자가 이어져요",
   "connector.telegram.connectWaiting": "Telegram 대기 중이에요. Telegram에서 채팅을 선택하세요.",
+  "connector.telegram.qrLabel": "Telegram 링크 QR 코드",
+  "connector.telegram.linkScan": "Telegram이 열리지 않았나요? 휴대폰의 Telegram 앱으로 이 코드를 스캔하세요.",
+  "connector.telegram.copyLink": "링크 복사",
+  "connector.telegram.openAgain": "다시 열기",
+  "connector.telegram.linkExpired": "링크가 만료됐어요. 아래 버튼을 선택해 새 링크를 받으세요.",
   "connector.telegram.agentStepTitle": "Telegram 오케스트레이터 추가",
   "connector.telegram.agentStepDescription":
     "이 새 에이전트가 {chat}과(와) 이후에 연결하는 모든 채팅에서 OpenBot에게 오는 메시지에 답해요.",
@@ -298,10 +332,15 @@ export const messages = {
     "WhatsApp 번호를 이 서버에 연결하세요. WhatsApp 오케스트레이터가 알맞은 에이전트에게 물어보고 답해요.",
   "connector.whatsapp.statusConnected": "연결됨",
   "connector.whatsapp.statusAttention": "확인 필요",
+  "connector.whatsapp.statusReconnecting": "다시 연결 중",
   "connector.whatsapp.summaryConnected": { other: "번호 {count}개 · WhatsApp 오케스트레이터가 답변" },
   "connector.whatsapp.summaryNoAgent": { other: "번호 {count}개 · 아직 답변하는 에이전트 없음" },
+  "connector.whatsapp.summaryReconnecting": "OpenBot이 WhatsApp에 다시 연결하고 있어요",
   "connector.whatsapp.attentionTitle": { other: "번호 {count}개 확인 필요" },
   "connector.whatsapp.attentionDescription": "아래 상태에서 해야 할 일을 확인하세요.",
+  "connector.whatsapp.noAgentTitle": {
+    other: "번호 {count}개에 에이전트 없음",
+  },
   "connector.whatsapp.connect": "WhatsApp 연결",
   "connector.whatsapp.addAgent": "에이전트 추가",
   "connector.whatsapp.actionFailed": "WhatsApp이 변경 사항을 받아들이지 않았어요",
@@ -314,6 +353,8 @@ export const messages = {
   "connector.whatsapp.helpLoggedOutHost": "WhatsApp이 연결된 기기에서 이 서버를 삭제했어요. 번호를 다시 연결해 주세요.",
   "connector.whatsapp.helpError":
     "OpenBot이 이 번호로 WhatsApp에 접근할 수 없어요. 다시 연결하거나 번호 연결을 해제해 주세요.",
+  "connector.whatsapp.helpReconnecting":
+    "OpenBot이 WhatsApp 연결을 잃어서 자동으로 다시 연결하고 있어요. 에이전트 게시물은 몇 분 동안 기다려요.",
   "connector.whatsapp.helpKeysUnreadable": "OpenBot이 이 번호에 저장된 키를 읽을 수 없어요. 번호를 다시 연결해 주세요.",
   "connector.whatsapp.retryAt": "WhatsApp이 OpenBot에 기다리라고 요청했어요. {time}에 다시 시도해요.",
   "connector.whatsapp.pause": "일시 정지",
@@ -326,6 +367,8 @@ export const messages = {
     "모든 번호의 연결이 해제돼요. 더 이상 WhatsApp으로 에이전트에게 연락할 수 없어요.",
   "connector.whatsapp.disconnectAllSummaryOrchestrator":
     "모든 번호의 연결이 해제돼요. WhatsApp 오케스트레이터와 그 대화가 OpenBot에서 삭제돼요.",
+  "connector.whatsapp.disconnectAllSummaryKept":
+    "모든 번호의 연결이 해제돼요. 대화와 WhatsApp 오케스트레이터는 OpenBot에 그대로 남아요. 에이전트가 더 이상 필요 없으면 삭제할 수 있어요.",
   "connector.whatsapp.rowAction": "{action}: {name}",
   "connector.whatsapp.ownNumber": "개인 번호",
   "connector.whatsapp.ownNumberDescription":
@@ -336,6 +379,10 @@ export const messages = {
   "connector.whatsapp.statusReactions": "상태 반응",
   "connector.whatsapp.statusReactionsDescription":
     "메시지가 도착하면 OpenBot이 👀로, 답변이 준비되면 ✅로 반응해요. 반응을 보내지 않으려면 끄세요.",
+  "connector.whatsapp.privateGroupFailures": "그룹의 실패 알림을 나에게만 보내기",
+  "connector.whatsapp.privateGroupFailuresDescription":
+    "OpenBot이 알림, 그룹 이름, 시간을 “나에게 메시지 보내기”로 보내요. 그룹에는 알림이나 ❌ 반응을 보내지 않아요.",
+  "connector.whatsapp.failureLanguage": "알림 언어",
   "connector.whatsapp.orchestratorTitle": "WhatsApp 오케스트레이터",
   "connector.whatsapp.orchestratorDescription":
     "이 에이전트가 연결된 모든 번호에서 OpenBot에게 오는 메시지를 받아요. 짧은 요청은 직접 답하고, 나머지는 알맞은 에이전트에게 맡긴 뒤 WhatsApp에서 답해요.",
@@ -381,6 +428,8 @@ export const messages = {
   "connector.whatsapp.failedRefused": "WhatsApp이 연결을 거부했어요. 몇 분 기다린 다음 다시 시도해 주세요.",
   "connector.whatsapp.failedBusy": "다른 연결이 진행 중이에요. 끝날 때까지 기다린 다음 다시 시도해 주세요.",
   "connector.whatsapp.failedUnavailable": "OpenBot이 WhatsApp에 연결할 수 없어요. 인터넷 연결을 확인하세요.",
+  "connector.whatsapp.failedDeclined":
+    "WhatsApp이 OpenBot의 연결을 받아들이지 않았어요. 몇 분 기다린 다음 다시 시도해 주세요.",
   "connector.whatsapp.tryAgain": "다시 시도",
   "connector.whatsapp.agentStepTitle": "WhatsApp 오케스트레이터 추가",
   "connector.whatsapp.agentStepDescription":
@@ -398,6 +447,8 @@ export const messages = {
     "OpenBot이 {number}의 WhatsApp에서 로그아웃해요. OpenBot이 꺼져 있었다면 WhatsApp > 연결된 기기에서도 기기를 삭제하세요.",
   "connector.whatsapp.disconnectEffect": "더 이상 {number}을(를) 통해 내 에이전트에게 연락할 수 없어요.",
   "connector.whatsapp.removeEffectKept": "대화와 WhatsApp 오케스트레이터는 OpenBot에 그대로 남아요.",
+  "connector.whatsapp.removeEffectKeptLast":
+    "대화와 WhatsApp 오케스트레이터는 OpenBot에 그대로 남아요. 에이전트가 더 이상 필요 없으면 삭제할 수 있어요.",
   "connector.whatsapp.removeEffectDeleted": "마지막 번호라서 WhatsApp 오케스트레이터와 대화가 OpenBot에서 삭제돼요.",
   "connector.whatsapp.keep": "연결 유지",
   "connector.whatsapp.close": "닫기",
@@ -439,11 +490,13 @@ export const messages = {
   "connector.whatsapp.groupAdded": "추가됨",
   "connector.whatsapp.requestsTitle": "{number}에 온 요청",
   "connector.whatsapp.requestsDescription":
-    "이 사람들은 번호에 메시지를 보내고 코드를 받았어요. 나에게 같은 코드를 알려 준 사람만 승인하세요.",
+    "이 사람들은 번호에 메시지를 보내고 코드를 받았어요. 나에게 같은 코드를 알려 준 사람만 승인하세요. 요청을 거부해도 그 사람은 다시 메시지를 보내 새 코드를 받을 수 있어요.",
   "connector.whatsapp.requestsEmpty": "요청이 없어요.",
   "connector.whatsapp.requestDetail": "코드 {code} · {number}",
   "connector.whatsapp.approve": "승인",
   "connector.whatsapp.deny": "거부",
+  "connector.whatsapp.deniedToast": "{name}의 요청을 거부했어요",
+  "connector.whatsapp.deniedToastDetail": "이 사람이 다시 메시지를 보내면 여기에 새 요청이 표시돼요.",
   "connector.onePassword.title": "1Password",
   "connector.onePassword.description":
     "서비스 계정을 통해 전용 1Password 보관함을 OpenBot과 공유하면, 에이전트가 OpenBot 브라우저에서 사이트에 로그인할 수 있어요.",

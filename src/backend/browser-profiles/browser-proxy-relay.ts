@@ -20,6 +20,8 @@ interface RelayTarget {
 
 class ProxySignInRefused extends Error {}
 
+class ProxyNotReached extends Error {}
+
 export class RelayAddressRefused extends Error {}
 
 export type RelaySiteRefusal = "lookup" | "connect";
@@ -48,6 +50,7 @@ export interface BrowserProxyRelay {
   readonly username: string;
   readonly password: string;
   readonly exitFailure: () => RelayExitFailure | null;
+  readonly proxyReached: () => boolean;
   readonly siteRefusal: (host: string) => RelaySiteRefusal | null;
   readonly close: Effect.Effect<void>;
 }
@@ -212,14 +215,14 @@ async function openSocksConnection(upstream: SocksUpstream, target: RelayTarget,
   if (address === null || username.length > 255 || password.length > 255)
     throw new Error("The SOCKS5 request is too long");
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("The SOCKS5 proxy did not answer")), SOCKS_TIMEOUT_MS);
+    const timer = setTimeout(() => reject(new ProxyNotReached("The SOCKS5 proxy did not answer")), SOCKS_TIMEOUT_MS);
     socket.once("connect", () => {
       clearTimeout(timer);
       resolve();
     });
-    socket.once("error", (error) => {
+    socket.once("error", (cause) => {
       clearTimeout(timer);
-      reject(error);
+      reject(new ProxyNotReached("The SOCKS5 proxy did not accept the connection", { cause }));
     });
   });
   const port = Buffer.alloc(2);
@@ -278,6 +281,7 @@ function relayConnection(
   open: Set<() => void>,
   noteExit: (failure: RelayExitFailure | null) => void,
   noteSite: (host: string, refusal: RelaySiteRefusal | null) => void,
+  noteProxyReached: (reached: boolean) => void,
 ): void {
   let head = Buffer.alloc(0);
   const fail = (response: string) => {
@@ -311,6 +315,7 @@ function relayConnection(
       ({ stream: site, early: fromSite }) => {
         open.delete(stop);
         noteExit(null);
+        noteProxyReached(true);
         noteSite(request.target.host, null);
         if (client.destroyed) return site.destroy();
         const close = () => site.destroy();
@@ -332,6 +337,7 @@ function relayConnection(
       (error: unknown) => {
         open.delete(stop);
         noteSite(request.target.host, error instanceof RelaySiteRefused ? error.reason : null);
+        if (!attempt.signal.aborted) noteProxyReached(!(error instanceof ProxyNotReached));
         if (error instanceof RelaySiteRefused) noteExit(null);
         else if (!attempt.signal.aborted)
           noteExit(
@@ -355,6 +361,7 @@ export const openBrowserProxyRelay = Effect.fn("openBrowserProxyRelay")(function
   const authorization = Buffer.from(`Basic ${Buffer.from(`${RELAY_USERNAME}:${password}`).toString("base64")}`);
   const open = new Set<() => void>();
   let exitFailure: RelayExitFailure | null = null;
+  let proxyReached = true;
   const siteRefusals = new Map<string, RelaySiteRefusal>();
   const noteExit = (failure: RelayExitFailure | null) => {
     exitFailure = failure;
@@ -373,7 +380,9 @@ export const openBrowserProxyRelay = Effect.fn("openBrowserProxyRelay")(function
     open.add(close);
     client.once("close", () => open.delete(close));
     client.setNoDelay(true);
-    relayConnection(client, exit, authorization, open, noteExit, noteSite);
+    relayConnection(client, exit, authorization, open, noteExit, noteSite, (reached) => {
+      proxyReached = reached;
+    });
   });
   server.maxConnections = MAX_CONNECTIONS;
   const port = yield* Effect.callback<number, BrowserOperationError>((resume) => {
@@ -407,6 +416,7 @@ export const openBrowserProxyRelay = Effect.fn("openBrowserProxyRelay")(function
     username: RELAY_USERNAME,
     password,
     exitFailure: () => exitFailure,
+    proxyReached: () => proxyReached,
     siteRefusal: (host) => siteRefusals.get(siteKey(host)) ?? null,
     close,
   };

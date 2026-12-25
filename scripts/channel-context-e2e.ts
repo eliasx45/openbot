@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   AGENT_PROVIDERS,
   type AgentEvent,
@@ -35,6 +36,7 @@ mkdirSync(home, { recursive: true });
 
 const { AgentService } = await import("../src/backend/agent-service");
 const { AgentStore } = await import("../src/backend/agent-store");
+const { effectiveAgentFolders } = await import("../src/backend/agent/workspace-sandbox");
 const { runCauseEffect } = await import("../src/backend/effect-boundary");
 const { MailboxStore } = await import("../src/backend/mailbox-store");
 const { OpenBotDatabase } = await import("../src/backend/openbot-database");
@@ -72,6 +74,7 @@ let threads = 0;
 let turns = 0;
 let calls = 0;
 const quietCompactions = new Set();
+const handedOff = new Set();
 const waiting = new Map();
 process.stdout.on("error", (error) => {
   if (error.code === "EPIPE") process.exit(0);
@@ -116,7 +119,7 @@ const answer = (message) => {
       const turnId = "turn-" + (++turns);
       const threadId = params.threadId;
       const text = (params.input || []).map((item) => item.text || "").join("\\n");
-      log({ threadId, turnId, text, model: params.model });
+      log({ threadId, turnId, text, model: params.model, roots: params.runtimeWorkspaceRoots || [], writableRoots: (params.sandboxPolicy && params.sandboxPolicy.writableRoots) || [] });
       write({ id: message.id, result: { turn: { id: turnId, status: "inProgress", items: [] } } });
       write({ method: "turn/started", params: { threadId, turn: { id: turnId } } });
       const assignment = (text.match(/Current assignment:\\n([^\\n]*)/) || [])[1] || "";
@@ -146,17 +149,44 @@ const answer = (message) => {
         write({ method: "item/completed", params: { threadId, turnId, item } });
         write({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
       };
-      const call = (args, then) => {
+      const call = (tool, args, then) => {
         const id = "tool-" + (++calls);
         waiting.set(id, (response) => {
           log({ threadId, turnId, method: "tool/result", text: JSON.stringify(response.result ?? response.error) });
-          then();
+          then(response);
         });
-        write({ id, method: "item/tool/call", params: { threadId, turnId, callId: "call-" + calls, namespace: "openbot", tool: "remember", arguments: args } });
+        write({ id, method: "item/tool/call", params: { threadId, turnId, callId: "call-" + calls, namespace: "openbot", tool, arguments: args } });
       };
       if (assignment.startsWith("REMEMBER")) {
         const text = assignment.slice("REMEMBER: ".length);
-        steps.push(() => call({ text, memoryId: "memory-1" }, () => call({ text }, finish)));
+        steps.push(() => call("remember", { text, memoryId: "memory-1" }, () => call("remember", { text }, finish)));
+      } else if (assignment.startsWith("FRESH") && !handedOff.has(assignment)) {
+        if (/^FRESH (ASSIGN|EMPTY)/.test(assignment)) handedOff.add(assignment);
+        const [, action, target] = assignment.split(" ");
+        const next = {
+          HOLD: () => {},
+          EMPTY: () => write({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } }),
+          ASSIGN: () => {
+            const source = (text.match(/"requestMessageId":"([^"]+)"/) || [])[1];
+            call("channel_assign", { recipientAgentId: target, task: "Check one part.", expectedResult: "One word.", sourceMessageIds: [source] }, finish);
+          },
+        };
+        steps.push(() => call("start_new_chat", {}, next[action] || finish));
+      } else if (assignment.startsWith("HANDOFF") && !handedOff.has(assignment)) {
+        handedOff.add(assignment);
+        const [, kind, , ...targets] = assignment.split(" ");
+        const source = (text.match(/"requestMessageId":"([^"]+)"/) || [])[1];
+        const chained = assignment.startsWith("HANDOFF CHAIN-");
+        const next = (response) => {
+          const target = targets.shift();
+          if (!target) return finish();
+          const first = (JSON.stringify((response && response.result) || "").match(/taskId[^0-9a-f]+([0-9a-f-]{36})/) || [])[1];
+          const task = chained && first ? "Check the last part." : kind.replace("CHAIN-", "") + " one part.";
+          call("channel_assign", { recipientAgentId: target, task, expectedResult: "One word.", sourceMessageIds: [source], ...(chained && first ? { dependencies: [first] } : {}) }, next);
+        };
+        steps.push(() => next());
+      } else if (assignment.startsWith("FAIL") && !existsSync(RELEASE)) {
+        steps.push(() => write({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "failed", error: { message: "The test turn failed." } } } }));
       } else if (assignment.startsWith("HOLD") || /Current assignment:\\nRequest from [^\\n]*\\n\\nHOLD/.test(text))
         steps.push(() => {
           const wait = setInterval(() => {
@@ -227,6 +257,8 @@ interface TurnLog {
   text: string;
   instructions?: string;
   mcpServers?: string[];
+  roots?: string[];
+  writableRoots?: string[];
 }
 
 interface PacketReport {
@@ -245,6 +277,7 @@ const report: {
   };
   summaryRequests?: { beforeContinue: number; afterContinue: number };
   summaryHold?: { startMs: number };
+  summaryRestores?: { name: string; changed: number; from: number; to: number; version: number }[];
   checks: { name: string; passed: boolean }[];
   notices?: { code: string; message: string }[];
   history?: {
@@ -716,6 +749,33 @@ try {
       JSON.stringify(report.summaryRequests),
     );
 
+    const threadId = randomUUID();
+    const threadMemory = channels().createMemory({ channelId, text: "THREAD-MEMORY: the launch is on Friday." });
+    await runCauseEffect(
+      channels().threadCommand(
+        { type: "create", operationId: randomUUID(), threadId, channelId, title: "Launch video" },
+        PERSON,
+      ),
+    );
+    const threadPacket = await send(threadId, tester.id, "Write the hook.");
+    pass(
+      "The packet of a channel thread names the channel and the thread",
+      threadPacket.includes('"thread":"Launch video"') &&
+        threadPacket.includes(`"name":"${channels().store.get(channelId).name}"`),
+    );
+    pass("A thread gets the memories of its channel", threadPacket.includes("THREAD-MEMORY:"));
+    pass(
+      "A thread gets no message of the channel's main chat",
+      threadPacket.includes("Write the hook.") && !threadPacket.includes("Review the checklist."),
+    );
+    pass(
+      "The agent answers in the thread, in its own session",
+      messages(threadId).some((message) => message.author.kind === "agent" && message.message.text === "Done.") &&
+        channels().store.context(threadId, tester.id).threadId !==
+          channels().store.context(channelId, tester.id).threadId,
+    );
+    channels().memories.delete(channelId, threadMemory.id);
+
     const stuck = await send(channelId, tester.id, "STUCK: check the context of this chat.");
     const stuckThread = packets().find((entry) => entry.text === stuck)?.threadId;
     assert.ok(stuckThread, "The Tester's packet has no thread.");
@@ -1084,6 +1144,31 @@ try {
         () => null,
         (error: unknown) => String(error),
       );
+    const memoryStore = channels().memories;
+    const fillers: string[] = [];
+    while (memoryStore.count(channelId) < INPUT_LIMITS.channelMemories)
+      fillers.push(
+        memoryStore.saveFromTool(channelId, `FILLER-MEMORY ${fillers.length}`, scopedTurn, `filler:${fillers.length}`)
+          .id,
+      );
+    const scopedRemember = (args: { text: string; forgetMemoryIds?: string[] }) =>
+      runCauseEffect(channels().tool(channelId, tester.id, scopedTurn, randomUUID(), "channel_remember", args)).then(
+        (result) => JSON.stringify(result),
+      );
+    const forgetRefusal = await scopedRemember({
+      text: "SCOPED-NEW: a new fact.",
+      forgetMemoryIds: fillers.slice(0, 1),
+    });
+    const fullRefusal = await scopedRemember({ text: "SCOPED-NEW: a new fact." });
+    pass(
+      "channel_remember in a scoped request at the cap forgets no memory and lists no ids",
+      forgetRefusal.includes('"accepted":false') &&
+        fullRefusal.includes("leaves out the saved memories, so do not forget any") &&
+        fillers.every((id) => !fullRefusal.includes(id) && memoryStore.get(channelId, id) !== null) &&
+        memoryStore.count(channelId) === INPUT_LIMITS.channelMemories,
+      `${forgetRefusal} ${fullRefusal}`.slice(0, 400),
+    );
+    for (const id of fillers) memoryStore.delete(channelId, id);
     const scopedPage = await scopedHistory({});
     assert.ok(isPage(scopedPage), "channel_history gave no scoped page.");
     pass(
@@ -1170,6 +1255,503 @@ try {
     writeFileSync(release, "");
     await settled(channelId);
     channels().memories.deleteByText(channelId, scopedMemory.text);
+
+    const roomId = randomUUID();
+    const store = channels().store;
+    await runCauseEffect(
+      channels().command(
+        {
+          type: "save",
+          operationId: randomUUID(),
+          channelId: roomId,
+          draft: {
+            name: "long-room",
+            title: "",
+            instructions: "",
+            members: [{ agentId: lead.id }],
+            leadAgentId: lead.id,
+          },
+        },
+        PERSON,
+      ),
+    );
+    store.update(store.get(roomId), {
+      messages: Array.from({ length: 20 }, (_, index) => ({
+        id: `long-room-${index + 1}`,
+        channelId: roomId,
+        taskId: null,
+        author: { kind: "member", ...PERSON },
+        sequence: 0,
+        superseded: false,
+        message: {
+          id: `long-room-${index + 1}`,
+          text: `Fact ${index + 1}.`,
+          author: "user",
+          source: "user",
+          createdAt: new Date().toISOString(),
+          status: "completed",
+        },
+      })),
+    });
+    const restores: NonNullable<typeof report.summaryRestores> = [];
+    report.summaryRestores = restores;
+    const change = (name: string, sequence: number, apply: (message: ChannelMessage) => void) => {
+      const message = messages(roomId).find((item) => item.sequence === sequence);
+      assert.ok(message, `The room has no message ${sequence}.`);
+      const from = store.summary(roomId);
+      apply(message);
+      const to = store.summary(roomId);
+      restores.push({
+        name,
+        changed: sequence,
+        from: from.throughSequence,
+        to: to.throughSequence,
+        version: to.version,
+      });
+      return { from, to };
+    };
+    const edit = (message: ChannelMessage) =>
+      void store.update(store.get(roomId), {
+        messages: [{ ...message, message: { ...message.message, text: `${message.message.text} Edited.` } }],
+      });
+    const remove = (message: ChannelMessage) => void store.deleteMessage(store.get(roomId), message);
+    const summarizeThrough = (...ends: number[]) => {
+      for (const throughSequence of ends)
+        store.saveSummary(roomId, {
+          version: store.summary(roomId).version + 1,
+          throughSequence,
+          text: `Summary through ${throughSequence}.`,
+        });
+    };
+    const hasSummary = (throughSequence: number) =>
+      store.summary(roomId).throughSequence === throughSequence &&
+      store.summary(roomId).text === (throughSequence ? `Summary through ${throughSequence}.` : "");
+
+    summarizeThrough(5, 10, 15, 20);
+    const recent = change("edit", 18, edit);
+    pass("An edit goes back to the newest summary before the message", hasSummary(15));
+    pass("The restored summary has a new version", recent.to.version > recent.from.version);
+    change("second edit", 12, edit);
+    pass("A second edit goes back further", hasSummary(10));
+    summarizeThrough(16);
+    change("edit after a restore", 16, edit);
+    pass("An edit does not bring back a summary with the text from before an older edit", hasSummary(10));
+    change("deletion", 7, remove);
+    pass("A deletion goes back to the newest summary before the message", hasSummary(5));
+    summarizeThrough(10, 15, 20);
+    const together = messages(roomId).filter((item) => item.sequence === 17 || item.sequence === 13);
+    store.update(store.get(roomId), {
+      messages: together.reverse().map((item) => ({ ...item, message: { ...item.message, text: "Edited together." } })),
+    });
+    pass("Two changed messages go back to before the older one", hasSummary(10));
+    const rebuilt = JSON.stringify(store.summary(roomId));
+    store.rebuild(roomId);
+    pass("A rebuild gives the same summary", JSON.stringify(store.summary(roomId)) === rebuilt);
+    change("edit of the first message", 1, edit);
+    pass("An edit before each summary starts from the first message", hasSummary(0));
+    summarizeThrough(15);
+    change("edit after a full reset", 9, edit);
+    pass("A summary from before a full reset does not come back", hasSummary(0));
+
+    summarizeThrough(5, 10);
+    await runCauseEffect(channels().clearContext(roomId, PERSON, { busy: () => false, end: () => Effect.void }));
+    change("deletion before New chat", 8, remove);
+    pass("A deletion before New chat does not bring back the cleared summary", hasSummary(0));
+
+    const freshId = randomUUID();
+    await runCauseEffect(
+      channels().command(
+        {
+          type: "save",
+          operationId: randomUUID(),
+          channelId: freshId,
+          draft: {
+            name: "fresh-room",
+            title: "",
+            instructions: "",
+            members: [{ agentId: lead.id }, { agentId: tester.id }],
+            leadAgentId: lead.id,
+          },
+        },
+        PERSON,
+      ),
+    );
+    const sessionOf = (packet: string) =>
+      packets().findLast((entry) => entry.text === packet)?.threadId ?? assert.fail("The packet has no session.");
+    const publicThread = (agentId: string) => store.context(freshId, agentId).threadId;
+    const liveSession = (agentId: string) =>
+      database.activeProviderSession(publicThread(agentId), "codex")?.externalSessionId ?? null;
+    const lastToolResult = () => turnLogs().findLast((entry) => entry.method === "tool/result")?.text ?? "";
+
+    const testerSession = sessionOf(await send(freshId, tester.id, "Say one word."));
+    const earlierSession = sessionOf(await send(freshId, lead.id, "Say one word."));
+    const requestSession = sessionOf(await send(freshId, lead.id, "FRESH"));
+    pass("A channel member may ask for a new context", lastToolResult().includes("requested"), lastToolResult());
+    pass("The task that asks keeps its session", requestSession === earlierSession);
+    await waitFor("the channel session of the member to end", () => liveSession(lead.id) === null);
+    pass("The other member keeps its session", liveSession(tester.id) === testerSession);
+    pass("The channel shows no context reset", store.contextResetSequence(freshId) === 0);
+    const freshPacket = await send(freshId, lead.id, "Say one more word.");
+    pass("The next task starts in a new session", sessionOf(freshPacket) !== earlierSession);
+    pass(
+      "The new session gets the complete packet with the recent messages",
+      freshPacket.includes(CHANNEL_RULE) && transcript(freshPacket).includes("Say one word."),
+    );
+
+    const beforeAssign = sessionOf(freshPacket);
+    const memberTurns = () =>
+      turnLogs()
+        .filter((entry) => entry.turnId && !entry.method && entry.threadId !== testerSession)
+        .map((entry) => entry.threadId);
+    const turnsBefore = memberTurns().length;
+    await send(freshId, lead.id, `FRESH ASSIGN ${tester.id}`);
+    const waitingTurns = memberTurns().slice(turnsBefore);
+    pass(
+      "A task that waits for a teammate keeps its session until it ends",
+      waitingTurns.length === 2 && waitingTurns.every((threadId) => threadId === beforeAssign),
+      JSON.stringify(waitingTurns),
+    );
+    await waitFor("the session to end after the waiting task", () => liveSession(lead.id) === null);
+
+    const turnsBeforeRetry = memberTurns().length;
+    await send(freshId, lead.id, "FRESH EMPTY");
+    const retriedTurns = memberTurns().slice(turnsBeforeRetry);
+    pass(
+      "A task that runs again after an empty answer keeps its session until it ends",
+      retriedTurns.length === 2 && retriedTurns[0] === retriedTurns[1],
+      JSON.stringify(retriedTurns),
+    );
+    await waitFor("the session to end after the second run", () => liveSession(lead.id) === null);
+
+    const heldSession = sessionOf(await send(freshId, lead.id, "FRESH HOLD", null, true));
+    await waitFor("the request of the held task", () =>
+      turnLogs().some((entry) => entry.method === "tool/result" && entry.threadId === heldSession),
+    );
+    const heldTask = await waitFor("the held task", () =>
+      store.tasks(freshId).find((task) => task.instruction.includes("FRESH HOLD") && task.state === "running"),
+    );
+    await runCauseEffect(
+      channels().command(
+        { type: "stop", operationId: randomUUID(), channelId: freshId, taskId: heldTask.id, recipientAgentId: null },
+        PERSON,
+      ),
+    );
+    await settled(freshId);
+    const afterStop = await send(freshId, lead.id, "Say one word after the stop.");
+    pass("A stopped task ends the request", sessionOf(afterStop) === heldSession);
+
+    await runCauseEffect(agents.updateAgent({ agentId: lead.id, allowNewChat: false }));
+    const refusedSession = sessionOf(await send(freshId, lead.id, "FRESH"));
+    pass("The agent setting refuses the request", lastToolResult().includes("not allowed"), lastToolResult());
+    pass(
+      "A refused request keeps the session",
+      sessionOf(await send(freshId, lead.id, "Say the last word.")) === refusedSession,
+    );
+
+    const helper = await create("Helper");
+    const heldId = randomUUID();
+    await runCauseEffect(
+      channels().command(
+        {
+          type: "save",
+          operationId: randomUUID(),
+          channelId: heldId,
+          draft: {
+            name: "held-room",
+            title: "",
+            instructions: "",
+            members: [lead, tester, helper].map((agent) => ({ agentId: agent.id })),
+            leadAgentId: lead.id,
+          },
+        },
+        PERSON,
+      ),
+    );
+    const heldTaskOf = (id: string) => store.tasks(heldId).find((task) => task.id === id) ?? assert.fail("No task.");
+    const taskCommand = (type: "stop" | "resume" | "cancel", taskId: string) =>
+      runCauseEffect(
+        channels().command(
+          { type, operationId: randomUUID(), channelId: heldId, taskId, recipientAgentId: null },
+          PERSON,
+        ),
+      );
+    const resets = {
+      "New conversation": () => runCauseEffect(agents.clearChannelContext(heldId, PERSON)),
+      "Delete history": () => runCauseEffect(agents.deleteChannelHistory(heldId)),
+    };
+    const resetRefusal = (reset: () => Promise<unknown>) =>
+      reset().then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+    const noTurnRuns = () =>
+      waitFor(
+        "the channel turns to end",
+        () =>
+          !channels().compactionBlocked(heldId) &&
+          [lead, tester, helper].every(
+            (agent) => !database.readActiveTurnId(agent.id, store.context(heldId, agent.id).threadId),
+          ),
+      );
+    const handOff = async (
+      text: string,
+      targets: readonly string[],
+      attachmentDraftIds: string[] = [],
+      startedCount = targets.length,
+    ) => {
+      await rm(release, { force: true });
+      const known = new Set(store.tasks(heldId).map((task) => task.id));
+      await runCauseEffect(
+        channels().command(
+          {
+            type: "send",
+            operationId: randomUUID(),
+            channelId: heldId,
+            text: `${text} ${targets.join(" ")}`,
+            recipientAgentId: lead.id,
+            replyToMessageId: null,
+            attachmentDraftIds,
+          },
+          PERSON,
+        ),
+      );
+      const added = () => store.tasks(heldId).filter((task) => !known.has(task.id));
+      const parent = await waitFor("the request to wait", () =>
+        added().find((task) => task.parentTaskId === null && task.state === "waiting"),
+      );
+      const children = await waitFor("the subtasks to start", () => {
+        const all = added().filter((task) => task.parentTaskId === parent.id);
+        const started = all.filter((task) => task.state !== "queued").length;
+        return all.length === targets.length && started === startedCount && all;
+      });
+      return { parent, children };
+    };
+    const stop = async (taskId: string) => {
+      await taskCommand("stop", taskId);
+      await waitFor("the subtask to stop", () => heldTaskOf(taskId).state === "paused");
+    };
+    const EARLIER = "The earlier chat names the harbor.";
+    const FILE = "harbor-note.txt";
+
+    for (const [kind, childState] of [
+      ["HOLD", "paused"],
+      ["FAIL", "failed"],
+    ] as const)
+      for (const [name, reset] of Object.entries(resets)) {
+        const label = `${name} with a ${childState} subtask`;
+        await send(heldId, lead.id, EARLIER);
+        const notePath = join(root, FILE);
+        await writeFile(notePath, "The harbor opens at nine.");
+        const drafts = await runCauseEffect(mailbox.prepareAttachments([notePath]));
+        const before = packets().length;
+        const { parent, children } = await handOff(
+          `HANDOFF ${kind} ${name.replace(" ", "-")}`,
+          [tester.id],
+          drafts.map((draft) => draft.id),
+        );
+        const [child = assert.fail("No subtask.")] = children;
+        const firstPacket = packets()[before]?.text ?? "";
+        pass(`${label}: the first turn has the file`, firstPacket.includes(FILE), firstPacket.slice(0, 2_000));
+        if (kind === "HOLD") await stop(child.id);
+        else await waitFor("the subtask to fail", () => heldTaskOf(child.id).state === "failed");
+        await noTurnRuns();
+        const refused = await resetRefusal(reset);
+        pass(`${label} works`, refused === null, refused ?? undefined);
+        pass(
+          `${label} keeps the tasks`,
+          heldTaskOf(parent.id).state === "waiting" && heldTaskOf(child.id).state === childState,
+        );
+        const continuedFrom = packets().length;
+        writeFileSync(release, "");
+        await taskCommand("resume", child.id);
+        await settled(heldId);
+        const continued = packets()
+          .slice(continuedFrom)
+          .map((entry) => entry.text);
+        pass(
+          `${label}: Continue completes the subtask and its request`,
+          [parent.id, child.id].every((id) => heldTaskOf(id).state === "completed") && continued.length === 2,
+          JSON.stringify(continued.length),
+        );
+        pass(
+          `${label}: Continue uses the task text without the earlier chat`,
+          continued[0]?.includes(`${kind} one part.`) === true &&
+            continued[1]?.includes(`HANDOFF ${kind}`) === true &&
+            continued.every((packet) => !packet.includes(EARLIER)),
+        );
+        if (name === "Delete history")
+          pass(
+            `${label}: Continue gets no deleted file`,
+            continued.every((packet) => !packet.includes(FILE)),
+          );
+      }
+
+    for (const [kind, firstState] of [
+      ["HOLD", "paused"],
+      ["FAIL", "failed"],
+    ] as const)
+      for (const [name, reset] of Object.entries(resets)) {
+        const label = `${name} with a subtask behind a ${firstState} subtask`;
+        const { parent, children } = await handOff(
+          `HANDOFF CHAIN-${kind} ${name.replace(" ", "-")}`,
+          [tester.id, helper.id],
+          [],
+          1,
+        );
+        const first = children.find((task) => task.ownerAgentId === tester.id) ?? assert.fail("No subtask.");
+        const behind = children.find((task) => task.ownerAgentId === helper.id) ?? assert.fail("No subtask.");
+        assert.deepEqual(behind.dependencies, [first.id]);
+        if (kind === "HOLD") {
+          pass(
+            `${label}: refused while the first one runs`,
+            (await resetRefusal(reset))?.startsWith("Wait until") === true,
+          );
+          await stop(first.id);
+        } else await waitFor("the subtask to fail", () => heldTaskOf(first.id).state === "failed");
+        await noTurnRuns();
+        const refused = await resetRefusal(reset);
+        pass(`${label} works`, refused === null, refused ?? undefined);
+        const states = () => [parent, first, behind].map((task) => heldTaskOf(task.id).state);
+        pass(`${label} keeps the tasks`, states().join() === ["waiting", firstState, "queued"].join(), states().join());
+        writeFileSync(release, "");
+        await taskCommand("resume", first.id);
+        await settled(heldId);
+        pass(
+          `${label}: Continue completes all of them`,
+          states().every((state) => state === "completed"),
+          states().join(),
+        );
+      }
+
+    const cancelled = await handOff("HANDOFF HOLD cancel", [tester.id]);
+    const [cancelledChild = assert.fail("No subtask.")] = cancelled.children;
+    await stop(cancelledChild.id);
+    await noTurnRuns();
+    pass("New conversation works before Cancel task", (await resetRefusal(resets["New conversation"])) === null);
+    await taskCommand("cancel", cancelledChild.id);
+    pass(
+      "Cancel task still ends the held request",
+      [cancelled.parent.id, cancelledChild.id].every((id) => heldTaskOf(id).state === "cancelled"),
+    );
+
+    const mixed = await handOff("HANDOFF HOLD sibling", [tester.id, helper.id]);
+    const testerPart = mixed.children.find((task) => task.ownerAgentId === tester.id) ?? assert.fail("No subtask.");
+    const helperPart = mixed.children.find((task) => task.ownerAgentId === helper.id) ?? assert.fail("No subtask.");
+    await stop(testerPart.id);
+    for (const [name, reset] of Object.entries(resets))
+      pass(
+        `${name} waits while another subtask runs`,
+        heldTaskOf(helperPart.id).state === "running" && (await resetRefusal(reset))?.startsWith("Wait until") === true,
+      );
+    await stop(helperPart.id);
+    await noTurnRuns();
+    const timedRetry = { attempt: 1, limit: 3, at: Date.now() + 600_000 };
+    store.update(store.get(heldId), { tasks: [{ ...heldTaskOf(mixed.parent.id), retry: timedRetry }] });
+    for (const [name, reset] of Object.entries(resets))
+      pass(`${name} waits for a timed retry`, (await resetRefusal(reset))?.startsWith("Wait until") === true);
+    store.update(store.get(heldId), { tasks: [{ ...heldTaskOf(mixed.parent.id), retry: undefined }] });
+    await taskCommand("cancel", testerPart.id);
+    await settled(heldId);
+
+    const folder = (name: string) => {
+      const path = join(root, "folders", name);
+      mkdirSync(path, { recursive: true });
+      return path;
+    };
+    const ownFolder = folder("own");
+    const sharedFolders = [folder("alpha"), folder("beta")];
+    const [alphaFolder = "", betaFolder = ""] = sharedFolders;
+    const folderRoom = async (name: string, path: string) => {
+      const id = randomUUID();
+      await runCauseEffect(
+        channels().command(
+          {
+            type: "save",
+            operationId: randomUUID(),
+            channelId: id,
+            draft: { name, title: "", instructions: "", members: [{ agentId: tester.id }], leadAgentId: tester.id },
+          },
+          PERSON,
+        ),
+      );
+      await runCauseEffect(channels().setFolders(id, [path]));
+      return id;
+    };
+    const alphaRoom = await folderRoom("alpha-room", alphaFolder);
+    const betaRoom = await folderRoom("beta-room", betaFolder);
+    const turnWith = (text: string) =>
+      waitFor(`the turn "${text}"`, () =>
+        turnLogs().findLast(
+          (entry) => entry.turnId && entry.text.includes(text) && !entry.text.startsWith("OpenBot thread title."),
+        ),
+      );
+    const testerIdle = () =>
+      waitFor("the member to finish", () =>
+        agents
+          .listQueue(tester.id)
+          .deliveries.every((delivery) => !["queued", "starting", "running"].includes(delivery.status)),
+      );
+    const instructionsOf = (threadId: string) =>
+      turnLogs().find((entry) => entry.method === "thread/start" && entry.threadId === threadId)?.instructions ?? "";
+    const gets = (turn: TurnLog, paths: readonly string[]) =>
+      [ownFolder, ...sharedFolders].every(
+        (path) =>
+          turn.roots?.includes(path) === paths.includes(path) &&
+          turn.writableRoots?.includes(path) === paths.includes(path) &&
+          instructionsOf(turn.threadId).includes(path) === paths.includes(path),
+      );
+    const askOwnChat = async (text: string) => {
+      await runCauseEffect(agents.sendMessage({ agentId: tester.id, text }));
+      const turn = await turnWith(text);
+      await testerIdle();
+      return turn;
+    };
+    const askChannel = async (id: string, text: string) => {
+      await send(id, tester.id, text);
+      return turnWith(text);
+    };
+    await runCauseEffect(
+      agents.updateAgent({ agentId: tester.id, access: "workspace", additionalFolders: [ownFolder] }),
+    );
+
+    const alphaTurn = await askChannel(alphaRoom, "List the alpha files.");
+    pass("A channel turn gets the folders of its channel and of the agent", gets(alphaTurn, [ownFolder, alphaFolder]));
+    const betaTurn = await askChannel(betaRoom, "List the beta files.");
+    pass("Another channel gets only its own folders", gets(betaTurn, [ownFolder, betaFolder]));
+    const alphaThread = randomUUID();
+    await runCauseEffect(
+      channels().threadCommand(
+        {
+          type: "create",
+          operationId: randomUUID(),
+          threadId: alphaThread,
+          channelId: alphaRoom,
+          title: "Alpha thread",
+        },
+        PERSON,
+      ),
+    );
+    const alphaThreadTurn = await askChannel(alphaThread, "List the alpha files in the thread.");
+    pass("A thread of a channel gets the folders of the channel", gets(alphaThreadTurn, [ownFolder, alphaFolder]));
+    const ownTurn = await askOwnChat("Tell me about an unrelated topic.");
+    pass("The own chat gets no channel folder", gets(ownTurn, [ownFolder]), JSON.stringify(ownTurn));
+    await runCauseEffect(agents.startTask({ agentId: tester.id, text: "Look at another unrelated topic." }));
+    const threadTurn = await turnWith("Look at another unrelated topic.");
+    await testerIdle();
+    pass("A side thread gets no channel folder", gets(threadTurn, [ownFolder]), JSON.stringify(threadTurn));
+    const alphaAgain = await askChannel(alphaRoom, "List the alpha files again.");
+    pass("The channel keeps its folders after the own chat", gets(alphaAgain, [ownFolder, alphaFolder]));
+    pass("The own chat and the channel keep their sessions", alphaAgain.threadId === alphaTurn.threadId);
+    const testerAgent = agents.listAgents().find((agent) => agent.id === tester.id) ?? assert.fail("No tester.");
+    pass(
+      "Files of each channel folder still open for the agent",
+      sharedFolders.every((path) => effectiveAgentFolders(testerAgent).includes(path)),
+    );
+    await runCauseEffect(channels().setFolders(alphaRoom, []));
+    pass(
+      "A channel with no folders gives none",
+      gets(await askChannel(alphaRoom, "List the files after the removal."), [ownFolder]),
+    );
   }
   report.passed = true;
 } catch (error) {

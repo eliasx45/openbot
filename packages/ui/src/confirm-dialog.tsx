@@ -19,11 +19,12 @@ export interface ConfirmDialogProps {
   children?: JSX.Element;
   media?: JSX.Element;
   icon?: JSX.Element;
+  confirmIcon?: JSX.Element;
   tone?: ConfirmDialogTone;
   confirmLabel: JSX.Element;
   secondaryLabel?: JSX.Element;
-  onSecondary?: () => void;
-  pendingLabel?: string;
+  onSecondary?: (() => void) | undefined;
+  pendingLabel?: string | undefined;
   cancelLabel?: string;
   pending?: boolean;
   error?: JSX.Element;
@@ -165,9 +166,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
                 loadingLabel={props.pendingLabel}
                 onClick={() => void confirm()}
               >
-                <Show when={tone() === "destructive"}>
-                  <Trash2 aria-hidden="true" />
-                </Show>
+                {props.confirmIcon ?? (tone() === "destructive" ? <Trash2 aria-hidden="true" /> : null)}
                 {props.confirmLabel}
               </Button>
             </footer>

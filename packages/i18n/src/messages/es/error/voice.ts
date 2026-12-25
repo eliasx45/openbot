@@ -17,6 +17,8 @@ export const messages = {
   "error.voice.transcriptionTimedOut": "Se agotó el tiempo de la transcripción de voz.",
   "error.voice.prepareRequired":
     "La transcripción de voz local no está disponible. Ejecuta `bun run voice:prepare` y reinicia OpenBot.",
+  "error.voice.runtimeLoadFailed":
+    "La transcripción de voz local no pudo iniciarse. Actualiza OpenBot, o elige un modelo de dictado en la nube o un servidor de voz en Ajustes → Voz.",
   "error.voice.transcriptionFailed": "OpenBot no pudo transcribir esta grabación.",
   "error.voice.notUnderstood":
     "OpenBot no pudo entender esta grabación. Habla de nuevo o revisa el idioma y el modelo de reconocimiento de voz en Ajustes → Voz.",
@@ -39,7 +41,8 @@ export const messages = {
   "error.voice.speech.failed": "OpenBot no pudo leer la respuesta en voz alta.",
   "error.voice.speech.providerRefused": "{provider} se negó a crear el audio: {reason}",
   "error.voice.recordingNotKept": "OpenBot no pudo guardar la grabación de voz.",
-  "error.voice.live.timedOut": "La voz en directo de Codex no se inició a tiempo. Inténtalo de nuevo.",
+  "error.voice.live.timedOut":
+    "La voz en directo de Codex no se inició a tiempo. Comprueba la conexión a internet e inténtalo de nuevo, o desactiva la voz en directo en Ajustes para hablar por voz.",
   "error.voice.live.failed": "La voz en directo se detuvo: {reason}",
   "error.voice.live.disconnected": "La voz en directo se desconectó.",
   "error.voice.live.connectionLost":
@@ -68,4 +71,8 @@ export const messages = {
     "La voz en directo de Gemini perdió la conexión. Activa el micrófono para iniciarla de nuevo.",
   "error.voice.server.modelUnsupported":
     "{host} no puede transcribir con {model}. En Ajustes → Voz, elige otro modelo de dictado para el servidor de voz.",
+  "error.voice.server.speechModelUnsupported":
+    "{host} no puede leer las respuestas en voz alta con {model}. En Ajustes → Voz, elige otro modelo de respuestas habladas para el servidor de voz.",
+  "error.voice.server.noModels":
+    "{host} no tiene modelos de dictado ni de respuestas habladas. Comprueba la dirección.",
 } as const satisfies PartialTranslation<typeof source>;

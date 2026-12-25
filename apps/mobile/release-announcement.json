@@ -1,10 +1,10 @@
 {
-  "version": "1.4.16",
+  "version": "1.4.19",
   "highlights": [
-    "Voice conversations keep going when you switch apps or lock your iPhone, with controls in the Dynamic Island and on the Lock Screen.",
-    "New Talk to Agent shortcut: start a voice conversation from the Action Button or Siri (iOS 26+).",
-    "Interrupt the agent by speaking, and turn on \"Only my voice\" so people or a TV nearby don't get in.",
-    "Tapping a reply notification now shows the message right away.",
-    "OpenBot now speaks Thai and Traditional Chinese, plus new speech recognition models and crash fixes."
+    "Open the Dashboard pages that your agents made, ask for changes, comment on a part of a page and publish it, all from your phone.",
+    "Chats open with their messages in place, directly at the first new message, with no flash or jump.",
+    "End a voice conversation hands-free: say \"bye\" or \"hang up\", and the agent says goodbye and ends the call.",
+    "Auto low power mode saves battery at 15% or less. Choose the level and what it reduces in Settings > Low power mode.",
+    "Proactivity can check your Google or Outlook calendar for meetings, and you choose how much it alerts you (update your server first)."
   ]
 }

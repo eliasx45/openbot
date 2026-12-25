@@ -17,7 +17,6 @@ import {
   ItemDescription,
   ItemGroup,
   ItemTitle,
-  Plus,
   PlushLoader,
   SettingsSection,
   Text,
@@ -25,13 +24,14 @@ import {
 } from "@openbot/ui";
 import { For, Show } from "solid-js";
 import { useText } from "../../text";
+import { BillingCountryPrompt } from "../billing/BillingCountryPrompt";
+import { configuredServerDescription } from "../billing/custom-server";
 import type { SettingsHostedServersStore } from "./stores/hosted-servers-store";
 
 interface SettingsHostedServersTabProps {
   store: SettingsHostedServersStore;
   excludedServerIds?: readonly string[];
   inBilling?: boolean;
-  onAddServer?: (() => void) | undefined;
 }
 
 const PLAN_NAMES = {
@@ -81,6 +81,9 @@ export function SettingsHostedServersTab(props: SettingsHostedServersTabProps) {
           })
         : t("settings.hostedServers.planEndedDescription");
     if (server.state === "error") return t("settings.hostedServers.errorDescription");
+    if (server.deliveryPending) return t("billing.custom.delivery");
+    const configured = configuredServerDescription(server.configuration, t);
+    if (configured) return configured;
     const size = HOSTED_SERVER_SIZES[server.size];
     return t("settings.hostedServers.planSpec", {
       plan: t(PLAN_NAMES[server.plan]),
@@ -95,16 +98,6 @@ export function SettingsHostedServersTab(props: SettingsHostedServersTabProps) {
       title={t(props.inBilling ? "billing.otherServers" : "settings.hostedServers.title")}
       description={props.inBilling ? undefined : t("settings.hostedServers.description")}
     >
-      <Show when={props.onAddServer}>
-        {(addServer) => (
-          <div class="hosted-servers-add">
-            <Button onClick={() => addServer()()}>
-              <Plus size={14} aria-hidden="true" />
-              {t("settings.hostedServers.add")}
-            </Button>
-          </div>
-        )}
-      </Show>
       <Text tone="muted" variant="caption">
         {t("settings.hostedServers.usageNote")}
       </Text>
@@ -224,6 +217,7 @@ export function SettingsHostedServersTab(props: SettingsHostedServersTabProps) {
           />
         </Field>
       </ConfirmDialog>
+      <BillingCountryPrompt gate={props.store.countryGate} />
     </SettingsSection>
   );
 }

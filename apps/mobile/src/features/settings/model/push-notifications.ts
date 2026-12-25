@@ -13,6 +13,7 @@ export interface ServerNotificationSetting {
 }
 
 const DEFAULT_SERVER_NOTIFICATIONS: ServerNotificationSetting = { level: "all", mute: null };
+const DEFAULT_SOUND: NotificationSound = "default";
 
 interface StoredPreference {
   enabled: boolean;
@@ -32,7 +33,7 @@ export const usePushNotificationPreference = create<
   preview: true,
   threadReplies: true,
   playSound: true,
-  sound: "openbot",
+  sound: DEFAULT_SOUND,
   servers: {},
   ready: false,
   saving: false,
@@ -127,7 +128,7 @@ function decode(value: string | null): StoredPreference | null {
     preview: parsed.preview !== false,
     threadReplies: parsed.threadReplies !== false,
     playSound: sound !== "none" && parsed.playSound !== false,
-    sound: NOTIFICATION_SOUNDS.find((known) => known === sound) ?? "openbot",
+    sound: NOTIFICATION_SOUNDS.find((known) => known === sound) ?? DEFAULT_SOUND,
     servers,
   };
 }

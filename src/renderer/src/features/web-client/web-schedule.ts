@@ -1,15 +1,29 @@
 import { CHANNEL_CHATS_CAPABILITY, type RoutineCalendarOwner } from "@openbot/contracts/ipc";
 import {
+  decodeRoutineCalendarPage,
+  ROUTINE_CALENDAR_PAGE_ROUTE,
+  ROUTINE_CALENDAR_PAGES_CAPABILITY,
+} from "@openbot/contracts/team-protocol/routine-calendar-pages-v1";
+import {
   decodeRoutineCalendarResponse,
   ROUTINE_CALENDAR_CAPABILITY,
   ROUTINE_CALENDAR_ROUTES,
 } from "@openbot/contracts/team-protocol/routine-calendar-v1";
+import {
+  decodeRoutineCalendarWorkflowsResponse,
+  ROUTINE_CALENDAR_WORKFLOWS_CAPABILITY,
+  ROUTINE_CALENDAR_WORKFLOWS_ROUTES,
+} from "@openbot/contracts/team-protocol/routine-calendar-workflows-v1";
 import { ROUTINES_ONCE_CAPABILITY } from "@openbot/contracts/team-protocol/routines-once-v1";
 import { runTeamEffect } from "@openbot/team-client";
-import { buildRoutineCalendar, type RoutineCalendarSource } from "@openbot/team-client/routine-calendar";
+import {
+  buildRoutineCalendar,
+  type RoutineCalendarSource,
+  readCalendarRecords,
+} from "@openbot/team-client/routine-calendar";
 import { type TeamApiRequest, TeamRequestError, teamAgentRoutinesApi } from "@openbot/team-client/team-api-requests";
 import { Effect } from "effect";
-import { changesSchedule, type ScheduleSource } from "../schedule/schedule-port";
+import { type ScheduleSource, scheduleChange } from "../schedule/schedule-port";
 import type { WebWorkspace } from "./web-client-context";
 
 export function webScheduleSource(
@@ -53,8 +67,32 @@ export function webScheduleSource(
     };
   }
 
+  const showsWorkflows = () => workspace.state.capabilities.includes(ROUTINE_CALENDAR_WORKFLOWS_CAPABILITY);
+
   return {
+    workflows: async (input, serverId) =>
+      showsWorkflows()
+        ? ((await hostRequest(serverId)(
+            "POST",
+            ROUTINE_CALENDAR_WORKFLOWS_ROUTES.workflows,
+            decodeRoutineCalendarWorkflowsResponse,
+            { from: input.from, to: input.to },
+          )) ?? [])
+        : [],
     calendar: async (input, serverId) => {
+      if (workspace.state.capabilities.includes(ROUTINE_CALENDAR_PAGES_CAPABILITY)) {
+        return runTeamEffect(
+          readCalendarRecords(input, (cursor) =>
+            call(() =>
+              hostRequest(serverId)("POST", ROUTINE_CALENDAR_PAGE_ROUTE, decodeRoutineCalendarPage, {
+                ...input,
+                kind: "records",
+                ...(cursor ? { cursor } : {}),
+              }),
+            ),
+          ).pipe(Effect.mapError((error) => error.cause)),
+        );
+      }
       const fromHost = workspace.state.capabilities.includes(ROUTINE_CALENDAR_CAPABILITY)
         ? await hostRequest(serverId)("POST", ROUTINE_CALENDAR_ROUTES.calendar, decodeRoutineCalendarResponse, {
             from: input.from,
@@ -74,10 +112,12 @@ export function webScheduleSource(
     },
     onStale(serverId, stale) {
       const stopEvents = workspace.onHostEvent((event) => {
-        if (workspace.state.host?.hostId === serverId && changesSchedule(event)) stale();
+        if (workspace.state.host?.hostId !== serverId) return;
+        const change = scheduleChange(event, showsWorkflows);
+        if (change) stale(change);
       });
       const stopResync = workspace.onHostResync(() => {
-        if (workspace.state.host?.hostId === serverId) stale();
+        if (workspace.state.host?.hostId === serverId) stale("calendar");
       });
       return () => {
         stopEvents();

@@ -5,9 +5,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
-import { APPS_D1_DATABASE, readAppsD1Truth } from "./apps-d1-truth";
+import { APPS_D1_DATABASE, APPS_D1_TRUTH_SQL, readAppsD1Truth } from "./apps-d1-truth";
 import { buildProductionCatalog } from "./build-production-catalog";
 import { cloudflareAccessHeaders } from "./cloudflare-access-headers";
+import { sqlStatements, withLocalWorkerStorage } from "./local-worker-storage";
 
 const logger = createOpenBotLogger("publish-production-catalog");
 
@@ -18,6 +19,7 @@ const wrangler = join(projectRoot, "node_modules", ".bin", `wrangler${executable
 const productionApiUrl = "https://api.openbot.run";
 const productionDatabase = "openbot-auth";
 const productionBucket = "openbot-skills";
+const localBucket = "openbot-skills-test";
 const owner = {
   id: "openbot-production-catalog",
   identityKey: "openbot-production-catalog",
@@ -91,7 +93,7 @@ function catalogStatements(publication: Publication, publishedAt: number): strin
   for (const skill of publication.skills) {
     const bundleKey = remoteBundleKey(skill);
     statements.push(
-      `INSERT INTO marketplace_skills(id, slug, owner_user_id, approved_version_id, installs, featured, show_creator_avatar, created_at, updated_at) VALUES (${sql(skill.id)}, ${sql(skill.slug)}, ${sql(owner.id)}, NULL, 0, ${skill.featured ? 1 : 0}, 1, ${publishedAt}, ${publishedAt}) ON CONFLICT(id) DO UPDATE SET slug = excluded.slug, owner_user_id = excluded.owner_user_id, show_creator_avatar = excluded.show_creator_avatar, updated_at = excluded.updated_at;`,
+      `INSERT INTO marketplace_skills(id, slug, owner_user_id, approved_version_id, installs, featured, verified, show_creator_avatar, created_at, updated_at) VALUES (${sql(skill.id)}, ${sql(skill.slug)}, ${sql(owner.id)}, NULL, 0, ${skill.featured ? 1 : 0}, 1, 1, ${publishedAt}, ${publishedAt}) ON CONFLICT(id) DO UPDATE SET slug = excluded.slug, owner_user_id = excluded.owner_user_id, verified = excluded.verified, show_creator_avatar = excluded.show_creator_avatar, updated_at = excluded.updated_at;`,
       `INSERT INTO marketplace_skill_versions(id, skill_id, version, name, description, category, status, rejection_note, bundle_key, bundle_sha256, files_json, icon_key, created_at, reviewed_at) VALUES (${sql(skill.versionId)}, ${sql(skill.id)}, ${skill.version}, ${sql(skill.name)}, ${sql(skill.description)}, ${sql(skill.category)}, 'approved', NULL, ${sql(bundleKey)}, ${sql(skill.bundleSha256)}, ${sql(JSON.stringify(skill.files))}, ${sql(remoteIconKey(skill))}, ${publishedAt}, ${publishedAt}) ON CONFLICT(id) DO NOTHING;`,
       `UPDATE marketplace_skill_versions SET icon_key = ${sql(remoteIconKey(skill))} WHERE id = ${sql(skill.versionId)};`,
       `UPDATE marketplace_skills SET approved_version_id = ${sql(skill.versionId)}, updated_at = ${publishedAt} WHERE id = ${sql(skill.id)} AND NOT EXISTS (SELECT 1 FROM marketplace_skill_versions current WHERE current.id = marketplace_skills.approved_version_id AND current.version > ${skill.version});`,
@@ -100,7 +102,7 @@ function catalogStatements(publication: Publication, publishedAt: number): strin
 
   for (const agent of publication.agents) {
     statements.push(
-      `INSERT INTO marketplace_agents(id, owner_user_id, approved_version_id, installs, featured, show_creator_avatar, created_at, updated_at) VALUES (${sql(agent.id)}, ${sql(owner.id)}, NULL, 0, ${agent.featured ? 1 : 0}, 1, ${publishedAt}, ${publishedAt}) ON CONFLICT(id) DO UPDATE SET owner_user_id = excluded.owner_user_id, show_creator_avatar = excluded.show_creator_avatar, updated_at = excluded.updated_at;`,
+      `INSERT INTO marketplace_agents(id, owner_user_id, approved_version_id, installs, featured, verified, show_creator_avatar, created_at, updated_at) VALUES (${sql(agent.id)}, ${sql(owner.id)}, NULL, 0, ${agent.featured ? 1 : 0}, 1, 1, ${publishedAt}, ${publishedAt}) ON CONFLICT(id) DO UPDATE SET owner_user_id = excluded.owner_user_id, verified = excluded.verified, show_creator_avatar = excluded.show_creator_avatar, updated_at = excluded.updated_at;`,
       `INSERT INTO marketplace_agent_versions(id, agent_id, version, name, title, description, avatar_seed, avatar_hue, avatar_key, skills_json, routines_json, category, status, rejection_note, created_at, reviewed_at) VALUES (${sql(agent.versionId)}, ${sql(agent.id)}, ${agent.version}, ${sql(agent.name)}, ${sql(agent.title)}, ${sql(agent.description)}, ${sql(agent.avatarSeed)}, ${agent.avatarHue}, NULL, ${sql(JSON.stringify(agent.skills))}, ${sql(JSON.stringify(agent.routines))}, ${sql(agent.category)}, 'approved', NULL, ${publishedAt}, ${publishedAt}) ON CONFLICT(id) DO NOTHING;`,
       `UPDATE marketplace_agents SET approved_version_id = ${sql(agent.versionId)}, updated_at = ${publishedAt} WHERE id = ${sql(agent.id)} AND NOT EXISTS (SELECT 1 FROM marketplace_agent_versions current WHERE current.id = marketplace_agents.approved_version_id AND current.version > ${agent.version});`,
     );
@@ -119,8 +121,6 @@ export async function publishProductionCatalog(
   apply: boolean,
   target: "local" | "production" = "production",
 ): Promise<void> {
-  const mode = target === "local" ? "--local" : "--remote";
-  const bucket = target === "local" ? "openbot-skills-test" : productionBucket;
   const temporaryRoot = await mkdtemp(join(tmpdir(), "openbot-production-publish-"));
   try {
     const artifactRoot = join(temporaryRoot, "artifacts");
@@ -139,58 +139,96 @@ export async function publishProductionCatalog(
       return;
     }
 
-    if (target === "production") {
-      const token = process.env.SKILLS_ADMIN_TOKEN;
-      if (!token) throw new Error("SKILLS_ADMIN_TOKEN is required for production publication.");
-      await verifyProductionAdmin(token);
-    }
-
-    for (const skill of publication.skills) {
-      await run(wrangler, [
-        "r2",
-        "object",
-        "put",
-        `${bucket}/${remoteBundleKey(skill)}`,
-        mode,
-        "--file",
-        join(artifactRoot, skill.bundle),
-        "--content-type",
-        "application/zip",
-        "--force",
-      ]);
-      await run(wrangler, [
-        "r2",
-        "object",
-        "put",
-        `${bucket}/${remoteIconKey(skill)}`,
-        mode,
-        "--file",
-        join(artifactRoot, skill.icon),
-        "--content-type",
-        "image/svg+xml",
-        "--force",
-      ]);
-    }
-
-    const publishedAt = Date.now();
-    const sqlPath = join(temporaryRoot, "publish.sql");
-    if (readAppsD1Truth({ wrangler, cwd: authApiRoot, location: mode }) === "apps") {
-      const split = createSplitPublicationSql(publication, publishedAt);
-      const appsSqlPath = join(temporaryRoot, "publish-apps.sql");
-      await writeFile(sqlPath, split.main);
-      await writeFile(appsSqlPath, split.apps);
-      await run(wrangler, ["d1", "execute", productionDatabase, mode, "--file", sqlPath, "--yes"]);
-      await run(wrangler, ["d1", "execute", APPS_D1_DATABASE, mode, "--file", appsSqlPath, "--yes"]);
-    } else {
-      await writeFile(sqlPath, createPublicationSql(publication, publishedAt));
-      await run(wrangler, ["d1", "execute", productionDatabase, mode, "--file", sqlPath, "--yes"]);
-    }
+    if (target === "local") await publishToLocalStorage(publication, artifactRoot);
+    else await publishToProduction(publication, artifactRoot, temporaryRoot);
     process.stdout.write(
       `Published ${publication.skills.length} skills and ${publication.agents.length} agents to ${target} under owner ${owner.name}, and unlisted ${publication.retiredAgents.length} retired agents.\n`,
     );
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
   }
+}
+
+async function publishToProduction(
+  publication: Publication,
+  artifactRoot: string,
+  temporaryRoot: string,
+): Promise<void> {
+  const token = process.env.SKILLS_ADMIN_TOKEN;
+  if (!token) throw new Error("SKILLS_ADMIN_TOKEN is required for production publication.");
+  await verifyProductionAdmin(token);
+
+  for (const skill of publication.skills) {
+    await run(wrangler, [
+      "r2",
+      "object",
+      "put",
+      `${productionBucket}/${remoteBundleKey(skill)}`,
+      "--remote",
+      "--file",
+      join(artifactRoot, skill.bundle),
+      "--content-type",
+      "application/zip",
+      "--force",
+    ]);
+    await run(wrangler, [
+      "r2",
+      "object",
+      "put",
+      `${productionBucket}/${remoteIconKey(skill)}`,
+      "--remote",
+      "--file",
+      join(artifactRoot, skill.icon),
+      "--content-type",
+      "image/svg+xml",
+      "--force",
+    ]);
+  }
+
+  const publishedAt = Date.now();
+  const sqlPath = join(temporaryRoot, "publish.sql");
+  if (readAppsD1Truth({ wrangler, cwd: authApiRoot, location: "--remote" }) === "apps") {
+    const split = createSplitPublicationSql(publication, publishedAt);
+    const appsSqlPath = join(temporaryRoot, "publish-apps.sql");
+    await writeFile(sqlPath, split.main);
+    await writeFile(appsSqlPath, split.apps);
+    await run(wrangler, ["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
+    await run(wrangler, ["d1", "execute", APPS_D1_DATABASE, "--remote", "--file", appsSqlPath, "--yes"]);
+  } else {
+    await writeFile(sqlPath, createPublicationSql(publication, publishedAt));
+    await run(wrangler, ["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
+  }
+}
+
+async function publishToLocalStorage(publication: Publication, artifactRoot: string): Promise<void> {
+  const location = {
+    config: join(authApiRoot, "wrangler.jsonc"),
+    persistTo: join(authApiRoot, ".wrangler", "state"),
+    buckets: [localBucket],
+  };
+  await withLocalWorkerStorage(location, async (storage) => {
+    const bucket = await storage.bucket(localBucket);
+    for (const skill of publication.skills) {
+      await bucket.put(remoteBundleKey(skill), await readFile(join(artifactRoot, skill.bundle)), {
+        httpMetadata: { contentType: "application/zip" },
+      });
+      await bucket.put(remoteIconKey(skill), await readFile(join(artifactRoot, skill.icon)), {
+        httpMetadata: { contentType: "image/svg+xml" },
+      });
+    }
+
+    const publishedAt = Date.now();
+    const main = await storage.database(productionDatabase);
+    const apps = await storage.database(APPS_D1_DATABASE);
+    const truth = await apps.prepare(APPS_D1_TRUTH_SQL).first<string>("truth");
+    if (truth === "apps") {
+      const split = createSplitPublicationSql(publication, publishedAt);
+      await main.batch(sqlStatements(main, split.main));
+      await apps.batch(sqlStatements(apps, split.apps));
+    } else {
+      await main.batch(sqlStatements(main, createPublicationSql(publication, publishedAt)));
+    }
+  });
 }
 
 interface CatalogListing {
@@ -217,30 +255,34 @@ export async function unpublishedCatalogEntries(): Promise<string[]> {
         version: agent.version,
       })),
     ];
-    const [live, retired] = await Promise.all([
-      Promise.all(listings.map(async (listing) => ({ ...listing, liveVersion: await fetchLiveVersion(listing.path) }))),
+    const [published, retired] = await Promise.all([
+      Promise.all(listings.map(async (listing) => ({ ...listing, live: await fetchLiveListing(listing.path) }))),
       Promise.all(
         publication.retiredAgents.map(async (slug) => ({
           slug,
-          liveVersion: await fetchLiveVersion(`/v1/marketplace/agents/openbot-curated-agent-${slug}`),
+          live: await fetchLiveListing(`/v1/marketplace/agents/openbot-curated-agent-${slug}`),
         })),
       ),
     ]);
     return [
-      ...live.filter(({ liveVersion }) => liveVersion === null).map(({ label }) => `${label} (missing)`),
-      ...retired
-        .filter(({ liveVersion }) => liveVersion !== null)
-        .map(({ slug }) => `retired agent ${slug} (still listed)`),
-      ...live
-        .filter(({ liveVersion, version }) => liveVersion !== null && liveVersion < version)
-        .map(({ label }) => label),
+      ...published.filter(({ live }) => live === null).map(({ label }) => `${label} (missing)`),
+      ...retired.filter(({ live }) => live !== null).map(({ slug }) => `retired agent ${slug} (still listed)`),
+      ...published.filter(({ live, version }) => live !== null && live.version < version).map(({ label }) => label),
+      ...published
+        .filter(({ live, version }) => live !== null && live.version >= version && !live.verified)
+        .map(({ label }) => `${label} (not verified)`),
     ];
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
   }
 }
 
-async function fetchLiveVersion(path: string): Promise<number | null> {
+interface LiveListing {
+  version: number;
+  verified: boolean;
+}
+
+async function fetchLiveListing(path: string): Promise<LiveListing | null> {
   const response = await fetch(new URL(path, productionApiUrl));
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`The live Marketplace answered ${path} with HTTP ${response.status}.`);
@@ -248,7 +290,7 @@ async function fetchLiveVersion(path: string): Promise<number | null> {
   if (!isDynamicRecord(value) || !isNumber(value.version)) {
     throw new Error(`The live Marketplace sent an invalid listing for ${path}.`);
   }
-  return value.version;
+  return { version: value.version, verified: value.verified === true };
 }
 
 async function verifyProductionAdmin(token: string): Promise<void> {

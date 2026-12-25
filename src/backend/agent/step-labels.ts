@@ -8,7 +8,17 @@ import { bridgedToolName, getArray, getRecord, getString, isRecord, type ThreadI
 const QUOTE_LIMIT = 48;
 const SHELL_WRAPPER = /^(?:\S*\/)?(?:ba|z|da)?sh\s+-l?c\s+['"]?/u;
 const PREFIX_WORDS = new Set(["sudo", "time", "nice", "command", "exec", "env", "nohup", "timeout", "&"]);
-const SETUP_PROGRAMS = new Set(["cd", "export", "set", "source", "set-location", "sl", "push-location", "pushd"]);
+const SETUP_PROGRAMS = new Set([
+  "cd",
+  "export",
+  "set",
+  "source",
+  "set-location",
+  "sl",
+  "push-location",
+  "pushd",
+  "umask",
+]);
 const READ_PROGRAMS = new Set(["cat", "head", "tail", "less", "more", "bat", "sed", "awk", "jq", "wc", "file", "stat"]);
 const LIST_PROGRAMS = new Set(["ls", "find", "fd", "tree", "mdfind", "locate"]);
 const SEARCH_PROGRAMS = new Set(["rg", "grep", "ag", "ack", "git-grep"]);
@@ -176,6 +186,17 @@ function shownPath(path: string): string {
   const home = homedir();
   const clean = path.replace(/^['"]|['"]$/gu, "");
   return quote(clean === home ? "~" : clean.startsWith(`${home}/`) ? `~${clean.slice(home.length)}` : clean);
+}
+
+export function toolLabel(tool: string, redact: (text: string) => string): string | null {
+  const name = quote(redact(tool));
+  return name ? sourceText("status.agent.toolUsing", { tool: name }) : null;
+}
+
+export function appToolLabel(server: string, tool: string, redact: (text: string) => string): string | null {
+  const app = quote(redact(server));
+  const name = quote(redact(tool));
+  return app && name ? sourceText("status.agent.appToolUsing", { tool: name, app }) : null;
 }
 
 function quote(value: string): string {

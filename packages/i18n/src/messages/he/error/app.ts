@@ -13,4 +13,6 @@ export const messages = {
   "error.app.finishLocalTest": "יש לסיים את הבדיקה המקומית לפני החלפת תצוגות.",
   "error.app.windowBlockedBySecuritySoftware":
     "כנראה שתוכנת אבטחה במחשב הזה עצרה את החלון של OpenBot. בתוכנת האבטחה, למשל Kaspersky, יש להוסיף את OpenBot.exe כאפליקציה מהימנה. לאחר מכן יש להפעיל את OpenBot שוב.",
+  "error.app.fileWindowUnavailable":
+    "OpenBot לא יכול לפתוח חלון קבצים, כי שולחן העבודה הזה של Linux לא יכול לטעון את התמונות שלו. יש להתקין או לתקן את bubblewrap, ולהתקין פורטל שולחן עבודה עם בורר קבצים, למשל xdg-desktop-portal-gtk. לאחר מכן יש להפעיל מחדש את OpenBot.",
 } as const satisfies PartialTranslation<typeof source>;

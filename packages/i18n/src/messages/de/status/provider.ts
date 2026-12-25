@@ -15,6 +15,11 @@ export const messages = {
     "{provider} kann keine Verbindung zu seinem Server herstellen und versucht es erneut.",
   "status.provider.retryServerErrorAgain":
     "Der {provider}-Server ist ausgelastet oder hat einen Fehler. {provider} versucht es erneut.",
+  "status.provider.retryNow": "{provider} wird erneut versucht…",
+  "status.provider.retryEmptyAnswer":
+    "Das Modell hat {provider} eine leere Antwort gesendet. Versuch {attempt} von {maxAttempts}.",
+  "status.provider.retryEmptyAnswerAgain":
+    "Das Modell hat {provider} eine leere Antwort gesendet. {provider} versucht es erneut.",
   "status.provider.modelRetryUnreachable":
     "{provider} kann keine Verbindung zum Modellanbieter herstellen. Neuer Versuch: {attempt}.",
   "status.provider.modelRetryServerError":
@@ -48,6 +53,10 @@ export const messages = {
     "Claude hat mit normaler Geschwindigkeit geantwortet. Claude Code konnte den Schnellmodus für diesen Turn nicht nutzen.",
   "status.provider.claudeOwnApiKey":
     "Claude Code ist so eingestellt, dass es einen Anthropic-API-Schlüssel nutzt. Anthropic rechnet jede Anfrage über das API-Guthaben des Schlüssels ab, nicht über deinen Claude-Plan. Um deinen Plan zu nutzen, entferne den Schlüssel aus den Claude Code-Einstellungen oder den Umgebungsvariablen und starte OpenBot dann neu.",
+  "status.provider.claudeCustomApiHost":
+    "Claude Code sendet die Anfragen dieses Kontos an {host}, nicht an Anthropic. Die Claude-Code-Einstellungen oder die Umgebungsvariablen legen diese Adresse fest.",
+  "status.provider.codexAccountShared":
+    "Dieses {provider}-Konto ist auch in einer anderen Zeile verbunden ({account}), daher nutzen beide Zeilen dieselben Planlimits. Um hier ein anderes Konto zu nutzen, wähle „Trennen“, melde dich in deinem Browser bei chatgpt.com ab und wähle dann „Erneut anmelden“.",
   "status.provider.accountRemovesAfterTurn":
     "OpenBot entfernt dieses Konto, wenn die laufenden Turns enden. Seine Agenten nutzen dann andere Konten.",
 } as const satisfies PartialTranslation<typeof source>;

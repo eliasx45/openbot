@@ -8,13 +8,6 @@ export const messages = {
   "composer.feedbackFix.body":
     "Correction du rapport #{number}. Envoyez la demande, ou annulez pour garder le rapport tel quel.",
   "composer.feedbackFix.cancel": "Annuler",
-  "composer.browserTab.opened": "{name} a ouvert {title} dans le navigateur.",
-  "composer.browserTab.openedMany": {
-    one: "{name} a ouvert {count} page dans le navigateur.",
-    other: "{name} a ouvert {count} pages dans le navigateur.",
-  },
-  "composer.browserTab.open": "Ouvrir la page",
-  "composer.browserTab.hide": "Masquer",
   "composer.providerWait.offlineTitle": "Pas de connexion Internet",
   "composer.providerWait.offline":
     "{provider} ne peut pas répondre tant que cet ordinateur n’est pas de nouveau en ligne.",
@@ -47,6 +40,10 @@ export const messages = {
   "composer.usageLimit.creditsResets":
     "Vous avez utilisé toute la limite de votre forfait {provider}. Vos agents utilisent vos crédits jusqu’à sa réinitialisation {reset}.",
   "composer.usageLimit.creditsTitle": "Crédits utilisés",
+  "composer.usageLimit.groupResets":
+    "Vous avez utilisé toute votre limite {provider} pour {group}. Elle se réinitialise {reset}.",
+  "composer.usageLimit.groupSelectModel":
+    "Vous avez utilisé toute votre limite {provider} pour {group}. Sélectionnez un autre modèle pour continuer.",
   "composer.usageLimit.resets": "Vous avez utilisé toute votre limite {provider}. Elle se réinitialise {reset}.",
   "composer.usageLimit.selectModel":
     "Vous avez utilisé toute votre limite {provider}. Sélectionnez un autre modèle pour continuer.",
@@ -80,6 +77,7 @@ export const messages = {
   "composer.token.unavailableMcp": "Serveur MCP indisponible {name}",
   "composer.voice.stop": "Arrêter l’enregistrement vocal",
   "composer.voice.cancel": "Annuler l’enregistrement vocal",
+  "composer.voice.cancelStart": "Annuler la saisie vocale",
   "composer.voice.preparing": "Téléchargement du modèle vocal",
   "composer.voice.starting": "Démarrage de l’enregistrement vocal",
   "composer.voice.requesting": "Demande d’accès au microphone",
@@ -103,6 +101,8 @@ export const messages = {
   "composer.notes.frame": "Image annotée",
   "composer.attachment.remove": "Retirer {name}",
   "composer.attachment.adding": "Ajout de {name}",
+  "composer.attachment.missing": "N’est plus disponible. Joignez-le à nouveau.",
+  "composer.attachment.attachAgain": "Joindre à nouveau {name}",
   "composer.placeholder.hostSetup": "Terminez la configuration du fournisseur sur votre hôte pour commencer",
   "composer.placeholder.connectHost": "Connectez-vous à votre hôte pour commencer",
   "composer.placeholder.hostSleeping": "Ce serveur est en veille. Appuyez sur une touche ou cliquez pour le réveiller",
@@ -118,11 +118,13 @@ export const messages = {
     "Message suggéré : {text}. Appuyez sur Tab pour l’utiliser ou sur Échap pour le retirer.",
   "composer.add.label": "Ajouter à la demande",
   "composer.add.files": "Joindre des fichiers",
+  "composer.add.tooltip": "Joindre des fichiers et plus",
   "composer.add.teach": "Enseigner une tâche",
   "composer.add.skill": "Utiliser une compétence",
   "composer.upload.cancel": "Annuler l’envoi",
   "composer.upload.uploading": "Envoi de {name}",
   "composer.upload.progress": "{sent} sur {total}",
+  "composer.upload.stalled": "Aucun progrès. Vérifiez la connexion.",
   "composer.upload.failed": "Échec de l’envoi",
   "composer.upload.retry": "Réessayer {name}",
   "composer.voice.progress": "Téléchargement du modèle vocal {progress} %",
@@ -152,6 +154,7 @@ export const messages = {
   "composer.error.editEnded": "La modification du message en attente est terminée.",
   "composer.error.keepAttachments": "Impossible de conserver ces pièces jointes avec la modification.",
   "composer.error.attachmentLimit": "Vous pouvez joindre au maximum {limit} fichiers.",
+  "composer.error.folderNotAttached": "Impossible de joindre des dossiers : {name}. Joignez les fichiers du dossier.",
   "composer.error.queuedUnavailable": "Ce message en attente n’est plus disponible.",
   "composer.error.holdQueued": "Impossible de réserver le message en attente pour le modifier.",
   "composer.error.cancelEdit": "Impossible d’annuler la modification du message en attente. Réessayez.",
@@ -166,6 +169,9 @@ export const messages = {
   "composer.voice.prepareFailed": "Impossible de préparer le modèle vocal. Réessayez.",
   "composer.voice.noSpeechRecorded": "Aucune parole n’a été enregistrée.",
   "composer.voice.noSpeechDetected": "Aucune parole n’a été détectée.",
+  "composer.voice.otherLanguageOffer":
+    "La dictée connaît 25 langues européennes, comme l’anglais. Si vous avez parlé une autre langue, sélectionnez-la. La dictée utilise alors un modèle plus grand ({size}).",
+  "composer.voice.transcriptTooShort": "Seule une petite partie de cet enregistrement a été transcrite.",
   "composer.voice.silentMicrophone": "Le microphone « {microphone} » n’a envoyé aucun son.",
   "composer.voice.silentMicrophoneUnnamed": "Le microphone n’a envoyé aucun son.",
   "composer.voice.silentMicrophoneHelp.mac":
@@ -174,6 +180,7 @@ export const messages = {
     "Ouvrez Paramètres → Système → Son et choisissez votre microphone sous Entrée.",
   "composer.voice.silentMicrophoneHelp.linux":
     "Ouvrez les réglages du son de l’ordinateur et choisissez votre microphone comme périphérique d’entrée.",
+  "composer.voice.dictationFailed": "Impossible de démarrer la dictée.",
   "composer.voice.readFailed": "Impossible de lire la réponse à voix haute.",
   "composer.voice.languageUnsupported":
     "Impossible de lire la réponse à voix haute. Cette langue n’est pas encore disponible.",
@@ -215,6 +222,8 @@ export const messages = {
   "composer.compaction.estimated": "Progression estimée",
   "composer.context.noAuto": "Cet agent ne compacte pas son contexte.",
   "composer.context.lastCompaction": "Dernier compactage : {before} → {after} jetons",
+  "composer.context.newChatHint":
+    "Pour une nouvelle tâche, lancez une nouvelle discussion. L’agent repart alors de zéro, pas d’un résumé.",
   "composer.compaction.elapsed": "{minutes}:{seconds}",
   "composer.newChat.action": "Nouvelle discussion",
   "composer.context.compact": "Compacter",

@@ -6,6 +6,7 @@ import {
   type AgentTasksSnapshot,
   type AgentTaskWindow,
   type AgentWaitsSnapshot,
+  type ArchivedAgentTaskIds,
   type ArchivedAgentTasksPage,
   type AttachmentDownloadProgress,
   type AttachmentImportProgress,
@@ -25,6 +26,7 @@ import {
   isAgentTasksSnapshot,
   isAgentTaskWindow,
   isAgentWaitsSnapshot,
+  isArchivedAgentTaskIds,
   isArchivedAgentTasksPage,
   isAttachmentSummary,
   isConversationMessage,
@@ -107,20 +109,22 @@ export function decodeFilePreview(value: unknown): FilePreview {
     !isString(preview.name) ||
     !isNumber(preview.size) ||
     !isString(preview.mimeType) ||
-    !isFilePreviewKind(preview.previewKind) ||
-    (preview.bytes !== null && !(preview.bytes instanceof Uint8Array)) ||
-    (preview.pageUrl !== undefined && !isFilePreviewPageUrl(preview.pageUrl))
+    !isFilePreviewKind(preview.previewKind)
   ) {
     throw new Error("Invalid file preview response.");
   }
-  return {
+  const { bytes, pageUrl } = preview;
+  if (!(bytes instanceof Uint8Array) && bytes !== null) throw new Error("Invalid file preview response.");
+  const result: FilePreview = {
     name: preview.name,
     size: preview.size,
     mimeType: preview.mimeType,
     previewKind: preview.previewKind,
-    bytes: preview.bytes,
-    ...(preview.pageUrl === undefined ? {} : { pageUrl: preview.pageUrl }),
+    bytes,
   };
+  if (pageUrl === undefined) return result;
+  if (!isFilePreviewPageUrl(pageUrl)) throw new Error("Invalid file preview response.");
+  return { ...result, pageUrl };
 }
 
 export function decodeConversation(value: unknown): ConversationWithReadState {
@@ -264,6 +268,11 @@ export function decodeAgentTasks(value: unknown): AgentTasksSnapshot {
   if (!isAgentTasksSnapshot(value)) {
     throw new Error("Invalid task list response.");
   }
+  return value;
+}
+
+export function decodeArchivedAgentTaskIds(value: unknown): ArchivedAgentTaskIds {
+  if (!isArchivedAgentTaskIds(value)) throw new Error("OpenBot returned an invalid thread archive response.");
   return value;
 }
 

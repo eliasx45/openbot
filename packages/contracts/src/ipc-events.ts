@@ -1,9 +1,12 @@
 import {
+  isRoutineEnded,
+  isRoutineEndTime,
   isRoutinePausedByRun,
   isRoutineRunFields,
   isRoutineSchedule,
   ROUTINE_MISSED_POLICIES,
   ROUTINE_RUN_PLACES,
+  type RoutineEnded,
   type RoutineLimitPolicy,
   type RoutineMissedPolicy,
   type RoutinePausedByRun,
@@ -13,6 +16,7 @@ import {
 } from "./ipc-routines";
 import { API_KEY_NAME_PATTERN } from "./ipc-vault";
 import { isDynamicRecord, isNumber, isOneOf, isString } from "./runtime-values";
+import { isOptionalWebhookUrlToken } from "./signal-protocol/webhook-route";
 
 export type EventJsonValue =
   | string
@@ -68,6 +72,8 @@ export interface EventRoutine {
   missedPolicy?: RoutineMissedPolicy;
   runIn?: RoutineRunPlace;
   pausedByRun?: RoutinePausedByRun;
+  endsAt?: string;
+  ended?: RoutineEnded;
   createdAt: string;
   updatedAt: string;
 }
@@ -83,15 +89,18 @@ export interface SaveEventRoutineInput {
   limitPolicy?: RoutineLimitPolicy;
   missedPolicy?: RoutineMissedPolicy;
   runIn?: RoutineRunPlace;
+  endsAt?: string | null;
 }
 
 export interface SaveEventRoutineResult {
   routine: EventRoutine;
   secret: string | null;
+  urlToken?: string;
 }
 
 export interface WebhookSecret {
   secret: string;
+  urlToken?: string;
 }
 
 export interface AgentWebhookSecret {
@@ -260,17 +269,29 @@ function isEventRoutine(value: unknown): value is EventRoutine {
     (value.missedPolicy === undefined || isOneOf(ROUTINE_MISSED_POLICIES, value.missedPolicy)) &&
     (value.runIn === undefined || isOneOf(ROUTINE_RUN_PLACES, value.runIn)) &&
     (value.pausedByRun === undefined || isRoutinePausedByRun(value.pausedByRun)) &&
+    (value.endsAt === undefined || isRoutineEndTime(value.endsAt)) &&
+    (value.ended === undefined || isRoutineEnded(value.ended)) &&
     isTimestamp(value.createdAt) &&
     isTimestamp(value.updatedAt)
   );
 }
 
 function isSaveEventRoutineResult(value: unknown): value is SaveEventRoutineResult {
-  return isDynamicRecord(value) && isEventRoutine(value.routine) && isNullableString(value.secret);
+  return (
+    isDynamicRecord(value) &&
+    isEventRoutine(value.routine) &&
+    isNullableString(value.secret) &&
+    isOptionalWebhookUrlToken(value.urlToken)
+  );
 }
 
 function isWebhookSecret(value: unknown): value is WebhookSecret {
-  return isDynamicRecord(value) && isString(value.secret) && value.secret.length > 0;
+  return (
+    isDynamicRecord(value) &&
+    isString(value.secret) &&
+    value.secret.length > 0 &&
+    isOptionalWebhookUrlToken(value.urlToken)
+  );
 }
 
 function isAgentWebhookSecret(value: unknown): value is AgentWebhookSecret {

@@ -1,6 +1,13 @@
-import { type D1Split, type D1SplitTable, d1SplitQueryTables, d1SplitTable } from "./d1-split-tables";
+import {
+  type D1Split,
+  type D1SplitLinks,
+  type D1SplitTable,
+  d1SplitLinked,
+  d1SplitQueryTables,
+  d1SplitTable,
+} from "./d1-split-tables";
 
-export const HOST_D1_TABLES: readonly D1SplitTable[] = [
+const HOST_D1_TABLE_SPECS: readonly D1SplitTable[] = [
   d1SplitTable(
     "remote_hosts",
     ["host_id"],
@@ -180,6 +187,8 @@ export const HOST_D1_TABLES: readonly D1SplitTable[] = [
       "move_started_at",
       "move_requested_at",
       "restore_failures",
+      "configuration",
+      "delivery_host",
     ],
   ),
   d1SplitTable("hosting_webhook_deliveries", ["delivery_id"], ["delivery_id", "received_at"]),
@@ -195,6 +204,7 @@ export const HOST_D1_TABLES: readonly D1SplitTable[] = [
       "assign_token_hash",
       "seen_at",
       "prepare_requested_at",
+      "storage_gb",
     ],
   ),
   d1SplitTable(
@@ -245,11 +255,58 @@ export const HOST_D1_TABLES: readonly D1SplitTable[] = [
   d1SplitTable("host_truth_sweep", ["slot"], ["slot", "cursor", "passes", "updated_at"]),
 ];
 
+const HOST = { table: "remote_hosts", columns: ["host_id"] };
+const COMPANY_SIGN_IN = { table: "company_sign_in_connections", columns: ["host_id"] };
+
+const HOST_D1_LINKS: Readonly<Record<string, D1SplitLinks>> = {
+  remote_hosts: { unique: [{ columns: ["machine_token_hash"], where: "machine_token_hash IS NOT NULL" }] },
+  remote_memberships: { unique: [{ columns: ["host_id", "user_id"] }], parents: [HOST] },
+  remote_invites: { unique: [{ columns: ["token_hash"] }], parents: [HOST] },
+  remote_owner_transfers: { unique: [{ columns: ["host_id"], where: "status = 'pending'" }] },
+  remote_host_key_handovers: { unique: [{ columns: ["host_id", "signature"] }], parents: [HOST] },
+  remote_sessions: {
+    unique: [
+      { columns: ["host_id", "user_id"], where: "ended_at IS NULL AND auth_session_hash IS NULL" },
+      {
+        columns: ["host_id", "user_id", "auth_session_hash"],
+        where: "ended_at IS NULL AND auth_session_hash IS NOT NULL",
+      },
+    ],
+    parents: [{ table: "remote_memberships", columns: ["membership_id"] }, HOST],
+  },
+  mobile_connect_links: { parents: [HOST] },
+  company_sign_in_connections: { unique: [{ columns: ["scim_token_hash"] }], parents: [HOST] },
+  company_sign_in_domains: { parents: [COMPANY_SIGN_IN] },
+  company_sign_in_users: { parents: [COMPANY_SIGN_IN] },
+  slack_workspace_routes: { parents: [HOST] },
+  discord_guild_routes: { parents: [HOST] },
+  telegram_chat_routes: { parents: [HOST] },
+  telegram_link_codes: { parents: [HOST] },
+  hosted_servers: {
+    unique: [
+      {
+        columns: ["delivery_host"],
+        where: "delivery_host IS NOT NULL AND desired_state = 'running' AND observed_state = 'awaiting_payment'",
+      },
+      { columns: ["operator_host"], where: "operator_host IS NOT NULL" },
+      { columns: ["owner_user_id", "idempotency_key"] },
+      { columns: ["claim_token_hash"] },
+      { columns: ["provider_sandbox_id"] },
+    ],
+  },
+  custom_server_offers: {
+    unique: [{ columns: ["stripe_subscription_id"], where: "stripe_subscription_id IS NOT NULL" }],
+  },
+};
+
+export const HOST_D1_TABLES: readonly D1SplitTable[] = d1SplitLinked(HOST_D1_TABLE_SPECS, HOST_D1_LINKS);
+
 const HOST_D1_SUM_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   remote_hosts: ["auth_epoch"],
   remote_invites: ["max_uses", "use_count"],
   mobile_connect_links: ["use_count"],
   hosted_servers: ["legacy_member_limits", "storage_tier", "restore_failures"],
+  operator_hosts: ["storage_gb"],
   custom_server_offers: ["amount", "vcpu", "memory_gb", "storage_gb"],
   server_member_limits: ["member_limit"],
 };

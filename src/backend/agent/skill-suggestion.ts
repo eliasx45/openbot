@@ -12,10 +12,6 @@ const WORK_STEP_LIMIT = 80;
 const WORK_STEP_CHARACTERS = 300;
 const CLEARED_CHAT_CHARACTERS = 24_000;
 
-export function skillSuggestionMessages(messages: readonly ConversationMessage[]): ConversationMessage[] {
-  return messages.filter((message) => skillSuggestionTarget(message) !== null);
-}
-
 export function skillSuggestionSaved(messages: readonly ConversationMessage[], index: number): boolean {
   const suggestion = messages[index];
   const target = suggestion ? skillSuggestionTarget(suggestion) : null;
@@ -131,7 +127,7 @@ function clearedChat(messages: readonly ConversationMessage[], clearedAt: number
 }
 
 function clearedChatBlocks(agentName: string, chat: readonly ConversationMessage[]): string[] {
-  const transcript = chatTranscript({ name: agentName }, chat, CLEARED_CHAT_CHARACTERS);
+  const transcript = chatTranscript({ name: agentName }, chat, { budget: CLEARED_CHAT_CHARACTERS });
   if (!transcript.length) return [];
   const steps = workSteps(chat);
   return [
@@ -147,7 +143,7 @@ function skillSuggestionNote(target: SkillSuggestionTarget, question: string, ch
   const save =
     target.action === "create"
       ? "make the skill with create_skill."
-      : `read skill ${target.skillId} with read_local_skill, change it with revise_skill. revise_skill installs the new revision for you.`;
+      : `read skill ${target.skillId} with read_local_skill, change it with revise_skill. revise_skill installs the new revision for you or says how to apply it.`;
   return [
     "After your last answer, a review of this chat asked the user this question in your name:",
     "--- suggestion ---",

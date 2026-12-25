@@ -13,4 +13,6 @@ export const messages = {
   "error.app.finishLocalTest": "ทำการทดสอบในเครื่องให้เสร็จก่อนสลับจอแสดงผล",
   "error.app.windowBlockedBySecuritySoftware":
     "ซอฟต์แวร์ความปลอดภัยในคอมพิวเตอร์เครื่องนี้อาจหยุดหน้าต่าง OpenBot ไว้ ในซอฟต์แวร์ความปลอดภัย เช่น Kaspersky ให้เพิ่ม OpenBot.exe เป็นแอปพลิเคชันที่เชื่อถือได้ จากนั้นเริ่ม OpenBot อีกครั้ง",
+  "error.app.fileWindowUnavailable":
+    "OpenBot เปิดหน้าต่างไฟล์ไม่ได้ เพราะเดสก์ท็อป Linux นี้โหลดรูปภาพของหน้าต่างไม่ได้ ติดตั้งหรือซ่อมแซม bubblewrap และติดตั้งพอร์ทัลเดสก์ท็อปที่มีตัวเลือกไฟล์ เช่น xdg-desktop-portal-gtk จากนั้นรีสตาร์ท OpenBot",
 } as const satisfies PartialTranslation<typeof source>;

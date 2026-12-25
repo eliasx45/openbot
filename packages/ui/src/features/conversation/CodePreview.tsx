@@ -1,5 +1,10 @@
-import { chatChartFenceType, parseChatChart } from "@openbot/contracts/chat-chart";
-import { chatHtmlPreviewDocument, mermaidMayLoadRemoteContent } from "@openbot/contracts/chat-preview";
+import { chatChartFenceType, chatChartHeading, parseChatChart } from "@openbot/contracts/chat-chart";
+import {
+  CHAT_HTML_PREVIEW_TEXT_PROPERTIES,
+  chatHtmlPreviewDocument,
+  mermaidMayLoadRemoteContent,
+} from "@openbot/contracts/chat-preview";
+import { CHAT_VISUAL_MAX_HEIGHT } from "@openbot/contracts/chat-visual";
 import { Button, Dialog, Maximize2, SlidingTabs } from "@openbot/ui";
 import { prefersReducedMotion } from "@openbot/ui/utils";
 import { Dynamic, type JSX } from "@solidjs/web";
@@ -7,13 +12,12 @@ import { createMemo, createSignal, Errored, Match, onSettled, Show, Switch, untr
 import { ScrollEdges } from "../../components/ScrollEdges";
 import { documentColorScheme } from "../../document-color-scheme";
 import { useText } from "../../text";
-import { CodeBlock } from "./CodeBlock";
+import { CodeBlock, type MessageCodeBlock } from "./CodeBlock";
 import { CloseIcon } from "./ConversationIcons";
 import { type CodePreviewKind, useChatChartView } from "./chat-chart-view";
 import { noteChatRowContent } from "./chat-row-content";
 import { createMermaidPreview, type MermaidPreview } from "./createMermaidPreview";
 import { createSmoothHeightResize } from "./createSmoothHeightResize";
-import type { MessageCodeBlock } from "./DataTable";
 import { DiagramCanvas } from "./DiagramCanvas";
 import { BACKDROP_IN, BACKDROP_OUT, IMAGE_FADE_IN, ZOOM_IN, ZOOM_OUT, ZOOM_OUT_DURATION } from "./lightbox-motion";
 import { backgroundBehind, mermaidClipboardHtml, selfContainedSvg } from "./mermaid-clipboard";
@@ -23,14 +27,15 @@ import { blockSizeKey, rememberedHeight, rememberHeight } from "./remembered-siz
 
 type PreviewView = "preview" | "code";
 
-const HTML_PREVIEW_DEFAULT_HEIGHT = 160;
 const SWITCH_SETTLE_MS = 400;
 const SWITCH_SNAP_PX = 400;
 
 export function CodePreview(props: {
   block: MessageCodeBlock;
+  document?: boolean | undefined;
   kind: CodePreviewKind;
   streaming?: boolean;
+  takeArrival?: (() => boolean) | undefined;
   onOpenLink: (url: string) => void;
   remoteContent?: boolean | undefined;
 }) {
@@ -112,9 +117,13 @@ export function CodePreview(props: {
     const background = backgroundBehind(body, scheme === "light" ? "rgb(255, 255, 255)" : "rgb(31, 31, 31)");
     return mermaidClipboardHtml(props.block.code, selfContainedSvg(drawn.svg, background));
   };
+  const chartHeading = createMemo(() => {
+    const spec = chart();
+    return spec ? chatChartHeading(spec, t("chat.preview.chartTitle")) : "";
+  });
   const title = () => {
     if (props.kind === "html") return t("chat.preview.htmlTitle");
-    if (props.kind === "chart") return chart()?.title || t("chat.preview.chartTitle");
+    if (props.kind === "chart") return chartHeading() || t("chat.preview.chartTitle");
     return t("chat.preview.mermaidTitle");
   };
   const content = (fill: boolean) => (
@@ -130,7 +139,12 @@ export function CodePreview(props: {
                   </p>
                 }
               >
-                <Dynamic component={view()} spec={spec()} title={title()} />
+                <Dynamic
+                  component={view()}
+                  spec={spec()}
+                  title={title()}
+                  takeArrival={fill ? undefined : props.takeArrival}
+                />
               </Errored>
             )}
           </Show>
@@ -167,23 +181,29 @@ export function CodePreview(props: {
     <div class="message-preview-resize" ref={(element) => (resize = element)}>
       <SlidingTabs.ContentSlot class="message-preview-views" ref={(element) => (views = element)}>
         <SlidingTabs.Panel value="preview" class="message-preview-view">
-          <Show
-            when={props.kind === "mermaid"}
+          <Switch
             fallback={
               <div class="message-preview-body" data-preview-kind={props.kind}>
                 {content(false)}
               </div>
             }
           >
-            <ScrollEdges
-              axis="y"
-              label={title()}
-              class="message-preview-diagram-scroll"
-              viewClass="message-preview-body message-preview-diagram-view"
-            >
-              {content(false)}
-            </ScrollEdges>
-          </Show>
+            <Match when={props.kind === "mermaid"}>
+              <ScrollEdges
+                axis="y"
+                label={title()}
+                class="message-preview-scroll"
+                viewClass="message-preview-body message-preview-diagram-view"
+              >
+                {content(false)}
+              </ScrollEdges>
+            </Match>
+            <Match when={props.kind === "html"}>
+              <ScrollEdges axis="y" label={title()} class="message-preview-scroll" viewClass="message-preview-body">
+                {content(false)}
+              </ScrollEdges>
+            </Match>
+          </Switch>
         </SlidingTabs.Panel>
         <SlidingTabs.Panel value="code" class="message-preview-view">
           {code}
@@ -229,11 +249,19 @@ export function CodePreview(props: {
   );
 
   return (
-    <SlidingTabs.Root ref={card} class="message-preview" value={view()} onChange={changeView}>
+    <SlidingTabs.Root
+      ref={card}
+      class="message-preview"
+      data-preview-kind={props.kind}
+      value={view()}
+      onChange={changeView}
+    >
       <CodeBlock
         block={props.block}
+        document={props.document}
         streaming={props.streaming}
         canWrap={!previewable() || view() === "code"}
+        previewTitle={view() === "preview" ? chartHeading() : undefined}
         actions={
           <Show when={previewable()}>
             <SlidingTabs.List class="message-preview-switch" aria-label={t("chat.preview.switchLabel")}>
@@ -374,6 +402,12 @@ function PreviewDialog(props: {
   let body: HTMLDivElement | undefined;
   let frame: number | undefined;
   let closing = false;
+  const animations: Animation[] = [];
+
+  const cancelAnimations = () => {
+    for (const animation of animations) animation.cancel();
+    animations.length = 0;
+  };
 
   const originTransform = (): string | undefined => {
     const origin = props.origin();
@@ -388,51 +422,66 @@ function PreviewDialog(props: {
 
   const open = () => {
     frame = undefined;
+    if (closing) return;
     if (!surface?.isConnected || !backdrop) {
       frame = requestAnimationFrame(open);
       return;
     }
     const from = originTransform();
     surface.dataset.shown = "";
-    backdrop.animate([{ opacity: 0 }, { opacity: 1 }], BACKDROP_IN);
+    animations.push(backdrop.animate([{ opacity: 0 }, { opacity: 1 }], BACKDROP_IN));
     if (from) {
-      surface.animate([{ transform: from }, { transform: "none" }], ZOOM_IN);
-      body?.animate([{ opacity: 0 }, { opacity: 1 }], CONTENT_FADE_IN);
+      animations.push(surface.animate([{ transform: from }, { transform: "none" }], ZOOM_IN));
+      if (body) animations.push(body.animate([{ opacity: 0 }, { opacity: 1 }], CONTENT_FADE_IN));
     } else {
-      surface.animate([{ opacity: 0 }, { opacity: 1 }], IMAGE_FADE_IN);
+      animations.push(surface.animate([{ opacity: 0 }, { opacity: 1 }], IMAGE_FADE_IN));
     }
   };
 
   const close = () => {
     if (closing) return;
     closing = true;
-    if (!surface || !backdrop) {
+    if (!surface?.isConnected || !backdrop || animations.length === 0) {
       props.onClosed();
       return;
     }
+    const { transform, opacity } = getComputedStyle(surface);
+    const backdropOpacity = getComputedStyle(backdrop).opacity;
+    const bodyOpacity = body && getComputedStyle(body).opacity;
+    cancelAnimations();
     const to = originTransform();
-    const animations = [backdrop.animate([{ opacity: 1 }, { opacity: 0 }], BACKDROP_OUT)];
+    animations.push(backdrop.animate([{ opacity: backdropOpacity }, { opacity: 0 }], BACKDROP_OUT));
     if (to) {
       animations.push(
-        surface.animate([{ transform: "none" }, { transform: to }], ZOOM_OUT),
-        surface.animate([{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], {
+        surface.animate([{ transform }, { transform: to }], ZOOM_OUT),
+        surface.animate([{ opacity }, { opacity, offset: 0.6 }, { opacity: 0 }], {
           duration: ZOOM_OUT_DURATION,
           fill: "forwards",
         }),
       );
-      if (body) animations.push(body.animate([{ opacity: 1 }, { opacity: 0 }], CONTENT_FADE_OUT));
     } else {
-      animations.push(surface.animate([{ opacity: 1 }, { opacity: 0 }], CONTENT_FADE_OUT));
+      animations.push(
+        surface.animate(
+          [
+            { transform, opacity },
+            { transform, opacity: 0 },
+          ],
+          CONTENT_FADE_OUT,
+        ),
+      );
     }
-    void Promise.all(animations.map((animation) => animation.finished))
-      .catch(() => undefined)
-      .then(props.onClosed);
+    if (body && bodyOpacity)
+      animations.push(body.animate([{ opacity: bodyOpacity }, { opacity: 0 }], CONTENT_FADE_OUT));
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (surface?.isConnected) props.onClosed();
+    });
   };
 
   onSettled(() => {
     open();
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
+      cancelAnimations();
     };
   });
 
@@ -469,29 +518,37 @@ function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; o
   // Fork (docs/fork/FEATURES.md #144): the page takes the height it had the last time, before it loads.
   const sizeKey = () => blockSizeKey("html", props.html);
   const [height, setHeight] = createSignal<number | undefined>(untrack(() => rememberedHeight(sizeKey())));
+  const [viewportSized, setViewportSized] = createSignal(false);
   let frame: HTMLIFrameElement | undefined;
-  let measureFrame: number | undefined;
-  let frameWidth: number | undefined;
-  let frameLoaded = false;
-  let innerObserver: ResizeObserver | undefined;
-  const measureSoon = () => {
-    if (frameLoaded && measureFrame === undefined) measureFrame = requestAnimationFrame(measure);
-  };
+  let pageBeforeFrameGrew: number | undefined;
+  let observedPage: HTMLElement | undefined;
+  let resize: ResizeObserver | undefined;
   const measure = () => {
-    measureFrame = undefined;
-    if (!frameLoaded) return;
     const root = frame?.contentDocument?.documentElement;
-    const holder = frame?.parentElement;
-    if (props.fill || !frame || !root || !holder) return;
-    const shown = root.getBoundingClientRect().height;
-    holder.style.height = `${holder.getBoundingClientRect().height}px`;
-    frame.style.height = "0px";
-    const content = Math.max(Math.ceil(root.getBoundingClientRect().height), root.scrollHeight);
-    frame.style.height = "";
-    holder.style.height = "";
-    const next = Math.ceil(shown) > content + 1 ? Math.max(content, HTML_PREVIEW_DEFAULT_HEIGHT) : content;
-    setHeight(next);
+    const view = frame?.contentWindow;
+    if (!root || !view) return;
+    const scrollbar = Math.max(0, view.innerHeight - root.clientHeight);
+    const page = root.getBoundingClientRect().height;
+    if (pageBeforeFrameGrew !== undefined && page > pageBeforeFrameGrew + 0.5) setViewportSized(true);
+    const next = Math.min(Math.ceil(page + scrollbar), CHAT_VISUAL_MAX_HEIGHT);
+    const current = height();
+    pageBeforeFrameGrew = next > (current ?? view.innerHeight) ? page : undefined;
+    if (current !== undefined && next < current && current - next <= 1) return;
     rememberHeight(sizeKey(), next);
+    setHeight(next);
+  };
+  const applyChatText = () => {
+    const root = frame?.contentDocument?.documentElement;
+    if (!frame || !root) return;
+    const text = getComputedStyle(frame);
+    const lineHeight = Number.parseFloat(text.lineHeight) / Number.parseFloat(text.fontSize);
+    root.style.setProperty(CHAT_HTML_PREVIEW_TEXT_PROPERTIES.fontFamily, text.fontFamily);
+    root.style.setProperty(CHAT_HTML_PREVIEW_TEXT_PROPERTIES.fontSize, text.fontSize);
+    root.style.setProperty(
+      CHAT_HTML_PREVIEW_TEXT_PROPERTIES.lineHeight,
+      Number.isFinite(lineHeight) ? String(lineHeight) : "normal",
+    );
+    measure();
   };
   const openLink = (event: MouseEvent) => {
     const page = frame?.contentDocument;
@@ -509,36 +566,27 @@ function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; o
     const url = safeBrowserUrl(href);
     if (url) props.onOpenLink(url);
   };
-  const observeInner = () => {
-    innerObserver?.disconnect();
-    const body = frame?.contentDocument?.body;
-    if (!body) return;
-    let lastWidth: number | undefined;
-    let lastHeight: number | undefined;
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry?.contentRect.width;
-      const bodyHeight = entry?.contentRect.height;
-      const initialized = lastWidth !== undefined;
-      if (width === lastWidth && bodyHeight === lastHeight) return;
-      lastWidth = width;
-      lastHeight = bodyHeight;
-      if (initialized) measureSoon();
-    });
-    observer.observe(body);
-    innerObserver = observer;
+  const observePage = () => {
+    const root = frame?.contentDocument?.documentElement;
+    if (!resize || !root || root === observedPage) return;
+    if (observedPage) resize.unobserve(observedPage);
+    observedPage = root;
+    resize.observe(root);
   };
   onSettled(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry?.contentRect.width;
-      if (width === frameWidth) return;
-      frameWidth = width;
-      measureSoon();
-    });
-    if (frame) observer.observe(frame);
+    const pageResize = new ResizeObserver(measure);
+    const textStyle = new MutationObserver(applyChatText);
+    resize = pageResize;
+    if (frame) {
+      pageResize.observe(frame);
+      textStyle.observe(frame.ownerDocument.documentElement, { attributes: true });
+    }
+    observePage();
     return () => {
-      observer.disconnect();
-      innerObserver?.disconnect();
-      if (measureFrame !== undefined) cancelAnimationFrame(measureFrame);
+      resize = undefined;
+      observedPage = undefined;
+      pageResize.disconnect();
+      textStyle.disconnect();
     };
   });
   return (
@@ -548,12 +596,14 @@ function HtmlPreviewFrame(props: { html: string; title: string; fill: boolean; o
       title={props.title}
       sandbox="allow-same-origin"
       referrerpolicy="no-referrer"
-      srcdoc={chatHtmlPreviewDocument(props.html)}
+      srcdoc={chatHtmlPreviewDocument(props.html, { chatText: true })}
       style={props.fill || height() === undefined ? undefined : `--message-preview-height: ${height()}px`}
+      data-viewport-sized={!props.fill && viewportSized() ? "" : undefined}
       onLoad={() => {
-        frameLoaded = true;
-        measureSoon();
-        observeInner();
+        pageBeforeFrameGrew = undefined;
+        setViewportSized(false);
+        observePage();
+        applyChatText();
         frame?.contentDocument?.addEventListener("click", openLink);
       }}
     />

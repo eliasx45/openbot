@@ -140,10 +140,12 @@ interface Decoded {
 
 class HostFailure extends Error {
   readonly category: VoiceTranscriptionFailure;
+  readonly detail: string | undefined;
 
-  constructor(category: VoiceTranscriptionFailure) {
+  constructor(category: VoiceTranscriptionFailure, detail?: string) {
     super(category);
     this.category = category;
+    this.detail = detail;
   }
 }
 
@@ -192,8 +194,8 @@ function loadAddon(path: string): LoadedAddon {
   const module: { exports: unknown } = { exports: {} };
   try {
     process.dlopen(module, path);
-  } catch {
-    throw new HostFailure("runtime-unavailable");
+  } catch (error) {
+    throw new HostFailure("runtime-unavailable", error instanceof Error ? error.message : String(error));
   }
   if (!isAddon(module.exports)) throw new HostFailure("runtime-unavailable");
   loadedAddon = {
@@ -275,7 +277,7 @@ function recognizerConfig(
         cohereTranscribe: {
           encoder: file("encoder.int8.onnx"),
           decoder: file("decoder.int8.onnx"),
-          language: language || "en",
+          language,
           usePunct: 1,
           useItn: 1,
         },
@@ -424,6 +426,7 @@ async function transcribe(request: VoiceTranscriptionRequest): Promise<string> {
   let text = "";
   let looped = false;
   for (const part of parts) {
+    if (parts.length > 1 && isSilentWhisperPart(request, loaded, part)) continue;
     const audio = speech ? withEndSilence(part) : part;
     const decoded = await decode(loaded, audio);
     if (loaded.engine === "whisper" && isRepeatLoop(decoded, audio.length)) looped = true;
@@ -431,6 +434,14 @@ async function transcribe(request: VoiceTranscriptionRequest): Promise<string> {
   }
   if (looped && !text) throw new HostFailure("not-understood");
   return text;
+}
+
+function isSilentWhisperPart(
+  request: VoiceTranscriptionRequest,
+  loaded: LoadedRecognizer,
+  part: Float32Array,
+): boolean {
+  return loaded.engine === "whisper" && !hasSpeech(request.addonPath, request.speechDetector, part);
 }
 
 function isRepeatLoop({ text, tokens }: Decoded, samples: number): boolean {
@@ -466,7 +477,10 @@ async function decode(
 ): Promise<Decoded> {
   try {
     const stream = addon.createOfflineStream(recognizer);
-    if (engine === "cohere-transcribe") addon.offlineStreamSetOption(stream, "language", language || "en");
+    if (engine === "cohere-transcribe") {
+      if (!language) throw new HostFailure("inference-failed");
+      addon.offlineStreamSetOption(stream, "language", language);
+    }
     if (engine === "whisper")
       addon.offlineStreamSetOption(stream, "max_tokens_per_second", String(WHISPER_TOKENS_PER_SECOND));
     addon.acceptWaveformOffline(stream, { samples, sampleRate: SAMPLE_RATE });
@@ -610,7 +624,9 @@ function accept(value: unknown, respond: (response: VoiceTranscriptionResponse) 
     try {
       respond({ id: value.id, text: await transcribe(value) });
     } catch (error) {
-      respond({ id: value.id, error: error instanceof HostFailure ? error.category : "inference-failed" });
+      if (!(error instanceof HostFailure)) respond({ id: value.id, error: "inference-failed" });
+      else if (error.detail === undefined) respond({ id: value.id, error: error.category });
+      else respond({ id: value.id, error: error.category, detail: error.detail });
     }
   });
 }

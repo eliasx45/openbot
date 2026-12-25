@@ -13,6 +13,7 @@ import {
   WORKFLOW_GROUP_FIELDS,
   WORKFLOW_STEP_NAME_FIELD,
   type WorkflowDetail,
+  type WorkflowGitHubCatalog,
   type WorkflowGraph,
   type WorkflowMediaAccountCredits,
   type WorkflowMediaCatalogModel,
@@ -67,6 +68,7 @@ import {
   WORKFLOWS_CREDIT_MEDIA_ROUTES,
 } from "@openbot/contracts/team-protocol/workflows-credit-media-v1";
 import { WORKFLOWS_EMAIL_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-email-v1";
+import { WORKFLOWS_GITHUB_CODECS, WORKFLOWS_GITHUB_ROUTES } from "@openbot/contracts/team-protocol/workflows-github-v1";
 import {
   WORKFLOWS_HIGGSFIELD_CAPABILITY,
   WORKFLOWS_HIGGSFIELD_CODECS,
@@ -126,6 +128,7 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import {
   decodeRemoteWorkflowDetail,
+  decodeRemoteWorkflowGitHubCatalog,
   decodeRemoteWorkflowMediaUnavailable,
   decodeRemoteWorkflowRunDetail,
   decodeRemoteWorkflowVersions,
@@ -149,11 +152,48 @@ import { WorkflowStore } from "../src/backend/workflows/workflow-store";
 import { workflowScheduleDueAt } from "../src/backend/workflows/workflow-triggers";
 import { createWorkflows, type WorkflowsHandle } from "../src/backend/workflows/workflows";
 import { createEmailService } from "../src/main/email/email-service";
+import { GitHubRelay } from "../src/main/github-relay";
 import { LibraryFoldersService } from "../src/main/library-folders-service";
 import type { TeamApiBrowser } from "../src/main/team-api/dependencies";
 import { createWorkflowFileExporter } from "../src/main/workflow-file-export";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/workflow-team-api-e2e");
+const GITHUB_WATCHED = "e2e-owner/watched";
+const GITHUB_OTHER = "e2e-owner/other";
+let githubNow = 0;
+let githubReady = false;
+const githubRelay = new GitHubRelay({
+  account: {
+    issueGitHubRoute: (_hostId, _tokens, repositories) =>
+      Effect.succeed({
+        ticket: "e2e-github-route",
+        repositories: repositories.map((fullName, index) => ({
+          id: index + 1,
+          installationId: 1,
+          fullName,
+          events: true,
+        })),
+      }),
+  },
+  githubTokens: () => Effect.succeed(["e2e-github-token"]),
+  ingress: () => ({
+    acquireGitHub: () => () => undefined,
+    reconnect: () => undefined,
+    githubReady: () => githubReady,
+    handleGitHub: () => undefined,
+  }),
+  held: { read: Effect.succeed(null), write: () => Effect.void, clear: Effect.void },
+  now: () => githubNow,
+});
+const githubCatalog: WorkflowGitHubCatalog = {
+  connected: true,
+  repositories: [GITHUB_WATCHED, GITHUB_OTHER].map((fullName) => ({
+    fullName,
+    private: false,
+    canWrite: true,
+    events: true,
+  })),
+};
 let sunraSignedIn = false;
 let mediaFileId = "e2e-media-file";
 const sharedFileAgents = new Map<string, string>();
@@ -245,6 +285,7 @@ const MEMBER = { username: "member-user", password: "member-password-123" };
 const STEP_DEADLINE_MS = 30_000;
 const WEBHOOK_URL = "https://relay.example.test/hooks/e2e";
 const SECRET = "whsec-e2e-not-a-real-secret";
+const URL_TOKEN = "e2e-url-token-".padEnd(43, "x");
 const LONG_ANSWER = "a".repeat(40_000);
 const NO_MODEL = "No model step runs in this check.";
 const modelReplies: string[] = [];
@@ -374,6 +415,7 @@ const teamBrowser: TeamApiBrowser = {
   navigate: unused,
   reload: unused,
   stop: unused,
+  clearSiteData: unused,
   answerPermission: unused,
   takeUserControl: unused,
   startTeach: unused,
@@ -391,6 +433,7 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused,
   copyViewSelection: unused,
   answerViewDialog: unused,
+  answerViewFileChooser: unused,
   importSignIn: unused,
   answerHttpSignIn: unused,
   changeElementNotes: unused,
@@ -643,7 +686,11 @@ async function startHost(): Promise<Host> {
             }),
           ),
         ),
-      rotateWorkflowSecret: () => Effect.succeed({ secret: SECRET }),
+      rotateWorkflowSecret: () => Effect.succeed({ secret: SECRET, urlToken: URL_TOKEN }),
+      github: {
+        catalog: () => Effect.sync(() => githubRelay.withReceiving(githubCatalog)),
+        options: () => Effect.succeed({ labels: [], people: [] }),
+      },
       files: createWorkflowFileExporter({
         agents: () => agents.listAgents(),
         channelName: () => null,
@@ -1010,6 +1057,37 @@ try {
     const capabilities = list(record(response.body, "compatibility").capabilities, "capabilities");
     assert.ok(capabilities.includes(WORKFLOWS_CAPABILITY), JSON.stringify(capabilities));
     return { capability: WORKFLOWS_CAPABILITY };
+  });
+
+  await step("github: the catalog says which watched repository gets events, after a start grace", async () => {
+    const codec = WORKFLOWS_GITHUB_CODECS.get(WORKFLOWS_GITHUB_ROUTES.catalog);
+    assert.ok(codec, "No codec for the GitHub catalog.");
+    const read = async () => {
+      const response = await call("POST", WORKFLOWS_GITHUB_ROUTES.catalog, {
+        token: ownerToken,
+        body: {},
+        protocol: TEAM_PROTOCOL_V9,
+      });
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      const catalog = decodeRemoteWorkflowGitHubCatalog(codec.response(response.status, response.body));
+      return Object.fromEntries(catalog.repositories.map((entry) => [entry.fullName, entry.receiving ?? "unknown"]));
+    };
+    githubRelay.setRepositories([GITHUB_WATCHED]);
+    const starting = await read();
+    assert.deepEqual(starting, { [GITHUB_WATCHED]: "unknown", [GITHUB_OTHER]: "unknown" });
+    githubNow += 61_000;
+    const offline = await read();
+    assert.deepEqual(offline, { [GITHUB_WATCHED]: false, [GITHUB_OTHER]: "unknown" });
+    githubReady = true;
+    const unrouted = await read();
+    assert.deepEqual(unrouted, { [GITHUB_WATCHED]: false, [GITHUB_OTHER]: "unknown" });
+    await Effect.runPromise(githubRelay.issueRoute("e2e-host"));
+    const receiving = await read();
+    assert.deepEqual(receiving, { [GITHUB_WATCHED]: true, [GITHUB_OTHER]: "unknown" });
+    githubReady = false;
+    const lost = await read();
+    assert.deepEqual(lost, { [GITHUB_WATCHED]: false, [GITHUB_OTHER]: "unknown" });
+    return { starting, offline, unrouted, receiving, lost };
   });
 
   await step("old client: a client without workflows-v1 is told the server is too old", async () => {
@@ -1669,6 +1747,39 @@ try {
       decodeRemoteWorkflowRunDetail,
     );
     assert.deepEqual([run.run.source, run.run.status, run.steps[0]?.status], ["manual", "stopped", "stopped"]);
+    const waitingStep = (startWait?: unknown) => ({
+      run: { ...newerRun, source: "manual", status: "running" },
+      steps: [
+        {
+          id: "s",
+          workflowId: "w",
+          runId: "r",
+          nodeId: "prompt",
+          attempt: 1,
+          agentId: "agent",
+          status: "running",
+          output: null,
+          branch: null,
+          error: null,
+          startedAt: null,
+          endedAt: null,
+          waiting: true,
+          fieldOfANewerHost: true,
+          ...(startWait === undefined ? {} : { startWait }),
+        },
+      ],
+    });
+    const waitOf = (startWait?: unknown) => {
+      const [step] = answer(WORKFLOWS_ROUTES.run, waitingStep(startWait), decodeRemoteWorkflowRunDetail).steps;
+      assert.ok(step && !("fieldOfANewerHost" in step), "A client without a field drops it and keeps the step.");
+      assert.equal(step.waiting, true);
+      return step.startWait;
+    };
+    const retried = { provider: "ChatGPT", retryAt: "2026-10-25T00:05:00.000Z" };
+    assert.deepEqual(waitOf(retried), retried, "The reason and the time of the next try cross.");
+    assert.deepEqual(waitOf({ provider: "ChatGPT", retryAt: null }), { provider: "ChatGPT", retryAt: null });
+    assert.equal(waitOf(), undefined, "A host without the reason still sends a queued step.");
+    assert.throws(() => waitOf({ provider: "ChatGPT" }));
     assert.throws(() => answer(WORKFLOWS_ROUTES.get, { ...detail, revision: -1 }, decodeRemoteWorkflowDetail));
     assert.throws(() =>
       answer(
@@ -1851,26 +1962,36 @@ try {
     },
   );
 
-  await step("webhook: the URL goes to the owner only, and only the owner makes a new secret", async () => {
-    const graph: WorkflowGraph = {
-      nodes: [{ id: "hook", kind: "trigger", at: at(0), fields: { trigger: "webhook" } }, agentNode("agent", open)],
-      edges: [{ id: "edge", from: "hook", to: "agent", type: "text" }],
-      strokes: [],
-    };
-    const hook = await hostWorkflow("Webhook", graph);
-    const urlOf = (detail: JsonObject) =>
-      record(
-        list(detail.triggers, "triggers").find((row) => record(row, "trigger").nodeId === "hook"),
-        "trigger",
-      ).webhookUrl;
-    assert.equal(urlOf(await ok(WORKFLOWS_ROUTES.get, ownerToken, { workflowId: hook.id })), WEBHOOK_URL);
-    assert.equal(urlOf(await ok(WORKFLOWS_ROUTES.get, member, { workflowId: hook.id })), null);
-    const rotate = { workflowId: hook.id, nodeId: "hook" };
-    const denied = await refused(WORKFLOWS_ROUTES.rotateWebhookSecret, member, rotate, 403, "error.team.adminRequired");
-    const rotated = await ok(WORKFLOWS_ROUTES.rotateWebhookSecret, ownerToken, rotate);
-    assert.equal(rotated.secret, SECRET);
-    return { ownerUrl: "shown", memberUrl: null, memberRotate: denied, ownerRotate: 200 };
-  });
+  await step(
+    "webhook: the URL goes to the owner only, and only the owner makes a new secret and its URL token",
+    async () => {
+      const graph: WorkflowGraph = {
+        nodes: [{ id: "hook", kind: "trigger", at: at(0), fields: { trigger: "webhook" } }, agentNode("agent", open)],
+        edges: [{ id: "edge", from: "hook", to: "agent", type: "text" }],
+        strokes: [],
+      };
+      const hook = await hostWorkflow("Webhook", graph);
+      const urlOf = (detail: JsonObject) =>
+        record(
+          list(detail.triggers, "triggers").find((row) => record(row, "trigger").nodeId === "hook"),
+          "trigger",
+        ).webhookUrl;
+      assert.equal(urlOf(await ok(WORKFLOWS_ROUTES.get, ownerToken, { workflowId: hook.id })), WEBHOOK_URL);
+      assert.equal(urlOf(await ok(WORKFLOWS_ROUTES.get, member, { workflowId: hook.id })), null);
+      const rotate = { workflowId: hook.id, nodeId: "hook" };
+      const denied = await refused(
+        WORKFLOWS_ROUTES.rotateWebhookSecret,
+        member,
+        rotate,
+        403,
+        "error.team.adminRequired",
+      );
+      const rotated = await ok(WORKFLOWS_ROUTES.rotateWebhookSecret, ownerToken, rotate);
+      assert.equal(rotated.secret, SECRET);
+      assert.equal(rotated.urlToken, URL_TOKEN);
+      return { ownerUrl: "shown", memberUrl: null, memberRotate: denied, ownerRotate: 200 };
+    },
+  );
 
   await step("run: a member's run crosses with its step output clipped to the wire limit", async () => {
     const started = await ok(WORKFLOWS_ROUTES.startRun, member, { workflowId: ids.open, requestId: requestId() });

@@ -171,6 +171,8 @@ async function startHost() {
       answerHttpSignIn: unusedBrowser,
       answerPermission: unusedBrowser,
       answerViewDialog: unusedBrowser,
+      answerViewFileChooser: unusedBrowser,
+      clearSiteData: unusedBrowser,
       takeUserControl: unusedBrowser,
       startTeach: unusedBrowser,
       stopTeach: () => [],

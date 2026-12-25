@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { build } from "esbuild";
 import { type Unstable_DevWorker, unstable_dev } from "wrangler";
+import { applyLocalD1Migrations } from "../../../scripts/local-worker-storage.ts";
 import type { ScaleCounts } from "./scale-step-worker";
 
 const execute = promisify(execFile);
@@ -133,6 +134,7 @@ export async function startStack(
   vars: Record<string, string>,
   ratelimits: string[],
   seedSql: string,
+  hostSeedSql: string | null = null,
 ) {
   const work = join(workRoot, label);
   await rm(work, { recursive: true, force: true });
@@ -162,6 +164,16 @@ export async function startStack(
           database_id: "scale-step-billing",
           migrations_dir: join(APP, "migrations-billing"),
         },
+        ...(hostSeedSql === null
+          ? []
+          : [
+              {
+                binding: "HOST_DB",
+                database_name: "openbot-hosts",
+                database_id: "scale-step-hosts",
+                migrations_dir: join(APP, "migrations-hosts"),
+              },
+            ]),
       ],
       durable_objects: {
         bindings: [
@@ -199,12 +211,16 @@ export async function startStack(
   const environment = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false", NO_D1_WARNING: "true" };
   const wrangler = (args: string[]) =>
     execute(WRANGLER, args, { cwd: work, env: environment, maxBuffer: 64 * 1024 * 1024 });
-  for (const database of ["openbot-auth", "openbot-billing"]) {
-    await wrangler(["d1", "migrations", "apply", database, "--local", "--persist-to", state, "-c", config]);
+  for (const database of ["openbot-auth", "openbot-billing", ...(hostSeedSql === null ? [] : ["openbot-hosts"])]) {
+    await applyLocalD1Migrations({ config, persistTo: state, database: database });
   }
-  const seedFile = join(work, "seed.sql");
-  await writeFile(seedFile, seedSql);
-  await wrangler(["d1", "execute", "openbot-auth", "--local", "--persist-to", state, "-c", config, "--file", seedFile]);
+  const seeds: [string, string][] = [["openbot-auth", seedSql]];
+  if (hostSeedSql !== null) seeds.push(["openbot-hosts", hostSeedSql]);
+  for (const [database, sql] of seeds) {
+    const seedFile = join(work, `${database}-seed.sql`);
+    await writeFile(seedFile, sql);
+    await wrangler(["d1", "execute", database, "--local", "--persist-to", state, "-c", config, "--file", seedFile]);
+  }
   const worker = await unstable_dev(main, {
     config,
     persistTo: state,

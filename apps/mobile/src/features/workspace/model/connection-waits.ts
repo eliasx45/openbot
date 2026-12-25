@@ -16,8 +16,25 @@ export function stoppedInBackground(error: unknown): error is Error {
   return error instanceof Error && error.message === sourceText("error.remote.appInBackground");
 }
 
-export function stoppedBeforeSend(error: unknown): boolean {
+function stoppedBeforeSend(error: unknown): boolean {
   return error instanceof Error && error.message === sourceText("error.remote.selectedServerOffline");
+}
+
+export async function retryNotSent<T>(
+  operation: () => Promise<T>,
+  delaysMs: readonly number[],
+  keepTrying: () => boolean = () => true,
+): Promise<T> {
+  for (const delay of delaysMs) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!stoppedBeforeSend(error) || !keepTrying()) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (!keepTrying()) throw error;
+    }
+  }
+  return operation();
 }
 
 interface ConnectionWait {

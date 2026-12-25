@@ -17,6 +17,7 @@ const XLSX_XML_ENTRY =
 export interface SpreadsheetSheet {
   name: string;
   rows: string[][];
+  rowIndexes: number[];
 }
 
 export interface SpreadsheetData {
@@ -98,17 +99,21 @@ function parseNumberFormats(bytes: Uint8Array | undefined): string[] {
 }
 
 function formatExcelDate(value: number, format: string, date1904: boolean): string {
-  const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
-  const adjustedValue = !date1904 && value > 0 && value < 60 ? value + 1 : value;
-  const date = new Date(epoch + adjustedValue * 86_400_000);
-  if (Number.isNaN(date.getTime())) return String(value);
-  const pad = (part: number) => String(part).padStart(2, "0");
-  const day =
-    !date1904 && value >= 60 && value < 61
-      ? "1900-02-29"
-      : `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
-  if (!hasTimeFormat(format)) return day;
-  return `${day} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+  const leapDaySerial = 60;
+  const serialDay = Math.floor(value);
+  const leapDay = !date1904 && serialDay === leapDaySerial;
+  const days = !date1904 && value > 0 && serialDay < leapDaySerial ? 1 + value : value;
+  const start = date1904 ? Date.UTC(1904, 0) : Date.UTC(1899, 11, 30);
+  const instant = new Date(start + days * 86_400_000);
+  if (!Number.isFinite(instant.valueOf())) return String(value);
+
+  const twoDigits = (part: number) => String(part).padStart(2, "0");
+  const calendar = leapDay
+    ? "1900-02-29"
+    : [instant.getUTCFullYear(), twoDigits(instant.getUTCMonth() + 1), twoDigits(instant.getUTCDate())].join("-");
+  if (!hasTimeFormat(format)) return calendar;
+  const clock = [instant.getUTCHours(), instant.getUTCMinutes(), instant.getUTCSeconds()].map(twoDigits);
+  return `${calendar} ${clock.join(":")}`;
 }
 
 function unquotedFormat(format: string): string {
@@ -207,6 +212,11 @@ function cellValue(
   return formatExcelNumber(value, numberFormats[style] ?? "General", date1904, numbers);
 }
 
+function sheetRowIndex(row: Element, previous: number | undefined): number {
+  const number = Number(row.getAttribute("r"));
+  return Number.isSafeInteger(number) && number > 0 ? number - 1 : (previous ?? -1) + 1;
+}
+
 function parseSheet(
   bytes: Uint8Array,
   sharedStrings: string[],
@@ -217,6 +227,7 @@ function parseSheet(
 ): ParsedSheet {
   const document = xmlDocument(bytes, "a worksheet");
   const rows: string[][] = [];
+  const rowIndexes: number[] = [];
   const allRowElements = Array.from(document.getElementsByTagNameNS("*", "row"));
   const rowElements = allRowElements.slice(0, SPREADSHEET_MAX_ROWS);
   let truncated = allRowElements.length > SPREADSHEET_MAX_ROWS;
@@ -234,9 +245,10 @@ function parseSheet(
     }
     row.length = Math.min(maxColumns, SPREADSHEET_MAX_COLUMNS);
     rows[rowIndex] = row;
+    rowIndexes[rowIndex] = sheetRowIndex(rowElement, rowIndexes[rowIndex - 1]);
   }
   for (const row of rows) row.length = maxColumns;
-  return { sheet: { name, rows }, truncated };
+  return { sheet: { name, rows, rowIndexes }, truncated };
 }
 
 export function parseSpreadsheet(

@@ -34,7 +34,7 @@ and state which default you set aside. Do not argue by citing this file.
   it, and CI refuses a minimum that is less than 60 days old. Decided by the developer on 2026-11-17
   (plan 011).
 - **Keep the renderer-to-main trust boundary:** Electron sandboxing, context isolation, navigation
-  policy, IPC sender validation, and their tests. Coding agents already have `danger-full-access`.
+  policy, IPC sender validation, and their tests. Coding agents already have full access by default.
 - **Redact secrets** on every log, export, and send path, including diagnostics and analytics.
   Exception: an agent's chat-app post (`redactPostText`) masks known key formats and a saved secret
   only as a whole token, not inside a word, an email address or a domain, and not labeled passwords
@@ -45,7 +45,11 @@ and state which default you set aside. Do not argue by citing this file.
   2026-12-05. The reply and thinking text of an agent in the chat does not mask a saved app server
   address: an `http` or `https` origin with no path, query, user name or password, saved under a
   setting or header name that is not a secret name (`mcpShownServerOrigins`). Logs, exports and the
-  other send paths still mask it. Decided by the developer on 2026-12-14.
+  other send paths still mask it. Decided by the developer on 2026-12-14. The reply and thinking text
+  of an agent in the chat masks the values of its app servers (setting, header and address query
+  values) only as whole tokens, not inside a word, an email address or a domain (`wholeTokenMask`).
+  Logs, exports and the other send paths still mask them everywhere. Decided by the developer on
+  2026-12-16.
 - **Keep PolyForm Noncommercial 1.0.0.** Do not add incompatible dependencies or relicense files.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md#security-sensitive-changes) when a change touches the trust
@@ -66,14 +70,15 @@ adding a module or moving ownership between workspaces.
   cache (`apps/mobile/src/features/chat/model/chat-media-folder.ts`), so it does not download them
   again after a start. Sign-out, session expiry and server removal delete them. Decided by the
   developer on 2026-12-04.
-  The iPhone Notification Service Extension also keeps up to 20 recent sealed main-chat reply
-  previews in `push-notification-inbox/` in the App Group
-  (`apps/mobile/plugins/notification-service/NotificationService.swift`,
-  `apps/mobile/src/features/push-notifications/push-notification-inbox.ts`) so a tapped reply shows
-  before the server connection finishes. Opening the app deletes them all and shows none that is
-  older than 24 hours. The extension deletes the previews older than 24 hours when it stores a new
-  one, so a preview stays longer only while no reply arrives and the app stays closed. Sign-out,
-  session expiry and server removal delete them.
+  On iPhone, the Notification Service Extension can store up to 20 sealed previews of replies
+  from the main chat in the App Group folder `push-notification-inbox/`. This lets the app show
+  a reply when the user taps its notification, before the server connection is ready.
+  See `apps/mobile/plugins/notification-service/NotificationService.swift` and
+  `apps/mobile/src/features/push-notifications/push-notification-inbox.ts`.
+  When the app opens, it deletes all preview files and displays only previews up to 24 hours old.
+  Each time the extension saves a preview, it deletes files older than 24 hours. An older file
+  can remain only if the app stays closed and no new reply arrives. Sign-out and session expiry
+  delete the previews. Removal of a server deletes its previews.
   The iPhone share extension keeps the names of the servers, agents and channels, the agent pictures
   and the servers' public keys in the App Group (`apps/mobile/src/features/share/model/share-extension.ts`),
   so it can send a share without the app. Sign-out and session expiry delete them, and server
@@ -96,12 +101,26 @@ adding a module or moving ownership between workspaces.
   joined server (`src/main/remote-picture-cache.ts`,
   `src/renderer/src/features/web-client/web-agent-pictures.ts`), so the saved workspace shows the agent
   pictures while the host is offline. Sign-out, server removal and the end of access delete it.
+  It also keeps one drawing of the last OpenBot window for the start animation
+  (`src/renderer/src/features/window/startup-window-store.ts`): positions and sizes, the server ID and
+  small agent and server pictures, with no text. Sign-out and server removal delete it.
   The Home Screen and Lock Screen widgets of the phone (`apps/mobile/src/features/widgets/`) keep a
   copy of the agents and their pictures and states, the requests they wait on, the start of their
   last reply, and the names and times of the next routine runs, in the App Group on iOS and in the
   app storage on Android. With the app lock on, the widgets keep no agent data. Sign-out and session
   expiry delete it, and server removal removes the data of that server. Decided by the developer on
   2026-11-30.
+  The custom Home Screen widget of the phone also keeps a copy of each widget that an agent made for
+  its user (`home_screen_widget`): its name, layout or design, values, background pictures, the
+  pictures that the phone draws for the Android widget, update time, the widget that the user chose
+  for the Android widget, and the Apple Health values that the iPhone reads for a widget with a Health
+  refresh, in `custom-widgets.json` in the App Group on iOS and in the app
+  storage on Android (`apps/mobile/src/features/widgets/model/custom-widget-cache.ts`). The host keeps the widgets in `openbot-custom-widgets-v1.json`
+  with the refresh command of each widget, and their pictures in `custom-widgets/`, and is the source of truth. With the app lock on, the widgets keep no widget data. Sign-out and
+  session expiry delete it, server removal removes the data of that server, and widget removal
+  removes that widget. Decided by the developer on 2026-12-15.
+  Android also keeps the choice of each placed widget (server ID and widget ID) in the app storage.
+  Sign-out, server removal and widget removal delete it.
 - Cloudflare holds accounts, avatars, host configuration, memberships, invitations, and logical
   sessions; it does not hold chats, files, or commands. It also holds the signed JavaScript bundles
   of mobile over-the-air updates (`apps/mobile-updates`), which are public code and have no user data.
@@ -114,6 +133,10 @@ adding a module or moving ownership between workspaces.
   [`openbot-hub/openbot-media-gateway`](https://github.com/openbot-hub/openbot-media-gateway) and
   its Worker secrets, never in this repository. To change a processor, a route, a welcome route or
   the active upstream, work in that repository and deploy its Worker as its README says.
+  Exception: an MCP sign-in of a joined server that starts in the web client or the phone app returns
+  to `openbot.run/mcp-sign-in/web` or `/mcp-sign-in/app` (`apps/auth-api/src/routes/mcp-sign-in/`)
+  with the provider's grant and state in the address. The site passes them to the browser tab or the
+  app in transit only and does not store or log them. Decided by the developer on 2026-12-17.
   Exception: the crypto wallet sends its NEAR Intents Agent API calls through the account service
   (`/v1/near/*`), which adds the partner key (`NEAR_INTENTS_PARTNER_KEY`, a secret). It passes them
   through in transit only, and keeps only the wallet ID, its owner and its creation time in D1. It
@@ -169,7 +192,7 @@ windows, its OS dialogs or its native notifications.
 - Keep business authorization and validation in domain operations, and centralize public error mapping.
 - The database host may import `effect` in addition to `node:*`. It remains a separate killable process
   and must not import Electron or the application database. Effect cannot interrupt blocked SQLite.
-- Test through injected boundaries and include affected tests in CI selections. Mobile and browser
+- Test through injected boundaries and run the affected tests locally. Mobile and browser
   application workflow migration is outside this change; shared package consumers still need checks.
 
 ## Shared UI
@@ -192,17 +215,18 @@ Read [packages/ui/AGENTS.md](packages/ui/AGENTS.md) before changing shared UI.
 Phones use the native app (`apps/mobile`). The desktop renderer, the web client and `packages/ui`
 are designed for a computer screen only.
 
-- Do not design, style, write stories or take screenshots for these surfaces at a phone width, and
-  do not list phone gaps in reports. A narrow desktop window and the compact sidebar stay in scope.
-  The narrowest window is the `minWidth` in `src/main/main-window.ts`: 960 px for the main window
-  and 380 px for a separate chat window. Design the web client for 960 px and wider too.
-  On a tiling Linux desktop (`src/main/linux-tiling-desktop.ts`) the compositor sets the size and
-  the windows have no minimum. Below 721 px the main window zooms out, so its layout stays at
-  least 721 CSS px wide and keeps the desktop layout.
+- Do not design for a phone and do not list phone gaps in reports. A narrow window stays in scope.
+  The narrowest main window and chat window are 380 px wide (`NARROWEST_LAYOUT_WIDTH` in
+  `src/main/linux-tiling-desktop.ts`). Below 721 px the main window of the desktop app and the web
+  client show one pane at a time: the agent list or the chat (`narrow-window.ts` and the
+  `data-narrow-pane` rules in `features/window/window.css`). Keep it working on both. The desktop
+  main window and the web client keep their window frame and their page rail at every width
+  (`app-frame-edge-layout`); the rail's Agents button changes the pane. The chat windows drop the
+  frame below 721 px. On a tiling Linux desktop (`src/main/linux-tiling-desktop.ts`) the
+  compositor sets the size and the windows have no minimum. Below 380 px the main window zooms
+  out, so its layout stays at least 380 CSS px wide.
 - On a phone (narrow screen and touch pointer), the web client opens on `WebPhoneAppScreen`, which
-  links to the App Store and Google Play. "Continue in browser" keeps the old phone layout
-  (`WebMobileNavigation` and the `max-width: 720px` rules in `web-client.css`). Keep it working;
-  do not add to it.
+  links to the App Store and Google Play. "Continue in browser" uses the narrow layout.
 - Put a phone feature in `apps/mobile`. [Joined servers](#joined-servers) says when one is needed.
 - The public site (`apps/auth-api` pages other than `/app`) stays responsive: phone visitors read it.
 
@@ -241,6 +265,8 @@ as a routine completion or PR step.
    Use `bun run test:changed` by default: it runs, on one worker, only the desktop and mobile test
    files that import a file you changed since `origin/main`. Use `bun run test:related -- <source>`
    for the tests of named source files, and `bun run test:desktop -- <path>` for one test file.
+   Tests, E2E scripts and builds wait for a free [work slot](docs/development-checks.md#work-slots)
+   that all worktrees share. A wait is normal: do not start the command again.
 3. To check types, run one project for the code you changed, one at a time:
    `bun run typecheck:node` (`src/main`, `src/backend`, `src/preload`, `scripts`),
    `bun run typecheck:renderer` (`src/renderer`, `packages/ui`), or the `typecheck` script of the
@@ -248,10 +274,11 @@ as a routine completion or PR step.
    mobile typecheck, or parallel checks. Leave broad type validation to CI and state what remains
    unverified.
 4. Do not run `bun run format`: it rewrites the whole repository. Use
-   `biome check --write --max-diagnostics=none <paths>` for changed files.
+   `biome check --write --max-diagnostics=none <paths>` for changed files. It skips the rules that
+   scan the whole project; CI runs them from `biome.full.json`.
 5. The pre-commit hook (`.githooks/pre-commit`) runs `check:staged` (and `check:ci-shards --fix`
    when `.github/workflows/ci.yml` is staged), `check:ui`, and
-   `scripts/staged-typecheck.ts` when the commit stages code. The script runs, one at a time, only
+   `scripts/staged-typecheck.ts` when the commit stages code. The script runs, two at a time, only
    the `typecheck:*` projects that can see a staged file; a root `package.json`, `tsconfig*.json` or
    `bun.lock` selects all of them. `--dry-run [<path>...]` shows the selection. This is the only
    exception to rule 3. Do not run these checks by hand, and do not bypass the hook with
@@ -349,8 +376,24 @@ email `STORE_REVIEW_EMAIL` and the fixed code `STORE_REVIEW_CODE`: Worker secret
 in to another account. When you change the review email or code, also change the test instructions
 in each store. Tests use the `pool-test-<NN>` machines.
 
+Do not remove the Zstandard restore path of a pool machine (`restoreZstd` in `openbot-pool-wait` and
+the Worker, `tar --zstd` in `move-from-boat.sh`, and the `zstd` install in the bootstrap and the
+offer step) while a `.tar.zst.age` archive is still in the pool archive bucket. Without it, the
+server of that archive cannot be restored
+([Archive of an ended pool server](docs/hosted-servers.md#archive-of-an-ended-pool-server)).
+Decided by the developer on 2026-12-19.
+
 ### Local processes
 
+- Search the repository with `rg -n -j1 <pattern> <paths>`, not `grep -r`. It skips the files that
+  git ignores and uses about 10 times less CPU. Add `--hidden` for folders such as `.github`. When
+  `rg` is not available, use `git grep -n`. Use `grep` for files that git ignores, such as logs, and
+  name the narrowest folder.
+- Quote each glob, as in `rg -g '*.test.ts'`: zsh stops a command when a glob has no match.
+- Do not wait with `sleep` or a poll loop. For the dev stack or Storybook, run `bun run dev:wait`.
+  Start other long commands in the background and let the harness tell you when they end.
+- Write the output of a long check to a file in `.openbot-build/` and read the part that you need.
+  Do not run a check again only to see more of its output.
 - `bun run dev:seed --dry-run` is read-only.
 - Never kill by process pattern, such as `pkill -f electron` or `pkill -f bun`. `bun run dev:stop`
   stops only this worktree's stack; name another one with `--pid=<supervisor pid>` or `--all`.
@@ -414,6 +457,15 @@ risks since the last release.
   `scripts/*-e2e.ts` or `scripts/*-smoke.ts`) that drives the real app, process or service. At the
   end, it writes a verifiable and repeatable artifact, such as a JSON report or a screenshot under
   `.openbot-build/`.
+- Commit a new E2E script only for a protected area or a core flow that no script covers. The
+  protected areas are user data, money, access, secret redaction and released wire contracts. For
+  all other changes, add a case to an existing script. If no script fits, do a one-time check and put
+  its result in the PR, but do not commit the check.
+- CI runs only the crucial paths: the static checks, the vitest files of the protected areas, the
+  Team API wire contract, one smoke test for each surface, provider conformance, and the core
+  account service tests ([check coverage](docs/development-checks.md#check-coverage)). Do not add
+  an E2E test to `.github/workflows/ci.yml` unless the developer asks. Run the E2E tests that a
+  change affects locally, and name them in the PR.
 - Vitest files are permitted only for these protected areas:
   - Database migrations: data-preservation fixtures for every affected released schema, plus the
     failure and rollback cases that [src/backend/AGENTS.md](src/backend/AGENTS.md) lists. A

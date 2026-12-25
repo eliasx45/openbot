@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { logEntry } from "../acp-agent";
 import type { TranscriptLine } from "../transcript-proxy";
 import type { TranscriptJsonObject } from "../transcript-redaction";
@@ -29,22 +29,29 @@ const message = (index: number): RecordedMessage => {
 const isRequest = (index: number) =>
   lines[index]?.from === "client" && message(index).method !== undefined && message(index).id !== undefined;
 
-const used = new Set<number>();
+const answeredLines = (): Set<number> => {
+  const log = process.env.FAKE_LOG;
+  if (!log || !existsSync(log)) return new Set();
+  const entries = readFileSync(log, "utf8").split("\n").filter(Boolean);
+  return new Set(entries.map((entry) => Number(JSON.parse(entry).line)));
+};
+let startsProcess = true;
 const sent = new Set<number>();
 const write = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
 function answer(live: { id: number | string; method: string }): void {
+  const used = startsProcess && live.method === "initialize" ? new Set<number>() : answeredLines();
+  startsProcess = false;
   let start = 0;
   while (start < lines.length && !(isRequest(start) && !used.has(start) && message(start).method === live.method)) {
     start += 1;
   }
   if (start >= lines.length) {
-    logEntry({ event: "unmatched", method: live.method });
+    logEntry({ event: "unmatched", method: live.method, process: process.pid });
     write({ jsonrpc: "2.0", id: live.id, error: { code: -32601, message: `No recorded ${live.method}.` } });
     return;
   }
-  used.add(start);
-  logEntry({ event: "request", method: live.method });
+  logEntry({ event: "request", method: live.method, line: start, process: process.pid });
   const recordedId = message(start).id;
   let answered = false;
   for (let index = start + 1; index < lines.length; index += 1) {

@@ -402,15 +402,21 @@ distance rule cannot move these hosts: Tokyo is more than 1000 km farther than S
 them except Manila and Hong Kong. The rendezvous hash moves about half of the hosts in these countries
 to `jp`, at about 40 to 70 ms more latency. The spread also applies the distance rule again to the
 other hosts of `sg`, as for a new host: a host in Pakistan or the north of India can move to `a` or
-`b`, and a host near Perth to `au`. The hosts in Singapore, the south of India and other places where
-`sg` is the only near home stay on `sg`.
+`b`, and a host near Perth to `au`. The hosts in the south of India and other places where `sg` is
+the only near home stay on `sg`.
+
+Since 2026-12-17, production also sets `SG` to `sg+jp`. On that day `sg` had 1,892 peers and 25% to
+35% CPU steal from the Leaseweb Fair Use limit, while Signal used only about 15% of its 4 cores. `jp`
+had 4,858 peers, 10 GB of free memory and about 10% steal. No other machine in Singapore is
+available. The rendezvous hash moves about half of the hosts in Singapore to `jp`, at about 70 ms
+more latency.
 
 To revert the China rule, remove only the `CN=us+sfo` entry from `REMOTE_SIGNAL_HOME_COUNTRIES` in
 `apps/auth-api/wrangler.jsonc` and merge; CI deploys the Worker. Each host in China moves back to the
 distance rule at its next ticket, when its new home answers `/health/ready`, and its members follow.
-To revert the Southeast Asia rule, remove its six `sg+jp` entries and remove `sg` from
-`REMOTE_SIGNAL_SPREAD_HOMES`. The hosts in `TH`, `VN`, `MY` and `ID` go back to `sg` at their next
-ticket. The hosts in `PH` and `HK` that moved stay on `jp`, because `jp` is a near home for them in the
+To revert the Southeast Asia rule, remove its seven `sg+jp` entries and remove `sg` from
+`REMOTE_SIGNAL_SPREAD_HOMES`. To revert only the Singapore part, remove only `SG=sg+jp`. The hosts in
+`TH`, `VN`, `MY`, `ID` and `SG` go back to `sg` at their next ticket. The hosts in `PH` and `HK` that moved stay on `jp`, because `jp` is a near home for them in the
 distance rule, and the hosts that moved to `a`, `b` or `au` stay there. Do not
 set the whole variable to `""`: that removes both rules. No host or database change is necessary. For
 a faster revert, set the same new value in the Cloudflare dashboard (Workers, `openbot-auth-api`,
@@ -460,6 +466,21 @@ GitHub stays on `signal.openbot.run`, and `hooks.openbot.run` has no GitHub loca
 Rollback: set `TELEGRAM_WEBHOOK_ORIGIN` and the Slack request URLs back to `signal.openbot.run` first,
 then remove the `hooks` records, then the Nginx file. A Signal rollback needs no other
 change; an old Signal ignores `home`.
+
+## Public MCP address of Cloud servers
+
+`POST /v1/mcp/<route ID>` passes requests to the MCP server of a Cloud server
+([Cloud servers](openbot-mcp-remote.md#cloud-servers)). It needs no new DNS name, D1 table or secret.
+Deploy it before the app release that uses it, each step with approval:
+
+1. Nginx on each home: install the changed vhosts, run `nginx -t`, and reload. On `signal2`, change
+   each `proxy_pass` to `http://127.0.0.1:8091`. The `/v1/mcp/` location has no access log and keeps
+   bodies out of temporary files.
+2. Signal: stage the new commit and hand off one home at a time, then the entry last.
+3. Check `curl -sS -o /dev/null -w '%{http_code}' https://signal.openbot.run/v1/mcp/x` on each home. The
+   new Signal gives `405`, an old one gives `404`.
+
+With an old Signal, a new key fails with "The public HTTPS address is not ready". No key is created.
 
 ## Ingress socket on the host home
 

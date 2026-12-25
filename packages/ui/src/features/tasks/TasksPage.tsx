@@ -13,6 +13,7 @@ import type { AgentProfile } from "@openbot/ui/data";
 import { AgentAvatar } from "@openbot/ui/features/agents/AgentAvatar";
 import { AgentSearchSelect, agentOf } from "@openbot/ui/features/agents/AgentSearchSelect";
 import { AgentTaskMark, type AgentTaskWait, agentTaskStatus } from "@openbot/ui/features/conversation/AgentTasks";
+import { ComposerAddMenu } from "@openbot/ui/features/conversation/ComposerAddMenu";
 import {
   ComposerAttachmentRow,
   type ComposerPendingImage,
@@ -73,6 +74,8 @@ interface TasksPageProps {
   onPasteFiles?:
     | ((files: File[], selection: ComposerSelection, text?: string) => Promise<ComposerPasteResult | undefined>)
     | undefined;
+  onAttachFiles?: (() => void) | undefined;
+  onDropFiles?: ((transfer: DataTransfer | null) => void) | undefined;
   focusRequest: number;
   startError: string | null;
   onDismissStartError: () => void;
@@ -140,6 +143,14 @@ function TasksComposer(props: TasksPageProps) {
           event.preventDefault();
           start();
         }}
+        onDragOver={(event) => {
+          if (props.onDropFiles && event.dataTransfer?.types.includes("Files")) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!props.onDropFiles || !event.dataTransfer?.types.includes("Files")) return;
+          event.preventDefault();
+          if (phase() !== "transcribing") props.onDropFiles(event.dataTransfer);
+        }}
       >
         <ComposerAttachmentRow
           attachments={props.rowFiles ?? []}
@@ -175,6 +186,9 @@ function TasksComposer(props: TasksPageProps) {
               })}
               onChange={props.onAgentChange}
             />
+            <Show when={props.onAttachFiles}>
+              {(attach) => <ComposerAddMenu disabled={phase() === "transcribing"} onAttach={() => attach()()} />}
+            </Show>
           </div>
           <div class="composer-primary-actions">
             <Show when={props.voice} fallback={send()}>
@@ -433,7 +447,7 @@ function TasksSidePanel(props: {
         });
         onSettled(() => {
           const closeOnEscape = (event: KeyboardEvent) => {
-            if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+            if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || view.closing) return;
             const target = event.target instanceof Element ? event.target : null;
             if (target?.closest("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")) return;
             if (
@@ -455,6 +469,7 @@ function TasksSidePanel(props: {
             class="tasks-page-side"
             style={{ "--tasks-page-side-width": `${width()}px` }}
             data-closing={view.closing ? "" : undefined}
+            inert={props.taskId === null}
             onTransitionEnd={(event) => {
               if (event.target === event.currentTarget && event.propertyName === "flex-basis" && view.closing) {
                 finishClose();

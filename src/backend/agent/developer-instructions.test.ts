@@ -37,7 +37,9 @@ function instructions(options: DeveloperInstructionOptions): string {
 describe("instructions for the user's own Chrome profile", () => {
   it("keeps today's rule while the switch is off", () => {
     const text = instructions({});
-    expect(text).toContain(`took the screen from the user. ${OFF_RULE} Select a window by its title and size`);
+    expect(text).toContain(
+      `took the screen from the user. Work in the background: call bring_to_front or set_window_frame only when the task needs it. ${OFF_RULE} Select a window by title and size`,
+    );
     expect(text).not.toContain("existing_profile");
     expect(instructions({ computerUseChromeProfile: false })).toBe(text);
   });

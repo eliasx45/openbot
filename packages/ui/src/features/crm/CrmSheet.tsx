@@ -27,6 +27,7 @@ import { PanelResizer } from "@openbot/ui/components/PanelResizer";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createDragScrollStep } from "../../components/createDragScroll";
 import { COLUMN_MAX_WIDTH, COLUMN_MIN_WIDTH, matches, parseNumber, type SheetRange, type SheetSort } from "./crm-model";
 
 export type CrmIcon = typeof UsersRound;
@@ -501,6 +502,7 @@ export function Sheet<R>(props: {
     INDEX_WIDTH + props.columns.reduce((sum, column) => sum + columnWidth(column), 0) + (props.action?.width ?? 0);
   const picked = (row: R) => props.pick?.ids.includes(props.rowId(row)) ?? false;
   const allPicked = () => props.rows.length > 0 && props.rows.every(picked);
+  const somePicked = () => !allPicked() && props.rows.some(picked);
   const togglePick = (row: R, on: boolean) => {
     const pick = props.pick;
     if (!pick) return;
@@ -614,16 +616,18 @@ export function Sheet<R>(props: {
         line: edge === null ? null : edge - box.getBoundingClientRect().left + box.scrollLeft,
       });
     };
-    const tick = () => {
+    const scrollStep = createDragScrollStep();
+    const tick = (time: number) => {
       const rect = box.getBoundingClientRect();
       const left = heads()[0]?.getBoundingClientRect().right ?? rect.left;
       let speed = 0;
       if (x < left + DRAG_EDGE) speed = -Math.min(DRAG_MAX_SPEED, Math.ceil((left + DRAG_EDGE - x) / 4));
       else if (x > rect.right - DRAG_EDGE)
         speed = Math.min(DRAG_MAX_SPEED, Math.ceil((x - rect.right + DRAG_EDGE) / 4));
-      if (speed !== 0) {
+      const step = scrollStep(speed, time);
+      if (step !== 0) {
         const before = box.scrollLeft;
-        box.scrollLeft += speed;
+        box.scrollLeft += step;
         if (box.scrollLeft !== before) update();
       }
       frame = requestAnimationFrame(tick);
@@ -721,6 +725,7 @@ export function Sheet<R>(props: {
                     class="crm-sheet-pick"
                     aria-label={t("crm.sheet.selectAll")}
                     checked={allPicked()}
+                    mixed={somePicked()}
                     onChange={(event) =>
                       props.pick?.onChange(event.currentTarget.checked ? props.rows.map(props.rowId) : [])
                     }

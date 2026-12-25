@@ -183,10 +183,12 @@ export function reconcileWebRtcHosts(input: WebRtcHostReconciliationInput): WebR
         logoVersion: host.logoKey,
         ...(host.appearance === undefined ? {} : { appearance: host.appearance }),
         role: host.role,
+        memberId: host.membershipId,
         ...(host.memberLimit === undefined ? {} : { memberLimit: host.memberLimit }),
         ...(host.licenseRaisesMemberLimit === undefined
           ? {}
           : { licenseRaisesMemberLimit: host.licenseRaisesMemberLimit }),
+        ...(host.planRaisesMemberLimit === undefined ? {} : { planRaisesMemberLimit: host.planRaisesMemberLimit }),
         ...(host.hosted === undefined ? {} : { hosted: host.hosted }),
         ...(host.restartAvailable === undefined ? {} : { restartAvailable: host.restartAvailable }),
         ...(host.storageGb === undefined ? {} : { storageGb: host.storageGb }),

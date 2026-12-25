@@ -28,11 +28,14 @@ export const messages = {
   "error.workflow.sourceNotDone": "前面的某個步驟上次執行時失敗或被停止。請先重新執行那個步驟。",
   "error.workflow.checkInvalid": "此步驟的檢查條件無效。請修正後再次執行該步驟。",
   "error.workflow.modelFailed": "模型無法回答，請再次執行該步驟。",
+  "error.workflow.modelNoAnswer": "模型沒有給出可用的回答。請選擇其他模型，或再次執行該步驟。",
+  "error.workflow.modelStopped": "模型在回答前停止了。請再次執行該步驟，或選擇其他模型。",
   "error.workflow.modelTimedOut": "模型未能及時回答。請為該步驟選擇更低的強度或更快的模型，然後再次執行。",
   "error.workflow.modelToolUse": "模型嘗試使用工具，但該步驟只能用文字回答。請再次執行該步驟，或為它選擇其他模型。",
   "error.workflow.modelImageUnsupported": "此步驟的模型無法讀取圖片。請選擇能讀取圖片的模型，或移除圖片連線。",
   "error.workflow.modelImageType": "模型步驟只能讀取 PNG、JPEG、GIF 和 WebP 圖片。請連線這些型別之一的圖片。",
   "error.workflow.modelUnavailable": "該步驟的模型不可用。請為該步驟選擇其他模型。",
+  "error.workflow.providerNoSteps": "{provider} 無法執行工作流步驟。請為此步驟選擇其他供應商的模型。",
   "error.workflow.providerBusy": "供應商正忙。請等待幾分鐘，然後再次執行該步驟。",
   "error.workflow.providerOffline": "OpenBot 無法連線到供應商。請檢查網路連線，然後再次執行該步驟。",
   "error.workflow.providerBilling": "帳戶沒有餘額，或其方案不包含此模型。請檢查方案，或選擇其他模型。",
@@ -57,6 +60,8 @@ export const messages = {
   "error.workflow.stepMissing": "該步驟已不存在。",
   "error.workflow.nodeMissing": "該步驟不在工作流中。",
   "error.workflow.runMissing": "該執行已不存在。",
+  "error.workflow.queuedMissing": "此排隊事件已不存在。",
+  "error.workflow.githubItemBusy": "此 issue 或拉取請求的執行仍未結束。該執行結束後，此事件就會開始。",
   "error.workflow.notRetryable": "只有失敗或已停止的步驟可以再次執行。",
   "error.workflow.noDecision": "該步驟不等待決定。",
   "error.workflow.outputPlaceMissing": "為該輸出選擇一個訊息傳送位置。",
@@ -87,6 +92,8 @@ export const messages = {
   "error.workflow.githubActionMissing": "選擇該輸出在 GitHub 上執行的操作。",
   "error.workflow.githubRepositoryMissing": "為該輸出選擇一個儲存庫。",
   "error.workflow.githubItemMissing": "該輸出沒有議題或拉取請求。從 GitHub 事件啟動執行，或在它的輸入中填入編號。",
+  "error.workflow.githubItemOtherRepository":
+    "該 GitHub 事件來自 {eventRepository}，但該輸出設為 {repository}。將它的儲存庫設為「與觸發器相同」，或在它的輸入中填入編號。",
   "error.workflow.githubPullRequestOnly": "該操作僅適用於拉取請求。",
   "error.workflow.githubTextMissing": "該輸出沒有可傳送的文字。連線一個生成文字的步驟。",
   "error.workflow.githubEventText": "該輸出無法傳送觸發器的原始事件。在觸發器和該輸出之間放置一個助手。",
@@ -114,6 +121,8 @@ export const messages = {
     "此 Higgsfield 模型需要 Higgsfield 方案。請在 higgsfield.ai/pricing 選擇方案，或選擇其他模型。",
   "error.workflow.higgsfieldBlocked":
     "Higgsfield 的內容檢查攔截了該檔案，因此未生成。請修改提示詞或輸入圖片，然後再次執行該步驟。",
+  "error.workflow.higgsfieldFramesWithReferences":
+    "此 Higgsfield 模型不能將起始幀或結束幀與參考媒體一起使用。請移除幀或參考內容，然後重新執行此步驟。",
   "error.workflow.higgsfieldFailed": "Higgsfield 無法生成檔案：{reason}",
   "error.workflow.higgsfieldTimeout":
     "Higgsfield 未能按時完成檔案。再次執行該步驟前，請先檢視 higgsfield.ai 上的歷史記錄。",

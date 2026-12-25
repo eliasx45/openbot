@@ -11,6 +11,10 @@ export const messages = {
   "status.messaging.stalled":
     "에이전트가 오랫동안 진행되지 않아 OpenBot이 이 요청을 끝냈어요. 메시지를 다시 보내 주세요.",
   "status.messaging.noAnswer": "OpenBot이 텍스트 답변 없이 작업을 마쳤어요.",
+  "status.messaging.answerNotPosted":
+    "에이전트가 작업을 마쳤지만 OpenBot이 답변이 여기에 게시되었는지 확인하지 못했어요. 답변이 보이지 않으면 메시지를 다시 보내 주세요.",
+  "status.messaging.answerNotConfirmed":
+    "OpenBot이 이 답변이 게시되었는지 확인하지 못했어요. 상대방이 답변을 받지 못했을 수 있어요.",
   "status.messaging.noAgent":
     "아직 여기서 답변할 수 있는 에이전트가 없어요. OpenBot에서 Slack Orchestrator를 추가하세요.",
   "status.messaging.delegated": "팀원이 작업 중이에요. 답변은 여기에 올라와요.",
@@ -47,23 +51,25 @@ export const messages = {
   "status.messaging.telegramLinked":
     "OpenBot이 이 채팅에 연결되었어요. {bot}을(를) 멘션하거나 OpenBot의 메시지에 답장해서 에이전트에게 요청하세요.",
   "status.messaging.telegramNotLinked":
-    "OpenBot이 이 채팅에 연결되어 있지 않아요. 연결하려면 OpenBot 앱을 열고 마켓플레이스 → 앱 → Telegram에서 '그룹에 추가' 또는 '1:1 채팅 열기'를 선택하세요.",
+    "OpenBot이 이 채팅에 연결되어 있지 않아요. 연결하려면 OpenBot 앱을 열고 마켓플레이스 → 앱 → Telegram으로 이동하세요. 컴퓨터에서는 먼저 'Telegram 연결'을 선택하세요. 이미 연결된 채팅이 있으면 '채팅 연결'을 선택하세요. 그런 다음 '그룹에 추가' 또는 '1:1 채팅 열기'를 선택하세요.",
   "status.messaging.telegramLinkTaken":
     "다른 OpenBot 계정이 이 채팅에 연결되어 있어요. 내 OpenBot에 연결하려면 먼저 다른 계정에서 연결을 해제하세요: 마켓플레이스 → 앱 → Telegram → '연결 해제'.",
   "status.messaging.telegramLinkLimit":
     "이 OpenBot 서버의 Telegram 채팅 수가 최대치에 도달했어요. 이 채팅을 연결하려면 OpenBot에서 다른 채팅의 연결을 해제하세요: 마켓플레이스 → 앱 → Telegram.",
   "status.messaging.telegramLinkExpired":
-    "이 링크는 만료되었거나 이미 사용되었어요. OpenBot에서 마켓플레이스 → 앱 → Telegram으로 이동해 '1:1 채팅 열기' 또는 '그룹에 추가'를 다시 선택하세요.",
+    "이 링크는 만료되었거나 이미 사용되었어요. OpenBot에서 마켓플레이스 → 앱 → Telegram으로 이동하세요. 컴퓨터에서는 먼저 'Telegram 연결'을 선택하세요. 이미 연결된 채팅이 있으면 '채팅 연결'을 선택하세요. 그런 다음 '1:1 채팅 열기' 또는 '그룹에 추가'를 다시 선택하세요.",
   "status.messaging.telegramLinkFailed":
-    "OpenBot이 이 채팅을 연결하지 못했어요. 몇 분 기다린 다음 OpenBot에서 마켓플레이스 → 앱 → Telegram으로 이동해 '그룹에 추가' 또는 '1:1 채팅 열기'를 다시 선택하세요.",
+    "OpenBot이 이 채팅을 연결하지 못했어요. 몇 분 기다린 다음 OpenBot에서 마켓플레이스 → 앱 → Telegram으로 이동하세요. 컴퓨터에서는 먼저 'Telegram 연결'을 선택하세요. 이미 연결된 채팅이 있으면 '채팅 연결'을 선택하세요. 그다음 '그룹에 추가' 또는 '1:1 채팅 열기'를 다시 선택하세요.",
   "status.messaging.telegramLinkRefusedGroup":
-    "OpenBot이 이 그룹을 연결하지 못했어요. 가능한 원인: 링크가 만료되었거나, OpenBot 서버의 채팅 수가 최대치에 도달했거나, 다른 OpenBot 계정이 이 그룹에 연결되어 있어요. OpenBot에서 마켓플레이스 → 앱 → Telegram으로 이동해 '그룹에 추가'를 다시 선택하세요.",
+    "OpenBot이 이 그룹을 연결하지 못했어요. 가능한 원인: 링크가 만료되었거나, OpenBot 서버의 채팅 수가 최대치에 도달했거나, 다른 OpenBot 계정이 이 그룹에 연결되어 있어요. OpenBot에서 마켓플레이스 → 앱 → Telegram으로 이동하세요. 컴퓨터에서는 먼저 'Telegram 연결'을 선택하세요. 이미 연결된 채팅이 있으면 '채팅 연결'을 선택하세요. 그런 다음 '그룹에 추가'를 다시 선택하세요.",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "Telegram에서 답변하고 팀에 요청해요",
+  "status.messaging.whatsappGroupFailed": "요청을 완료하지 못했습니다.",
   "status.messaging.whatsappNoAgent":
     "아직 여기서 답변할 수 있는 에이전트가 없어요. OpenBot에서 WhatsApp Orchestrator를 추가하세요.",
   "status.messaging.whatsappApprovalMenu": "승인하려면 1, 거부하려면 2로 답장하세요.",
   "status.messaging.whatsappStopMenu": "중지하려면 “stop”으로 답장하세요.",
+  "status.messaging.whatsappQuotedMedia": "첨부 파일",
   "status.messaging.whatsappPairingCode":
     "이 번호는 소유자가 허용한 사람에게만 답해요. 소유자에게 이 코드를 알려 주세요: {code}",
   "status.messaging.whatsappPairingApproved": "이제 이 번호로 요청을 보낼 수 있어요.",

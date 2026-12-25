@@ -1,8 +1,11 @@
-import { agentAccessRank, type DashboardCard, type ServerSummary } from "@openbot/contracts/ipc";
+import { type ChatLink, parseChatLinkUrl } from "@openbot/contracts/chat-links";
+import { activeDashboardPageId, DASHBOARD_CARDS_VIEW } from "@openbot/contracts/dashboard-page-document";
+import { agentAccessRank, type DashboardCard, LOCAL_SERVER_ID, type ServerSummary } from "@openbot/contracts/ipc";
 import { AGENT_ACCESS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-access-v1";
+import { DASHBOARD_REFRESH_CAPABILITY } from "@openbot/contracts/team-protocol/dashboard-v1";
 import { classifyFailure } from "@openbot/telemetry";
+import type { ComposerAgent } from "@openbot/ui/data";
 import { type DashboardModelPicker, DashboardView } from "@openbot/ui/features/dashboard/DashboardView";
-import { activeDashboardPageId, DASHBOARD_CARDS_VIEW } from "@openbot/ui/features/dashboard/dashboard-pages";
 import { currentText } from "@openbot/ui/text";
 import { createEffect, Show, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
@@ -10,6 +13,7 @@ import { appPort } from "../../app-port";
 import { useNavigation } from "../../navigation";
 import { usePlatform } from "../../platform";
 import { useAgents } from "../agents/agents-context";
+import { openChatLink } from "../chat-links/chat-link-requests";
 import { useConversationController } from "../conversation/conversation-controller-context";
 import { type AgentLevelsSource, createAgentLevels, desktopAgentLevels } from "../conversation/message-delete-access";
 import { useRemoteChatContent } from "../servers/remote-chat-content";
@@ -30,6 +34,7 @@ export function DashboardScreen(props: {
   server: ServerSummary | undefined;
   levels: Pick<AgentLevelsSource, "readLevels" | "onLevelsChanged">;
   agentName: (agentId: string) => string | undefined;
+  chatLinkAgent: (link: ChatLink) => ComposerAgent | undefined;
   onAskUpdate: (card: DashboardCard) => void;
   onOpenLink: (url: string) => void;
   onOpenWindow?: (() => void) | undefined;
@@ -47,6 +52,11 @@ export function DashboardScreen(props: {
   };
   const level = createAgentLevels({ levelsServerId, ...props.levels });
   const access = (agentId: string) => (levelsServerId() === null ? "manage" : (level(agentId) ?? "none"));
+  const canRefresh = () => {
+    const server = props.server;
+    if (!server || (server.kind === "remote" && server.state !== "online")) return false;
+    return serverSupportsCapability(server, DASHBOARD_REFRESH_CAPABILITY);
+  };
   const store = createDashboardStore(() => props.serverId, props.port);
   const remoteChatContent = useRemoteChatContent();
   const pages = createDashboardPagesStore(
@@ -71,6 +81,11 @@ export function DashboardScreen(props: {
     },
     select: pages.select,
   });
+  const openLink = (url: string) => {
+    const chatLink = parseChatLinkUrl(url);
+    if (chatLink && openChatLink(chatLink)) return;
+    props.onOpenLink(url);
+  };
   createEffect(activePage, (pageId) => {
     pages.load(pageId);
   });
@@ -87,8 +102,10 @@ export function DashboardScreen(props: {
         onMove={(cardId, beforeCardId) => store.change({ type: "move", cardId, beforeCardId })}
         onResize={(cardId, cols, rows) => store.change({ type: "resize", cardId, cols, rows })}
         onRemove={(cardId) => store.change({ type: "remove", cardId })}
+        onRefresh={canRefresh() ? store.refresh : undefined}
         onAskUpdate={props.onAskUpdate}
-        onOpenLink={props.onOpenLink}
+        onOpenLink={openLink}
+        chatLinkAgent={props.chatLinkAgent}
         onOpenWindow={props.onOpenWindow}
         pages={pages.pages()}
         selectedPageId={pages.selected()}
@@ -117,10 +134,16 @@ export function DashboardScreen(props: {
 function DesktopDashboard(props: { serverId: string; pagesEnabled: boolean }) {
   const platform = usePlatform();
   const { agentList, modelOptions, agentStatus, updateAgent } = useAgents();
-  const { activeServerId, servers } = useServers();
+  const { activeServerId, hostStatus, servers } = useServers();
   const { selectAgent } = useNavigation();
   const controller = useConversationController();
   const agentName = (agentId: string) => agentList().find((agent) => agent.id === agentId)?.name;
+  const chatLinkAgent = (link: ChatLink) => {
+    const onThisServer =
+      link.serverId === props.serverId ||
+      (props.serverId === LOCAL_SERVER_ID && link.serverId === hostStatus().serverId);
+    return onThisServer ? agentList().find((agent) => agent.id === link.agentId) : undefined;
+  };
   const opensWindow = () => platform.appInfo() !== null && !platform.secondaryWindow;
   const openWindowAction = () => {
     if (!opensWindow()) return undefined;
@@ -174,6 +197,7 @@ function DesktopDashboard(props: { serverId: string; pagesEnabled: boolean }) {
       server={servers().find((server) => server.id === props.serverId)}
       levels={desktopAgentLevels}
       agentName={agentName}
+      chatLinkAgent={chatLinkAgent}
       onAskUpdate={askUpdate}
       onOpenLink={(url) => void appPort().openUrl(url)}
       onOpenWindow={openWindowAction()}

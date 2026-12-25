@@ -12,6 +12,8 @@ export const messages = {
   "error.team.notConfigured": "Questa installazione di OpenBot non è stata configurata.",
   "error.team.keyRotationMissing": "Nessun cambio della chiave del server è in attesa.",
   "error.team.serverNotActive": "Questo server non è più quello attivo per l’account con cui hai effettuato l’accesso.",
+  "error.team.newServerHasWallet":
+    "Solo il vecchio server può usare il wallet crypto collegato qui. Sposta i fondi che ti servono, seleziona Disconnetti wallet nel Vault e riprova.",
   "error.team.logoInvalid": "Scegli un'immagine PNG, JPEG o WebP valida fino a 512 KB.",
   "error.team.ownerMembershipConflict":
     "L'appartenenza del proprietario nel control plane è in conflitto con questo host.",
@@ -21,6 +23,11 @@ export const messages = {
   "error.team.activeInviteLimit": "Un host può avere al massimo {limit} inviti attivi.",
   "error.team.inviteInvalid": "L’invito non è valido o è scaduto.",
   "error.team.inviteEmailMismatch": "Questo invito è associato a un altro indirizzo email.",
+  "error.team.inviteEmailRateLimited": {
+    one: "OpenBot non può inviare altre email in questo momento. Attendi {count} minuto, poi invia di nuovo l’invito.",
+    other:
+      "OpenBot non può inviare altre email in questo momento. Attendi {count} minuti, poi invia di nuovo l’invito.",
+  },
   "error.team.memberDisabled": "Questo membro del team è stato disattivato.",
   "error.team.memberLimit": "Un host può avere al massimo {limit} membri.",
   "error.team.accountNotMember": "Questo account OpenBot non fa parte del team.",
@@ -44,6 +51,8 @@ export const messages = {
   "error.team.avatarUrlInvalid": "L’URL dell’avatar dell’account non è valido.",
   "error.team.serverNameLength": "Il nome del server deve avere tra {min} e {max} caratteri.",
   "error.team.serverNameHostname": "Il nome del server deve produrre un hostname pubblico valido.",
+  "error.team.serverNameControlCharacters":
+    "Rimuovi le interruzioni di riga e i caratteri di controllo dal nome del server.",
   "error.team.usernameInvalid":
     "Il nome utente deve contenere da 3 a 32 lettere, numeri, punti, trattini o trattini bassi.",
   "error.team.passwordLength": "La password deve avere tra 12 e 256 caratteri.",
@@ -53,7 +62,13 @@ export const messages = {
   "error.team.agentNotFound": "Nessun agente trovato.",
   "error.team.routeNotFound": "Route non trovata.",
   "error.team.requestFailed": "La richiesta è fallita.",
+  "error.team.browserPageNotOpened":
+    "Il browser sul server non è riuscito ad aprire questa pagina. Controlla che l’indirizzo funzioni sul server.",
+  "error.team.browserProfileProxyFailed":
+    "La pagina non si è aperta perché il proxy di questo profilo del browser non risponde o ha rifiutato l’accesso. Un proprietario o un amministratore può controllare il proxy.",
   "error.team.tooManySignInAttempts": "Hai fatto troppi tentativi di accesso. Riprova più tardi.",
+  "error.team.newAddressSignInLimit":
+    "Questo indirizzo email non ha ancora un account OpenBot, quindi riceve solo pochi codici di accesso. Riprova più tardi.",
   "error.team.clientUpdateRequired": "Per connetterti a questo host devi prima aggiornare questo client OpenBot.",
   "error.team.hostUpdateRequired": "Aggiorna OpenBot sull’host prima di connetterti.",
   "error.team.serverSafeMode": "Questo server è in modalità provvisoria perché OpenBot non si avvia.",
@@ -70,6 +85,9 @@ export const messages = {
   "error.team.channelPictureUnsupported": "Le immagini dei canali non sono supportate da questa connessione.",
   "error.team.channelDeleteUnsupported": "L’eliminazione dei canali non è supportata da questa connessione.",
   "error.team.routineCheckScriptsUnsupported": "Questa connessione non supporta gli script di controllo delle routine.",
+  "error.team.routineEndTimesUnsupported": "Questa connessione non supporta l’orario di fine delle routine.",
+  "error.team.routineModelsUnsupported": "Questa connessione non supporta i modelli delle routine.",
+  "error.team.threadModelsUnsupported": "Questa connessione non supporta i modelli per i thread.",
   "error.team.historyDeleteUnsupported": "L'eliminazione della cronologia non è supportata da questa connessione.",
   "error.team.channelTaskCancelUnsupported":
     "L'annullamento delle attività dei canali non è supportato da questa connessione.",
@@ -83,6 +101,7 @@ export const messages = {
   "error.team.agentColorsUnsupported": "I colori degli agenti non sono supportati da questa connessione.",
   "error.team.agentVoicesUnsupported": "Le voci degli agenti non sono supportate da questa connessione.",
   "error.team.voiceAudioUnsupported": "Questa connessione non può inviare registrazioni vocali ai modelli.",
+  "error.team.spokenMessagesUnsupported": "Questa connessione non può inviare messaggi da una chiamata vocale.",
   "error.team.chatColorsUnsupported": "I colori della chat non sono supportati da questa connessione.",
   "error.team.routineRunPlaceUnsupported": "Questa connessione non può cambiare dove viene eseguita una routine.",
   "error.team.routinePauseReasonsUnsupported": "Questa connessione non può mostrare perché una routine è in pausa.",
@@ -110,6 +129,7 @@ export const messages = {
   "error.team.sidebarFoldersUnsupported": "Le cartelle nelle cartelle non sono supportate da questa connessione.",
   "error.team.libraryFoldersUnsupported": "Le cartelle della Libreria non sono supportate da questa connessione.",
   "error.team.dashboardUnsupported": "La Dashboard non è supportata da questa connessione.",
+  "error.team.customWidgetsUnsupported": "Questa connessione non supporta i widget della schermata Home.",
   "error.team.dashboardPagesUnsupported": "Le pagine della Dashboard non sono supportate da questa connessione.",
   "error.team.workflowFoldersUnsupported": "Questa connessione non supporta le cartelle di workflow.",
   "error.team.agentNotificationLevelsUnsupported":
@@ -126,6 +146,7 @@ export const messages = {
   "error.team.contextCompactUnsupported": "Questa connessione non supporta la compattazione del contesto.",
   "error.team.messageDeleteUnsupported": "Questa connessione non supporta l’eliminazione dei messaggi.",
   "error.team.workspaceDirectoryUnsupported": "Mostrare le cartelle non è supportato da questa connessione.",
+  "error.team.spreadsheetCellsUnsupported": "Questa connessione non supporta la modifica dei fogli di calcolo.",
   "error.team.conversationFileSearchUnsupported": "La ricerca dei file non è supportata da questa connessione.",
   "error.team.threadMessageSearchUnsupported": "Questa connessione non supporta la ricerca nei thread secondari.",
   "error.team.sideQuestionUnsupported": "Questa connessione non supporta le domande a parte.",
@@ -161,7 +182,11 @@ export const messages = {
   "error.team.hostKeyRotationUnsupported": "Questa connessione non supporta il cambio della chiave del server.",
   "error.team.localServersUnsupported": "Questa connessione non supporta i server su questo computer.",
   "error.team.routineResultsUnsupported": "Questa connessione non supporta le destinazioni delle routine.",
+  "error.team.agentSkillLimitUnsupported": "Questa connessione non supporta il limite di skill degli agenti.",
+  "error.team.newAgentSkillsUnsupported": "Questa connessione non supporta le skill per i nuovi agenti.",
   "error.team.agentMemoryLimitUnsupported": "Questa connessione non supporta il limite di memorie degli agenti.",
+  "error.team.retentionUnsupported": "Questa connessione non supporta le impostazioni di conservazione dei dati.",
+  "error.team.agentMemoryArchiveUnsupported": "Questo server non può archiviare le memorie. Aggiorna il server.",
   "error.team.agentFoldersUnsupported": "Questa connessione non supporta le cartelle degli agenti.",
   "error.team.channelFoldersUnsupported": "Questa connessione non supporta le cartelle dei canali.",
   "error.team.folderUnavailable": "Questa cartella non è disponibile sul computer host.",
@@ -177,6 +202,8 @@ export const messages = {
     "Questa connessione non supporta la dimensione di compattazione per questo provider.",
   "error.team.cacheExpiryCompactionUnsupported":
     "Questa connessione non supporta la compattazione prima della scadenza della cache.",
+  "error.team.appStudioUnsupported": "Questa connessione non supporta l'impostazione App Studio.",
+  "error.team.backgroundCompactionUnsupported": "Questa connessione non supporta la compattazione in background.",
   "error.team.promptSuggestionsUnsupported": "Questa connessione non supporta i suggerimenti del messaggio successivo.",
   "error.team.mediaApprovalCreditsUnsupported":
     "Questa connessione non supporta la soglia di approvazione dei crediti.",

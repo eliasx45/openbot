@@ -18,6 +18,9 @@ export function applyAppFonts(preference: Pick<AppAppearancePreference, "interfa
     if (font === null) root.style.removeProperty(property);
     else root.style.setProperty(property, `${quotedFontFamily(font)}, ${fallback}`);
   }
+  if (preference.interfaceFont === null) root.removeAttribute("data-openbot-custom-font");
+  else root.setAttribute("data-openbot-custom-font", preference.interfaceFont);
+  root.toggleAttribute("data-openbot-custom-code-font", preference.codeFont !== null);
 }
 
 const [installedFonts, setInstalledFonts] = createSignal<readonly AppFontFamily[]>([]);

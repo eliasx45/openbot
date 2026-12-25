@@ -7,15 +7,6 @@ export const messages = {
   "composer.feedbackFix.body":
     "Poprawiasz zgłoszenie #{number}. Wyślij prośbę albo anuluj, aby zostawić zgłoszenie bez zmian.",
   "composer.feedbackFix.cancel": "Anuluj",
-  "composer.browserTab.opened": "{name} otworzył(a) {title} w przeglądarce.",
-  "composer.browserTab.openedMany": {
-    one: "{name} otworzył(a) {count} stronę w przeglądarce.",
-    few: "{name} otworzył(a) {count} strony w przeglądarce.",
-    many: "{name} otworzył(a) {count} stron w przeglądarce.",
-    other: "{name} otworzył(a) {count} strony w przeglądarce.",
-  },
-  "composer.browserTab.open": "Otwórz stronę",
-  "composer.browserTab.hide": "Ukryj",
   "composer.providerWait.offlineTitle": "Brak połączenia z internetem",
   "composer.providerWait.offline": "{provider} nie może odpowiedzieć, dopóki ten komputer nie wróci do sieci.",
   "composer.providerWait.silent": "Czas bez aktualizacji od {provider}: {duration}.",
@@ -46,6 +37,9 @@ export const messages = {
   "composer.usageLimit.creditsResets":
     "Wykorzystano cały limit planu {provider}. Agenci używają Twoich kredytów do odnowienia: {reset}.",
   "composer.usageLimit.creditsTitle": "Używane są kredyty",
+  "composer.usageLimit.groupResets": "Wykorzystano cały limit {provider} dla {group}. Odnowienie: {reset}.",
+  "composer.usageLimit.groupSelectModel":
+    "Wykorzystano cały limit {provider} dla {group}. Wybierz inny model, aby kontynuować.",
   "composer.usageLimit.resets": "Wykorzystano cały limit {provider}. Odnowienie: {reset}.",
   "composer.usageLimit.selectModel": "Wykorzystano cały limit {provider}. Wybierz inny model, aby kontynuować.",
   "composer.usageLimit.title": "Osiągnięto limit użycia",
@@ -78,6 +72,7 @@ export const messages = {
   "composer.token.unavailableMcp": "Niedostępny serwer MCP {name}",
   "composer.voice.stop": "Zatrzymaj nagrywanie głosu",
   "composer.voice.cancel": "Anuluj nagrywanie głosu",
+  "composer.voice.cancelStart": "Anuluj wprowadzanie głosowe",
   "composer.voice.preparing": "Pobieranie modelu głosowego",
   "composer.voice.starting": "Uruchamianie nagrywania głosu",
   "composer.voice.requesting": "Prośba o dostęp do mikrofonu",
@@ -105,6 +100,8 @@ export const messages = {
   "composer.notes.remove": "Usuń komentarz",
   "composer.attachment.remove": "Usuń {name}",
   "composer.attachment.adding": "Dodawanie {name}",
+  "composer.attachment.missing": "Już niedostępny. Załącz go ponownie.",
+  "composer.attachment.attachAgain": "Załącz ponownie {name}",
   "composer.placeholder.hostSetup": "Dokończ konfigurację dostawcy na hoście, aby zacząć",
   "composer.placeholder.connectHost": "Połącz się z hostem, aby zacząć",
   "composer.placeholder.hostSleeping": "Ten serwer śpi. Naciśnij klawisz lub kliknij, aby go wybudzić",
@@ -120,11 +117,13 @@ export const messages = {
     "Sugerowana wiadomość: {text}. Naciśnij Tab, aby jej użyć, lub Esc, aby ją usunąć.",
   "composer.add.label": "Dodaj do promptu",
   "composer.add.files": "Załącz pliki",
+  "composer.add.tooltip": "Załącz pliki i nie tylko",
   "composer.add.teach": "Naucz zadania",
   "composer.add.skill": "Użyj umiejętności",
   "composer.upload.cancel": "Anuluj przesyłanie",
   "composer.upload.uploading": "Przesyłanie {name}",
   "composer.upload.progress": "{sent} z {total}",
+  "composer.upload.stalled": "Brak postępu. Sprawdź połączenie.",
   "composer.upload.failed": "Nie udało się przesłać",
   "composer.upload.retry": "Ponów {name}",
   "composer.voice.progress": "Pobieranie modelu głosowego {progress}%",
@@ -155,6 +154,7 @@ export const messages = {
   "composer.error.editEnded": "Edycja w kolejce zakończyła się.",
   "composer.error.keepAttachments": "Nie udało się zachować tych załączników w edycji.",
   "composer.error.attachmentLimit": "Maksymalna liczba plików: {limit}.",
+  "composer.error.folderNotAttached": "Nie można załączać folderów: {name}. Załącz pliki z folderu.",
   "composer.error.queuedUnavailable": "Ta wiadomość z kolejki nie jest już dostępna.",
   "composer.error.holdQueued": "Nie udało się wstrzymać wiadomości z kolejki do edycji.",
   "composer.error.cancelEdit": "Nie udało się anulować edycji w kolejce. Spróbuj ponownie.",
@@ -168,6 +168,9 @@ export const messages = {
   "composer.voice.prepareFailed": "Nie udało się przygotować modelu głosowego. Spróbuj ponownie.",
   "composer.voice.noSpeechRecorded": "Nie nagrano mowy.",
   "composer.voice.noSpeechDetected": "Nie wykryto mowy.",
+  "composer.voice.otherLanguageOffer":
+    "Dyktowanie zna 25 języków europejskich, na przykład angielski. Jeśli mówisz w innym języku, wybierz go. Dyktowanie użyje wtedy większego modelu ({size}).",
+  "composer.voice.transcriptTooShort": "Przetranskrybowano tylko niewielką część tego nagrania.",
   "composer.voice.silentMicrophone": "Mikrofon „{microphone}” nie przesłał dźwięku.",
   "composer.voice.silentMicrophoneUnnamed": "Mikrofon nie przesłał dźwięku.",
   "composer.voice.silentMicrophoneHelp.mac":
@@ -176,6 +179,7 @@ export const messages = {
     "Otwórz Ustawienia → System → Dźwięk i wybierz mikrofon w sekcji Wejście.",
   "composer.voice.silentMicrophoneHelp.linux":
     "Otwórz ustawienia dźwięku komputera i wybierz mikrofon jako urządzenie wejściowe.",
+  "composer.voice.dictationFailed": "Nie udało się rozpocząć dyktowania.",
   "composer.voice.readFailed": "Nie udało się przeczytać odpowiedzi na głos.",
   "composer.voice.languageUnsupported":
     "Nie udało się przeczytać odpowiedzi na głos. Ten język nie jest jeszcze dostępny.",
@@ -216,6 +220,8 @@ export const messages = {
   "composer.compaction.estimated": "Szacowany postęp",
   "composer.context.noAuto": "Ten agent nie kompaktuje swojego kontekstu.",
   "composer.context.lastCompaction": "Ostatnie kompaktowanie: {before} → {after} tokenów",
+  "composer.context.newChatHint":
+    "Nowe zadanie zacznij w nowym czacie. Agent zacznie wtedy od nowa, a nie od podsumowania.",
   "composer.compaction.elapsed": "{minutes}:{seconds}",
   "composer.newChat.action": "Nowy czat",
   "composer.context.compact": "Kompaktuj",

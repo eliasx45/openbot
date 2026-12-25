@@ -310,6 +310,7 @@ private let maximumSegmentSamples = 25 * 16_000
 private let leadingSilenceSamples = 4_800
 /// How often the words of the current segment are recognized again while the user speaks.
 private let interimFrames = 10
+private let maximumEngineRestarts = 2
 
 /// The microphone, converted to 16 kHz mono. In `transcribe` mode it cuts the speech into segments
 /// at the user's pauses and recognizes each one with the loaded recognizer; in `stream` mode it sends the audio.
@@ -418,11 +419,13 @@ private final class SpeechCapture {
   private var speechHeard = false
   private var speechFellBack = false
   private var speechTaskId = 0
+  private var engineRestartsLeft = 0
 
-  func start(mode: String, locale: String?) throws {
+  func start(mode: String, locale: String?, restartsEngine: Bool = false) throws {
     let interrupted = self.mode == "monitor" && watch.fired ? watch.speech() : []
     session += 1
     self.mode = mode
+    engineRestartsLeft = restartsEngine ? maximumEngineRestarts : 0
     reset()
     if !conversation { meter = LoudnessMeter() }
     if mode == "speech" { try startSpeech(locale: locale) }
@@ -653,6 +656,26 @@ private final class SpeechCapture {
     session += 1
     mode = nil
     reset()
+  }
+
+  func engineStopped() {
+    guard !engine.isRunning else { return }
+    if mode != nil, accepting, engineRestartsLeft > 0 {
+      engineRestartsLeft -= 1
+      voiceAudioLog.notice("Capture engine restarts: mode=\(self.mode ?? "none", privacy: .public) left=\(self.engineRestartsLeft, privacy: .public)")
+      stopEngine()
+      do {
+        try openEngine()
+        return
+      } catch {
+        let failure = error as NSError
+        voiceAudioLog.error(
+          "Capture engine did not restart: \(failure.domain, privacy: .public) \(failure.code, privacy: .public)"
+        )
+      }
+    }
+    fail("interrupted")
+    revive()
   }
 
   /// Runs on `queue`. The microphone stopped without a finish, such as for a phone call.
@@ -1381,9 +1404,7 @@ public class SpeechModule: Module {
             voiceAudioLog.notice(
               "Capture engine configuration changed: running=\(capture.engine.isRunning, privacy: .public) mode=\(capture.mode ?? "none", privacy: .public)"
             )
-            guard !capture.engine.isRunning else { return }
-            capture.fail("interrupted")
-            capture.revive()
+            capture.engineStopped()
           }
         },
         // About 1 GB that the next session can load again.
@@ -1394,17 +1415,17 @@ public class SpeechModule: Module {
             self.recognitionQueue.async { self.recognizer = nil }
           }
         },
-        center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { _ in
-          rememberKeyboardLanguage()
-        },
-        center.addObserver(forName: UITextInputMode.currentInputModeDidChangeNotification, object: nil, queue: .main) { _ in
-          rememberKeyboardLanguage()
-        },
       ]
+      let keyboardEvents = [UIResponder.keyboardDidShowNotification, UITextInputMode.currentInputModeDidChangeNotification]
+      for event in keyboardEvents {
+        observers.append(center.addObserver(forName: event, object: nil, queue: .main) { _ in
+          rememberKeyboardLanguage()
+        })
+      }
     }
 
     AsyncFunction("keyboardLanguage") { () -> String? in
-      rememberKeyboardLanguage() ?? UserDefaults.standard.string(forKey: keyboardLanguageKey)
+      rememberKeyboardLanguage() ?? UserDefaults.standard.string(forKey: KeyboardLanguage.storageKey)
     }.runOnQueue(.main)
 
     /// Loads Parakeet from a downloaded model directory. A second call with the same directory keeps
@@ -1489,12 +1510,12 @@ public class SpeechModule: Module {
       capture.queue.async { capture.useVoiceProfile(profile, threshold: Float(threshold)) }
     }
 
-    AsyncFunction("startCapture") { (mode: String, locale: String?, promise: Promise) in
+    AsyncFunction("startCapture") { (mode: String, locale: String?, restartsEngine: Bool?, promise: Promise) in
       let capture = self.capture
       let captureMode = ["stream", "speech", "monitor"].contains(mode) ? mode : "transcribe"
       capture.queue.async {
         do {
-          try capture.start(mode: captureMode, locale: locale)
+          try capture.start(mode: captureMode, locale: locale, restartsEngine: restartsEngine ?? false)
           promise.resolve(nil)
         } catch CaptureError.permission {
           capture.cancel()
@@ -1687,34 +1708,25 @@ public class SpeechModule: Module {
   }
 }
 
-private let keyboardLanguageKey = "run.openbot.speech.keyboard-language"
-
-@discardableResult
-private func rememberKeyboardLanguage() -> String? {
-  guard let language = FirstResponder.current()?.textInputMode?.primaryLanguage,
-        language != "emoji", language != "dictation" else { return nil }
-  UserDefaults.standard.set(language, forKey: keyboardLanguageKey)
-  return language
-}
-
-private final class FirstResponder: NSObject {
-  private static weak var found: UIResponder?
-
-  static func current() -> UIResponder? {
-    found = nil
-    UIApplication.shared.sendAction(#selector(UIResponder.openBotCaptureFirstResponder), to: nil, from: nil, for: nil)
-    return found
-  }
-
-  fileprivate static func capture(_ responder: UIResponder) {
-    found = responder
-  }
+private final class KeyboardLanguage: NSObject {
+  static let storageKey = "run.openbot.speech.keyboard-language"
+  var value: String?
 }
 
 extension UIResponder {
-  @objc fileprivate func openBotCaptureFirstResponder() {
-    FirstResponder.capture(self)
+  @objc fileprivate func openBotReadInputLanguage(_ sender: Any) {
+    guard let request = sender as? KeyboardLanguage else { return }
+    request.value = textInputMode?.primaryLanguage
   }
+}
+
+@discardableResult
+private func rememberKeyboardLanguage() -> String? {
+  let request = KeyboardLanguage()
+  UIApplication.shared.sendAction(#selector(UIResponder.openBotReadInputLanguage(_:)), to: nil, from: request, for: nil)
+  guard let language = request.value, language != "emoji", language != "dictation" else { return nil }
+  UserDefaults.standard.set(language, forKey: KeyboardLanguage.storageKey)
+  return language
 }
 
 /// iOS silences haptics while an audio session records, so the detents of a hold on the mic and the

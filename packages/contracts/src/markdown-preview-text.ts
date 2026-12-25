@@ -1,4 +1,4 @@
-import { Marked, type Token, Tokenizer, type Tokens } from "marked";
+import { Marked, type Token, Tokenizer, type TokenizerExtension, type Tokens } from "marked";
 import { attachmentReferenceAt } from "./attachment-references";
 import { blockChatMath, chatMathBlockStart, chatMathStart, inlineChatMath } from "./chat-math";
 import { maskEmphasisInMath, tokenizeTableWithMath } from "./chat-table-math";
@@ -6,8 +6,33 @@ import { chatTagReferenceAt, expandChatTagReferences } from "./chat-tag-referenc
 import { chatTermFenceId } from "./chat-terms";
 import { texPreviewText } from "./tex-preview-text";
 
+function mathExtension(level: "inline" | "block"): TokenizerExtension {
+  const block = level === "block";
+  const name = block ? "blockMath" : "inlineMath";
+  const scan = block ? blockChatMath : inlineChatMath;
+  return {
+    name,
+    level,
+    start: block ? chatMathBlockStart : chatMathStart,
+    tokenizer(input) {
+      const match = scan(input);
+      if (!match) return;
+      return { raw: match.raw, text: match.tex, type: name };
+    },
+  };
+}
+
+function readTag(input: string): Tokens.Generic | undefined {
+  const type = "chatTag";
+  const attachment = attachmentReferenceAt(input);
+  if (attachment) return { type, text: attachment.name, raw: attachment.marker };
+  const tag = chatTagReferenceAt(input);
+  if (!tag) return;
+  const raw = input.substring(0, tag.end);
+  return { type, raw, text: tag.kind === "quote" ? `“${tag.name}”` : expandChatTagReferences(raw) };
+}
+
 const markdown = new Marked({
-  gfm: true,
   breaks: true,
   tokenizer: {
     table(source) {
@@ -21,39 +46,11 @@ const markdown = new Marked({
       return Tokenizer.prototype.del.call(this, source, maskEmphasisInMath(source, masked), previous);
     },
   },
+  gfm: true,
   extensions: [
-    {
-      name: "blockMath",
-      level: "block",
-      start: chatMathBlockStart,
-      tokenizer(source) {
-        const math = blockChatMath(source);
-        if (math) return { type: "blockMath", raw: math.raw, text: math.tex };
-      },
-    },
-    {
-      name: "inlineMath",
-      level: "inline",
-      start: chatMathStart,
-      tokenizer(source) {
-        const math = inlineChatMath(source);
-        if (math) return { type: "inlineMath", raw: math.raw, text: math.tex };
-      },
-    },
-    {
-      name: "chatTag",
-      level: "inline",
-      start: (source) => source.indexOf("@["),
-      tokenizer(source) {
-        const file = attachmentReferenceAt(source);
-        if (file) return { type: "chatTag", raw: file.marker, text: file.name };
-        const reference = chatTagReferenceAt(source);
-        if (!reference) return undefined;
-        const raw = source.slice(0, reference.end);
-        const text = reference.kind === "quote" ? `“${reference.name}”` : expandChatTagReferences(raw);
-        return { type: "chatTag", raw, text };
-      },
-    },
+    mathExtension("block"),
+    mathExtension("inline"),
+    { name: "chatTag", level: "inline", start: (input) => input.indexOf("@["), tokenizer: readTag },
   ],
 });
 
@@ -95,8 +92,8 @@ function plainText(token: Token, lineBreak = " ", math: MathText = texSource): s
   return "text" in token && typeof token.text === "string" ? token.text : token.raw;
 }
 
-function plainTextOf(cell: { tokens: Token[] }): string {
-  return inlineText(cell.tokens);
+function plainTextOf({ tokens }: Tokens.TableCell): string {
+  return inlineText(tokens);
 }
 
 function inlineText(tokens: Token[], lineBreak = " ", math: MathText = texSource): string {
@@ -203,6 +200,10 @@ export function markdownImageNames(body: string): string[] {
   return imageNames(markdown.lexer(body));
 }
 
+export function markdownInlineTokensText(tokens: Token[]): string {
+  return inlineText(tokens);
+}
+
 export function markdownInlinePlainText(body: string): string {
   return inlineText(new markdown.Lexer(markdown.defaults).inlineTokens(body)).replace(/\s+/gu, " ").trim();
 }
@@ -213,7 +214,11 @@ function listLines(token: Tokens.List, depth: number): string[] {
     const marker = token.ordered ? `${start + index}.` : "•";
     const indent = "  ".repeat(depth);
     const nested = item.tokens.filter(isList);
-    const text = inlineText(item.tokens.filter((child) => !isList(child)))
+    const text = item.tokens
+      .filter((child) => !isList(child))
+      .map((child) => plainText(child))
+      .filter(Boolean)
+      .join(" ")
       .replace(/\n+/gu, " ")
       .trim();
     return [`${indent}${marker} ${text}`, ...nested.flatMap((list) => listLines(list, depth + 1))];
@@ -249,4 +254,83 @@ export function markdownPlainText(body: string): string {
     .filter((text) => text.trim())
     .join("\n\n")
     .trim();
+}
+
+const CHARACTER_REFERENCE = /&(?:#\d{1,7}|#[Xx][\dA-Fa-f]{1,6}|[A-Za-z]+);/gu;
+const LAST_CODE_POINT = 0x10ffff;
+const AMPERSAND_CODE_POINT = 38;
+const REPLACEMENT_CHARACTER = "�";
+
+type ShownReference = (reference: string, literal: boolean) => string;
+
+interface CopyPart {
+  raw: string;
+  copied?: (reference: string) => string;
+}
+
+function numericReferenceText(reference: string, literal: boolean): string {
+  if (literal || reference[1] !== "#") return reference;
+  const hexadecimal = /^x/iu.test(reference.slice(2));
+  const codePoint = Number.parseInt(reference.slice(hexadecimal ? 3 : 2, -1), hexadecimal ? 16 : 10);
+  if (codePoint === 0 || codePoint > LAST_CODE_POINT || (codePoint >= 0xd800 && codePoint <= 0xdfff))
+    return REPLACEMENT_CHARACTER;
+  return codePoint === AMPERSAND_CODE_POINT ? "&amp;" : String.fromCodePoint(codePoint);
+}
+
+function tableCellText(shown: string, reference: string): string {
+  return /[\n\r]/u.test(shown) ? reference : shown.replace(/[\\|]/gu, "\\$&");
+}
+
+function copyParts(token: Token, shown: ShownReference, inTable = false): CopyPart[] {
+  const children = token.type === "link" || token.type === "image" ? [] : childTokens(token);
+  if (children.length > 0) {
+    const childInTable = inTable || token.type === "table";
+    return [{ raw: "\n" }, ...children.flatMap((child) => copyParts(child, shown, childInTable)), { raw: "\n" }];
+  }
+  if (token.type !== "text") return [{ raw: token.raw }];
+  const literal = "escaped" in token && token.escaped === true;
+  return [
+    {
+      raw: token.raw,
+      copied: (reference) => {
+        const text = shown(reference, literal);
+        return inTable ? tableCellText(text, reference) : text;
+      },
+    },
+  ];
+}
+
+function copiedReferences(block: Token, shown: ShownReference): string[] {
+  const source = block.raw.match(CHARACTER_REFERENCE) ?? [];
+  if (source.length === 0) return [];
+  const parts = copyParts(block, shown);
+  const found = [
+    ...parts
+      .map((part) => part.raw)
+      .join("")
+      .matchAll(CHARACTER_REFERENCE),
+  ];
+  if (found.length !== source.length || found.some((match, index) => match[0] !== source[index])) return source;
+  let index = 0;
+  let end = parts[0]?.raw.length ?? 0;
+  return found.map((match) => {
+    while (end <= match.index && index < parts.length - 1) {
+      index += 1;
+      end += parts[index]?.raw.length ?? 0;
+    }
+    return parts[index]?.copied?.(match[0]) ?? match[0];
+  });
+}
+
+export function markdownCopyText(
+  body: string,
+  chatTokens: (body: string) => Token[],
+  shown: ShownReference = numericReferenceText,
+): string {
+  const source = body.match(CHARACTER_REFERENCE);
+  if (!source) return body;
+  const copied = chatTokens(body).flatMap((block) => copiedReferences(block, shown));
+  if (copied.length !== source.length) return body;
+  let index = 0;
+  return body.replace(CHARACTER_REFERENCE, (reference) => copied[index++] ?? reference);
 }

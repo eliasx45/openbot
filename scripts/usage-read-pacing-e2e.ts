@@ -7,6 +7,7 @@ import { AGENT_PROVIDERS } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import { completeLines } from "./complete-lines";
+import { installFakeAgent } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/usage-read-pacing-e2e");
 const root = await mkdtemp(join(tmpdir(), "openbot-usage-pacing-"));
@@ -20,6 +21,16 @@ const pastFlag = join(root, "past");
 process.env.HOME = home;
 process.env.CODEX_HOME = join(home, ".codex");
 process.env.OPENBOT_CODEX_PATH = fakeCodex;
+const kimiHome = join(home, ".kimi-code");
+const kimiPythonHome = join(home, ".kimi");
+const kimiState = join(root, "kimi-state");
+const kimiLog = join(root, "kimi.jsonl");
+const fakeKimi = join(root, "bin", "kimi");
+const renewedSignIn = join(kimiState, "renewed-sign-in.json");
+process.env.OPENBOT_KIMI_PATH = fakeKimi;
+process.env.KIMI_CODE_HOME = kimiHome;
+process.env.KIMI_SHARE_DIR = kimiPythonHome;
+delete process.env.KIMI_CODE_BASE_URL;
 mkdirSync(home, { recursive: true });
 
 const realNow = Date.now.bind(Date);
@@ -157,6 +168,243 @@ async function pollAfter(minutes: number): Promise<{ sent: number; percent: numb
   return { sent: reads().length - before, percent };
 }
 
+async function askAfter(minutes: number): Promise<{ sent: number; failed: boolean; percent: number | null }> {
+  skewMs += minutes * MINUTE;
+  const before = reads().length;
+  const { failedAccountIds } = await runCauseEffect(agents.refreshUsage("codex"));
+  const failed = failedAccountIds.length > 0;
+  const percent = await poll();
+  return { sent: reads().length - before, failed, percent };
+}
+
+const kimiSignInFile = (folder: string) => join(folder, "credentials", "kimi-code.json");
+const kimiSignIn = (token: string, minutes: number) =>
+  JSON.stringify({
+    access_token: token,
+    refresh_token: `renews-${token}`,
+    expires_at: Math.floor(Date.now() / 1_000) + minutes * 60,
+  });
+
+function kimiEvents(): { event: string; method?: string; pid?: number }[] {
+  if (!existsSync(kimiLog)) return [];
+  return completeLines(readFileSync(kimiLog, "utf8"))
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+const kimiStarts = () => kimiEvents().filter((entry) => entry.event === "acp");
+
+function processRuns(pid: number | undefined): boolean {
+  if (pid === undefined) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function useKimi(version: string) {
+  await installFakeAgent(fakeKimi, "kimi-code", {
+    FAKE_LOG: kimiLog,
+    FAKE_STATE: kimiState,
+    FAKE_KIMI_VERSION: version,
+  });
+  const service = new AgentService({
+    store,
+    mailbox,
+    browser,
+    preferredProvider: "kimi",
+    offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "kimi"),
+  });
+  await runCauseEffect(service.initialize());
+  return service;
+}
+
+async function checkKimi() {
+  for (const folder of [kimiHome, kimiPythonHome]) {
+    mkdirSync(join(folder, "credentials"), { recursive: true });
+    writeFileSync(
+      join(folder, "config.toml"),
+      '[providers."managed:kimi-code"]\nbase_url = "https://kimi.test/coding/v1"\noauth = { key = "oauth/kimi-code" }\n',
+    );
+  }
+  mkdirSync(kimiState, { recursive: true });
+  const requests: string[] = [];
+  let hasQuota = true;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url !== "https://kimi.test/coding/v1/usages") throw new Error(`Unexpected request to ${url}.`);
+      requests.push(new Headers(init?.headers).get("authorization")?.replace(/^Bearer /u, "") ?? "");
+      if (!hasQuota) return Response.json({}, { status: 404 });
+      return Response.json({ usage: { limit: 100, used: requests.length } });
+    },
+    { preconnect: realFetch.preconnect },
+  );
+  const signInFile = kimiSignInFile(kimiHome);
+  writeFileSync(signInFile, kimiSignIn("first", 15));
+  await runCauseEffect(agents.stop());
+  let kimi = await useKimi("2.10.1");
+  const percent = async () => {
+    const usage = await runCauseEffect(kimi.getUsage());
+    return usage.limits.find((limit) => limit.id === "kimi")?.secondary?.usedPercent ?? null;
+  };
+  const refresh = async () => (await runCauseEffect(kimi.refreshUsage("kimi"))).failedAccountIds.length > 0;
+  try {
+    const first = await percent();
+    assert.equal(first, 1, "A valid Kimi sign-in gives a reading.");
+    const starts = kimiStarts().length;
+    const idle: (number | null)[] = [];
+    for (const minutes of [16, 5, 5, 5, 5]) {
+      skewMs += minutes * MINUTE;
+      idle.push(await percent());
+    }
+    assert.deepEqual(idle, [1, 1, 1, 1, 1], "The last reading stays while the sign-in token has expired.");
+    assert.equal(requests.length, 1, "An expired token sends no request.");
+    assert.equal(kimiStarts().length, starts, "A poll does not start the Kimi CLI.");
+    writeFileSync(signInFile, kimiSignIn("second", 15));
+    skewMs += MINUTE;
+    const renewed = await percent();
+    assert.equal(renewed, 2, "The poll after the CLI renewed the token reads at once.");
+    report.cases.push({
+      name: "an expired Kimi token starts no wait and no process",
+      details: { first, idle, renewed },
+      passed: true,
+    });
+
+    skewMs += 20 * MINUTE;
+    writeFileSync(renewedSignIn, JSON.stringify({ path: signInFile, text: kimiSignIn("third", 15) }));
+    const eventsBefore = kimiEvents().length;
+    const [failed, together] = await Promise.all([refresh(), refresh()]);
+    const renewal = kimiEvents().slice(eventsBefore);
+    const renewalStarts = renewal.filter((entry) => entry.event === "acp");
+    assert.deepEqual([failed, together], [false, false], "A refresh renews the token and reads.");
+    assert.equal(requests.at(-1), "third", "The read uses the token that the CLI saved.");
+    assert.equal(renewalStarts.length, 1, "Two refreshes start one Kimi process.");
+    assert.ok(!renewal.some((entry) => entry.method === "session/new"), "The renewal opens no session.");
+    await waitFor("the renewal process to end", () => !processRuns(renewalStarts[0]?.pid));
+    report.cases.push({
+      name: "a refresh by the user lets the Kimi CLI renew an expired token",
+      details: { events: renewal, percent: await percent() },
+      passed: true,
+    });
+
+    skewMs += 20 * MINUTE;
+    const kept = await percent();
+    writeFileSync(renewedSignIn, JSON.stringify({}));
+    const startsBefore = kimiStarts().length;
+    const refused = [await refresh(), await refresh()];
+    assert.deepEqual(refused, [true, true], "A refresh says that the token was not renewed.");
+    assert.equal(kimiStarts().length - startsBefore, 1, "A second refresh in the same minute starts no process.");
+    assert.equal(await percent(), kept, "A refresh that fails keeps the last reading.");
+    await rm(renewedSignIn);
+    report.cases.push({
+      name: "a refresh that cannot renew the Kimi token fails and keeps the reading",
+      details: { refused, kept },
+      passed: true,
+    });
+
+    const pushed: number[] = [];
+    const eventSizes: number[] = [];
+    kimi.on("event", (event) => {
+      if (event.type !== "usage-changed") return;
+      eventSizes.push(event.usage.limits.length);
+      const used = event.usage.limits.find((limit) => limit.id === "kimi")?.secondary?.usedPercent;
+      if (used !== undefined) pushed.push(used);
+    });
+    const turn = async (agentId: string, text: string) => {
+      const receipt = await runCauseEffect(kimi.sendMessage({ agentId, text }));
+      const deliveryId = receipt.deliveries[0]?.id ?? "";
+      await waitFor("the Kimi turn to end", () => mailbox.getDelivery(deliveryId)?.delivery.status === "completed");
+    };
+    const requestsBefore = requests.length;
+    writeFileSync(signInFile, kimiSignIn("fourth", 15));
+    const agent = await runCauseEffect(
+      kimi.createAgent({
+        name: "Kimi reader",
+        description: "Checks the Kimi usage after a turn.",
+        avatarSeed: "kimi-reader",
+        avatarHue: null,
+        initialMessage: "One message.",
+        provider: "kimi",
+        model: "kimi-for-coding",
+      }),
+    );
+    await waitFor("the usage update after the turn", () => pushed.length > 0);
+    assert.equal(requests.length - requestsBefore, 1, "A Kimi turn reads the usage one time.");
+    assert.equal(pushed.at(-1), requests.length, "The new reading goes to the views without a poll.");
+    await turn(agent.id, "Another message.");
+    await percent();
+    assert.equal(requests.length - requestsBefore, 1, "A second turn in the same minute sends no request.");
+    report.cases.push({ name: "a Kimi turn reads the usage again", details: { pushed }, passed: true });
+
+    skewMs += 2 * MINUTE;
+    writeFileSync(signInFile, kimiSignIn("fifth", -1));
+    writeFileSync(renewedSignIn, JSON.stringify({}));
+    const requestsBeforeRefresh = requests.length;
+    const refreshFailed = await refresh();
+    await rm(renewedSignIn);
+    assert.equal(refreshFailed, true, "A refresh fails while the token stays expired.");
+    writeFileSync(signInFile, kimiSignIn("sixth", 15));
+    const pushedBefore = pushed.length;
+    await turn(agent.id, "A message right after the failed refresh.");
+    await waitFor("the usage update after the failed refresh", () => pushed.length > pushedBefore);
+    await turn(agent.id, "One more message in the same minute.");
+    await percent();
+    assert.deepEqual(
+      requests.slice(requestsBeforeRefresh),
+      ["sixth"],
+      "A turn less than a minute after a failed refresh sends one request.",
+    );
+    assert.equal(pushed.at(-1), requests.length, "The reading after the failed refresh goes to the views.");
+    report.cases.push({
+      name: "a Kimi turn right after a failed refresh reads the usage",
+      details: { refreshFailed, pushed: pushed.slice(pushedBefore) },
+      passed: true,
+    });
+
+    skewMs += 5 * MINUTE;
+    hasQuota = false;
+    const requestsWithQuota = requests.length;
+    const eventsWithQuota = eventSizes.length;
+    await turn(agent.id, "A message on an account with no Kimi quota.");
+    await waitFor("the read with no quota", () => requests.length > requestsWithQuota);
+    await percent();
+    assert.deepEqual(
+      eventSizes.slice(eventsWithQuota),
+      [],
+      "A turn on an account with no quota sends no usage event, because an empty one clears all readings.",
+    );
+    report.cases.push({
+      name: "a Kimi turn with no quota keeps the other readings",
+      details: { requests: requests.length - requestsWithQuota },
+      passed: true,
+    });
+
+    for (const [version, folder] of [
+      ["2.9.1", kimiHome],
+      ["1.52.0", kimiPythonHome],
+    ] as const) {
+      await runCauseEffect(kimi.stop());
+      writeFileSync(kimiSignInFile(folder), kimiSignIn("old-cli", -1));
+      kimi = await useKimi(version);
+      const startsOfOldCli = kimiStarts().length;
+      assert.equal(await refresh(), true, `A refresh with Kimi ${version} says that the usage could not be read.`);
+      assert.equal(kimiStarts().length, startsOfOldCli, `A refresh does not start Kimi ${version}.`);
+      report.cases.push({
+        name: `a refresh does not start Kimi ${version}, which does not renew its token at the start`,
+        details: null,
+        passed: true,
+      });
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+    await runCauseEffect(kimi.stop()).catch(() => {});
+  }
+}
+
 try {
   await runCauseEffect(agents.initialize());
   const first = await poll();
@@ -211,6 +459,50 @@ try {
   assert.equal(next.sent, 1, "After a success, the interval is four minutes again.");
   report.cases.push({ name: "a read that succeeds ends the wait", details: { recovered, next }, passed: true });
 
+  const askedSoon = await askAfter(0.5);
+  assert.equal(askedSoon.sent, 0, "A refresh less than a minute after a reading reads nothing.");
+  assert.equal(askedSoon.failed, false);
+  assert.equal(askedSoon.percent, next.percent);
+  const askedLater = await askAfter(0.6);
+  assert.equal(
+    askedLater.sent,
+    1,
+    "A refresh more than a minute after a reading reads, and the poll after it does not.",
+  );
+  assert.equal(askedLater.failed, false);
+  assert.ok((askedLater.percent ?? 0) > (next.percent ?? 0), "A refresh shows a new reading inside the interval.");
+  skewMs += 1.1 * MINUTE;
+  const beforeTogether = reads().length;
+  await Promise.all(Array.from({ length: 5 }, () => runCauseEffect(agents.refreshUsage("codex"))));
+  const askedTogether = reads().length - beforeTogether;
+  assert.equal(askedTogether, 1, "Five refreshes at once send one read.");
+  const pollSoon = await pollAfter(1.1);
+  assert.equal(pollSoon.sent, 0, "A poll keeps the four minute interval after a refresh.");
+  report.cases.push({
+    name: "a refresh by the user reads again after a minute, a poll does not",
+    details: { askedSoon, askedLater, askedTogether, pollSoon },
+    passed: true,
+  });
+
+  writeFileSync(failFlag, "");
+  const askedFailed = await askAfter(1);
+  assert.equal(askedFailed.sent, 1);
+  assert.equal(askedFailed.failed, true, "A refresh says that its read failed.");
+  assert.equal(askedFailed.percent, pollSoon.percent, "A failed refresh keeps the last reading.");
+  await rm(failFlag);
+  const askedWaiting = await askAfter(4);
+  assert.equal(askedWaiting.sent, 0, "A refresh does not end the wait after a failed read.");
+  assert.equal(askedWaiting.failed, true, "A refresh during the wait says that the usage could not be read.");
+  assert.equal(askedWaiting.percent, pollSoon.percent);
+  const askedAgain = await askAfter(1.1);
+  assert.equal(askedAgain.sent, 1, "A refresh after the wait reads again.");
+  assert.equal(askedAgain.failed, false);
+  report.cases.push({
+    name: "a refresh by the user keeps the wait after a failed read and says so",
+    details: { askedFailed, askedWaiting, askedAgain },
+    passed: true,
+  });
+
   writeFileSync(pastFlag, "");
   const past = await pollAfter(4 + 1 / 60);
   const afterPast = await pollAfter(1);
@@ -250,6 +542,7 @@ try {
     details: { oldPercent, failedAfterChange, changed, newReads: newReads.length },
     passed: true,
   });
+  await checkKimi();
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? (error.stack ?? error.message) : String(error);

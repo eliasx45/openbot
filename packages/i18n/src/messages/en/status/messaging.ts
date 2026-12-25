@@ -10,6 +10,10 @@ export const messages = defineMessages("status.messaging", {
   "status.messaging.stalled":
     "The agent showed no progress for a long time, so OpenBot ended this request. Send the message again.",
   "status.messaging.noAnswer": "OpenBot finished without a written answer.",
+  "status.messaging.answerNotPosted":
+    "The agent finished, but OpenBot could not confirm that the answer was posted here. If you do not see it, send your message again.",
+  "status.messaging.answerNotConfirmed":
+    "OpenBot could not confirm that this answer was posted, so the person may not have it.",
   "status.messaging.noAgent": "No agent can answer here yet. Add the Slack Orchestrator in OpenBot.",
   "status.messaging.delegated": "A teammate is working on it. The answer comes here.",
   "status.messaging.delegatedBehindOtherWork":
@@ -46,22 +50,24 @@ export const messages = defineMessages("status.messaging", {
   "status.messaging.telegramLinked":
     "OpenBot is connected to this chat. Mention {bot} or reply to a message of OpenBot to ask the agents.",
   "status.messaging.telegramNotLinked":
-    "OpenBot is not connected to this chat. To connect it, open the OpenBot app, go to Marketplace → Apps → Telegram, and select Add to a group or Open a direct chat.",
+    "OpenBot is not connected to this chat. To connect it, open the OpenBot app and go to Marketplace → Apps → Telegram. On a computer, first select Connect Telegram, or Link a chat when you already have linked chats. Then select Add to a group or Open a direct chat.",
   "status.messaging.telegramLinkTaken":
     "Another OpenBot account is connected to this chat. To connect it to your OpenBot, first disconnect it in the other account: Marketplace → Apps → Telegram → Disconnect.",
   "status.messaging.telegramLinkLimit":
     "This OpenBot server has the maximum number of Telegram chats. To connect this chat, disconnect a different chat in OpenBot: Marketplace → Apps → Telegram.",
   "status.messaging.telegramLinkExpired":
-    "This link expired or was already used. In OpenBot, go to Marketplace → Apps → Telegram and select Open a direct chat or Add to a group again.",
+    "This link expired or was already used. In OpenBot, go to Marketplace → Apps → Telegram. On a computer, first select Connect Telegram, or Link a chat when you already have linked chats. Then select Open a direct chat or Add to a group again.",
   "status.messaging.telegramLinkFailed":
-    "OpenBot could not connect this chat. Wait a few minutes. Then, in OpenBot, go to Marketplace → Apps → Telegram and select Add to a group or Open a direct chat again.",
+    "OpenBot could not connect this chat. Wait a few minutes. Then, in OpenBot, go to Marketplace → Apps → Telegram. On a computer, first select Connect Telegram, or Link a chat when you already have linked chats. Next, select Add to a group or Open a direct chat again.",
   "status.messaging.telegramLinkRefusedGroup":
-    "OpenBot could not connect this group. Possible causes: the link expired, the OpenBot server has the maximum number of chats, or a different OpenBot account is connected to this group. In OpenBot, go to Marketplace → Apps → Telegram and select Add to a group again.",
+    "OpenBot could not connect this group. Possible causes: the link expired, the OpenBot server has the maximum number of chats, or a different OpenBot account is connected to this group. In OpenBot, go to Marketplace → Apps → Telegram. On a computer, first select Connect Telegram, or Link a chat when you already have linked chats. Then select Add to a group again.",
   "status.messaging.telegramOrchestratorName": "Telegram Orchestrator",
   "status.messaging.telegramOrchestratorTitle": "Answers in Telegram and asks the team",
+  "status.messaging.whatsappGroupFailed": "I could not complete your request.",
   "status.messaging.whatsappNoAgent": "No agent can answer here yet. Add the WhatsApp Orchestrator in OpenBot.",
   "status.messaging.whatsappApprovalMenu": "Reply 1 to approve or 2 to deny.",
   "status.messaging.whatsappStopMenu": "Reply stop to stop.",
+  "status.messaging.whatsappQuotedMedia": "Attachment",
   "status.messaging.whatsappPairingCode":
     "This number answers only people that its owner allowed. Give the owner this code: {code}",
   "status.messaging.whatsappPairingApproved": "You can now send requests to this number.",

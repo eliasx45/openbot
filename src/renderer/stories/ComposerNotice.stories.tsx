@@ -69,48 +69,27 @@ export const SigningInWithCodeFallback: Story = {
   },
 };
 
+function LimitExample(props: Omit<Parameters<typeof ComposerUsageLimitNotice>[0], "onDismiss">) {
+  const [visible, setVisible] = createSignal(true);
+  return (
+    <ComposerStack>
+      <Show when={visible()}>
+        <ComposerUsageLimitNotice {...props} onDismiss={() => setVisible(false)} />
+      </Show>
+    </ComposerStack>
+  );
+}
+
 export const UsageLimitReached: Story = {
-  render: () => {
-    const [dismissed, setDismissed] = createSignal(false);
-    return (
-      <ComposerStack>
-        <Show when={!dismissed()}>
-          <ComposerUsageLimitNotice provider="codex" resetsAt={USAGE_RESETS_AT} onDismiss={() => setDismissed(true)} />
-        </Show>
-      </ComposerStack>
-    );
-  },
+  render: () => <LimitExample provider="codex" resetsAt={USAGE_RESETS_AT} />,
 };
 
 export const UsageLimitOnCredits: Story = {
-  render: () => {
-    const [dismissed, setDismissed] = createSignal(false);
-    return (
-      <ComposerStack>
-        <Show when={!dismissed()}>
-          <ComposerUsageLimitNotice
-            provider="codex"
-            resetsAt={USAGE_RESETS_AT}
-            onCredits
-            onDismiss={() => setDismissed(true)}
-          />
-        </Show>
-      </ComposerStack>
-    );
-  },
+  render: () => <LimitExample provider="codex" resetsAt={USAGE_RESETS_AT} onCredits />,
 };
 
 export const UsageLimitWithoutReset: Story = {
-  render: () => {
-    const [dismissed, setDismissed] = createSignal(false);
-    return (
-      <ComposerStack>
-        <Show when={!dismissed()}>
-          <ComposerUsageLimitNotice provider="claude" resetsAt={null} onDismiss={() => setDismissed(true)} />
-        </Show>
-      </ComposerStack>
-    );
-  },
+  render: () => <LimitExample provider="claude" resetsAt={null} />,
 };
 
 export const UpdateRequired: Story = {

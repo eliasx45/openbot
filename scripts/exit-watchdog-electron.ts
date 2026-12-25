@@ -4,19 +4,11 @@ import { createInterface } from "node:readline";
 import { app } from "electron";
 import { stopStuckExitAfterLimit } from "../src/main/exit-watchdog";
 import { startMainLog } from "../src/main/provider-log";
+import { configureProbeProfile } from "./electron-probe-profile";
 
 const LIBUV_THREADS = 4;
 
-function argument(name: string): string {
-  const value = process.argv.find((item) => item.startsWith(`--${name}=`));
-  if (!value) throw new Error(`Missing --${name}=`);
-  return value.slice(name.length + 3);
-}
-
-process.stdout.on("error", () => undefined);
-process.stderr.on("error", () => undefined);
-const userDataPath = argument("user-data");
-app.setPath("userData", userDataPath);
+const { argument, userDataPath } = configureProbeProfile();
 const hasLock = app.requestSingleInstanceLock();
 const logs = join(userDataPath, "logs");
 if (hasLock) {

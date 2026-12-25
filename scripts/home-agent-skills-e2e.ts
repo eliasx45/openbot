@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { agentSkillFolders } from "@openbot/contracts/agent-providers";
 import { type AgentSummary, DEFAULT_AGENT_DEFAULTS } from "@openbot/contracts/ipc";
 import { displayMessageReferences } from "../src/backend/agent/delivery-content";
 import { developerInstructions } from "../src/backend/agent/developer-instructions";
 import { ClaudeAgentClient } from "../src/backend/claude-client";
 import { runCauseEffect } from "../src/backend/effect-boundary";
-import { listHomeSkills } from "../src/backend/home-skills";
-import { listHomeFolderSkills } from "../src/main/skill-folder-discovery";
+import { listHomeSkills, MAX_SESSION_HOME_SKILLS } from "../src/backend/home-skills";
+import { CentralAuthManager } from "../src/main/central-auth-manager";
+import { LocalSkillLibrary } from "../src/main/local-skill-library";
+import { localSkillTools } from "../src/main/local-skill-tools";
+import { listFolderSkills, listHomeFolderSkills, MAX_LISTED_SKILLS } from "../src/main/skill-folder-discovery";
+import { SkillMarketplaceService } from "../src/main/skill-marketplace-service";
 
 const SIGN_IN_TOKEN = "e2e-sign-in-token";
 const OUT = resolve(import.meta.dirname, "../.openbot-build/home-agent-skills-e2e");
@@ -35,6 +40,9 @@ interface Report {
     claudeCli?: { version: string; skills: string[] } | "skipped: no claude on PATH";
     instructions?: string;
     tag?: string;
+    sameName?: Record<string, string>;
+    customAgentFolders?: string;
+    longFolders?: { workspace: number; home: number; session: number };
   };
   error?: string;
 }
@@ -48,6 +56,78 @@ async function writeSkill(directory: string, name: string, description: string):
   await writeFile(join(directory, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\nSay ${name}.\n`);
 }
 
+async function sameNameChoices(homeSkills: string): Promise<Record<string, string>> {
+  const workspacePath = join(root, "same-name-workspace");
+  await writeSkill(join(workspacePath, "source"), "Same Skill", "The agent copy.");
+  const agent: AgentSummary = {
+    id: "same-name-agent",
+    name: "Same Name",
+    title: "",
+    description: "",
+    notifications: false,
+    provider: "codex",
+    model: "gpt-5",
+    reasoningEffort: "medium",
+    threadId: null,
+    workspacePath,
+    preview: "",
+    updatedAt: null,
+    avatarSeed: "same-name-agent",
+    avatarHue: null,
+    avatarUrl: null,
+  };
+  const agents = () => [agent];
+  const auth = new CentralAuthManager({
+    apiUrl: "https://example.invalid",
+    storagePath: join(root, "auth.json"),
+    canPersist: () => false,
+    encrypt: (value) => Buffer.from(value),
+    decrypt: (value) => value.toString("utf8"),
+  });
+  const service = new SkillMarketplaceService(
+    auth,
+    agents,
+    undefined,
+    new LocalSkillLibrary(join(root, "library"), agents),
+  );
+  const { id, slug } = await runCauseEffect(
+    localSkillTools(service).create({ agentId: agent.id, sourcePath: "source" }),
+  );
+  const homeCopy = join(homeSkills, slug);
+  await writeSkill(homeCopy, slug, "The home copy.");
+  const agentsCopy = join(workspacePath, ".agents", "skills", slug);
+  const claudeCopy = join(workspacePath, ".claude", "skills", slug);
+  const seen: Record<string, string> = {};
+  const expectChoice = async (state: string, skillId: string, message: string) => {
+    const [installed] = await runCauseEffect(service.listInstalled(agent.id));
+    assert.equal(`${installed?.state}${installed?.enabled ? "" : ", off"}`, state);
+    for (const problems of [false, true]) {
+      const listed = await runCauseEffect(service.listInstalledForChatTags(agent.id, { problems }));
+      const usable = listed.filter(
+        (skill) => skill.slug === slug && skill.state !== "needs-repair" && skill.enabled && !skill.problem,
+      );
+      assert.deepEqual(
+        usable.map((skill) => skill.skillId),
+        [skillId],
+        message,
+      );
+    }
+    seen[state] = skillId === id ? "agent copy" : "home copy";
+  };
+  await expectChoice("installed", id, "A healthy agent copy wins over the home copy.");
+  await rm(claudeCopy, { recursive: true });
+  await expectChoice("needs-repair", `home:${slug}`, "The home copy shows while the agent copy needs repair.");
+  await cp(agentsCopy, claudeCopy, { recursive: true });
+  await expectChoice("installed", id, "The agent copy wins again after the repair.");
+  await writeFile(join(agentsCopy, "notes.txt"), "A local change.\n");
+  await expectChoice("modified", id, "A modified agent copy wins over the home copy.");
+  await rm(join(agentsCopy, "notes.txt"));
+  await runCauseEffect(service.setEnabled({ agentId: agent.id, skillId: id, enabled: false }));
+  await expectChoice("installed, off", `home:${slug}`, "The home copy shows while the agent copy is off.");
+  await rm(homeCopy, { recursive: true });
+  return seen;
+}
+
 try {
   const home = join(root, "home");
   const homeSkills = join(home, ".agents", "skills");
@@ -59,7 +139,7 @@ try {
   const hookMarker = join(root, "home-hook-fired.txt");
   delete process.env.CLAUDE_CONFIG_DIR;
 
-  const listed = await runCauseEffect(listHomeSkills());
+  const listed = await runCauseEffect(listHomeSkills(MAX_SESSION_HOME_SKILLS));
   assert.deepEqual(
     listed.map((skill) => skill.slug),
     ["linked-skill", "zeta-skill"],
@@ -69,7 +149,12 @@ try {
   await writeFile(
     join(home, ".claude", "settings.json"),
     JSON.stringify({
-      env: { ANTHROPIC_BASE_URL: "https://gateway.example", ANTHROPIC_AUTH_TOKEN: SIGN_IN_TOKEN, SPEND_LIMIT: 5 },
+      env: {
+        ANTHROPIC_BASE_URL: "https://gateway.example",
+        ANTHROPIC_AUTH_TOKEN: SIGN_IN_TOKEN,
+        SPEND_LIMIT: 5,
+        CLAUDE_CODE_EFFORT_LEVEL: "max",
+      },
       apiKeyHelper: "/usr/local/bin/key-helper",
       forceLoginMethod: "unknown-method",
       enabledPlugins: { "personal@market": true, "disabled@market": false },
@@ -171,7 +256,7 @@ try {
       hooks: undefined,
       forceLoginMethod: undefined,
     },
-    "Only the sign-in keys pass: no plugins, no hooks, no invalid login method, no value that is not text.",
+    "Only the sign-in keys pass: no plugins, no hooks, no invalid login method, no value that is not text, no effort level.",
   );
   report.checks.signInSettings = { apiKeyHelper: signInSettings.apiKeyHelper, env: Object.keys(signInSettings.env) };
 
@@ -323,7 +408,7 @@ try {
   assert.ok(!withoutSkills.includes("your CLI does not load them"), "No list without home skills.");
   report.checks.instructions = "antigravity block present";
 
-  const chat = await runCauseEffect(listHomeFolderSkills(new Set(["linked-skill"])));
+  const chat = await runCauseEffect(listHomeFolderSkills(new Set(["linked-skill"]), MAX_LISTED_SKILLS));
   assert.deepEqual(
     chat.map((skill) => [skill.skillId, skill.origin, skill.location]),
     [["home:zeta-skill", "workspace", "~/.agents/skills/zeta-skill"]],
@@ -337,6 +422,84 @@ try {
     "Use zeta-skill (skill) and x (skill).",
   );
   report.checks.tag = provider;
+  report.checks.sameName = await sameNameChoices(homeSkills);
+
+  const mixedWorkspace = join(root, "mixed-workspace");
+  for (const [folder, slug] of [
+    [".agents", "in-agents"],
+    [".agent", "in-agent"],
+    [".claude", "in-claude"],
+    [".omp", "in-omp"],
+  ] as const)
+    await writeSkill(join(mixedWorkspace, folder, "skills", slug), slug, "In one folder.");
+  const customAgents = [
+    { id: "pi-bot", command: "C:\\Tools\\omp.cmd" },
+    { id: "goose-bot", command: "/usr/bin/goose" },
+  ];
+  const listedFor = async (agent: Pick<AgentSummary, "model"> & { provider: "acp" | "antigravity" }) =>
+    (
+      await runCauseEffect(
+        listFolderSkills(
+          { ...agent, workspacePath: mixedWorkspace },
+          new Set(),
+          agentSkillFolders(agent, customAgents),
+        ),
+      )
+    ).map((skill) => [skill.slug, skill.problem === undefined]);
+  const onlyAgentsFolderRead = [
+    ["in-agents", true],
+    ["in-claude", false],
+  ];
+  assert.deepEqual(
+    await listedFor({ provider: "acp", model: "pi-bot/default" }),
+    [
+      ["in-agent", true],
+      ["in-agents", true],
+      ["in-claude", true],
+      ["in-omp", true],
+    ],
+    "An Oh My Pi agent can use the skills of each folder that Oh My Pi reads.",
+  );
+  assert.deepEqual(
+    await listedFor({ provider: "acp", model: "goose-bot/default" }),
+    onlyAgentsFolderRead,
+    "Another custom agent keeps the warning, and does not list the folders of Oh My Pi.",
+  );
+  assert.deepEqual(
+    await listedFor({ provider: "antigravity", model: "gemini" }),
+    onlyAgentsFolderRead,
+    "A Gemini agent gets no warning for the folders that only Oh My Pi adds.",
+  );
+  report.checks.customAgentFolders = "omp reads its own folders, other agents do not list them";
+
+  const longWorkspace = join(root, "long-workspace");
+  const slugs = Array.from({ length: 436 }, (_, index) => `skill-${String(index).padStart(3, "0")}`);
+  await Promise.all([
+    ...slugs.map((slug) => writeSkill(join(longWorkspace, ".agents", "skills", slug), slug, "One of many.")),
+    ...slugs.map((slug) => writeSkill(join(homeSkills, slug), slug, "One of many.")),
+    ...slugs.map((_, index) =>
+      mkdir(join(longWorkspace, ".agents", "skills", `a-folder-${index}`), { recursive: true }),
+    ),
+    ...slugs.map((_, index) => mkdir(join(homeSkills, `a-folder-${index}`), { recursive: true })),
+    writeSkill(join(longWorkspace, ".claude", "skills", "skill-000"), "skill-000", "Also in the Claude folder."),
+  ]);
+  const inWorkspace = await runCauseEffect(
+    listFolderSkills({ provider: "codex", workspacePath: longWorkspace }, new Set(), [".agents/skills"]),
+  );
+  assert.deepEqual(
+    inWorkspace.map((skill) => [skill.slug, skill.location, skill.problem]),
+    slugs.map((slug) => [slug, `.agents/skills/${slug}`, undefined]),
+    "The workspace list holds every skill, also with many folders that are not skills.",
+  );
+  const inHome = await runCauseEffect(listHomeFolderSkills(new Set(), MAX_LISTED_SKILLS));
+  assert.deepEqual(
+    inHome.map((skill) => skill.slug),
+    ["linked-skill", ...slugs, "zeta-skill"],
+    "The chat menu lists every home skill, also with many folders that are not skills.",
+  );
+  const inSession = await runCauseEffect(listHomeSkills(MAX_SESSION_HOME_SKILLS));
+  assert.equal(inSession.length, MAX_SESSION_HOME_SKILLS, "A provider session gets no more home skills than before.");
+  report.checks.longFolders = { workspace: inWorkspace.length, home: inHome.length, session: inSession.length };
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? (error.stack ?? error.message) : String(error);

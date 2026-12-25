@@ -1,7 +1,14 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { ConversationMessage } from "@openbot/contracts/ipc";
 import { isConversationMessage, isConversationTurnTrace } from "@openbot/contracts/ipc";
-import { isBoolean, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
+import { isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
+import { createOpenBotLogger } from "@openbot/logging";
+import { shortMessageId, withShortItemId } from "../short-message-id";
+
+const logger = createOpenBotLogger("stored-messages");
+const reported = new Set<string>();
+const MESSAGE_STATUSES = ["streaming", "completed", "failed", "interrupted"] as const;
+const NEEDED_FIELDS = { id: null, author: null, text: null, createdAt: null };
 
 const LEGACY_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   botId: "agentId",
@@ -14,6 +21,43 @@ export function currentConversationMessage(value: unknown): ConversationMessage 
   if (isDynamicRecord(value) && value.senderBotId === undefined && isConversationMessage(value)) return value;
   const current = withoutInvalidTrace(withRoutineNameInLimit(withoutEmptyReplyIds(toCurrentKeys(value))));
   return isConversationMessage(current) ? current : null;
+}
+
+export function readableConversationMessage(value: unknown, rowStatus?: unknown): ConversationMessage | null {
+  const current = currentConversationMessage(isDynamicRecord(value) ? withShortItemId(value) : value);
+  if (current) return current;
+  const stored = withRoutineNameInLimit(withoutEmptyReplyIds(toCurrentKeys(value)));
+  if (!isDynamicRecord(stored)) return null;
+  const { replyToMessageId: replyId } = stored;
+  const fields = {
+    ...NEEDED_FIELDS,
+    ...withShortItemId(stored),
+    ...(isString(replyId) ? { replyToMessageId: shortMessageId(replyId) } : {}),
+    status: [stored.status, rowStatus].find((status) => isOneOf(MESSAGE_STATUSES, status)) ?? "completed",
+  };
+  let message: ConversationMessage = { id: "-", author: "system", text: "", createdAt: "", status: "completed" };
+  const failedFields: string[] = [];
+  for (const [key, field] of Object.entries(fields)) {
+    const next = { ...message, [key]: field };
+    if (isConversationMessage(next)) message = next;
+    else failedFields.push(key);
+  }
+  const hidden = failedFields.some((key) => key in NEEDED_FIELDS);
+  reportFailedFields({ messageId: message.id, hidden, failedFields });
+  return hidden ? null : message;
+}
+
+export function storedConversationMessage(value: unknown): ConversationMessage | null {
+  if (!isDynamicRecord(value) || !isString(value.id)) return null;
+  const message = readableConversationMessage(value);
+  return message && { ...message, id: value.id };
+}
+
+function reportFailedFields(details: { messageId: string; hidden: boolean; failedFields: string[] }): void {
+  const key = JSON.stringify(details);
+  if (details.failedFields.length === 0 || reported.has(key) || reported.size >= 1_000) return;
+  reported.add(key);
+  logger.warn("A stored message has fields that OpenBot cannot read.", details);
 }
 
 function withoutInvalidTrace(value: JsonValue): JsonValue {

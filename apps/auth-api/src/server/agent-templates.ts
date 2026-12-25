@@ -9,13 +9,14 @@ import {
 } from "@openbot/contracts/ipc";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { Effect, Result, Schema } from "effect";
-import { AgentMarketplaceError } from "./agent-marketplace";
+import { AgentMarketplaceError, approvedSkillVersions, isSameSkillVersion } from "./agent-marketplace";
 import { encodeBase64Url } from "./crypto";
 import { marketplaceCreatorName } from "./marketplace-pagination";
 import { MarketplaceStorage } from "./marketplace-storage";
 import type { AuthUser, WorkerBindings } from "./types";
 
 const MAX_TEMPLATES_PER_USER = 5;
+const REMOVE_TEMPLATES_PER_RUN = 25;
 const TEMPLATE_LIMIT_MESSAGE = `You can publish up to ${MAX_TEMPLATES_PER_USER} agents. Unpublish one to publish another.`;
 
 interface TemplateRow {
@@ -280,6 +281,45 @@ export class AgentTemplates {
     )().pipe(Effect.provide(MarketplaceStorage.layer(this.bindings)));
   }
 
+  removeAllOf(userId: string) {
+    return Effect.fn("AgentTemplates.removeAllOf")(() =>
+      Effect.gen({ self: this }, function* () {
+        const bindings = yield* MarketplaceStorage;
+
+        const owned = yield* marketplaceCall(() =>
+          bindings.DB.prepare("SELECT id FROM agent_templates WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT ?")
+            .bind(userId, REMOVE_TEMPLATES_PER_RUN)
+            .all<Pick<TemplateRow, "id">>(),
+        );
+        const ids = (owned.results ?? []).map((row) => row.id);
+        if (ids.length === 0) return { finished: true };
+        for (const id of ids) yield* this.deleteStoredImagesEffect(id);
+        yield* marketplaceCall(() =>
+          bindings.DB.prepare(
+            "DELETE FROM agent_templates WHERE owner_user_id = ? AND id IN (SELECT value FROM json_each(?))",
+          )
+            .bind(userId, JSON.stringify(ids))
+            .run(),
+        );
+        return { finished: ids.length < REMOVE_TEMPLATES_PER_RUN };
+      }),
+    )().pipe(Effect.provide(MarketplaceStorage.layer(this.bindings)));
+  }
+
+  private deleteStoredImagesEffect(
+    id: string,
+  ): Effect.Effect<void, AgentMarketplaceError | AgentTemplatesStorageError, MarketplaceStorage> {
+    return Effect.fn("AgentTemplates.deleteStoredImages")(function* () {
+      const bindings = yield* MarketplaceStorage;
+
+      const images = yield* marketplaceCall(() => bindings.SKILLS.list({ prefix: `agent-templates/${id}/` }));
+      const keys = images.objects.map((object) => object.key);
+      if (keys.length > 0) yield* marketplaceCall(() => bindings.SKILLS.delete(keys));
+      if (images.truncated)
+        return yield* new AgentTemplatesStorageError({ message: "The agent template has more images to delete." });
+    })();
+  }
+
   private deleteImagesEffect(
     keys: Array<string | null>,
   ): Effect.Effect<void, AgentMarketplaceError | AgentTemplatesStorageError, MarketplaceStorage> {
@@ -327,18 +367,11 @@ export class AgentTemplates {
       Effect.gen({ self: this }, function* () {
         const bindings = yield* MarketplaceStorage;
 
-        for (const skill of snapshot.skills) {
-          if (skill.kind !== "marketplace") continue;
-          const row = yield* marketplaceCall(() =>
-            bindings.DB.prepare(
-              `SELECT versions.version, skills.slug
-         FROM marketplace_skill_versions versions JOIN marketplace_skills skills ON skills.id = versions.skill_id
-         WHERE versions.id = ? AND versions.skill_id = ? AND versions.status = 'approved'`,
-            )
-              .bind(skill.versionId, skill.skillId)
-              .first<{ version: number; slug: string }>(),
-          );
-          if (!row || row.version !== skill.version || row.slug !== skill.slug)
+        const skills = snapshot.skills.filter((skill) => skill.kind === "marketplace");
+        const approved = yield* marketplaceCall(() => approvedSkillVersions(bindings.DB, skills));
+        for (const skill of skills) {
+          const row = approved.get(skill.versionId);
+          if (!row || !isSameSkillVersion(row, skill))
             return yield* Effect.fail(
               marketplaceError(
                 new AgentMarketplaceError(400, "invalid_skill", `The skill ${skill.name} is not an approved version.`),

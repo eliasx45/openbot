@@ -24,6 +24,7 @@ import {
   encodeRemoteDesktopSignalControl,
 } from "./remote-desktop-signal";
 import { RemoteWorkflowError, remoteCall } from "./remote-service-effects";
+import { refuseViewerRequest } from "./remote-viewer-refusal";
 import { rawDataBytes, rawDataSize, rawDataText, sendableCloseCode } from "./ws-raw-data";
 
 const requireModule = createRequire(import.meta.url);
@@ -214,7 +215,7 @@ export class RemoteViewerProxy {
     }).pipe(
       Effect.catch(() =>
         Effect.sync(() => {
-          sendText(response, 502, "Remote viewer resource unavailable");
+          refuseViewerRequest(request, response, route.upstreamPath, 502, "Remote viewer resource unavailable");
         }),
       ),
     );

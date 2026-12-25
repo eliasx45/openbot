@@ -304,43 +304,41 @@
 }
 
 @media (max-width: 720px) {
-  :root[data-openbot-window-glass] .app-window > .app-frame-edge {
+  :root[data-openbot-window-glass] .app-window > .app-frame-edge:not(.app-frame-edge-layout) {
     background: var(--window-glass-card);
   }
 }
 
-@media (min-width: 721px) {
-  :root[data-openbot-window-glass] .chat-backdrop + .app-window > .app-frame-edge > .sidebar::after {
-    position: absolute;
-    z-index: -1;
-    inset: var(--left-header-height) 0 0;
-    border-start-start-radius: calc(var(--openbot-radius-card) - 1px);
-    border-end-start-radius: calc(var(--openbot-radius-card) - 1px);
-    background: color-mix(in srgb, var(--window-solid-sidebar) 50%, transparent);
-    content: "";
-    pointer-events: none;
-  }
+:root[data-openbot-window-glass] .chat-backdrop + .app-window > .app-frame-edge-layout > .sidebar::after {
+  position: absolute;
+  z-index: -1;
+  inset: var(--left-header-height) 0 0;
+  border-start-start-radius: calc(var(--openbot-radius-card) - 1px);
+  border-end-start-radius: calc(var(--openbot-radius-card) - 1px);
+  background: color-mix(in srgb, var(--window-solid-sidebar) 50%, transparent);
+  content: "";
+  pointer-events: none;
+}
 
-  :root[data-openbot-window-glass] .app-window > .app-frame-edge,
-  :root[data-openbot-window-glass] .app-window > .app-frame-edge > .server-rail {
-    background: transparent;
-  }
+:root[data-openbot-window-glass] .app-window > .app-frame-edge-layout,
+:root[data-openbot-window-glass] .app-window > .app-frame-edge-layout > .server-rail {
+  background: transparent;
+}
 
-  :root[data-openbot-window-glass] .app-window > .app-frame-edge::before,
-  :root[data-openbot-window-glass]
-    .app-window
-    > .app-frame-edge
-    .side-panel-maximized
-    > :is(.settings-panel, .browser-panel) {
-    background: var(--window-glass-card);
-  }
+:root[data-openbot-window-glass] .app-window > .app-frame-edge-layout::before,
+:root[data-openbot-window-glass]
+  .app-window
+  > .app-frame-edge-layout
+  .side-panel-maximized
+  > :is(.settings-panel, .browser-panel) {
+  background: var(--window-glass-card);
+}
 
-  :root[data-openbot-window-glass]
-    .chat-backdrop
-    + .app-window
-    > .app-frame-edge[data-window-page-kind="settings"]::before {
-    background: var(--window-glass-surface-raised);
-  }
+:root[data-openbot-window-glass]
+  .chat-backdrop
+  + .app-window
+  > .app-frame-edge-layout[data-window-page-kind="settings"]::before {
+  background: var(--window-glass-surface-raised);
 }
 
 :root[data-openbot-window-glass] .app-window > .app-frame-edge > .sidebar,
@@ -400,10 +398,23 @@
   background: var(--window-glass-card);
 }
 
+:root[data-openbot-window-glass] .app-window .marketplace-skill-group-bar {
+  border-bottom-color: transparent;
+  background: transparent;
+}
+
+:root[data-openbot-window-glass]
+  .app-window
+  .skills-marketplace-body[data-group-bar-stuck]
+  .marketplace-skill-group-bar {
+  border-bottom-color: var(--openbot-border);
+  background: var(--window-glass-card);
+}
+
 :root[data-openbot-window-glass][data-openbot-no-blur]
   .app-window
   :is(
-    .marketplace-skill-group-bar,
+    .skills-marketplace-body[data-group-bar-stuck] .marketplace-skill-group-bar,
     .agent-instructions-bar,
     .tasks-page:not([data-empty]) > .tasks-page-scroll[data-composer-stuck] .tasks-page-composer.composer-wrap
   ) {
@@ -422,11 +433,15 @@
   background: linear-gradient(to top, var(--window-glass-card) 28%, transparent 100%);
 }
 
+:root[data-openbot-window-glass] .app-window .settings-panel-content.scroll-fade-top .agent-instructions-bar {
+  background: var(--window-solid-canvas);
+}
+
 :root[data-openbot-window-glass]
   .app-window
   :is(
-    .marketplace-skill-group-bar,
-    .agent-instructions-bar,
+    .skills-marketplace-body[data-group-bar-stuck] .marketplace-skill-group-bar,
+    .settings-panel-content:not(.scroll-fade-top) .agent-instructions-bar,
     .tasks-page:not([data-empty]) > .tasks-page-scroll[data-composer-stuck] .tasks-page-composer.composer-wrap,
     .trace-row[data-parent],
     .trace-axis-row

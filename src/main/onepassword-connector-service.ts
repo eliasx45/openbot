@@ -11,15 +11,22 @@ import {
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, redactText, registerSecretValue, toLogValue } from "@openbot/logging";
-import { Deferred, Effect, Exit, Schedule, Scope, Semaphore } from "effect";
+import { Deferred, Effect, Exit, Fiber, Schedule, Scope, Semaphore } from "effect";
 import { z } from "zod";
 import {
+  isWebProtocol,
+  PASSWORD_MANAGER_BRANDS,
   type PasswordVault,
   PasswordVaultError,
+  type SkippedVaultLogin,
   type VaultAutofill,
   type VaultLogin,
+  type VaultLoginReport,
   type VaultWebsite,
   websiteMatchesOrigin,
+  websiteMatchRank,
+  websiteOnSite,
+  websiteUrl,
 } from "../backend/password-vault";
 import { installedManagedCli, installOnePasswordCli } from "./onepassword-cli-installer";
 import type { OnePasswordConnectorRecord, OnePasswordConnectorStore } from "./onepassword-connector-store";
@@ -38,6 +45,8 @@ const APP_UNREACHABLE_RETRIES = 3;
 const APP_UNREACHABLE_FIRST_WAIT = "250 millis";
 const INDEX_MAX_AGE_MS = 5 * 60_000;
 const INDEX_REFRESH_ON_VIEW_MS = 30_000;
+const INDEX_REFRESH_ON_MISS_MS = 30_000;
+const INDEX_REFRESH_WAIT = "10 seconds";
 const MAX_LISTED_LOGINS = 10;
 
 const accountListSchema = z.array(
@@ -90,7 +99,10 @@ interface LoginIndex {
   readAt: number;
   vaultNames: string[];
   logins: IndexedLogin[];
+  otherItems: IndexedLogin[];
 }
+
+type SkipReason = SkippedVaultLogin["reason"];
 
 function autofill(value: string): VaultAutofill {
   if (value === "ExactDomain") return "exact";
@@ -104,6 +116,39 @@ function vaultWebsites(websites: ReadonlyArray<{ url: string; autofillBehavior: 
 
 function savedFor(websites: ReadonlyArray<{ url: string; autofillBehavior: string }>, origin: string): boolean {
   return vaultWebsites(websites).some((site) => websiteMatchesOrigin(site, origin));
+}
+
+function addressesIn(value: string): URL[] {
+  return value
+    .split(/[\s,;]+/u)
+    .map((part) => websiteUrl(part.replace("*.", "")))
+    .filter((url) => url !== null)
+    .filter(isWebProtocol);
+}
+
+function websiteSkipReason(site: VaultWebsite, origin: string): SkipReason | null {
+  const fitsWithDefaultAutofill = websiteMatchesOrigin({ ...site, autofill: "anywhere" }, origin);
+  if (!fitsWithDefaultAutofill && !addressesIn(site.url).some((url) => websiteOnSite(url, origin))) return null;
+  if (site.autofill === "never") return "onePasswordNeverFill";
+  if (fitsWithDefaultAutofill) return site.autofill === "exact" ? "onePasswordExactHost" : null;
+  return websiteUrl(site.url)?.protocol === "http:" ? "onePasswordHttp" : "onePasswordAddress";
+}
+
+function loginSkipReason(websites: VaultWebsite[], origin: string): SkipReason | null {
+  if (websites.some((site) => websiteMatchesOrigin(site, origin))) return null;
+  return websites.map((site) => websiteSkipReason(site, origin)).find((reason) => reason !== null) ?? null;
+}
+
+function skippedFor(index: LoginIndex, origin: string): SkippedVaultLogin[] {
+  const skipped: SkippedVaultLogin[] = [];
+  for (const { title, websites } of index.logins) {
+    const reason = loginSkipReason(websites, origin);
+    if (reason) skipped.push({ title, reason });
+  }
+  for (const { title, websites } of index.otherItems)
+    if (websites.some((site) => websiteMatchesOrigin(site, origin)) || loginSkipReason(websites, origin))
+      skipped.push({ title, reason: "onePasswordItemType" });
+  return skipped.slice(0, MAX_LISTED_LOGINS);
 }
 
 function cliVersionSupported(output: string): boolean {
@@ -258,6 +303,7 @@ export class OnePasswordConnectorService implements PasswordVault {
   #client: { token: string; client: Deferred.Deferred<OnePasswordClient, OnePasswordOperationError> } | null = null;
   #index: LoginIndex | null = null;
   #indexing: Deferred.Deferred<LoginIndex, OnePasswordOperationError> | null = null;
+  #missReadAt = Number.NEGATIVE_INFINITY;
   #generation = 0;
 
   constructor(options: OnePasswordConnectorServiceOptions) {
@@ -418,6 +464,7 @@ export class OnePasswordConnectorService implements PasswordVault {
     this.#error = null;
     this.#readError = null;
     this.#generation += 1;
+    this.#missReadAt = Number.NEGATIVE_INFINITY;
     this.#client = null;
     this.#index = null;
     this.#indexing = null;
@@ -430,37 +477,91 @@ export class OnePasswordConnectorService implements PasswordVault {
     return this.#store.read() !== null;
   }
 
-  readonly loginsFor = Effect.fn("OnePasswordConnector.loginsFor")(
+  readonly loginReport = Effect.fn("OnePasswordConnector.loginReport")(
     function* (
       this: OnePasswordConnectorService,
       origin: string,
-    ): Effect.fn.Return<VaultLogin[] | null, OnePasswordOperationError> {
+    ): Effect.fn.Return<VaultLoginReport | null, OnePasswordOperationError> {
       if (!this.#store.read()) return null;
       const generation = this.#generation;
-      const index = yield* this.#readIndex();
-      const client = yield* this.#clientForToken();
-      const matches = index.logins.filter((login) => login.websites.some((site) => websiteMatchesOrigin(site, origin)));
-      const items = yield* Effect.forEach(
-        matches.slice(0, MAX_LISTED_LOGINS),
-        (login) =>
-          onePasswordCall(() => client.items.get(login.vaultId, login.id)).pipe(
-            Effect.map((item) => ({ login, item })),
-          ),
-        { concurrency: "unbounded" },
-      );
-      if (generation !== this.#generation) return null;
-      if (items.length > 0) this.#readWorked(generation);
-      return items
-        .filter(({ item }) => savedFor(item.websites, origin))
-        .map(({ login, item }) => ({
-          id: login.id,
-          title: login.title,
-          username: item.fields.find((field) => field.id === "username")?.value || null,
-          hasOneTimePassword: item.fields.some((field) => field.fieldType === "Totp"),
-        }));
+      let index = yield* this.#readIndex();
+      let logins = yield* this.#matchingLogins(index, origin);
+      if (logins?.length === 0) {
+        const newer = yield* this.#readIndexAfterMiss(index);
+        if (newer !== index) {
+          index = newer;
+          logins = yield* this.#matchingLogins(index, origin);
+        }
+      }
+      if (!logins || generation !== this.#generation) return null;
+      const outdated = logins.length === 0 && this.#now() - index.readAt >= INDEX_REFRESH_ON_MISS_MS;
+      return {
+        logins,
+        skipped: skippedFor(index, origin),
+        ...(outdated ? { notRefreshed: [PASSWORD_MANAGER_BRANDS.onepassword] } : {}),
+      };
     },
     (operation) => this.#reported(operation).pipe(Effect.mapError(({ cause }) => new PasswordVaultError({ cause }))),
   ).bind(this);
+
+  readonly loginsFor = Effect.fn("OnePasswordConnector.loginsFor")(function* (
+    this: OnePasswordConnectorService,
+    origin: string,
+  ): Effect.fn.Return<VaultLogin[] | null, PasswordVaultError> {
+    return (yield* this.loginReport(origin))?.logins ?? null;
+  }).bind(this);
+
+  readonly #readIndexAfterMiss = Effect.fn("OnePasswordConnector.readIndexAfterMiss")(function* (
+    this: OnePasswordConnectorService,
+    current: LoginIndex,
+  ): Effect.fn.Return<LoginIndex> {
+    const now = this.#now();
+    if (now - current.readAt < INDEX_REFRESH_ON_MISS_MS) return current;
+    if (!this.#indexing && now - this.#missReadAt < INDEX_REFRESH_ON_MISS_MS) return current;
+    this.#missReadAt = now;
+    const reading = yield* Effect.forkIn(this.#reported(this.#readIndex(INDEX_REFRESH_ON_MISS_MS)), this.#scope, {
+      startImmediately: true,
+    });
+    return yield* Fiber.join(reading).pipe(
+      Effect.timeout(INDEX_REFRESH_WAIT),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          logger.warn("The 1Password vault could not be read again.", { cause: toLogValue(error.cause ?? error) });
+          return current;
+        }),
+      ),
+    );
+  });
+
+  readonly #matchingLogins = Effect.fn("OnePasswordConnector.matchingLogins")(function* (
+    this: OnePasswordConnectorService,
+    index: LoginIndex,
+    origin: string,
+  ): Effect.fn.Return<VaultLogin[] | null, OnePasswordOperationError> {
+    const generation = this.#generation;
+    const client = yield* this.#clientForToken();
+    const matches = index.logins
+      .map((login) => ({ login, rank: Math.max(0, ...login.websites.map((site) => websiteMatchRank(site, origin))) }))
+      .filter(({ rank }) => rank > 0)
+      .sort((a, b) => b.rank - a.rank)
+      .map(({ login }) => login);
+    const items = yield* Effect.forEach(
+      matches.slice(0, MAX_LISTED_LOGINS),
+      (login) =>
+        onePasswordCall(() => client.items.get(login.vaultId, login.id)).pipe(Effect.map((item) => ({ login, item }))),
+      { concurrency: "unbounded" },
+    );
+    if (generation !== this.#generation) return null;
+    if (items.length > 0) this.#readWorked(generation);
+    return items
+      .filter(({ item }) => savedFor(item.websites, origin))
+      .map(({ login, item }) => ({
+        id: login.id,
+        title: login.title,
+        username: item.fields.find((field) => field.id === "username")?.value || null,
+        hasOneTimePassword: item.fields.some((field) => field.fieldType === "Totp"),
+      }));
+  });
 
   readonly secretFor = Effect.fn("OnePasswordConnector.secretFor")(
     function* (
@@ -665,6 +766,7 @@ export class OnePasswordConnectorService implements PasswordVault {
     const ready = Deferred.makeUnsafe<OnePasswordClient, OnePasswordOperationError>();
     yield* Deferred.succeed(ready, client);
     this.#generation += 1;
+    this.#missReadAt = Number.NEGATIVE_INFINITY;
     this.#readError = null;
     this.#client = { token: record.token, client: ready };
     this.#index = index;
@@ -761,10 +863,11 @@ export class OnePasswordConnectorService implements PasswordVault {
   ): Effect.fn.Return<LoginIndex, OnePasswordOperationError> {
     const vaults = yield* onePasswordCall(() => client.vaults.list());
     const logins: IndexedLogin[] = [];
+    const otherItems: IndexedLogin[] = [];
     for (const vault of vaults) {
       for (const item of yield* onePasswordCall(() => client.items.list(vault.id))) {
-        if (item.category !== "Login") continue;
-        logins.push({
+        const list = item.category === "Login" ? logins : otherItems;
+        list.push({
           id: item.id,
           vaultId: vault.id,
           title: item.title,
@@ -772,7 +875,7 @@ export class OnePasswordConnectorService implements PasswordVault {
         });
       }
     }
-    return { readAt: this.#now(), vaultNames: vaults.map((vault) => vault.title), logins };
+    return { readAt: this.#now(), vaultNames: vaults.map((vault) => vault.title), logins, otherItems };
   });
 
   #open(url: string): Effect.Effect<void, OnePasswordOperationError> {

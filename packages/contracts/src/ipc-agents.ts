@@ -1,4 +1,5 @@
 import { type AgentProviderRef, isAgentProviderRef } from "./agent-providers";
+import type { StudioStarter } from "./game-studio";
 import { INPUT_LIMITS } from "./input-limits";
 import { isAgentAdditionalFolders } from "./ipc-agent-folders";
 import {
@@ -13,6 +14,12 @@ import {
   isReasoningEffort,
 } from "./ipc-agent-identity";
 import type { AgentMemorySource } from "./ipc-agent-memory-source";
+import {
+  type AgentBackupModelChoice,
+  type AgentModelChoice,
+  isAgentBackupModelChoice,
+  isAgentModelChoice,
+} from "./ipc-agent-model-choice";
 import {
   type AgentSessionSettingOverrides,
   isAgentSessionSettingOverrides,
@@ -32,6 +39,13 @@ import { type BusyMessageMode, isBusyMessageMode } from "./ipc-queue";
 import type { SidebarLayoutSnapshot } from "./ipc-sidebar-layout";
 import { type CodexLiveVoice, isCodexLiveVoice, isSpeechVoice, type SpeechVoice } from "./ipc-voice";
 import { type DynamicRecord, isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "./runtime-values";
+
+export {
+  type AgentBackupModelChoice,
+  type AgentModelChoice,
+  isAgentBackupModelChoice,
+  isAgentModelChoice,
+} from "./ipc-agent-model-choice";
 
 export const AGENT_ACCESS_MODES = ["full", "workspace"] as const;
 export type AgentAccess = (typeof AGENT_ACCESS_MODES)[number];
@@ -69,7 +83,7 @@ export const MAX_AUTOMATION_RUNS_PER_HOUR = 10_000;
 
 export const DEFAULT_AGENT_DEFAULTS: AgentDefaults = {
   allowAutomation: false,
-  allowNewChat: false,
+  allowNewChat: true,
   quickAcknowledgement: false,
   planStartAfterMs: DEFAULT_PLAN_START_AFTER_MS,
   automationRunsPerHour: DEFAULT_AUTOMATION_RUNS_PER_HOUR,
@@ -128,30 +142,33 @@ export function workspaceAccessEnforced(agent: { access?: AgentAccess | undefine
   return agent.access === "workspace";
 }
 
-export interface AgentModelChoice {
-  provider: AgentProviderId;
-  model: AgentModelId;
-  providerAccountId?: string | undefined;
-}
-
 export const AGENT_BACKUP_MODEL_LIMIT = 8;
-
-export interface AgentBackupModelChoice extends AgentModelChoice {
-  reasoningEffort?: AgentReasoningEffort | undefined;
-}
 
 export interface AgentBackupModels {
   automatic: boolean;
   order: AgentBackupModelChoice[];
+  switchAtPercentLeft?: number | undefined;
 }
 
-export function isAgentModelChoice(value: unknown): value is AgentModelChoice {
-  return (
-    isDynamicRecord(value) &&
-    isAgentProvider(value.provider) &&
-    isAgentModel(value.model) &&
-    (value.providerAccountId === undefined || isProviderAccountId(value.providerAccountId))
+export const AGENT_BACKUP_SWITCH_PERCENT_MAX = 50;
+export const AGENT_BACKUP_SWITCH_PERCENT_CHOICES: readonly number[] = [2, 5, 10, 20, 30];
+
+export function agentBackupSwitchPercentChoices(saved: number | undefined): number[] {
+  return [...new Set([...AGENT_BACKUP_SWITCH_PERCENT_CHOICES, ...(saved === undefined ? [] : [saved])])].sort(
+    (left, right) => left - right,
   );
+}
+
+export function withAgentBackupSwitchPercent(
+  models: AgentBackupModels,
+  percent: number | undefined,
+): AgentBackupModels {
+  const { switchAtPercentLeft: _previous, ...rest } = models;
+  return percent === undefined ? rest : { ...rest, switchAtPercentLeft: percent };
+}
+
+function isAgentBackupSwitchPercent(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= AGENT_BACKUP_SWITCH_PERCENT_MAX;
 }
 
 export interface AgentUsageLimitReturn extends AgentModelChoice {
@@ -177,14 +194,16 @@ export interface AgentPendingRuntime extends AgentModelChoice {
 }
 
 export function isAgentPendingRuntime(value: unknown): value is AgentPendingRuntime {
-  return isDynamicRecord(value) && isAgentModelChoice(value) && isReasoningEffort(value.reasoningEffort);
+  if (!isDynamicRecord(value) || !isAgentModelChoice(value)) return false;
+  return isReasoningEffort(value.reasoningEffort);
 }
 
 export function agentNextProviderAccountId(agent: {
   providerAccountId?: string | undefined;
   pendingRuntime?: AgentPendingRuntime | undefined;
 }): string | undefined {
-  return agent.pendingRuntime ? agent.pendingRuntime.providerAccountId : agent.providerAccountId;
+  const next = agent.pendingRuntime ?? agent;
+  return next.providerAccountId;
 }
 
 export function isAgentBackupModels(value: unknown): value is AgentBackupModels {
@@ -193,15 +212,8 @@ export function isAgentBackupModels(value: unknown): value is AgentBackupModels 
     isBoolean(value.automatic) &&
     Array.isArray(value.order) &&
     value.order.length <= AGENT_BACKUP_MODEL_LIMIT &&
-    value.order.every(isAgentBackupModelChoice)
-  );
-}
-
-export function isAgentBackupModelChoice(value: unknown): value is AgentBackupModelChoice {
-  return (
-    isAgentModelChoice(value) &&
-    isDynamicRecord(value) &&
-    (value.reasoningEffort === undefined || isReasoningEffort(value.reasoningEffort))
+    value.order.every(isAgentBackupModelChoice) &&
+    (value.switchAtPercentLeft === undefined || isAgentBackupSwitchPercent(value.switchAtPercentLeft))
   );
 }
 
@@ -231,6 +243,7 @@ export function isAgentMarketplaceSource(value: unknown): value is NonNullable<A
 
 export interface AgentSummary {
   id: string;
+  setupGuide?: true;
   name: string;
   title: string;
   description: string;
@@ -295,6 +308,7 @@ export function isClientAgentSummary(value: unknown): value is ClientAgentSummar
 function hasAgentSummaryFields(value: DynamicRecord): boolean {
   return (
     isIdentifier(value.id) &&
+    (value.setupGuide === undefined || value.setupGuide === true) &&
     isBoundedString(value.name, INPUT_LIMITS.agentName) &&
     isBoundedString(value.title, INPUT_LIMITS.agentTitle) &&
     isBoundedString(value.description, INPUT_LIMITS.agentDescription) &&
@@ -339,12 +353,19 @@ function hasAgentSummaryFields(value: DynamicRecord): boolean {
 }
 
 export interface CreateAgentInput {
+  setupGuide?: true;
+  quietStart?: true;
   name: string;
   description: string;
   avatarSeed: string;
   avatarHue: AvatarHue | null;
   avatarColor?: AvatarColor | null;
   initialMessage: string;
+  firstRequest?: true;
+  attachmentDraftIds?: string[];
+  fastMode?: true;
+  ultrafast?: true;
+  starter?: StudioStarter;
   provider?: AgentProviderId;
   model?: AgentModelId;
   reasoningEffort?: AgentReasoningEffort;

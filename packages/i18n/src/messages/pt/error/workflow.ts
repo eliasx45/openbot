@@ -37,6 +37,10 @@ export const messages = {
     "Uma etapa anterior falhou ou foi parada na última vez que foi executada. Execute essa etapa novamente primeiro.",
   "error.workflow.checkInvalid": "A verificação desta etapa não é válida. Corrija-a e execute a etapa novamente.",
   "error.workflow.modelFailed": "O modelo não conseguiu responder. Execute a etapa novamente.",
+  "error.workflow.modelNoAnswer":
+    "O modelo não deu uma resposta utilizável. Escolha outro modelo ou execute a etapa novamente.",
+  "error.workflow.modelStopped":
+    "O modelo parou antes de responder. Execute a etapa novamente ou escolha outro modelo.",
   "error.workflow.modelTimedOut":
     "O modelo não respondeu a tempo. Escolha um esforço menor ou um modelo mais rápido para esta etapa e execute-a novamente.",
   "error.workflow.modelToolUse":
@@ -46,6 +50,8 @@ export const messages = {
   "error.workflow.modelImageType":
     "Uma etapa de modelo só lê imagens PNG, JPEG, GIF e WebP. Conecte uma imagem de um desses tipos.",
   "error.workflow.modelUnavailable": "O modelo desta etapa não está disponível. Escolha outro modelo para esta etapa.",
+  "error.workflow.providerNoSteps":
+    "{provider} não consegue executar etapas de fluxos de trabalho. Escolha um modelo de outro provedor para esta etapa.",
   "error.workflow.providerBusy": "O provedor está ocupado. Aguarde alguns minutos e execute a etapa novamente.",
   "error.workflow.providerOffline":
     "O OpenBot não conseguiu acessar o provedor. Verifique a conexão com a internet e execute a etapa novamente.",
@@ -78,6 +84,9 @@ export const messages = {
   "error.workflow.stepMissing": "Esta etapa não existe mais.",
   "error.workflow.nodeMissing": "Esta etapa não está no fluxo de trabalho.",
   "error.workflow.runMissing": "Esta execução não existe mais.",
+  "error.workflow.queuedMissing": "Este evento na fila não existe mais.",
+  "error.workflow.githubItemBusy":
+    "Uma execução para esta issue ou pull request ainda está aberta. Este evento começa quando essa execução terminar.",
   "error.workflow.notRetryable": "Somente uma etapa que falhou ou parou pode ser executada novamente.",
   "error.workflow.noDecision": "Esta etapa não aguarda uma decisão.",
   "error.workflow.outputPlaceMissing": "Escolha um local de mensagens para esta saída.",
@@ -119,6 +128,8 @@ export const messages = {
   "error.workflow.githubRepositoryMissing": "Escolha um repositório para esta saída.",
   "error.workflow.githubItemMissing":
     "Esta saída não tem issue nem pull request. Inicie a execução a partir de um evento do GitHub ou coloque o número na entrada dela.",
+  "error.workflow.githubItemOtherRepository":
+    'O evento do GitHub vem de {eventRepository}, mas esta saída usa {repository}. Defina o repositório dela como "Igual ao gatilho" ou coloque o número na entrada dela.',
   "error.workflow.githubPullRequestOnly": "Esta ação funciona apenas em pull requests.",
   "error.workflow.githubTextMissing": "Esta saída não tem texto para enviar. Conecte uma etapa que o escreva.",
   "error.workflow.githubEventText":
@@ -153,6 +164,8 @@ export const messages = {
     "Este modelo do Higgsfield precisa de um plano do Higgsfield. Escolha um plano em higgsfield.ai/pricing ou selecione outro modelo.",
   "error.workflow.higgsfieldBlocked":
     "O Higgsfield não criou o arquivo porque a verificação de conteúdo o bloqueou. Altere o prompt ou as imagens de entrada e execute a etapa novamente.",
+  "error.workflow.higgsfieldFramesWithReferences":
+    "Este modelo do Higgsfield não pode usar quadros inicial ou final junto com mídia de referência. Remova os quadros ou as referências e execute a etapa novamente.",
   "error.workflow.higgsfieldFailed": "O Higgsfield não conseguiu criar o arquivo: {reason}",
   "error.workflow.higgsfieldTimeout":
     "O Higgsfield não terminou o arquivo a tempo. Veja seu histórico em higgsfield.ai antes de executar a etapa novamente.",

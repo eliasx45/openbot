@@ -17,6 +17,7 @@ interface DetectedProviderSetupProps {
   provider: DetectedProvider | null;
   api: DetectedProviderApi;
   host?: boolean | undefined;
+  modelSettings?: boolean | undefined;
   takenProviderIds?: readonly string[] | undefined;
   takenAgentIds?: readonly string[] | undefined;
   harnesses?: readonly CustomProviderHarnessChoice[] | undefined;
@@ -83,7 +84,7 @@ export function DetectedProviderSetup(props: DetectedProviderSetupProps) {
     const saved = models();
     try {
       const request = saved?.added ? { ...endpoint, savedProviderId: saved.id } : endpoint;
-      setDiscovery({ status: "found", models: await discoverModels(request) });
+      setDiscovery({ status: "found", ...(await discoverModels(request)) });
     } catch (error) {
       setDiscovery({ status: "failed", message: errorMessage(error, t("customProvider.discovery.empty")) });
     }
@@ -113,7 +114,7 @@ export function DetectedProviderSetup(props: DetectedProviderSetupProps) {
         takenProviderIds={taken(props.takenProviderIds)}
         providerIdLocked={Boolean(models()?.added)}
         apiKeyKept={Boolean(models()?.added && models()?.keyStored)}
-        contextWindows={!props.host}
+        contextWindows={!props.host || Boolean(props.modelSettings)}
         harnesses={props.harnesses}
         onDownloadHarness={props.onDownloadHarness}
         harnessError={props.harnessError}

@@ -22,6 +22,7 @@ import { runCauseEffect } from "../backend/effect-boundary";
 import { recordRestartActivity } from "../backend/restart-activity";
 import { readBodyWithin } from "./http-body";
 import { listenLoopback } from "./listen-loopback";
+import { macScreenStaysLocked } from "./mac-screen-wake";
 import { RemoteDesktopOperationError } from "./remote-desktop-effects";
 import { remoteDesktopKeyboardScript } from "./remote-desktop-keyboard";
 import { remoteDesktopPasteScript } from "./remote-desktop-paste";
@@ -33,6 +34,7 @@ import {
 } from "./remote-desktop-runtime-artifact";
 import { remoteDesktopStreamWatchScript } from "./remote-desktop-stream-watch";
 import { RemoteWorkflowError, remoteCall } from "./remote-service-effects";
+import { refuseViewerRequest } from "./remote-viewer-refusal";
 import {
   RemoteRuntimeStartError,
   type RemoteRuntimeStartStage,
@@ -46,8 +48,6 @@ import { rawDataSize, rawDataText } from "./ws-raw-data";
 const GRANT_TTL_MS = 60_000;
 const VIEWER_RECONNECT_GRACE_MS = 60_000;
 const REMOTE_DESKTOP_MAX_SESSIONS = 4;
-const MAC_SCREEN_WAKE_TIMEOUT_MS = 2_000;
-const MAC_SCREEN_WAKE_POLL_MS = 100;
 const VIEWER_COOKIE = "openbotRemoteViewer";
 const MAX_PENDING_STREAM_FRAMES = 32;
 const MAX_PENDING_STREAM_BYTES = 1_048_576;
@@ -532,12 +532,7 @@ export class RemoteScreenGateway {
     const { screenLocked, wakeScreen } = this.#options;
     if (!screenLocked?.()) return false;
     if (!wakeScreen) return true;
-    wakeScreen();
-    for (let waitedMs = 0; waitedMs < MAC_SCREEN_WAKE_TIMEOUT_MS; waitedMs += MAC_SCREEN_WAKE_POLL_MS) {
-      yield* Effect.sleep(MAC_SCREEN_WAKE_POLL_MS);
-      if (!screenLocked()) return false;
-    }
-    return true;
+    return yield* macScreenStaysLocked({ locked: screenLocked, wake: wakeScreen });
   }).bind(this);
 
   readonly #createSession = Effect.fn("RemoteScreenGateway.createSession")(function* (
@@ -756,9 +751,11 @@ export class RemoteScreenGateway {
           url.pathname,
         ) ?? [];
       const session = sessionId === undefined ? null : this.#sessions.get(sessionId);
-      if (!session || route === undefined) return sendText(response, 404, "Remote session not found.");
+      if (!session || route === undefined)
+        return refuseViewerRequest(request, response, url.pathname, 404, "Remote session not found.");
       if (request.method === "GET" && route === "viewer") {
-        if (!this.#runtimeState) return sendText(response, 503, "Moonlight runtime is unavailable.");
+        if (!this.#runtimeState)
+          return refuseViewerRequest(request, response, url.pathname, 503, "Moonlight runtime is unavailable.");
         return sendViewer(response, session.snapshot.id, session.streamerSlot, this.#runtimeState);
       }
       if (request.method === "POST" && route === "viewer-state") {
@@ -825,7 +822,8 @@ export class RemoteScreenGateway {
         response.end();
         return;
       }
-      if (!this.#viewerAuthorized(request, session)) return sendText(response, 401, "Remote viewer is not authorized.");
+      if (!this.#viewerAuthorized(request, session))
+        return refuseViewerRequest(request, response, url.pathname, 401, "Remote viewer is not authorized.");
       if (!session.clientSocket && session.viewerAbsenceTimer) this.#closeWhenViewerStaysAway(session);
       if (!route.startsWith("moonlight")) return sendText(response, 404, "Remote route not found.");
       const upstreamPath = route.slice("moonlight".length) || "/";
@@ -1220,7 +1218,9 @@ export class RemoteScreenGateway {
     upstreamPath: string,
     search: string,
   ): Effect.fn.Return<void, RemoteWorkflowError> {
-    if (!this.#runtimeState) return sendText(response, 503, "Moonlight runtime is unavailable.");
+    const viewerPath = `${TEAM_API_ROUTES.remoteScreen.session(session.snapshot.id)}/moonlight${upstreamPath}`;
+    if (!this.#runtimeState)
+      return refuseViewerRequest(request, response, viewerPath, 503, "Moonlight runtime is unavailable.");
     if (upstreamPath === "/config.js") {
       response.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" });
       response.end(
@@ -1242,10 +1242,10 @@ export class RemoteScreenGateway {
     if (upstreamPath === PASTE_SCRIPT_PATH) {
       response.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" });
       response.end(
-        remoteDesktopStreamWatchScript(
-          session.snapshot.serverId,
-          this.#sessions.size === 1 && this.#runtime?.canSwitchToSoftwareEncoder?.() === true,
-        ) +
+        remoteDesktopStreamWatchScript(session.snapshot.serverId, {
+          switchesEncoder: this.#sessions.size === 1 && this.#runtime?.canSwitchToSoftwareEncoder?.() === true,
+          changesRoute: this.#testSessionId !== session.snapshot.id,
+        }) +
           (writeClipboard ? remoteDesktopPasteScript(this.#options.platform) : "") +
           remoteDesktopKeyboardScript(),
       );
@@ -1296,7 +1296,7 @@ export class RemoteScreenGateway {
         },
       );
       upstream.once("error", () => {
-        sendText(response, 502, "Moonlight runtime request failed.");
+        refuseViewerRequest(request, response, viewerPath, 502, "Moonlight runtime request failed.");
         resolve();
       });
       const closed = () => {

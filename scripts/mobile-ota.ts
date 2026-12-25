@@ -219,6 +219,7 @@ function s3Store(): UpdateStore {
   });
   return {
     read: async (key) => ((await client.exists(key)) ? await client.file(key).text() : null),
+    readBytes: async (key) => ((await client.exists(key)) ? await client.file(key).bytes() : null),
     exists: (key) => client.exists(key),
     write: async (key, body, contentType) => {
       await client.write(key, body, { type: contentType });
@@ -253,7 +254,8 @@ async function publicConfig(): Promise<object> {
   });
   const config = JSON.parse(stdout.slice(stdout.indexOf("{")));
   if (typeof config !== "object" || config === null) throw new Error("expo config gave no app config.");
-  return config;
+  const { locales: _nativeNames, ...publicFields } = config;
+  return publicFields;
 }
 
 async function exportBundle(platform: UpdatePlatform, channel: string, directory: string): Promise<void> {
@@ -341,6 +343,11 @@ async function commandPublish(options: Options) {
       });
       lines.push(
         `- ${scopeName(scope)}: update \`${result.update.id}\` for ${rollout}% of ${check.builds.map(buildName).join(", ") || "an unrecorded build"}; ${result.uploaded} new files.`,
+        ...result.patches.map((patch) =>
+          patch.bytes === null
+            ? `  - No patch ${patch.baseHash === null ? "from an earlier bundle" : `from bundle \`${patch.baseHash}\``}: ${patch.problem}. These phones download the full bundle.`
+            : `  - Patch from bundle \`${patch.baseHash}\`: ${patch.bytes} bytes.`,
+        ),
       );
       if (rollout === 100 && !(await waitForServer(config.serverUrl, scope, result.update.id))) {
         served = false;

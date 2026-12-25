@@ -1,11 +1,20 @@
 import type { AppTextKey, AppTranslate } from "@openbot/i18n";
 import { Button, Check, Copy, LabelTooltip, LabelTooltipTrigger, WrapText } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
-import { type ShjLanguage, type ShjToken, tokenize } from "@speed-highlight/core";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { type ShjBuiltinLanguage, type ShjToken, tokenize } from "@speed-highlight/core";
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { ScrollEdges } from "../../components/ScrollEdges";
+import { observeNearScreen, observeOnScreen } from "../../on-screen";
 import { useText } from "../../text";
-import type { MessageCodeBlock } from "./DataTable";
+import { keepHighlightRanges, selectionEndsIn } from "./code-highlight-ranges";
+import { type SettledCode, settledCodeStart } from "./code-highlight-settled";
+
+export interface MessageCodeBlock {
+  type: "code";
+  code: string;
+  language: string;
+  filename?: string;
+}
 
 export interface CodeToken {
   text: string;
@@ -14,45 +23,51 @@ export interface CodeToken {
 
 export type CodeLine = CodeToken[];
 
+const HIGHLIGHT_LIMIT = 200_000;
+const HIGHLIGHT_LINE_LIMIT = 5_000;
+
 interface HighlightedCode {
   code: string;
-  language: ShjLanguage;
+  language: ShjBuiltinLanguage;
   lines: CodeLine[];
   restarts: boolean[];
+  settled?: SettledCode | undefined;
 }
 
-const LANGUAGE_ALIASES: Record<string, ShjLanguage> = {
-  assembly: "asm",
-  shell: "bash",
-  sh: "bash",
-  zsh: "bash",
-  cpp: "c",
-  cxx: "c",
-  dockerfile: "docker",
-  golang: "go",
-  htaccess: "http",
-  htm: "html",
-  javascript: "js",
-  jsx: "js",
-  mjs: "js",
-  cjs: "js",
-  makefile: "make",
-  markdown: "md",
-  mts: "ts",
-  cts: "ts",
-  patch: "diff",
-  perl: "pl",
-  plaintext: "plain",
-  text: "plain",
-  txt: "plain",
-  python: "py",
-  rust: "rs",
-  scss: "css",
-  typescript: "ts",
-  tsx: "ts",
-  svg: "xml",
-  yml: "yaml",
-};
+const LANGUAGE_ALIASES = new Map<string, ShjBuiltinLanguage>(
+  Object.entries({
+    assembly: "asm",
+    shell: "bash",
+    sh: "bash",
+    zsh: "bash",
+    cpp: "c",
+    cxx: "c",
+    dockerfile: "docker",
+    golang: "go",
+    htaccess: "http",
+    htm: "html",
+    javascript: "js",
+    jsx: "js",
+    mjs: "js",
+    cjs: "js",
+    makefile: "make",
+    markdown: "md",
+    mts: "ts",
+    cts: "ts",
+    patch: "diff",
+    perl: "pl",
+    plaintext: "plain",
+    text: "plain",
+    txt: "plain",
+    python: "py",
+    rust: "rs",
+    scss: "css",
+    typescript: "ts",
+    tsx: "ts",
+    svg: "xml",
+    yml: "yaml",
+  } as const),
+);
 
 const SUPPORTED_LANGUAGES = new Set<string>([
   "asm",
@@ -97,11 +112,11 @@ const LANGUAGE_TEXT_KEYS = {
   diff: "chat.code.language.diff",
   plain: "chat.code.language.plain",
   regex: "chat.code.language.regex",
-} as const satisfies Partial<Record<ShjLanguage, AppTextKey>>;
+} as const satisfies Partial<Record<ShjBuiltinLanguage, AppTextKey>>;
 
-const PLAIN_LANGUAGE_LABELS: Record<string, string> = { mermaid: "Mermaid", mmd: "Mermaid" };
+const MERMAID_LANGUAGES = new Set(["mermaid", "mmd"]);
 
-const LANGUAGE_LABELS: Partial<Record<ShjLanguage, string>> = {
+const LANGUAGE_LABELS: Partial<Record<ShjBuiltinLanguage, string>> = {
   c: "C",
   css: "CSS",
   csv: "CSV",
@@ -131,7 +146,9 @@ const HIGHLIGHT_CHARACTERS_LIMIT = 200_000;
 
 export function CodeBlock(props: {
   block: MessageCodeBlock;
+  document?: boolean | undefined;
   streaming?: boolean | undefined;
+  previewTitle?: string | undefined;
   actions?: JSX.Element;
   trailingActions?: JSX.Element;
   body?: ((code: JSX.Element) => JSX.Element) | undefined;
@@ -147,39 +164,85 @@ export function CodeBlock(props: {
         plainCodeLines(props.block.code),
     ),
   );
+  const [seen, setSeen] = createSignal(
+    untrack(() => props.streaming === true || typeof IntersectionObserver === "undefined"),
+  );
   const [copied, setCopied] = createSignal(false);
   const [wrapped, setWrapped] = createSignal(true);
   let highlightRun = 0;
   let highlighted: HighlightedCode | undefined;
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  let section: HTMLElement | undefined;
+  let codeElement: HTMLElement | undefined;
 
   const language = () => codeLanguage(props.block.language);
   const languageLabel = () => codeLanguageLabel(props.block.language, t);
   const streaming = createMemo(() => props.streaming === true);
   const caretLine = createMemo(() => (streaming() ? lines().length - 1 : -1));
 
+  onSettled(() => {
+    const block = section;
+    if (!block) return;
+    if (untrack(() => !props.document))
+      return observeNearScreen(block, (near) => {
+        if (near || !selectionEndsIn(block)) setSeen(near);
+      });
+    if (seen()) return;
+    let stop: (() => void) | undefined;
+    stop = observeOnScreen(block, (visible) => {
+      if (!visible) return;
+      stop?.();
+      setSeen(true);
+    });
+    // An observer may report visibility synchronously during registration.
+    if (untrack(seen)) stop();
+    return stop;
+  });
+
+  const drawLines = (next: (current: CodeLine[]) => CodeLine[]) => {
+    const restoreRanges = codeElement && keepHighlightRanges(codeElement);
+    setLines(next);
+    if (restoreRanges) queueMicrotask(restoreRanges);
+  };
+
   createEffect(
-    () => ({ code: props.block.code, language: language(), streaming: streaming() }),
-    ({ code, language: selectedLanguage, streaming: blockStreaming }) => {
+    () => ({
+      code: props.block.code,
+      language: language(),
+      streaming: streaming(),
+      ready: seen() || (streaming() && !props.document),
+      file: props.document,
+    }),
+    ({ code, language: selectedLanguage, streaming: blockStreaming, ready, file }) => {
       const run = ++highlightRun;
+      if (!ready || (file && !canHighlightFileCode(code, selectedLanguage))) {
+        highlighted = undefined;
+        drawLines(() => []);
+        return;
+      }
       const languageChanged = highlighted !== undefined && highlighted.language !== selectedLanguage;
       if (languageChanged) highlighted = undefined;
-      setLines((current) => reusedCodeLines(code, highlighted?.lines ?? [], languageChanged ? [] : current));
-      if (selectedLanguage === "plain" || code.length > HIGHLIGHT_CHARACTERS_LIMIT) return;
+      const drawn = untrack(lines).length > 0;
+      if (drawn || blockStreaming || selectedLanguage === "plain")
+        drawLines((current) => reusedCodeLines(code, highlighted?.lines ?? [], languageChanged ? [] : current));
+      if (selectedLanguage === "plain" || code.length > HIGHLIGHT_CHARACTERS_LIMIT) {
+        if (!drawn) drawLines(() => plainCodeLines(code));
+        return;
+      }
 
       const source = blockStreaming ? code.slice(0, code.lastIndexOf("\n") + 1) : code;
       if (blockStreaming && highlighted?.code === source) return;
       const cached = blockStreaming ? undefined : cachedHighlight(source, selectedLanguage);
       if (cached) {
         highlighted = cached;
-        setLines((current) => reusedCodeLines(code, cached.lines, current));
+        drawLines((current) => reusedCodeLines(code, cached.lines, current));
         return;
       }
       void highlightedCode(source, selectedLanguage, blockStreaming ? highlighted : undefined).then((result) => {
         if (run !== highlightRun) return;
         highlighted = result;
         if (!blockStreaming) rememberHighlight(result);
-        setLines((current) => reusedCodeLines(code, result.lines, current));
+        drawLines((current) => reusedCodeLines(code, result.lines, current));
       });
     },
   );
@@ -222,8 +285,20 @@ export function CodeBlock(props: {
   const code = (
     <ScrollEdges axis="x" class="message-code-frame" viewClass="message-code-scroll" dir="ltr">
       <pre class="message-code-pre">
-        <code>
-          <For each={shownLines()}>
+        <code ref={codeElement}>
+          <For
+            each={shownLines()}
+            fallback={
+              <span class="message-code-line">
+                <span class="message-code-line-source">
+                  {props.block.code}
+                  <Show when={props.block.code.endsWith("\n")}>
+                    <br />
+                  </Show>
+                </span>
+              </span>
+            }
+          >
             {(line, lineIndex) => (
               <span class="message-code-line">
                 <span class="message-code-line-source">
@@ -247,6 +322,7 @@ export function CodeBlock(props: {
 
   return (
     <section
+      ref={section}
       class="message-code-block"
       data-wrap={wrapped() ? "true" : undefined}
       aria-label={t("chat.code.blockLabel", { language: languageLabel() })}
@@ -256,7 +332,9 @@ export function CodeBlock(props: {
           <Show when={props.block.filename}>
             {(filename) => <span class="message-code-filename">{filename()}</span>}
           </Show>
-          <span class="message-code-language">{languageLabel()}</span>
+          <Show when={props.previewTitle} fallback={<span class="message-code-language">{languageLabel()}</span>}>
+            {(title) => <span class="message-preview-title">{title()}</span>}
+          </Show>
         </div>
         <div class="message-code-actions">
           {props.actions}
@@ -302,29 +380,41 @@ export function CodeBlock(props: {
   );
 }
 
-export function codeLanguage(language: string): ShjLanguage {
+export function codeLanguage(language: string): ShjBuiltinLanguage {
   const normalized = language.trim().toLowerCase();
   if (!normalized) return "plain";
-  const alias = Object.hasOwn(LANGUAGE_ALIASES, normalized) ? LANGUAGE_ALIASES[normalized] : undefined;
+  const alias = LANGUAGE_ALIASES.get(normalized);
   if (alias) return alias;
   return isSupportedLanguage(normalized) ? normalized : "plain";
 }
 
-export function fileCodeLanguage(name: string): ShjLanguage {
+export function fileCodeLanguage(name: string): ShjBuiltinLanguage {
   const fileName = name.slice(name.lastIndexOf("/") + 1);
   const extensionStart = fileName.lastIndexOf(".");
   return codeLanguage(extensionStart > 0 ? fileName.slice(extensionStart + 1) : fileName);
 }
 
-export async function highlightedCodeLines(code: string, language: ShjLanguage): Promise<CodeLine[] | undefined> {
+export async function highlightedCodeLines(
+  code: string,
+  language: ShjBuiltinLanguage,
+): Promise<CodeLine[] | undefined> {
+  if (!canHighlightFileCode(code, language)) return undefined;
   return (await tokenizedCode(code, language))?.lines;
 }
 
-function isSupportedLanguage(language: string): language is ShjLanguage {
+function canHighlightFileCode(code: string, language: ShjBuiltinLanguage): boolean {
+  return (
+    language !== "plain" &&
+    code.length <= HIGHLIGHT_LIMIT &&
+    !code.split("\n").some((line) => line.length > HIGHLIGHT_LINE_LIMIT)
+  );
+}
+
+function isSupportedLanguage(language: string): language is ShjBuiltinLanguage {
   return SUPPORTED_LANGUAGES.has(language);
 }
 
-function isTranslatedLanguage(language: ShjLanguage): language is keyof typeof LANGUAGE_TEXT_KEYS {
+function isTranslatedLanguage(language: ShjBuiltinLanguage): language is keyof typeof LANGUAGE_TEXT_KEYS {
   return language in LANGUAGE_TEXT_KEYS;
 }
 
@@ -335,11 +425,7 @@ export function codeLanguageLabel(language: string, t: AppTranslate): string {
     return LANGUAGE_LABELS[normalized] ?? normalized.toUpperCase();
   }
   const original = language.trim();
-  const plainLanguage = original.toLowerCase();
-  const plainLabel = Object.hasOwn(PLAIN_LANGUAGE_LABELS, plainLanguage)
-    ? PLAIN_LANGUAGE_LABELS[plainLanguage]
-    : undefined;
-  if (plainLabel) return plainLabel;
+  if (MERMAID_LANGUAGES.has(original.toLowerCase())) return "Mermaid";
   return original ? original.toUpperCase() : t(LANGUAGE_TEXT_KEYS.plain);
 }
 
@@ -376,11 +462,11 @@ const HIGHLIGHT_CACHE_LIMIT = 4_000_000;
 const highlightCache = new Map<string, HighlightedCode>();
 let highlightCacheSize = 0;
 
-function highlightKey(code: string, language: ShjLanguage): string {
+function highlightKey(code: string, language: ShjBuiltinLanguage): string {
   return `${language}\n${code}`;
 }
 
-function cachedHighlight(code: string, language: ShjLanguage): HighlightedCode | undefined {
+function cachedHighlight(code: string, language: ShjBuiltinLanguage): HighlightedCode | undefined {
   const key = highlightKey(code, language);
   const cached = highlightCache.get(key);
   if (!cached) return undefined;
@@ -401,11 +487,17 @@ function rememberHighlight(result: HighlightedCode): void {
   }
 }
 
-const EMBEDDING_LANGUAGES = new Set<ShjLanguage>(["html", "md", "leanpub-md"]);
+function lineCount(code: string, end: number) {
+  let count = 0;
+  for (let start = 0; start < end; start = code.indexOf("\n", start) + 1) count += 1;
+  return count;
+}
+
+const EMBEDDING_LANGUAGES = new Set<ShjBuiltinLanguage>(["html", "md", "leanpub-md"]);
 
 async function highlightedCode(
   code: string,
-  language: ShjLanguage,
+  language: ShjBuiltinLanguage,
   earlier: HighlightedCode | undefined,
 ): Promise<HighlightedCode> {
   if (earlier && !EMBEDDING_LANGUAGES.has(language) && code.startsWith(earlier.code)) {
@@ -430,13 +522,16 @@ async function highlightedCode(
       }
     }
   }
-  const whole = await tokenizedCode(code, language);
-  return { code, language, lines: whole?.lines ?? plainCodeLines(code), restarts: whole?.restarts ?? [] };
+  const settled = settledCodeStart(language, earlier, code);
+  const kept = earlier?.lines.slice(0, lineCount(code, settled.length)) ?? [];
+  const rest = await tokenizedCode(code.slice(settled.length), language);
+  if (!rest) return { code, language, lines: plainCodeLines(code), restarts: [] };
+  return { code, language, lines: [...kept, ...rest.lines], restarts: rest.restarts, settled };
 }
 
 async function tokenizedCode(
   code: string,
-  language: ShjLanguage,
+  language: ShjBuiltinLanguage,
 ): Promise<Pick<HighlightedCode, "lines" | "restarts"> | undefined> {
   const lines: CodeLine[] = [[]];
   const restarts = [true];

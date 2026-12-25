@@ -2,7 +2,7 @@ import type { EmailSecurity, EmailServer } from "@openbot/contracts/ipc";
 import { isEmailServer } from "@openbot/contracts/ipc";
 import { Effect, Schema } from "effect";
 import { readLimitedBody } from "../../backend/limited-body";
-import { decodeEntities } from "./email-text";
+import { decodeEntities } from "../../backend/mail-text";
 
 const AUTOCONFIG_BODY_LIMIT = 64 * 1024;
 const AUTOCONFIG_TIMEOUT_MS = 5_000;

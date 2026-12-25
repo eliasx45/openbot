@@ -61,6 +61,9 @@ not_running() {
     fail "OpenBot stopped because its start failed again and again. Read the log with: openbot logs
 Install a new release with: sudo openbot update. Or try again with: sudo openbot restart"
   fi
+  if [ "$(systemctl show --property=SubState --value "$UNIT" 2>/dev/null)" = auto-restart ]; then
+    fail "OpenBot stopped. The service starts it again in a few seconds. If you see this message again, read the log with: openbot logs"
+  fi
   fail "OpenBot is not running. Start it with: sudo openbot start"
 }
 
@@ -266,6 +269,10 @@ show_status() {
   esac
   if [ -n "$name" ]; then echo "Server: $name ($server)"; else echo "Server: $server"; fi
   case $server in error | unconfigured) if [ -n "$message" ]; then echo "  $message"; fi ;; esac
+  if [ "$(value server_removed)" = 1 ]; then
+    echo "  This server was removed from your account. To publish it again, run: openbot mobile-connect"
+    echo "  That command also shows a QR code for the phone app. You do not have to scan it."
+  fi
   if [ -n "$(value memory_limit)" ]; then
     limit=$(number_value memory_limit "memory limit")
     available=$(number_value memory_available "free memory value")

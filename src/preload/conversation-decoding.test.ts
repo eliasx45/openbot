@@ -8,33 +8,39 @@ import {
   decodeOptionalFilePreviewPageUrl,
 } from "./conversation-decoding";
 
-const preview = {
-  name: "report.html",
-  size: 1,
-  mimeType: "text/html",
-  previewKind: "text",
-  bytes: new Uint8Array([60]),
-};
-const pageUrl = "openbot-visual://preview/6e25cdd3-e985-4b45-8f86-572bb037ed50";
+const pageUrl = "openbot-visual://preview/b47203c0-4b90-48ad-87e2-d18905b9cf00";
 
-describe("file preview page decoding", () => {
-  it("keeps a temporary page address and accepts previews from main without it", () => {
-    expect(decodeFilePreview({ ...preview, pageUrl })).toEqual({ ...preview, pageUrl });
-    expect(decodeFilePreview(preview)).toEqual(preview);
+describe("preview response validation", () => {
+  const bytes = new TextEncoder().encode("<p>Test</p>");
+  const response = {
+    bytes,
+    size: bytes.byteLength,
+    name: "index.html",
+    previewKind: "text",
+    mimeType: "text/html",
+  };
+
+  it("accepts either form of the HTML result", () => {
+    for (const input of [response, { ...response, pageUrl }]) {
+      expect(decodeFilePreview(input)).toEqual(input);
+    }
   });
 
-  it("rejects page addresses outside the isolated preview scheme", () => {
-    for (const address of [
-      "file:///private.html",
-      "javascript:alert(1)",
-      "https://example.com",
-      "openbot-app://app/index.html",
-      "openbot-visual://preview/../../private.html",
-      `${pageUrl}?file=/private.html`,
-      null,
-      1,
-    ]) {
-      expect(() => decodeFilePreview({ ...preview, pageUrl: address })).toThrow("Invalid file preview response.");
+  it("rejects malformed, privileged and non-preview URL values", () => {
+    const invalid = {
+      filesystem: "file:///etc/hosts",
+      executable: "javascript:void(0)",
+      web: "https://example.org/",
+      renderer: "openbot-app://app/index.html",
+      traversal: "openbot-visual://preview/../../index.html",
+      query: `${pageUrl}?file=/index.html`,
+      missing: null,
+      numeric: 1,
+    };
+    for (const [caseName, value] of Object.entries(invalid)) {
+      expect(() => decodeFilePreview({ ...response, pageUrl: value }), caseName).toThrow(
+        "Invalid file preview response.",
+      );
     }
   });
 

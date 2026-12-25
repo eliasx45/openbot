@@ -42,6 +42,10 @@ export function speechModelMissing(): boolean {
   return (phase === "missing" || phase === "error") && server !== undefined && server?.routes.speech !== true;
 }
 
+export function speechModelMessage(): string | null {
+  return speechModelStatus()?.message ?? null;
+}
+
 export function speechModelFindsLanguage(): boolean {
   const modelId = speechModelStatus()?.modelId;
   return modelId !== undefined && cloudSpeechModel(modelId) !== undefined;

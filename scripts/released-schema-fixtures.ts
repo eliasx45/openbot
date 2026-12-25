@@ -1,36 +1,40 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { z } from "zod";
+import { type ReleasedFiles, ReleaseModuleFiles } from "./release-module-files";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const WORK = join(ROOT, ".openbot-build", "released-schema-fixtures");
 const OUTPUT = join(ROOT, "src", "backend", "released-schemas", "releases.json");
 const SCHEMA_MODULE = "src/backend/openbot-database-schema.ts";
+const SHARED_PACKAGES = ["i18n"];
 const FIRST_DATABASE_TAG = "v0.1.12";
 const APPLIED_AT = "2026-01-01T00:00:00.000Z";
 
-const dumpSchema = z.object({
-  migrations: z.array(z.number().int()),
-  objects: z.array(z.object({ type: z.string(), name: z.string(), sql: z.string() })),
-});
-type Dump = z.infer<typeof dumpSchema>;
-
-function argumentValue(name: string): string | undefined {
-  return process.argv.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+interface Dump {
+  migrations: number[];
+  objects: { type: string; name: string; sql: string }[];
 }
 
-const childModule = argumentValue("dump");
-const childDatabase = argumentValue("db");
-if (childModule && childDatabase) {
-  const source = await readFile(childModule, "utf8");
-  const schema: { migrateOpenBotDatabase: (db: DatabaseSync, options: unknown) => void } = await import(childModule);
-  const db = new DatabaseSync(childDatabase);
+interface SchemaModule {
+  source: string;
+  migrateOpenBotDatabase: (db: DatabaseSync, options: unknown) => void;
+}
+
+const unknownArguments = process.argv.slice(2).filter((argument) => argument !== "--check");
+if (unknownArguments.length > 0) {
+  process.stderr.write(
+    `Unknown argument ${unknownArguments.join(" ")}. Usage: bun scripts/released-schema-fixtures.ts [--check]\n`,
+  );
+  process.exit(2);
+}
+
+function dumpDatabase(schema: SchemaModule, db: DatabaseSync): Dump {
   schema.migrateOpenBotDatabase(
     db,
-    source.includes("OpenBotMigrationOptions") ? { appliedAt: APPLIED_AT } : APPLIED_AT,
+    schema.source.includes("OpenBotMigrationOptions") ? { appliedAt: APPLIED_AT } : APPLIED_AT,
   );
   const shadowTables = new Set(
     db
@@ -56,9 +60,7 @@ if (childModule && childDatabase) {
         sql: String(row.sql),
       })),
   };
-  db.close();
-  process.stdout.write(JSON.stringify(dump));
-  process.exit(0);
+  return dump;
 }
 
 function git(...args: string[]): string {
@@ -83,30 +85,33 @@ function releaseTags(): string[] {
     .sort(compareVersions);
 }
 
-async function exportTag(tag: string): Promise<string> {
-  const directory = join(WORK, tag);
-  await rm(directory, { recursive: true, force: true });
-  await mkdir(directory, { recursive: true });
-  const archive = execFileSync("git", ["archive", "--format=tar", tag, "src/backend", "packages"], {
-    cwd: ROOT,
-    maxBuffer: 512 * 1024 * 1024,
-  });
-  execFileSync("tar", ["-x", "-C", directory], { input: archive });
-  await mkdir(join(directory, "node_modules", "@openbot"), { recursive: true });
-  for (const name of git("ls-tree", "--name-only", `${tag}:packages`).split("\n").filter(Boolean)) {
-    await symlink(join(directory, "packages", name), join(directory, "node_modules", "@openbot", name), "dir");
+function codeOf(files: ReleasedFiles): string {
+  return [...files]
+    .filter(([path]) => !path.endsWith("/package.json"))
+    .map(([path, { blob }]) => `${path} ${blob}`)
+    .sort()
+    .join("\n");
+}
+
+async function exportModule(directory: string, files: ReleasedFiles): Promise<string> {
+  for (const [path, { content }] of files) {
+    await mkdir(dirname(join(directory, path)), { recursive: true });
+    await writeFile(join(directory, path), content);
   }
+  const workspaces = join(directory, "node_modules", "@openbot");
+  await mkdir(workspaces, { recursive: true });
+  const names = [...files.keys()].flatMap((path) => /^packages\/([^/]+)\/package\.json$/u.exec(path)?.[1] ?? []);
+  for (const name of names) await symlink(join(directory, "packages", name), join(workspaces, name), "dir");
   return join(directory, SCHEMA_MODULE);
 }
 
-function dumpDatabase(schemaModule: string, database: string): Dump {
-  const output = execFileSync(process.execPath, [import.meta.filename, `--dump=${schemaModule}`, `--db=${database}`], {
-    cwd: join(schemaModule, "..", "..", ".."),
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  return dumpSchema.parse(JSON.parse(output));
+async function loadModule(directory: string, files: ReleasedFiles): Promise<SchemaModule> {
+  const path = await exportModule(directory, files);
+  const loaded: Pick<SchemaModule, "migrateOpenBotDatabase"> = await import(path);
+  return {
+    source: files.get(SCHEMA_MODULE)?.content.toString("utf8") ?? "",
+    migrateOpenBotDatabase: loaded.migrateOpenBotDatabase,
+  };
 }
 
 function hashOf(sql: string): string {
@@ -153,15 +158,19 @@ function releasedSchema(dump: Dump): ReleasedSchema {
 const releases: object[] = [];
 const empty: ReleasedSchema = { migrations: [], objects: [] };
 let previous = { newInstall: empty, upgraded: empty };
-const upgradedDatabase = join(WORK, "upgraded.db");
+const upgradedDatabase = new DatabaseSync(":memory:");
 await rm(WORK, { recursive: true, force: true });
-for (const tag of releaseTags()) {
-  const schemaModule = await exportTag(tag);
-  const newDatabase = join(WORK, `${tag}.db`);
+const filesOfReleases = new ReleaseModuleFiles(ROOT, SHARED_PACKAGES).importedFrom(releaseTags(), SCHEMA_MODULE);
+let previousCode = "";
+for (const [tag, files] of filesOfReleases) {
+  const code = codeOf(files);
+  if (code === previousCode) continue;
+  previousCode = code;
+  const schemaModule = await loadModule(join(WORK, tag), files);
+  const newDatabase = new DatabaseSync(":memory:");
   const newInstall = releasedSchema(dumpDatabase(schemaModule, newDatabase));
-  if (releases.length === 0) await copyFile(newDatabase, upgradedDatabase);
+  newDatabase.close();
   const upgraded = releasedSchema(dumpDatabase(schemaModule, upgradedDatabase));
-  await rm(join(WORK, tag), { recursive: true, force: true });
   const current = { newInstall, upgraded };
   if (JSON.stringify(current) === JSON.stringify(previous)) continue;
   const change = (kind: keyof typeof current) => ({

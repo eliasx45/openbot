@@ -4,6 +4,7 @@ import { decodeHostAnalytics } from "../ipc-host-analytics";
 import { copyJsonValue, parseJsonObject, parseJsonValue } from "../json-value";
 import { isBoolean, isDynamicRecord, isOneOf, isString } from "../runtime-values";
 import { isAgentListRoute, withAgentPendingRuntimes } from "./agent-pending-runtime-v1";
+import { isAgentSummaryRoute, withAgentSetupGuide } from "./agent-setup-guide-v1";
 import { decodeAnalyticsV1Response } from "./analytics-v1";
 import {
   decodeBrowserDisplayResponse,
@@ -56,8 +57,10 @@ import {
   isRemoteDesktopSetupRoute,
 } from "./remote-desktop-setup-v1";
 import { withConversationSubagents } from "./subagents-v1";
+import { withConversationTurnStarts } from "./turn-started-at-v1";
 import { withConversationUiBlocks } from "./ui-blocks-v1";
 import { withUsageGroups } from "./usage-groups-v1";
+import { withUsageMoney } from "./usage-money-v1";
 import { withUsageReadFailedReason } from "./usage-read-failed-reason-v1";
 import { withUsageReadFailed } from "./usage-read-failed-v1";
 import { isUsageRoute, withUsageTertiary } from "./usage-tertiary-v1";
@@ -205,8 +208,11 @@ export function encodeTeamProtocolV8CurrentHttpResponse(
     usageGroups?: boolean;
     usageReadFailed?: boolean;
     usageReadFailedReason?: boolean;
+    usageMoney?: boolean;
     agentPendingRuntime?: boolean;
+    agentSetupGuide?: boolean;
     memoryChanges?: boolean;
+    turnStartedAt?: boolean;
     queueHold?: boolean;
     queueHoldSignIn?: boolean;
     queueWelcome?: boolean;
@@ -222,8 +228,11 @@ export function encodeTeamProtocolV8CurrentHttpResponse(
     usageGroups,
     usageReadFailed,
     usageReadFailedReason,
+    usageMoney,
     agentPendingRuntime,
+    agentSetupGuide,
     memoryChanges,
+    turnStartedAt,
     queueHold,
     queueHoldSignIn,
     queueWelcome,
@@ -239,24 +248,30 @@ export function encodeTeamProtocolV8CurrentHttpResponse(
   const withUsage = usageTertiary && isUsageRoute(method, path);
   const withGroups = usageGroups && isUsageRoute(method, path);
   const withReadFailed = usageReadFailed && isUsageRoute(method, path);
+  const withMoney = usageMoney && isUsageRoute(method, path);
   const withExtent = historyExtent && isHistoryExtentRoute(method, path);
   const withBlocks = uiBlocks && isConversationRoute(method, path);
   const withSubagents = subagents && isConversationRoute(method, path);
   const withMultiSelect = promptMultiSelect && isConversationRoute(method, path);
   const withVideo = videoGeneration && isConversationRoute(method, path);
   const withPending = agentPendingRuntime && isAgentListRoute(method, path);
+  const withGuide = agentSetupGuide && isAgentSummaryRoute(method, path);
   const withMemory = memoryChanges && isConversationRoute(method, path);
+  const withTurnStarts = turnStartedAt && isConversationRoute(method, path);
   if (
     !withUsage &&
     !withGroups &&
     !withReadFailed &&
+    !withMoney &&
     !withExtent &&
     !withBlocks &&
     !withSubagents &&
     !withMultiSelect &&
     !withVideo &&
     !withPending &&
-    !withMemory
+    !withGuide &&
+    !withMemory &&
+    !withTurnStarts
   )
     return encoded;
   let output: TeamProtocolV8BaseJsonValue = parseJsonValue(encoded);
@@ -264,13 +279,16 @@ export function encodeTeamProtocolV8CurrentHttpResponse(
   if (withGroups) output = withUsageGroups(output, value, true);
   if (withReadFailed) output = withUsageReadFailed(output, value, true);
   if (withReadFailed && usageReadFailedReason) output = withUsageReadFailedReason(output, value);
+  if (withMoney) output = withUsageMoney(output, value, true);
   if (withExtent) output = withPageHistoryExtent(output, value);
   if (withBlocks) output = withConversationUiBlocks(output, value);
   if (withSubagents) output = withConversationSubagents(output, value);
   if (withMultiSelect) output = withConversationPromptMultiSelect(output, value);
   if (withVideo) output = withConversationVideoGeneration(output, value);
   if (withPending) output = withAgentPendingRuntimes(output, value, true);
+  if (withGuide) output = withAgentSetupGuide(output, value);
   if (withMemory) output = withConversationMemoryChanges(output, value);
+  if (withTurnStarts) output = withConversationTurnStarts(output, value);
   return JSON.stringify(output);
 }
 
@@ -339,19 +357,29 @@ export function decodeTeamProtocolV8CurrentHttpResponse(
 ): TeamProtocolV8BaseJsonValue {
   const decoded = decodeFrozenResponse(method, path, status, value);
   if (status >= 400) return decoded;
-  if (isAgentListRoute(method, path)) return withAgentPendingRuntimes(decoded, value);
+  if (isAgentSummaryRoute(method, path))
+    return withAgentSetupGuide(
+      isAgentListRoute(method, path) ? withAgentPendingRuntimes(decoded, value) : decoded,
+      value,
+    );
   const withUsage = isUsageRoute(method, path)
-    ? withUsageReadFailedReason(
-        withUsageReadFailed(withUsageGroups(withUsageTertiary(decoded, value), value), value),
+    ? withUsageMoney(
+        withUsageReadFailedReason(
+          withUsageReadFailed(withUsageGroups(withUsageTertiary(decoded, value), value), value),
+          value,
+        ),
         value,
       )
     : decoded;
   const withExtent = isHistoryExtentRoute(method, path) ? withPageHistoryExtent(withUsage, value) : withUsage;
   if (!isConversationRoute(method, path)) return withExtent;
-  return withConversationMemoryChanges(
-    withConversationVideoGeneration(
-      withConversationPromptMultiSelect(
-        withConversationSubagents(withConversationUiBlocks(withExtent, value), value),
+  return withConversationTurnStarts(
+    withConversationMemoryChanges(
+      withConversationVideoGeneration(
+        withConversationPromptMultiSelect(
+          withConversationSubagents(withConversationUiBlocks(withExtent, value), value),
+          value,
+        ),
         value,
       ),
       value,

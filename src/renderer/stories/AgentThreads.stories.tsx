@@ -4,7 +4,11 @@ import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import type { MockOpenBotOptions } from "../src/preview/mock-openbot";
 import {
   AGENT_ID,
+  ARCHIVED_MEETING_OPTIONS,
+  FINISHED_THREADS_OPTIONS,
+  LIVE_MEETING_OPTIONS,
   NAMING_OPTIONS,
+  OLDER_MEETING_OPTIONS,
   TABS_KEY,
   THREAD_OPTIONS,
   THREAD_QUEUE_OPTIONS,
@@ -55,6 +59,10 @@ export const UnreadThreads: Story = {
   ),
 };
 
+export const FinishedThreads: Story = {
+  render: () => <AgentThreadsApp open={["scan"]} active={null} options={FINISHED_THREADS_OPTIONS} />,
+};
+
 export const NamingThread: Story = {
   render: () => <AgentThreadsApp open={["pricing", "naming"]} active="naming" options={NAMING_OPTIONS} />,
 };
@@ -86,3 +94,15 @@ export const BranchOfDeletedThread: Story = {
 };
 
 export const NoTabs: Story = { render: () => <AgentThreadsApp open={[]} active={null} /> };
+
+export const LiveMeeting: Story = {
+  render: () => <AgentThreadsApp open={[]} active={null} options={LIVE_MEETING_OPTIONS} />,
+};
+
+export const ArchivedMeeting: Story = {
+  render: () => <AgentThreadsApp open={[]} active={null} options={ARCHIVED_MEETING_OPTIONS} />,
+};
+
+export const OlderArchivedMeeting: Story = {
+  render: () => <AgentThreadsApp open={[]} active={null} options={OLDER_MEETING_OPTIONS} />,
+};

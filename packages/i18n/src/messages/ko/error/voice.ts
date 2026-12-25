@@ -16,6 +16,8 @@ export const messages = {
   "error.voice.transcriptionTimedOut": "음성 받아쓰기 시간이 초과되었어요.",
   "error.voice.prepareRequired":
     "로컬 음성 받아쓰기를 사용할 수 없어요. `bun run voice:prepare`를 실행한 후 OpenBot을 다시 시작해 주세요.",
+  "error.voice.runtimeLoadFailed":
+    "로컬 음성 받아쓰기를 시작하지 못했어요. OpenBot을 업데이트하거나, 설정 → 음성에서 클라우드 받아쓰기 모델 또는 음성 서버를 선택해 주세요.",
   "error.voice.transcriptionFailed": "OpenBot이 이 녹음을 받아쓰지 못했어요.",
   "error.voice.notUnderstood":
     "OpenBot이 이 녹음을 알아듣지 못했어요. 다시 말하거나 설정 → 음성에서 언어와 음성 인식 모델을 확인해 주세요.",
@@ -36,7 +38,8 @@ export const messages = {
   "error.voice.speech.failed": "OpenBot이 답변을 소리 내어 읽지 못했어요.",
   "error.voice.speech.providerRefused": "{provider}가 오디오 생성을 거부했어요: {reason}",
   "error.voice.recordingNotKept": "OpenBot이 음성 녹음을 보관하지 못했어요.",
-  "error.voice.live.timedOut": "Codex 라이브 음성이 제시간에 시작되지 않았어요. 다시 시도하세요.",
+  "error.voice.live.timedOut":
+    "Codex 라이브 음성이 제시간에 시작되지 않았어요. 인터넷 연결을 확인하고 다시 시도하거나, 음성으로 대화하려면 설정에서 라이브 음성을 끄세요.",
   "error.voice.live.failed": "라이브 음성이 중지되었어요: {reason}",
   "error.voice.live.disconnected": "라이브 음성 연결이 끊어졌어요.",
   "error.voice.live.connectionLost": "라이브 음성 연결이 끊어졌어요. 마이크 음소거를 해제하면 다시 시작해요.",
@@ -64,4 +67,7 @@ export const messages = {
     "Gemini 라이브 음성 연결이 끊어졌어요. 마이크 음소거를 해제하면 다시 시작해요.",
   "error.voice.server.modelUnsupported":
     "{host}에서 {model}(으)로 받아쓰기를 할 수 없습니다. 설정 → 음성에서 음성 서버의 다른 받아쓰기 모델을 선택하세요.",
+  "error.voice.server.speechModelUnsupported":
+    "{host}에서 {model}(으)로 답장을 읽어 줄 수 없습니다. 설정 → 음성에서 음성 서버의 다른 음성 답장 모델을 선택하세요.",
+  "error.voice.server.noModels": "{host}에 받아쓰기나 음성 답장에 쓸 모델이 없습니다. 주소를 확인하세요.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -2,13 +2,21 @@ import { createHash, randomBytes, verify } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { BROWSER_SECRET_RESPONSE_PATH } from "@openbot/contracts/ipc";
+import {
+  BROWSER_SECRET_RESPONSE_PATH,
+  CHANNEL_ASSIGNMENT_LIMIT_CAPABILITY,
+  CHANNEL_PARALLEL_LIMIT_CAPABILITY,
+  CHANNEL_TASK_RETRY_CAPABILITY,
+} from "@openbot/contracts/ipc";
+import { type McpLinkResult, parseMcpLinkRequest } from "@openbot/contracts/openbot-mcp";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import { AGENT_BACKGROUND_WORK_CAPABILITY } from "@openbot/contracts/team-protocol/agent-background-work-v1";
 import { AGENT_PENDING_RUNTIME_CAPABILITY } from "@openbot/contracts/team-protocol/agent-pending-runtime-v1";
 import { AGENT_PLAN_STEPS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-plan-steps-v1";
+import { AGENT_TASK_CONVERSATION_CHANGES_CAPABILITY } from "@openbot/contracts/team-protocol/agent-task-conversation-changes-v1";
 import { AGENT_TASK_UI_BLOCKS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-task-ui-blocks-v1";
+import { AGENT_WORKING_LIST_CAPABILITY } from "@openbot/contracts/team-protocol/agent-working-list-v1";
 import {
   addAttachmentDimensions,
   TEAM_ATTACHMENT_DIMENSIONS_CAPABILITY,
@@ -20,6 +28,7 @@ import {
   CAPABILITIES_REQUIRED_CODE,
   CAPABILITY_SESSION_CAPABILITY,
 } from "@openbot/contracts/team-protocol/capability-session-v1";
+import { CHANNEL_STOPPED_WORK_CAPABILITY } from "@openbot/contracts/team-protocol/channel-stopped-work-v1";
 import { CHANNEL_TASK_STARTS_CAPABILITY } from "@openbot/contracts/team-protocol/channel-task-starts-v1";
 import { readTeamClientKind, TEAM_CLIENT_KIND_HEADER } from "@openbot/contracts/team-protocol/client-kind-v1";
 import {
@@ -30,6 +39,7 @@ import {
 } from "@openbot/contracts/team-protocol/conditional-read-v1";
 import {
   AGENT_ERROR_LINK_CAPABILITY,
+  AGENT_SETUP_GUIDE_CAPABILITY,
   AGENT_TURN_RETRY_CAPABILITY,
   BROWSER_SIGN_IN_CAPABILITY,
   BROWSER_VAULT_SKIP_CAPABILITY,
@@ -39,6 +49,7 @@ import {
   CHANNEL_SEEN_SUBTASKS_CAPABILITY,
   CHANNEL_TASK_WAITS_CAPABILITY,
   CHANNEL_TASK_WAITS_V2_CAPABILITY,
+  CHANNEL_TASK_WAITS_V3_CAPABILITY,
   CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY,
   encodeTeamCapabilitiesV10,
   expandTeamCapabilitiesV10,
@@ -52,6 +63,7 @@ import {
   TEAM_MEMORY_CHANGES_CAPABILITY,
   TEAM_PROMPT_MULTI_SELECT_CAPABILITY,
   TEAM_SUBAGENTS_CAPABILITY,
+  TEAM_TURN_STARTED_AT_CAPABILITY,
   TEAM_UI_BLOCKS_CAPABILITY,
   TEAM_USAGE_GROUPS_CAPABILITY,
   TEAM_USAGE_READ_FAILED_CAPABILITY,
@@ -65,6 +77,10 @@ import {
   INLINE_FILE_BODIES_CAPABILITY,
   INLINE_FILE_BODY_MAX_BYTES,
 } from "@openbot/contracts/team-protocol/inline-file-bodies-v1";
+import { INSTANCE_TRANSFER_CHUNKS_ROUTES } from "@openbot/contracts/team-protocol/instance-transfer-chunks-v1";
+import { INSTANCE_TRANSFER_FULL_COPY_ROUTES } from "@openbot/contracts/team-protocol/instance-transfer-full-copy-v1";
+import { INSTANCE_TRANSFER_LARGE_ROUTES } from "@openbot/contracts/team-protocol/instance-transfer-large-v1";
+import { INSTANCE_TRANSFER_ROUTES } from "@openbot/contracts/team-protocol/instance-transfer-v1";
 import {
   LARGE_AGENT_LISTS_CAPABILITY,
   LARGE_AGENT_LISTS_CLOSE_REASON,
@@ -75,16 +91,37 @@ import {
   TEAM_NEAR_PAYMENT_CAPABILITY,
   withNearPayments,
 } from "@openbot/contracts/team-protocol/near-payment-v1";
+import { OPENBOT_MCP_LINK_ROUTE } from "@openbot/contracts/team-protocol/openbot-mcp-v1";
 import { optionalTeamEvent } from "@openbot/contracts/team-protocol/optional-events";
+import {
+  addPromptAnsweringAgents,
+  TEAM_PROMPT_ANSWERED_BY_CAPABILITY,
+  withPromptAnsweringAgents,
+} from "@openbot/contracts/team-protocol/prompt-answered-by-v1";
+import {
+  addPromptCloseReasons,
+  TEAM_PROMPT_CLOSE_REASON_CAPABILITY,
+  withPromptCloseReasons,
+} from "@openbot/contracts/team-protocol/prompt-close-reason-v1";
 import {
   addPromptQuestionDetails,
   TEAM_PROMPT_DETAIL_CAPABILITY,
   withPromptQuestionDetails,
 } from "@openbot/contracts/team-protocol/prompt-detail-v1";
+import {
+  PROVIDER_ACCOUNT_USAGE_CAPABILITY,
+  providerAccountUsageSendMode,
+} from "@openbot/contracts/team-protocol/provider-account-usage-v1";
 import { PROVIDER_MANY_ACCOUNTS_CAPABILITY } from "@openbot/contracts/team-protocol/provider-many-accounts-v1";
 import { PROVIDER_MANY_ACCOUNTS_V2_CAPABILITY } from "@openbot/contracts/team-protocol/provider-many-accounts-v2";
 import { QUEUE_HOLD_CAPABILITY, QUEUE_HOLD_SIGN_IN_CAPABILITY } from "@openbot/contracts/team-protocol/queue-hold-v1";
 import { QUEUE_WELCOME_CAPABILITY } from "@openbot/contracts/team-protocol/queue-welcome-v1";
+import {
+  addReplySteps,
+  TEAM_REPLY_STEPS_CAPABILITY,
+  withReplySteps,
+} from "@openbot/contracts/team-protocol/reply-steps-v1";
+import { ROUTINE_CARDS_CAPABILITY } from "@openbot/contracts/team-protocol/routine-cards-v1";
 import { ROUTINE_RESULTS_WHATSAPP_CAPABILITY } from "@openbot/contracts/team-protocol/routine-results-whatsapp-v1";
 import { teamSideRouteCodec } from "@openbot/contracts/team-protocol/side-routes";
 import {
@@ -92,12 +129,28 @@ import {
   SKILL_LEARNING_CAPABILITY,
   withSkillSuggestionNames,
 } from "@openbot/contracts/team-protocol/skill-learning-v1";
+import { STORAGE_SHARED_CAPABILITY } from "@openbot/contracts/team-protocol/storage-shared-v1";
 import { STORAGE_WORKFLOW_FILES_CAPABILITY } from "@openbot/contracts/team-protocol/storage-workflow-files-v1";
 import {
   decodeSyncServerMessage,
   isSyncClientMessage,
   type SyncClientMessage,
 } from "@openbot/contracts/team-protocol/sync-v1";
+import {
+  addRecipientThreads,
+  TEAMMATE_THREADS_CAPABILITY,
+  withRecipientThreads,
+} from "@openbot/contracts/team-protocol/teammate-threads-v1";
+import {
+  addUiBlockAdminActions,
+  TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY,
+  withUiBlockAdminActions,
+} from "@openbot/contracts/team-protocol/ui-block-admin-actions-v1";
+import {
+  addUiBlockArchiveThreads,
+  TEAM_UI_BLOCK_ARCHIVE_THREADS_CAPABILITY,
+  withUiBlockArchiveThreads,
+} from "@openbot/contracts/team-protocol/ui-block-archive-threads-v1";
 import {
   addUiBlockAutoAnswers,
   TEAM_UI_BLOCK_AUTO_ANSWER_CAPABILITY,
@@ -118,6 +171,7 @@ import {
   TEAM_UI_BLOCK_VAULT_CAPABILITY,
   withUiBlockVaultRequests,
 } from "@openbot/contracts/team-protocol/ui-block-vault-v1";
+import { TEAM_USAGE_MONEY_CAPABILITY } from "@openbot/contracts/team-protocol/usage-money-v1";
 import { encodeTeamProtocolV1ClientEvent } from "@openbot/contracts/team-protocol/v1";
 import {
   decodeTeamProtocolV2AuthFrame,
@@ -172,6 +226,7 @@ import {
   TEAM_PROTOCOL_V10,
   TEAM_PROTOCOL_V10_ABSENT_LIMIT,
 } from "@openbot/contracts/team-protocol/v10";
+import { decodeTeamProtocolV10WebRtcHttpRequest } from "@openbot/contracts/team-protocol/v10-webrtc-adapter";
 import {
   addVoiceRecordings,
   VOICE_MESSAGE_AUDIO_CAPABILITY,
@@ -184,10 +239,11 @@ import {
 } from "@openbot/contracts/team-protocol/webrtc-framing";
 import { WORKFLOW_SPOT_CONTROL } from "@openbot/contracts/team-protocol/workflow-presence-v1";
 import { sourceText } from "@openbot/i18n/source";
-import { createOpenBotLogger } from "@openbot/logging";
+import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime } from "effect";
 import type * as Ws from "ws";
 import { reportOriginalFailure } from "../backend/effect-boundary";
+import { withoutHeaderLimit } from "../backend/without-header-limit";
 import type { VerifiedRemoteSessionTicket } from "./central-auth-manager";
 import { contentDispositionFileName } from "./content-disposition";
 import {
@@ -201,6 +257,7 @@ import { conditionalReadRevision } from "./team-api/conditional-read";
 import type { TeamStore } from "./team-store";
 import type { TeamWebRtcBridge } from "./team-webrtc-bridge";
 import { type ReceivedWebRtcFile, TeamFileTooLargeError, TeamWebRtcFileTransfer } from "./team-webrtc-file-transfer";
+import type { TeamWebRtcHeldUploads } from "./team-webrtc-held-uploads";
 import { rawDataBytes, sendableCloseCode } from "./ws-raw-data";
 
 const requireModule = createRequire(import.meta.url);
@@ -214,6 +271,12 @@ const MAXIMUM_KEPT_RESPONSES = 1_000;
 const INLINE_FILE_BODY_PEER_BUDGET_BYTES = 256 * 1024;
 const MAXIMUM_KEPT_RESPONSE_CHARACTERS = 4 * 1024 * 1024;
 const MAXIMUM_DESKTOP_STREAMS = 6;
+const EXPORT_START_ROUTES: ReadonlySet<string> = new Set([
+  INSTANCE_TRANSFER_ROUTES.export,
+  INSTANCE_TRANSFER_CHUNKS_ROUTES.exportBegin,
+  INSTANCE_TRANSFER_FULL_COPY_ROUTES.exportBegin,
+  INSTANCE_TRANSFER_LARGE_ROUTES.exportBegin,
+]);
 const LATEST_STATE_EVENTS: ReadonlyMap<string, string> = new Map([
   ["agents-changed", "agents-changed"],
   ["bots-changed", "agents-changed"],
@@ -244,14 +307,23 @@ export interface TeamWebRtcHostPeerOptions {
   store: TeamStore;
   appVersion: string;
   transferDirectory: string;
+  heldUploads?: TeamWebRtcHeldUploads;
   closeSession?: (sessionId: string) => Effect.Effect<void, RemoteWorkflowError>;
   pathChanged?: (sessionId: string, lost: boolean) => void;
-  memberConnected?: (membershipId: string, role: IncomingConnection["role"]) => void;
+  memberConnected?: (membershipId: string, role: MemberRole) => void;
   peerMemberChanged?: (peerId: string, membershipId: string | null) => void;
   verifyClientTicket?:
     | ((ticket: string) => Effect.Effect<VerifiedRemoteSessionTicket, RemoteWorkflowError>)
     | undefined;
+  link?: TeamHostLink | undefined;
 }
+
+export interface TeamHostLink {
+  allowed: (peerHostId: string) => Effect.Effect<boolean>;
+  handle: (peerHostId: string, body: string) => Effect.Effect<McpLinkResult, unknown>;
+}
+
+type MemberRole = "owner" | "admin" | "member";
 
 export interface IncomingConnection {
   hostId: string;
@@ -259,7 +331,7 @@ export interface IncomingConnection {
   sessionId: string;
   userId: string;
   membershipId: string;
-  role: "owner" | "admin" | "member";
+  role: MemberRole | "peer";
   sessionExpiresAt: number;
 }
 
@@ -282,7 +354,7 @@ export class TeamWebRtcHostPeer {
   readonly #files: TeamWebRtcFileTransfer;
   readonly #closeSession: (sessionId: string) => Effect.Effect<void, RemoteWorkflowError>;
   readonly #pathChanged: (sessionId: string, lost: boolean) => void;
-  readonly #memberConnected: (membershipId: string, role: IncomingConnection["role"]) => void;
+  readonly #memberConnected: (membershipId: string, role: MemberRole) => void;
   readonly #peerMemberChanged: (peerId: string, membershipId: string | null) => void;
   #sessionMembershipId: string | null = null;
   readonly #verifyClientTicket:
@@ -300,7 +372,10 @@ export class TeamWebRtcHostPeer {
   readonly #hostId: string;
   #localApiPort: number | null = null;
   #localSessionToken: string | null = null;
+  #linkHostId: string | null = null;
+  readonly #link: TeamHostLink | null;
   #localSessionId: string | null = null;
+  #sessionEnded = false;
   #eventsSocket: Ws.WebSocket | null = null;
   #eventsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   #eventsReconnectAttempts = 0;
@@ -352,12 +427,14 @@ export class TeamWebRtcHostPeer {
       join(options.transferDirectory, createHash("sha256").update(input.peerId).digest("hex")),
       undefined,
       (peerId) => peerId === this.#peerId && this.#localSessionToken !== null,
+      options.heldUploads ? { held: options.heldUploads, sessionId: () => this.#localSessionId } : null,
     );
     this.#closeSession = options.closeSession ?? (() => Effect.void);
     this.#pathChanged = options.pathChanged ?? (() => undefined);
     this.#memberConnected = options.memberConnected ?? (() => undefined);
     this.#peerMemberChanged = options.peerMemberChanged ?? (() => undefined);
     this.#verifyClientTicket = options.verifyClientTicket ?? null;
+    this.#link = options.link ?? null;
     this.#bridge.on("connected", this.#onConnected);
     this.#bridge.on("data", this.#onData);
     this.#bridge.on("disconnected", this.#onDisconnected);
@@ -371,7 +448,7 @@ export class TeamWebRtcHostPeer {
   ) {
     if (sessionId !== this.#localSessionId && sessionId !== this.#pendingConnection?.sessionId) return;
     const peerId = this.#peerId;
-    yield* this.#beginDisposal();
+    yield* this.#beginDisposal(false);
     if (peerId) yield* this.#bridge.disconnectPeer(peerId).pipe(Effect.catch(() => Effect.void));
   }).bind(this);
 
@@ -391,18 +468,31 @@ export class TeamWebRtcHostPeer {
   }
 
   readonly dispose = Effect.fn("TeamHostPeer.dispose")(function* (this: TeamWebRtcHostPeer) {
-    const fiber = yield* this.#beginDisposal();
+    const fiber = yield* this.#beginDisposal(false);
     yield* Fiber.join(fiber);
   }, Effect.uninterruptible).bind(this);
 
-  readonly #beginDisposal = Effect.fn("TeamHostPeer.beginDisposal")(function* (this: TeamWebRtcHostPeer) {
+  readonly drop = Effect.fn("TeamHostPeer.drop")(function* (this: TeamWebRtcHostPeer) {
+    const fiber = yield* this.#beginDisposal(true);
+    yield* Fiber.join(fiber);
+  }, Effect.uninterruptible).bind(this);
+
+  readonly replace = Effect.fn("TeamHostPeer.replace")(function* (this: TeamWebRtcHostPeer) {
+    if (!this.#disposal && !this.#sessionEnded) this.#files.holdPartialUploads();
+    yield* this.drop();
+  }, Effect.uninterruptible).bind(this);
+
+  readonly #beginDisposal = Effect.fn("TeamHostPeer.beginDisposal")(function* (
+    this: TeamWebRtcHostPeer,
+    dropped: boolean,
+  ) {
     if (this.#disposal) return this.#disposal;
     this.#bridge.off("connected", this.#onConnected);
     this.#bridge.off("data", this.#onData);
     this.#bridge.off("disconnected", this.#onDisconnected);
     this.#bridge.off("pathLost", this.#onPathLost);
     this.#bridge.off("pathRestored", this.#onPathRestored);
-    yield* this.#closeLocalSession(false);
+    yield* this.#closeLocalSession(false, dropped);
     this.#forgetResponses();
     this.#peerId = null;
     this.#pendingConnection = null;
@@ -465,7 +555,7 @@ export class TeamWebRtcHostPeer {
   readonly #openIncomingSession = Effect.fn("TeamHostPeer.openIncomingSession")(function* (
     this: TeamWebRtcHostPeer,
     peerId: string,
-    connection: Omit<IncomingConnection, "connectionId">,
+    connection: Omit<IncomingConnection, "connectionId"> & { peerHostId?: string },
   ): Effect.fn.Return<void, RemoteWorkflowError, HostPeerTransport> {
     if (peerId !== this.#peerId) return;
     if (connection.sessionId === this.#localSessionId && this.#localSessionToken) return;
@@ -477,12 +567,21 @@ export class TeamWebRtcHostPeer {
     this.#pendingSyncControls = [];
     const expiresAt = connection.sessionExpiresAt * 1_000;
     if (expiresAt <= Date.now()) return;
-    const session = yield* remoteDecode(() => this.#store.openRemoteSession({ ...connection, expiresAt }));
+    const { role } = connection;
+    if (role === "peer") {
+      if (!connection.peerHostId) return;
+      this.#linkHostId = connection.peerHostId;
+      this.#localSessionId = connection.sessionId;
+      this.#scheduleSessionExpiration(expiresAt);
+      return;
+    }
+    const session = yield* remoteDecode(() => this.#store.openRemoteSession({ ...connection, role, expiresAt }));
     this.#localSessionToken = session.sessionToken;
     this.#localSessionId = connection.sessionId;
+    this.#sessionEnded = false;
     this.#sessionMembershipId = connection.membershipId;
     this.#scheduleSessionExpiration(expiresAt);
-    this.#memberConnected(connection.membershipId, connection.role);
+    this.#memberConnected(connection.membershipId, role);
   });
 
   #scheduleSessionExpiration(expiresAt: number): void {
@@ -522,6 +621,15 @@ export class TeamWebRtcHostPeer {
           ),
         ),
       );
+      return;
+    }
+    if (this.#linkHostId) {
+      if (channel !== "rpc") return;
+      if (!isString(data)) {
+        this.#dispatch(this.#failProtocol(peerId));
+        return;
+      }
+      this.#dispatch(this.#handleRpc(data).pipe(Effect.catchCause((cause) => this.#failFrame(peerId, channel, cause))));
       return;
     }
     if (!this.#localSessionToken) {
@@ -577,7 +685,7 @@ export class TeamWebRtcHostPeer {
       this.#peerBinding = null;
       this.#peerCapabilities.clear();
       this.#authenticationCompletion = null;
-      this.#dispatch(this.#closeLocalSession(false));
+      this.#dispatch(this.#closeLocalSession(false, true));
     }
   };
 
@@ -616,6 +724,12 @@ export class TeamWebRtcHostPeer {
       return yield* new RemoteWorkflowError({
         cause: new Error("The client ticket does not match the Signal connection."),
       });
+    }
+    if (claims.role === "peer") {
+      const link = this.#link;
+      const peerHostId = claims.peerHostId;
+      if (!link || !peerHostId || peerHostId === this.#hostId || !(yield* link.allowed(peerHostId)))
+        return yield* new RemoteWorkflowError({ cause: new Error("This server is not linked with the other server.") });
     }
     const transcript = teamProtocolV2AuthenticationTranscript({
       hostId: this.#hostId,
@@ -681,7 +795,7 @@ export class TeamWebRtcHostPeer {
       Effect.onExit((exit) => Effect.sync(() => Deferred.doneUnsafe(preparation, exit))),
     );
     this.#sessionPreparation = null;
-    if (!this.#localSessionToken)
+    if (!this.#localSessionToken && !this.#linkHostId)
       return yield* new RemoteWorkflowError({ cause: new Error("The remote session did not open.") });
     if (!this.#peerBinding)
       return yield* new RemoteWorkflowError({ cause: new Error("The WebRTC fingerprint binding is unavailable.") });
@@ -691,7 +805,10 @@ export class TeamWebRtcHostPeer {
       ? yield* this.#inlineCompatibility(frame.compatibilityRequest)
       : undefined;
     const initialSyncAccepted =
-      compatibility?.status === 200 && frame.sync !== undefined && this.#acceptInitialSync(frame.sync);
+      !this.#linkHostId &&
+      compatibility?.status === 200 &&
+      frame.sync !== undefined &&
+      this.#acceptInitialSync(frame.sync);
     yield* HostPeerTransport.use((transport) =>
       transport.send(
         peerId,
@@ -885,7 +1002,10 @@ export class TeamWebRtcHostPeer {
     input: HttpRequestPayload,
     requestId: string,
   ): Effect.fn.Return<TeamProtocolV2Json, RemoteWorkflowError, HostPeerTransport> {
-    if (!this.#localApiPort || !this.#localSessionToken)
+    const linkHostId = this.#linkHostId;
+    const compatibilityRead = input.method === "GET" && input.path === TEAM_API_ROUTES.compatibility;
+    if (linkHostId && !compatibilityRead) return yield* this.#handleLinkRequest(linkHostId, input);
+    if (!this.#localApiPort || (!this.#localSessionToken && !linkHostId))
       return yield* new RemoteWorkflowError({
         cause: new GatewayError(401, "remote_session_missing", sourceText("error.remote.sessionNotReady")),
       });
@@ -949,6 +1069,28 @@ export class TeamWebRtcHostPeer {
     return yield* this.#forwardHttpEffect(input, request, null);
   });
 
+  readonly #handleLinkRequest = Effect.fn("TeamHostPeer.handleLinkRequest")(function* (
+    this: TeamWebRtcHostPeer,
+    peerHostId: string,
+    input: HttpRequestPayload,
+  ): Effect.fn.Return<TeamProtocolV2Json, RemoteWorkflowError> {
+    const link = this.#link;
+    if (!link || input.method !== "POST" || input.path !== OPENBOT_MCP_LINK_ROUTE || input.bodyTransferId)
+      return yield* new RemoteWorkflowError({
+        cause: new GatewayError(403, "link_route_refused", "A linked server can only call MCP tools."),
+      });
+    if (!(yield* link.allowed(peerHostId)))
+      return yield* new RemoteWorkflowError({
+        cause: new GatewayError(403, "link_removed", "This server is no longer linked with the other server."),
+      });
+    const request = yield* remoteDecode(() => parseMcpLinkRequest(input.body));
+    const result = yield* link
+      .handle(peerHostId, request.body)
+      .pipe(Effect.mapError((cause) => new RemoteWorkflowError({ cause })));
+    const answer: TeamProtocolV2Json = { status: 200, body: { status: result.status, body: result.body } };
+    return answer;
+  });
+
   readonly #forwardHttpEffect = Effect.fn("TeamHostPeer.forwardHttp")(function* (
     this: TeamWebRtcHostPeer,
     input: HttpRequestPayload,
@@ -971,17 +1113,19 @@ export class TeamWebRtcHostPeer {
   ): Effect.fn.Return<TeamProtocolV2Json, RemoteWorkflowError, HostPeerTransport> {
     const sideRoute = teamSideRouteCodec(input.path);
     const decodeRequest =
-      protocol >= 9
-        ? decodeTeamProtocolV9WebRtcHttpRequest
-        : protocol === 8
-          ? decodeTeamProtocolV8WebRtcHttpRequest
-          : protocol === 7
-            ? decodeTeamProtocolV7WebRtcHttpRequest
-            : protocol === 6
-              ? decodeTeamProtocolV6WebRtcHttpRequest
-              : protocol === 5
-                ? decodeTeamProtocolV5WebRtcHttpRequest
-                : decodeTeamProtocolV4WebRtcHttpRequest;
+      protocol >= TEAM_PROTOCOL_V10
+        ? decodeTeamProtocolV10WebRtcHttpRequest
+        : protocol === 9
+          ? decodeTeamProtocolV9WebRtcHttpRequest
+          : protocol === 8
+            ? decodeTeamProtocolV8WebRtcHttpRequest
+            : protocol === 7
+              ? decodeTeamProtocolV7WebRtcHttpRequest
+              : protocol === 6
+                ? decodeTeamProtocolV6WebRtcHttpRequest
+                : protocol === 5
+                  ? decodeTeamProtocolV5WebRtcHttpRequest
+                  : decodeTeamProtocolV4WebRtcHttpRequest;
     const requestBody =
       input.method === "GET"
         ? undefined
@@ -996,6 +1140,9 @@ export class TeamWebRtcHostPeer {
                       channelIsolation: peerCapabilities.has(CHANNEL_ISOLATION_CAPABILITY),
                       channelPicture: peerCapabilities.has(CHANNEL_PICTURE_CAPABILITY),
                       channelBrowser: peerCapabilities.has(CHANNEL_BROWSER_CAPABILITY),
+                      channelTaskRetry: peerCapabilities.has(CHANNEL_TASK_RETRY_CAPABILITY),
+                      channelParallelLimit: peerCapabilities.has(CHANNEL_PARALLEL_LIMIT_CAPABILITY),
+                      channelAssignmentLimit: peerCapabilities.has(CHANNEL_ASSIGNMENT_LIMIT_CAPABILITY),
                       providerManyAccounts: peerCapabilities.has(PROVIDER_MANY_ACCOUNTS_CAPABILITY),
                       providerManyAccountsV2: peerCapabilities.has(PROVIDER_MANY_ACCOUNTS_V2_CAPABILITY),
                     }),
@@ -1025,7 +1172,7 @@ export class TeamWebRtcHostPeer {
         transport.fetch(url, {
           method: input.method,
           headers: {
-            Authorization: `Bearer ${this.#localSessionToken}`,
+            ...(this.#localSessionToken ? { Authorization: `Bearer ${this.#localSessionToken}` } : {}),
             "Content-Type": uploaded?.mimeType ?? input.contentType ?? "application/json",
             "OpenBot-Protocol-Version": String(protocol),
             "OpenBot-App-Version": this.#appVersion,
@@ -1035,6 +1182,7 @@ export class TeamWebRtcHostPeer {
             [TEAM_CLIENT_KIND_HEADER]: readTeamClientKind(input.client),
           },
           ...(requestBody === undefined ? {} : { body: requestBody }),
+          ...(EXPORT_START_ROUTES.has(url.pathname) ? { dispatcher: withoutHeaderLimit } : {}),
         }),
       ),
       (response) =>
@@ -1098,26 +1246,37 @@ export class TeamWebRtcHostPeer {
             channelIsolation: peerCapabilities.has(CHANNEL_ISOLATION_CAPABILITY),
             channelPicture: peerCapabilities.has(CHANNEL_PICTURE_CAPABILITY),
             channelBrowser: peerCapabilities.has(CHANNEL_BROWSER_CAPABILITY),
+            channelTaskRetry: peerCapabilities.has(CHANNEL_TASK_RETRY_CAPABILITY),
+            channelParallelLimit: peerCapabilities.has(CHANNEL_PARALLEL_LIMIT_CAPABILITY),
+            channelAssignmentLimit: peerCapabilities.has(CHANNEL_ASSIGNMENT_LIMIT_CAPABILITY),
             channelSeenSubtasks: peerCapabilities.has(CHANNEL_SEEN_SUBTASKS_CAPABILITY),
             channelTaskWaits: peerCapabilities.has(CHANNEL_TASK_WAITS_CAPABILITY),
             channelTaskWaitsV2: peerCapabilities.has(CHANNEL_TASK_WAITS_V2_CAPABILITY),
+            channelTaskWaitsV3: peerCapabilities.has(CHANNEL_TASK_WAITS_V3_CAPABILITY),
             channelTaskStarts: peerCapabilities.has(CHANNEL_TASK_STARTS_CAPABILITY),
+            channelStoppedWork: peerCapabilities.has(CHANNEL_STOPPED_WORK_CAPABILITY),
             mcpManyServers: peerCapabilities.has(MCP_MANY_SERVERS_CAPABILITY),
             providerManyAccounts: peerCapabilities.has(PROVIDER_MANY_ACCOUNTS_CAPABILITY),
             providerManyAccountsV2: peerCapabilities.has(PROVIDER_MANY_ACCOUNTS_V2_CAPABILITY),
+            providerAccountUsage: providerAccountUsageSendMode(peerCapabilities.has(PROVIDER_ACCOUNT_USAGE_CAPABILITY)),
             routineResultsWhatsApp: peerCapabilities.has(ROUTINE_RESULTS_WHATSAPP_CAPABILITY),
             storageWorkflowFiles: peerCapabilities.has(STORAGE_WORKFLOW_FILES_CAPABILITY),
+            routineCards: peerCapabilities.has(ROUTINE_CARDS_CAPABILITY),
+            storageShared: peerCapabilities.has(STORAGE_SHARED_CAPABILITY),
             agentTaskUiBlocks: peerCapabilities.has(AGENT_TASK_UI_BLOCKS_CAPABILITY),
             uiBlocks: peerCapabilities.has(TEAM_UI_BLOCKS_CAPABILITY),
             subagents: peerCapabilities.has(TEAM_SUBAGENTS_CAPABILITY),
             promptMultiSelect: peerCapabilities.has(TEAM_PROMPT_MULTI_SELECT_CAPABILITY),
             videoGeneration: peerCapabilities.has(TEAM_VIDEO_GENERATION_CAPABILITY),
             memoryChanges: peerCapabilities.has(TEAM_MEMORY_CHANGES_CAPABILITY),
+            turnStartedAt: peerCapabilities.has(TEAM_TURN_STARTED_AT_CAPABILITY),
             usageTertiary: peerCapabilities.has(TEAM_USAGE_TERTIARY_CAPABILITY),
             usageGroups: peerCapabilities.has(TEAM_USAGE_GROUPS_CAPABILITY),
             usageReadFailed: peerCapabilities.has(TEAM_USAGE_READ_FAILED_CAPABILITY),
             usageReadFailedReason: peerCapabilities.has(TEAM_USAGE_READ_FAILED_REASON_CAPABILITY),
+            usageMoney: peerCapabilities.has(TEAM_USAGE_MONEY_CAPABILITY),
             agentPendingRuntime: peerCapabilities.has(AGENT_PENDING_RUNTIME_CAPABILITY),
+            agentSetupGuide: peerCapabilities.has(AGENT_SETUP_GUIDE_CAPABILITY),
             queueHold: peerCapabilities.has(QUEUE_HOLD_CAPABILITY),
             queueHoldSignIn: peerCapabilities.has(QUEUE_HOLD_SIGN_IN_CAPABILITY),
             queueWelcome: peerCapabilities.has(QUEUE_WELCOME_CAPABILITY),
@@ -1179,6 +1338,7 @@ export class TeamWebRtcHostPeer {
         const channel =
           sync ??
           optionalTeamEvent(event, {
+            routineCards: this.#peerCapabilities.has(ROUTINE_CARDS_CAPABILITY),
             agentTaskUiBlocks: this.#peerCapabilities.has(AGENT_TASK_UI_BLOCKS_CAPABILITY),
             promptMultiSelect: this.#peerCapabilities.has(TEAM_PROMPT_MULTI_SELECT_CAPABILITY),
             deltaItemType: this.#peerCapabilities.has(CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY),
@@ -1209,11 +1369,14 @@ export class TeamWebRtcHostPeer {
                 contextUsage: this.#peerCapabilities.has(TEAM_CONTEXT_USAGE_CAPABILITY),
                 backgroundWork: this.#peerCapabilities.has(AGENT_BACKGROUND_WORK_CAPABILITY),
                 planSteps: this.#peerCapabilities.has(AGENT_PLAN_STEPS_CAPABILITY),
+                workingAgents: this.#peerCapabilities.has(AGENT_WORKING_LIST_CAPABILITY),
                 usageTertiary: this.#peerCapabilities.has(TEAM_USAGE_TERTIARY_CAPABILITY),
                 usageGroups: this.#peerCapabilities.has(TEAM_USAGE_GROUPS_CAPABILITY),
                 usageReadFailed: this.#peerCapabilities.has(TEAM_USAGE_READ_FAILED_CAPABILITY),
                 usageReadFailedReason: this.#peerCapabilities.has(TEAM_USAGE_READ_FAILED_REASON_CAPABILITY),
+                usageMoney: this.#peerCapabilities.has(TEAM_USAGE_MONEY_CAPABILITY),
                 agentPendingRuntime: this.#peerCapabilities.has(AGENT_PENDING_RUNTIME_CAPABILITY),
+                agentSetupGuide: this.#peerCapabilities.has(AGENT_SETUP_GUIDE_CAPABILITY),
                 queueHold: this.#peerCapabilities.has(QUEUE_HOLD_CAPABILITY),
                 queueHoldSignIn: this.#peerCapabilities.has(QUEUE_HOLD_SIGN_IN_CAPABILITY),
                 queueWelcome: this.#peerCapabilities.has(QUEUE_WELCOME_CAPABILITY),
@@ -1225,6 +1388,7 @@ export class TeamWebRtcHostPeer {
                 promptMultiSelect: this.#peerCapabilities.has(TEAM_PROMPT_MULTI_SELECT_CAPABILITY),
                 videoGeneration: this.#peerCapabilities.has(TEAM_VIDEO_GENERATION_CAPABILITY),
                 memoryChanges: this.#peerCapabilities.has(TEAM_MEMORY_CHANGES_CAPABILITY),
+                turnStartedAt: this.#peerCapabilities.has(TEAM_TURN_STARTED_AT_CAPABILITY),
               }),
         );
         if (this.#peerCapabilities.has(TEAM_UI_BLOCK_AUTO_ANSWER_CAPABILITY))
@@ -1234,13 +1398,24 @@ export class TeamWebRtcHostPeer {
           frame = withUiBlockLocationRequests(frame, event);
         if (this.#peerCapabilities.has(TEAM_UI_BLOCK_HEALTH_CAPABILITY))
           frame = withUiBlockHealthRequests(frame, event);
+        if (this.#peerCapabilities.has(TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY))
+          frame = withUiBlockAdminActions(frame, event);
+        if (this.#peerCapabilities.has(TEAM_UI_BLOCK_ARCHIVE_THREADS_CAPABILITY))
+          frame = withUiBlockArchiveThreads(frame, event);
+        if (this.#peerCapabilities.has(TEAM_REPLY_STEPS_CAPABILITY)) frame = withReplySteps(frame, event);
         if (this.#peerCapabilities.has(TEAM_NEAR_PAYMENT_CAPABILITY)) frame = withNearPayments(frame, event);
         if (this.#peerCapabilities.has(SKILL_LEARNING_CAPABILITY)) frame = withSkillSuggestionNames(frame, event);
         if (this.#peerCapabilities.has(TEAM_PROMPT_DETAIL_CAPABILITY)) frame = withPromptQuestionDetails(frame, event);
+        if (this.#peerCapabilities.has(TEAM_PROMPT_CLOSE_REASON_CAPABILITY))
+          frame = withPromptCloseReasons(frame, event);
+        if (this.#peerCapabilities.has(TEAM_PROMPT_ANSWERED_BY_CAPABILITY))
+          frame = withPromptAnsweringAgents(frame, event);
+        if (this.#peerCapabilities.has(TEAMMATE_THREADS_CAPABILITY)) frame = withRecipientThreads(frame, event);
         if (this.#peerCapabilities.has(VOICE_MESSAGE_AUDIO_CAPABILITY)) frame = withVoiceRecordings(frame, event);
         if (this.#peerCapabilities.has(TEAM_ATTACHMENT_DIMENSIONS_CAPABILITY))
           frame = withAttachmentDimensions(frame, event);
       } catch {
+        this.#restartThreadConversations();
         return;
       }
       this.#queueEvent({ frame, sequence, latestState });
@@ -1290,6 +1465,10 @@ export class TeamWebRtcHostPeer {
         capabilities: TEAM_CURRENT_CAPABILITIES.filter((capability) => this.#peerCapabilities.has(capability)),
       }),
     );
+  }
+
+  #restartThreadConversations(): void {
+    if (this.#peerCapabilities.has(AGENT_TASK_CONVERSATION_CHANGES_CAPABILITY)) this.#sendAgentEventScope();
   }
 
   #scheduleLocalEventsReconnect(): void {
@@ -1358,6 +1537,7 @@ export class TeamWebRtcHostPeer {
           this.#eventResetPending = true;
           continue;
         }
+        this.#restartThreadConversations();
       }
       const sent = yield* send(
         peerId,
@@ -1473,7 +1653,9 @@ export class TeamWebRtcHostPeer {
         encodeRemoteDesktopSignalControl({ type: "close", streamId, code, reason: reason.toString() }),
       );
     });
-    socket.once("error", () => {
+    socket.once("error", (error) => {
+      if (this.#desktopSockets.get(streamId) !== socket) return;
+      logger.warn("A remote client stream on this host failed.", toLogValue(error));
       this.#sendRecoverable(
         peerId,
         "desktop",
@@ -1489,8 +1671,10 @@ export class TeamWebRtcHostPeer {
   readonly #closeLocalSession = Effect.fn("TeamHostPeer.closeLocalSession")(function* (
     this: TeamWebRtcHostPeer,
     endLogicalSession = true,
+    dropped = false,
   ) {
     const closingSessionId = this.#localSessionId;
+    if (endLogicalSession) this.#sessionEnded = true;
     if (this.#peerId) this.#setPeerAuthenticated(this.#peerId, false);
     if (this.#sessionExpirationTimer) clearTimeout(this.#sessionExpirationTimer);
     this.#sessionExpirationTimer = null;
@@ -1501,10 +1685,11 @@ export class TeamWebRtcHostPeer {
     this.#eventsSocket?.close();
     this.#eventsSocket = null;
     if (this.#localSessionId) {
-      this.#store.closeRemoteSession(this.#localSessionId);
+      this.#store.closeRemoteSession(this.#localSessionId, dropped);
     }
     this.#localSessionId = null;
     this.#localSessionToken = null;
+    this.#linkHostId = null;
     this.#sessionMembershipId = null;
     this.#sessionBinding = null;
     this.#sessionPreparation = null;
@@ -1686,9 +1871,15 @@ function withBlockExtensions(
   if (capabilities.has(TEAM_UI_BLOCK_VAULT_CAPABILITY)) addUiBlockVaultRequests(encoded, source);
   if (capabilities.has(TEAM_UI_BLOCK_LOCATION_CAPABILITY)) addUiBlockLocationRequests(encoded, source);
   if (capabilities.has(TEAM_UI_BLOCK_HEALTH_CAPABILITY)) addUiBlockHealthRequests(encoded, source);
+  if (capabilities.has(TEAM_UI_BLOCK_ADMIN_ACTIONS_CAPABILITY)) addUiBlockAdminActions(encoded, source);
+  if (capabilities.has(TEAM_UI_BLOCK_ARCHIVE_THREADS_CAPABILITY)) addUiBlockArchiveThreads(encoded, source);
+  if (capabilities.has(TEAM_REPLY_STEPS_CAPABILITY)) addReplySteps(encoded, source);
   if (capabilities.has(TEAM_NEAR_PAYMENT_CAPABILITY)) addNearPayments(encoded, source);
   if (capabilities.has(SKILL_LEARNING_CAPABILITY)) addSkillSuggestionNames(encoded, source);
   if (capabilities.has(TEAM_PROMPT_DETAIL_CAPABILITY)) addPromptQuestionDetails(encoded, source);
+  if (capabilities.has(TEAM_PROMPT_CLOSE_REASON_CAPABILITY)) addPromptCloseReasons(encoded, source);
+  if (capabilities.has(TEAM_PROMPT_ANSWERED_BY_CAPABILITY)) addPromptAnsweringAgents(encoded, source);
+  if (capabilities.has(TEAMMATE_THREADS_CAPABILITY)) addRecipientThreads(encoded, source);
   if (capabilities.has(VOICE_MESSAGE_AUDIO_CAPABILITY)) addVoiceRecordings(encoded, source);
   if (capabilities.has(TEAM_ATTACHMENT_DIMENSIONS_CAPABILITY)) addAttachmentDimensions(encoded, source);
   return encoded;

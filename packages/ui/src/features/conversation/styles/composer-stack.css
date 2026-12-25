@@ -2,12 +2,13 @@
   /* Fork (composer spacing): the stack lines up with the live-work pills above it (6px in from the composer). */
   --composer-stack-inset: var(--openbot-space-1-5);
   --composer-stack-duration: var(--openbot-duration-overlay);
+  --composer-stack-ease: var(--openbot-ease-out);
 
   border: 0 solid transparent;
   background: transparent;
   transition:
-    border-color var(--composer-stack-duration) var(--openbot-ease-out),
-    background-color var(--composer-stack-duration) var(--openbot-ease-out);
+    border-color var(--composer-stack-duration) var(--composer-stack-ease),
+    background-color var(--composer-stack-duration) var(--composer-stack-ease);
 }
 
 @media (max-width: 620px) {
@@ -48,10 +49,27 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .composer-stack:has(> .context-compaction-notice[data-leaving]):not(
-    :has(> :not(.agent-queue-slot, [data-leaving]), > .agent-queue-slot > .agent-queue-slot-inner > *)
-  ) {
-    animation: context-compaction-notice-out var(--openbot-duration-toast-exit) var(--openbot-ease-in-out) forwards;
+  .composer-stack:has(> .composer-stack-card .context-compaction-notice) {
+    --composer-stack-duration: 460ms;
+    --composer-stack-ease: linear(
+      0,
+      0.0416 4%,
+      0.1356 8%,
+      0.2503 12%,
+      0.3672 16%,
+      0.4765 20%,
+      0.5736 24%,
+      0.6571 28%,
+      0.727 32%,
+      0.7846 36%,
+      0.8313 40%,
+      0.8846 46%,
+      0.9222 52%,
+      0.9552 60%,
+      0.9785 70%,
+      0.9923 82%,
+      1
+    );
   }
 }
 
@@ -67,7 +85,7 @@
   min-height: calc(var(--stack-row-height) + var(--stack-row-gutter));
   gap: var(--stack-row-gap);
   padding-block: 0;
-  padding-inline: calc(var(--stack-row-inset) - 1px);
+  padding-inline: var(--stack-row-inset);
 }
 
 .composer-stack :is(.task-list-title, .awaiting-replies-text, .open-waits-row-note) {
@@ -90,7 +108,7 @@
 .composer-stack .task-list-item {
   min-height: var(--stack-row-height);
   gap: var(--stack-row-gap);
-  padding-block: 0;
+  padding: 0;
 }
 
 .composer-stack .open-waits-row {
@@ -134,7 +152,8 @@
   margin-inline-end: var(--openbot-space-1-5);
 }
 
-.composer-stack .composer-notice .ui-button {
+.composer-stack .composer-notice .ui-button,
+.composer-stack .composer-notice .ui-select-trigger {
   height: var(--openbot-control-xs);
   min-height: 0;
   padding-inline: var(--openbot-space-2);
@@ -180,7 +199,7 @@
   :has(
     > .composer-stack-card[data-open="true"],
     > .agent-queue-slot[data-open="true"],
-    > .composer-notice:not([data-leaving]),
+    > .composer-notice,
     > .composer-reply-preview
   )
 ) {
@@ -188,11 +207,16 @@
   background: transparent;
 }
 
-/*
- * Fork (perf F9 intent, composer spacing): a card fades in and rises from the composer, and fades and sinks
- * out before it unmounts (Presence in ComposerStackCard.tsx). Transform and opacity only: the height
- * changes once, so the chat above does not reflow on every frame.
- */
+.composer-stack:has(> .composer-stack-card .context-compaction-notice):not(
+  :has(> .composer-stack-card[data-open="true"], > .agent-queue-slot[data-open="true"])
+) {
+  margin-bottom: calc(-1 * var(--composer-stack-overlap) - 2px);
+  transition:
+    border-color var(--composer-stack-duration) var(--composer-stack-ease),
+    background-color var(--composer-stack-duration) var(--composer-stack-ease),
+    margin-bottom var(--composer-stack-duration) var(--composer-stack-ease);
+}
+
 .composer-stack-card {
   margin-top: -1px;
   transition:

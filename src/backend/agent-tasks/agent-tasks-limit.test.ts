@@ -23,6 +23,7 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { agentTasksWireSnapshot } from "../../main/team-api/route-agent-tasks";
 import type { ConversationRuntime } from "../agent/conversation-runtime";
+import { ThreadModels } from "../agent/thread-models";
 import { AgentThreadStore } from "../agent-threads/agent-thread-store";
 import { MailboxStore } from "../mailbox-store";
 import { OpenBotDatabase } from "../openbot-database";
@@ -77,6 +78,20 @@ async function createHarness(provider: AgentProviderId, taskLimit?: number) {
   });
 
   const tasks = new AgentTasks({
+    models: new ThreadModels({
+      database: database,
+      hooks: {
+        agent: (id) => (id === agent.id ? agent : undefined),
+        allowed: () => true,
+        offered: () => true,
+        held: () => false,
+        mayTryRefused: () => false,
+        ready: () => true,
+        account: (_agent, choice) => choice,
+        effort: (_choice, wanted) => wanted,
+        changed: () => {},
+      },
+    }),
     store,
     mailbox,
     conversation,
@@ -86,6 +101,10 @@ async function createHarness(provider: AgentProviderId, taskLimit?: number) {
       defaultTaskLimit: () => AGENT_TASK_LIMIT_DEFAULT,
       hold: () => null,
       queued: () => {},
+      messagedTask: () => {},
+      backgroundWork: () => false,
+      waitsForUser: () => false,
+      activeRoutineIds: () => new Set(),
       reportShown: () => Effect.void,
       turnActive: () => false,
       archived: () => Effect.void,
@@ -143,7 +162,7 @@ describe("agent thread limit 20", () => {
     };
     expect(isAgentTasksSnapshot(localSnapshot)).toBe(true);
 
-    const wireSnapshot = agentTasksWireSnapshot(localSnapshot, new Set([AGENT_TASKS_CAPABILITY]));
+    const wireSnapshot = agentTasksWireSnapshot(localSnapshot, new Set([AGENT_TASKS_CAPABILITY]), undefined, "user-1");
     expect(wireSnapshot.limit).toBe(4);
     expect(agentTasksEvent({ type: "agent-tasks-changed", snapshot: wireSnapshot })).toEqual({
       type: "agent-tasks-changed",
@@ -166,7 +185,13 @@ describe("agent thread limit 20", () => {
             tool: START_TASK_TOOL,
             arguments: { title: `Task ${index}`, brief: `Do independent work #${index}` },
           },
-          { agentId: agent.id, inExecutionThread: false, requesterIds: ["user-1"] },
+          {
+            agentId: agent.id,
+            inExecutionThread: false,
+            laneTaskId: null,
+            requestedModel: () => null,
+            requesterIds: ["user-1"],
+          },
         ),
       );
       expect(result).not.toBeNull();
@@ -186,7 +211,7 @@ describe("agent thread limit 20", () => {
 
     const firstTaskId = createdIds[0];
     expect(firstTaskId).toBeDefined();
-    const report = firstTaskId ? tasks.taskReport(firstTaskId) : null;
+    const report = firstTaskId ? tasks.taskReport(firstTaskId, "first-report") : null;
     expect(report?.stillRunning).toHaveLength(19);
 
     const overflow = await Effect.runPromise(
@@ -199,7 +224,13 @@ describe("agent thread limit 20", () => {
           tool: START_TASK_TOOL,
           arguments: { title: "Task 21", brief: "Should exceed unfinished limit" },
         },
-        { agentId: agent.id, inExecutionThread: false, requesterIds: ["user-1"] },
+        {
+          agentId: agent.id,
+          inExecutionThread: false,
+          laneTaskId: null,
+          requestedModel: () => null,
+          requesterIds: ["user-1"],
+        },
       ),
     );
     expect(overflow).not.toBeNull();

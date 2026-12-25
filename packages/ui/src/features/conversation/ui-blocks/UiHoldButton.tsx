@@ -1,83 +1,86 @@
 import { Button, type ButtonProps } from "@openbot/ui";
-import type { JSX } from "@solidjs/web";
-import { createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, onSettled } from "solid-js";
 
-export interface UiHoldButtonProps {
-  holdMs: number;
-  variant?: ButtonProps["variant"];
-  disabled?: boolean | undefined;
+export interface UiHoldButtonProps extends Pick<ButtonProps, "variant" | "children"> {
+  ref?: ((button: HTMLButtonElement) => void) | undefined;
   describedBy?: string | undefined;
-  onComplete: () => void;
-  onClickWithoutHold: () => void;
-  ref?: ((element: HTMLButtonElement) => void) | undefined;
-  children?: JSX.Element;
+  disabled?: boolean | undefined;
+  holdMs: number;
+  onClickWithoutHold(): void;
+  onComplete(): void;
+}
+
+function activationKey(event: KeyboardEvent) {
+  return event.key === " " || event.key === "Enter";
 }
 
 export function UiHoldButton(props: UiHoldButtonProps) {
-  const [holding, setHolding] = createSignal(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let completed = false;
+  const [pressed, setPressed] = createSignal(false);
+  let press: number | "complete" | undefined;
 
-  function cancel(): void {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-    setHolding(false);
+  function release() {
+    if (typeof press !== "number") return;
+    window.clearTimeout(press);
+    press = undefined;
+    setPressed(false);
   }
 
-  function start(): void {
-    if (props.disabled || timer !== undefined) return;
-    setHolding(true);
-    timer = setTimeout(() => {
-      timer = undefined;
-      completed = true;
-      setHolding(false);
-      props.onComplete();
+  function begin() {
+    if (typeof press === "number" || props.disabled) return;
+    setPressed(true);
+    press = window.setTimeout(() => {
+      press = "complete";
+      setPressed(false);
+      if (!props.disabled) props.onComplete();
     }, props.holdMs);
   }
 
-  onCleanup(cancel);
+  function click() {
+    const shortPress = press !== "complete";
+    release();
+    press = undefined;
+    if (shortPress && !props.disabled) props.onClickWithoutHold();
+  }
+
+  function keyDown(event: KeyboardEvent) {
+    if (!activationKey(event)) return;
+    event.preventDefault();
+    if (!event.repeat) begin();
+  }
+
+  createEffect(
+    () => props.disabled,
+    (disabled) => {
+      if (disabled) release();
+    },
+  );
+  onSettled(() => release);
 
   return (
     <Button
-      type="button"
-      variant={props.variant ?? "default"}
-      size="sm"
       class="ui-block-hold"
-      data-holding={holding() ? "" : undefined}
+      size="sm"
+      type="button"
       disabled={props.disabled}
+      ref={(button: HTMLButtonElement) => props.ref?.(button)}
+      variant={props.variant ?? "default"}
       aria-describedby={props.describedBy}
-      ref={(element: HTMLButtonElement) => props.ref?.(element)}
+      data-holding={pressed() ? "" : undefined}
       style={{ "--ui-block-hold-duration": `${props.holdMs}ms` }}
-      onPointerDown={(event: PointerEvent) => {
-        if (event.button > 0) return;
-        completed = false;
-        start();
-      }}
-      onPointerUp={cancel}
-      onClick={() => {
-        if (completed) {
-          completed = false;
-          return;
-        }
-        cancel();
-        if (!props.disabled) props.onClickWithoutHold();
-      }}
-      onPointerLeave={cancel}
-      onPointerCancel={cancel}
-      onBlur={cancel}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        if (!event.repeat) {
-          completed = false;
-          start();
-        }
-      }}
+      onKeyDown={keyDown}
       onKeyUp={(event: KeyboardEvent) => {
-        if (event.key === "Enter" || event.key === " ") cancel();
+        if (activationKey(event)) release();
       }}
+      onPointerDown={(event: PointerEvent) => {
+        if (event.button <= 0) begin();
+      }}
+      onPointerCancel={release}
+      onPointerLeave={release}
+      onPointerUp={release}
+      onBlur={release}
+      onClick={click}
     >
-      <span class="ui-block-hold-fill" aria-hidden="true" />
+      <span aria-hidden="true" class="ui-block-hold-fill" />
       <span class="ui-block-hold-label">{props.children}</span>
     </Button>
   );

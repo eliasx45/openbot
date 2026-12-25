@@ -185,7 +185,13 @@ it("starts from a saved layout and resets it", async () => {
 it("moves the server resources gauge into the server menu, shows its submenu, and moves it back", async () => {
   const onOpenChange = vi.fn();
   const { layout } = show(EMPTY_RAIL_LAYOUT, {
-    serverResources: { title: "Local server", metrics: HIGH_METRICS, onOpenChange },
+    serverResources: {
+      title: "Local server",
+      metrics: HIGH_METRICS,
+      hostedPlan: false,
+      onOpenStorage: vi.fn(),
+      onOpenChange,
+    },
   });
   const gauge = railButton(/^Machine use/);
   if (!gauge) throw new Error("no server resources gauge");

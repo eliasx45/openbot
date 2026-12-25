@@ -1,8 +1,8 @@
 import type { CrmProposal } from "@openbot/contracts/ipc";
-import { Button, CircleCheck, IconButton, X } from "@openbot/ui";
+import { Button, CircleCheck, ConfirmDialog, IconButton, X } from "@openbot/ui";
 import { AgentAvatar } from "@openbot/ui/features/agents/AgentAvatar";
 import { useText } from "@openbot/ui/text";
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 import { AgentAccess, Owner, SideBody } from "./CrmParts";
 import { matches, timeAgo } from "./crm-model";
 import type { CrmViewModel } from "./crm-state";
@@ -29,6 +29,26 @@ function useDecision(crm: CrmViewModel, proposal: () => CrmProposal) {
     }
   };
   return { busy, decide };
+}
+
+function useApproveAll(crm: CrmViewModel, shown: () => CrmProposal[]) {
+  const [batch, setBatch] = createSignal<{ open: boolean; proposals: CrmProposal[] }>({ open: false, proposals: [] });
+  let unmounted = false;
+  onSettled(() => () => {
+    unmounted = true;
+  });
+  const close = () => setBatch((current) => ({ ...current, open: false }));
+  const ask = () => setBatch({ open: true, proposals: [...shown()].reverse() });
+  const run = async () => {
+    try {
+      for (const proposal of batch().proposals) {
+        if (unmounted || !crm.view.agents || !(await crm.decide(proposal, true))) break;
+      }
+    } finally {
+      close();
+    }
+  };
+  return { batch, ask, run, close };
 }
 
 function ProposalCard(props: { crm: CrmViewModel; proposal: CrmProposal }) {
@@ -114,6 +134,7 @@ export function ReviewPanel(props: { crm: CrmViewModel }) {
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   );
+  const approveAll = useApproveAll(crm, list);
   return (
     <aside class="crm-side crm-review" aria-labelledby={titleId}>
       <header class="crm-side-head">
@@ -121,6 +142,11 @@ export function ReviewPanel(props: { crm: CrmViewModel }) {
           {t("crm.review.title")}
         </h2>
         <span class="crm-spacer" />
+        <Show when={list().length > 1}>
+          <Button variant="outline" size="sm" onClick={approveAll.ask}>
+            {t("crm.review.approveAll")}
+          </Button>
+        </Show>
         <AgentAccess crm={crm} />
         <IconButton label={t("crm.panel.close")} variant="ghost" size="icon-sm" onClick={() => crm.closePanel()}>
           <X aria-hidden="true" />
@@ -141,6 +167,15 @@ export function ReviewPanel(props: { crm: CrmViewModel }) {
           </ol>
         </Show>
       </SideBody>
+      <ConfirmDialog
+        open={approveAll.batch().open}
+        tone="default"
+        title={t("crm.review.approveAllTitle", { count: approveAll.batch().proposals.length })}
+        description={t("crm.review.approveAllBody")}
+        confirmLabel={t("crm.review.approveAll")}
+        onCancel={approveAll.close}
+        onConfirm={approveAll.run}
+      />
     </aside>
   );
 }

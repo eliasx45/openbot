@@ -1,27 +1,19 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { type ChildProcess, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
-import { withoutElectronRuntimeFlags } from "./electron-spawn-env";
+import { buildDesktopProbe, reportDesktopProbe, startDesktopProbe, until } from "./desktop-probe";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, ".openbot-build", "exit-watchdog-e2e");
-const STATE_TIMEOUT_MS = 30_000;
 const STUCK_EXIT_LIMIT_MS = 15_000;
 const CLEAN_EXIT_LIMIT_MS = 5_000;
 const WATCHDOG_LINE = "did not exit within";
 const EXIT_COMMANDS = ["quit", "exit", "process-exit"] as const;
-const electronPath = join(
-  ROOT,
-  "node_modules",
-  "electron",
-  "dist",
-  readFileSync(join(ROOT, "node_modules", "electron", "path.txt"), "utf8").trim(),
-);
 
 interface ExitResult {
   command: string;
@@ -47,15 +39,7 @@ let passed = false;
 let error: string | undefined;
 
 try {
-  const build = spawnSync(process.execPath, [
-    "build",
-    join(ROOT, "scripts", "exit-watchdog-electron.ts"),
-    "--target=node",
-    "--format=esm",
-    "--external=electron",
-    `--outfile=${bundle}`,
-  ]);
-  assert.equal(build.status, 0, `bun build failed: ${build.stderr.toString()}`);
+  buildDesktopProbe("exit-watchdog", bundle);
   const fifoMade = spawnSync("mkfifo", [fifo]);
   assert.equal(fifoMade.status, 0, `mkfifo failed: ${fifoMade.stderr.toString()}`);
 
@@ -112,47 +96,24 @@ try {
     if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   }
   await rm(root, { recursive: true, force: true });
-  await writeFile(join(OUT, "report.json"), `${JSON.stringify({ passed, results, error }, null, 2)}\n`);
-  process.stdout.write(
-    `${passed ? "PASS" : "FAIL"}${error ? `: ${error}` : ""}: report in ${join(OUT, "report.json")}\n`,
-  );
-  if (!passed) process.exitCode = 1;
+  await reportDesktopProbe(OUT, { passed, results, error });
 }
 
 async function launch(userData: string) {
   launches += 1;
   const readyFile = join(root, `ready-${launches}.json`);
-  const log = openSync(join(OUT, "electron.log"), "a");
-  const child = spawn(
-    electronPath,
-    [bundle, `--user-data=${userData}`, `--ready-file=${readyFile}`, `--fifo=${fifo}`],
-    {
-      env: withoutElectronRuntimeFlags(process.env),
-      stdio: ["pipe", log, log],
-    },
-  );
-  closeSync(log);
-  children.add(child);
-  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) =>
-    child.once("exit", (code, signal) => done({ code, signal })),
-  );
-  let stopped = false;
-  void exited.then(() => {
-    stopped = true;
+  const probe = startDesktopProbe({
+    bundle,
+    userData,
+    readyFile,
+    log: join(OUT, "electron.log"),
+    append: true,
+    switches: [`--fifo=${fifo}`],
   });
-  await until(() => existsSync(readyFile) || stopped, "the app is ready");
-  assert.equal(stopped, false, `Electron stopped before it was ready: see ${OUT}`);
-  const ready = JSON.parse(readFileSync(readyFile, "utf8"));
-  assert.ok(isDynamicRecord(ready) && typeof ready.hasLock === "boolean", "the ready file has the lock state");
-  return { child, exited, hasLock: ready.hasLock };
-}
-
-async function until<T>(read: () => T | undefined | false, what: string): Promise<T> {
-  const deadline = Date.now() + STATE_TIMEOUT_MS;
-  for (;;) {
-    const value = read();
-    if (value !== undefined && value !== false) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for: ${what}`);
-    await sleep(100);
-  }
+  children.add(probe.child);
+  const hasLock = await probe.ready((ready) => {
+    assert.ok(isDynamicRecord(ready) && typeof ready.hasLock === "boolean", "the ready file has the lock state");
+    return ready.hasLock;
+  });
+  return { child: probe.child, exited: probe.exited, hasLock };
 }

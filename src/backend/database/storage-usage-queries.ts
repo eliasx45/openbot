@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { databaseRow, databaseRows, requiredNumberColumn, requiredStringColumn } from "./database-rows";
 
 export interface StorageThread {
@@ -20,6 +21,7 @@ export interface StoragePlacement {
 }
 
 const STORAGE_PLACEMENT_PAGE = 500;
+const STORAGE_THREAD_SIZE_PAGE = 500;
 
 export function storageThreads(db: DatabaseSync, agentId?: string, threadId?: string): StorageThread[] {
   const agentFilter = agentId === undefined ? "" : "AND agent_id = ?";
@@ -36,17 +38,29 @@ export function storageThreads(db: DatabaseSync, agentId?: string, threadId?: st
   }));
 }
 
-export function storageThreadSize(db: DatabaseSync, threadId: string): StorageThreadSize {
+export function storageThreadSizePage(
+  db: DatabaseSync,
+  threadId: string,
+  afterId: string | null,
+  limit = STORAGE_THREAD_SIZE_PAGE,
+): StorageThreadSize & { nextId: string | null } {
+  const after = afterId === null ? "" : "AND message_id > ?";
   const row = databaseRow(
     db
       .prepare(
-        `SELECT COUNT(*) AS message_count, COALESCE(SUM(length(CAST(message_json AS BLOB))), 0) AS bytes
-         FROM projection_thread_messages WHERE thread_id = ?`,
+        `SELECT COUNT(*) AS message_count, COALESCE(SUM(bytes), 0) AS bytes, MAX(message_id) AS last_id
+         FROM (
+           SELECT message_id, octet_length(message_json) AS bytes FROM projection_thread_messages
+           WHERE thread_id = ? ${after}
+           ORDER BY message_id LIMIT ?
+         )`,
       )
-      .get(threadId),
+      .get(...[threadId, afterId, limit].filter((value) => value !== null)),
   );
-  if (!row) return { messageCount: 0, bytes: 0 };
-  return { messageCount: requiredNumberColumn(row, "message_count"), bytes: requiredNumberColumn(row, "bytes") };
+  const messageCount = row ? requiredNumberColumn(row, "message_count") : 0;
+  const bytes = row ? requiredNumberColumn(row, "bytes") : 0;
+  const nextId = row && messageCount >= limit ? requiredStringColumn(row, "last_id") : null;
+  return { messageCount, bytes, nextId };
 }
 
 export function storagePlacementPage(
@@ -67,20 +81,25 @@ export function storagePlacementPage(
   );
   const placements: StoragePlacement[] = [];
   for (const row of rows) {
-    const rowId = requiredStringColumn(row, "attachment_id");
-    const ownerId = requiredStringColumn(row, "owner_id");
-    const separator = ownerId.indexOf(":");
-    if (separator <= 0 || !rowId.startsWith(`${ownerId}:`)) continue;
-    const attachmentId = rowId.slice(ownerId.length + 1);
-    const messageId = ownerId.slice(separator + 1);
-    if (!attachmentId || !messageId) continue;
-    placements.push({
-      attachmentId,
-      threadId: ownerId.slice(0, separator),
-      messageId,
-      createdAt: requiredStringColumn(row, "created_at"),
-    });
+    const placement = storagePlacement(row);
+    if (placement) placements.push(placement);
   }
   const last = rows.at(-1);
   return { placements, nextId: rows.length < limit || !last ? null : requiredStringColumn(last, "attachment_id") };
+}
+
+export function storagePlacement(row: DynamicRecord): StoragePlacement | null {
+  const rowId = requiredStringColumn(row, "attachment_id");
+  const ownerId = requiredStringColumn(row, "owner_id");
+  const separator = ownerId.indexOf(":");
+  if (separator <= 0 || !rowId.startsWith(`${ownerId}:`)) return null;
+  const attachmentId = rowId.slice(ownerId.length + 1);
+  const messageId = ownerId.slice(separator + 1);
+  if (!attachmentId || !messageId) return null;
+  return {
+    attachmentId,
+    threadId: ownerId.slice(0, separator),
+    messageId,
+    createdAt: requiredStringColumn(row, "created_at"),
+  };
 }

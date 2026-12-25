@@ -1,4 +1,5 @@
 import type { BillingCurrency } from "@openbot/contracts/billing";
+import { type BillingDetails, chargesVat, vatAmount } from "@openbot/contracts/billing-details";
 import { type CreditMediaModel, creditEstimatesLive } from "@openbot/contracts/credit-media";
 import {
   CREDIT_CLIP_SECONDS,
@@ -37,7 +38,18 @@ import {
   TriangleAlert,
 } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  onSettled,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js";
 import { RollingPrice } from "../../rolling-price";
 import { useText } from "../../text";
 import type { BillingDetailsCalls } from "../billing/BillingDetailsFields";
@@ -53,7 +65,7 @@ import { PageHeader, type PageHeaderFrame } from "../window/PageHeader";
 import { CreditEmblem, CreditIcon } from "./CreditIcon";
 import { type CreditTarget, CreditTargetSelect, creditTargets } from "./CreditTargetSelect";
 import { creditColorStep } from "./credit-color";
-import { type CreditsStore, creditsServer } from "./credits-store";
+import { type CreditServerPictures, type CreditsStore, creditMoveDirection, creditsServer } from "./credits-store";
 import { MoveCreditsDialog } from "./MoveCreditsDialog";
 import { type CreditConsent, PayCreditsDialog } from "./PayCreditsDialog";
 import { RedeemCreditsDialog } from "./RedeemCreditsDialog";
@@ -67,6 +79,7 @@ const TIER_LABEL = {
 export interface BuyCreditsPageProps {
   store: CreditsStore;
   initialServerId?: string | null | undefined;
+  serverPictures?: CreditServerPictures | undefined;
   headerFrame?: PageHeaderFrame | undefined;
   billingDetails?: BillingDetailsCalls | undefined;
   models?: readonly CreditMediaModel[] | undefined;
@@ -77,8 +90,22 @@ function position(index: number): string {
   return `${(index / Math.max(1, CREDIT_STOP_COUNT - 1)) * 100}%`;
 }
 
-function creditsPerUnit(stop: CreditStop, currency: BillingCurrency): number {
-  const rate = (stop.credits * 100) / creditStopPrice(stop, currency);
+type PriceVat = "included" | "extra" | "none";
+
+const VAT_WAIT_MS = 1_000;
+
+function priceVat(details: BillingDetails): PriceVat {
+  const country = details.country ?? details.suggestedCountry ?? null;
+  if (country === null) return "extra";
+  return chargesVat(country, details.vatId) ? "included" : "none";
+}
+
+function shownPrice(net: number, vat: PriceVat): number {
+  return vat === "included" ? net + vatAmount(net) : net;
+}
+
+function creditsPerUnit(stop: CreditStop, currency: BillingCurrency, vat: PriceVat): number {
+  const rate = (stop.credits * 100) / shownPrice(creditStopPrice(stop, currency), vat);
   if (rate >= 10) return Math.round(rate);
   return Math.round(rate * 10) / 10;
 }
@@ -103,6 +130,7 @@ interface Purchase {
   credits: CreditsState;
   target: CreditTarget;
   pending: boolean;
+  vat: PriceVat;
   estimates: readonly CreditEstimate[];
   onPay: (stop: CreditStop, button: HTMLElement | undefined) => void;
 }
@@ -132,14 +160,18 @@ function PayButton(props: { purchase: Purchase; stop: CreditStop; class: string 
     >
       <RollingPrice
         class="credit-roll"
-        value={creditStopPrice(props.stop, props.purchase.credits.currency)}
-        format={(minor) => t("billing.credits.pay", { amount: credit.money(minor, props.purchase.credits.currency) })}
+        value={shownPrice(creditStopPrice(props.stop, props.purchase.credits.currency), props.purchase.vat)}
+        format={(minor) =>
+          t(props.purchase.vat === "extra" ? "billing.credits.payExclVat" : "billing.credits.pay", {
+            amount: credit.money(minor, props.purchase.credits.currency),
+          })
+        }
       />
     </Button>
   );
 }
 
-function PriceTag(props: { stop: CreditStop; currency: BillingCurrency; class: string }) {
+function PriceTag(props: { stop: CreditStop; currency: BillingCurrency; vat: PriceVat; class: string }) {
   const { t } = useText();
   const credit = useCreditFormat();
   return (
@@ -149,28 +181,28 @@ function PriceTag(props: { stop: CreditStop; currency: BillingCurrency; class: s
           <span class="sr-only">{t("billing.credits.regularPrice")}</span>
           <RollingPrice
             class="credit-roll"
-            value={creditRegularPrice(props.stop, props.currency)}
+            value={shownPrice(creditRegularPrice(props.stop, props.currency), props.vat)}
             format={(minor) => credit.money(minor, props.currency)}
           />
         </s>
       </Show>
       <RollingPrice
         class="credit-price-now"
-        value={creditStopPrice(props.stop, props.currency)}
+        value={shownPrice(creditStopPrice(props.stop, props.currency), props.vat)}
         format={(minor) => credit.money(minor, props.currency)}
       />
     </p>
   );
 }
 
-function RateChip(props: { stop: CreditStop; currency: BillingCurrency }) {
+function RateChip(props: { stop: CreditStop; currency: BillingCurrency; vat: PriceVat }) {
   const { t, format } = useText();
   const credit = useCreditFormat();
   return (
     <span class="credit-chip">
       <RollingPrice
         class="credit-roll"
-        value={creditsPerUnit(props.stop, props.currency)}
+        value={creditsPerUnit(props.stop, props.currency, props.vat)}
         format={(credits) =>
           t("billing.credits.rate", { price: credit.money(100, props.currency), credits: format.number(credits) })
         }
@@ -238,9 +270,60 @@ function BalanceAfter(props: { target: CreditTarget; stop: CreditStop }) {
   );
 }
 
+const ACTIVE_STOP_SCALE = 1.12;
+
+function crowdedStops(trackWidth: number, widths: readonly number[], active: number): ReadonlySet<number> {
+  const last = widths.length - 1;
+  const crowded = new Set(widths.keys());
+  const shown: { start: number; end: number }[] = [];
+  for (const index of [active, 0, last, ...widths.keys()]) {
+    const width = widths[index];
+    if (width === undefined || !crowded.has(index)) continue;
+    const center = (index / Math.max(1, last)) * trackWidth;
+    const half = (width * (index === active ? ACTIVE_STOP_SCALE : 1)) / 2;
+    const start = center - half;
+    const end = center + half;
+    if (shown.some((other) => start < other.end && other.start < end)) continue;
+    shown.push({ start, end });
+    crowded.delete(index);
+  }
+  return crowded;
+}
+
+function sameStops(previous: ReadonlySet<number>, next: ReadonlySet<number>): boolean {
+  return previous.size === next.size && [...next].every((index) => previous.has(index));
+}
+
 function StopSlider(props: { index: number; currency: BillingCurrency; onChange: (index: number) => void }) {
   const { t } = useText();
   const credit = useCreditFormat();
+  const [crowded, setCrowded] = createSignal<ReadonlySet<number>>(new Set(), { equals: sameStops });
+  const labels = createMemo(() => creditStops(props.currency).map((stop) => credit.short(stop.credits)));
+  let track: HTMLDivElement | undefined;
+  const layoutWidth = (element: HTMLElement) => Number.parseFloat(getComputedStyle(element).width);
+  const measure = () => {
+    if (!track || track.clientWidth === 0) return;
+    const widths = [...track.querySelectorAll<HTMLElement>(".credit-stop-label")].map(layoutWidth);
+    setCrowded(
+      crowdedStops(
+        layoutWidth(track),
+        widths,
+        untrack(() => props.index),
+      ),
+    );
+  };
+  const observer = new ResizeObserver(measure);
+  onCleanup(() => observer.disconnect());
+  onSettled(() => {
+    if (track) observer.observe(track);
+    if (document.fonts?.status === "loading") void document.fonts.ready.then(measure);
+  });
+  createEffect(
+    () => [labels(), props.index] as const,
+    () => {
+      measure();
+    },
+  );
   return (
     <div
       class="credit-slider"
@@ -248,9 +331,11 @@ function StopSlider(props: { index: number; currency: BillingCurrency; onChange:
         "--credit-pos": position(props.index),
         "--credit-plus-at": position(CREDIT_TIER_START_INDEX.plus),
         "--credit-max-at": position(CREDIT_TIER_START_INDEX.max),
+        "--credit-stop-active-scale": ACTIVE_STOP_SCALE,
+        "--credit-stop-step": position(1),
       }}
     >
-      <div class="credit-stops" aria-hidden="true">
+      <div class="credit-stops" aria-hidden="true" ref={(element) => (track = element)}>
         <For each={creditStops(props.currency)}>
           {(stop, index) => (
             <Button
@@ -261,10 +346,11 @@ function StopSlider(props: { index: number; currency: BillingCurrency; onChange:
               data-tier={creditTier(stop)}
               data-active={index() === props.index ? "" : undefined}
               data-passed={index() < props.index ? "" : undefined}
+              data-crowded={crowded().has(index()) ? "" : undefined}
               style={{ left: position(index()) }}
               onClick={() => props.onChange(index())}
             >
-              {credit.short(stop.credits)}
+              <span class="credit-stop-label">{credit.short(stop.credits)}</span>
             </Button>
           )}
         </For>
@@ -324,7 +410,7 @@ function PackCard(props: { purchase: Purchase; index: number; order: number }) {
       })}
     >
       <div class="credit-pack-card">
-        <RateChip stop={stop()} currency={currency()} />
+        <RateChip stop={stop()} currency={currency()} vat={props.purchase.vat} />
         <svg class="credit-pack-sticker" width="1" height="1" aria-hidden="true">
           <For each={STICKER_LAYERS}>
             {(layer) => (
@@ -334,7 +420,7 @@ function PackCard(props: { purchase: Purchase; index: number; order: number }) {
         </svg>
         <CreditEmblem class="credit-pack-emblem" />
         <div class="credit-pack-panel">
-          <PriceTag stop={stop()} currency={currency()} class="credit-pack-price" />
+          <PriceTag stop={stop()} currency={currency()} vat={props.purchase.vat} class="credit-pack-price" />
           <SaveChip stop={stop()} />
         </div>
         <PopularBadge index={props.index} />
@@ -368,13 +454,13 @@ function AmountAndPacks(props: { purchase: Purchase; index: number; onIndex: (in
               <RollingPrice class="credit-split-number" value={stop().credits} format={credit.count} />
               <span class="credit-split-unit">{t("billing.credits.unit")}</span>
             </p>
-            <RateChip stop={stop()} currency={currency()} />
+            <RateChip stop={stop()} currency={currency()} vat={props.purchase.vat} />
             <SaveChip stop={stop()} />
           </div>
           <StopSlider index={props.index} currency={currency()} onChange={props.onIndex} />
         </div>
         <div class="credit-split-side">
-          <PriceTag stop={stop()} currency={currency()} class="credit-split-price" />
+          <PriceTag stop={stop()} currency={currency()} vat={props.purchase.vat} class="credit-split-price" />
           <PayButton purchase={props.purchase} stop={stop()} class="credit-split-pay" />
           <BalanceAfter target={props.purchase.target} stop={stop()} />
         </div>
@@ -416,17 +502,30 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
   const [confirming, setConfirming] = createSignal<{ stop: CreditStop; button: HTMLElement | undefined } | null>(null);
   const [moving, setMoving] = createSignal(false);
   const [redeeming, setRedeeming] = createSignal(false);
+  const billingDetails = untrack(() => props.billingDetails);
+  const [vat, setVat] = createSignal<PriceVat | null>(billingDetails ? null : "extra");
+  const showUnknownVat = () => setVat((current) => current ?? "extra");
+  let latestVatLoad = 0;
+  const loadVat = () => {
+    latestVatLoad += 1;
+    const load = latestVatLoad;
+    void billingDetails?.getDetails().then((details) => {
+      if (load === latestVatLoad) setVat(priceVat(details));
+    }, showUnknownVat);
+  };
+  loadVat();
+  const vatWait = setTimeout(showUnknownVat, VAT_WAIT_MS);
+  onCleanup(() => clearTimeout(vatWait));
   const credits = () => props.store.state.credits;
   const estimates = createMemo(() =>
     props.models && props.models.length > 0 ? creditEstimatesLive(props.models) : creditEstimates(),
   );
-  const targets = createMemo(() => creditTargets(credits(), t("billing.credits.you")));
-  const target = createMemo(
-    (): CreditTarget | undefined => targets().find((item) => item.serverId === serverId()) ?? targets()[0],
-  );
-  const ownedServer = () => {
+  const targets = createMemo(() => creditTargets(credits(), t("billing.credits.yours"), props.serverPictures));
+  const target = createMemo(() => targets().find((item) => item.serverId === serverId()));
+  const transfer = () => {
     const wallet = creditsServer(credits(), target()?.serverId ?? null);
-    return wallet?.role === "owner" ? wallet : null;
+    const direction = wallet && creditMoveDirection(credits(), wallet);
+    return wallet && direction ? { wallet, direction } : null;
   };
   const [pickedCurrency, setPickedCurrency] = createSignal<BillingCurrency | null>(null);
   const currencyOptions = createMemo((): HostedCurrency[] =>
@@ -443,7 +542,7 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
   const ready = createMemo((): CreditsState | null => {
     const state = credits();
     const chosen = currency();
-    return state?.available && chosen !== null ? { ...state, currency: chosen } : null;
+    return state?.available && chosen !== null && target() ? { ...state, currency: chosen } : null;
   });
   const pickCurrency = (next: HostedCurrency) => {
     const chosen = HOSTED_BILLING_CURRENCY[next];
@@ -469,6 +568,7 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
     const chosen = confirming();
     if (!state || !where || !chosen) return;
     setPayButton(chosen.button);
+    loadVat();
     const opened = await props.store.openCheckout(checkoutRequest(chosen.stop, state.currency, where, consent));
     if (opened) setConfirming(null);
   };
@@ -479,7 +579,7 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
       data-tier={creditTier({ index: index() })}
       style={{ "--credit-step": creditColorStep(index()) }}
       aria-labelledby="credit-page-title"
-      aria-busy={props.store.state.loading ? "true" : undefined}
+      aria-busy={props.store.state.loading || vat() === null ? "true" : undefined}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
@@ -506,15 +606,15 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
               {t("billing.credits.redeem")}
             </Button>
           </Show>
-          <Show when={ready() ? ownedServer() : null}>
+          <Show when={ready() && transfer()}>
             <Button
               variant="ghost"
               size="sm"
-              disabled={(credits()?.balance ?? 0) <= 0 || props.store.state.pending !== null}
+              disabled={props.store.state.pending !== null}
               onClick={() => setMoving(true)}
             >
               <ArrowLeftRight class="credit-header-icon" aria-hidden="true" />
-              {t("billing.credits.moveIn")}
+              {t("billing.credits.moveTitle")}
             </Button>
           </Show>
           <Show when={ready()}>
@@ -546,7 +646,7 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
       <div class="hosted-pricing-scroll">
         <div class="credit-page-body">
           <Switch>
-            <Match when={ready()}>
+            <Match when={vat() !== null && ready()}>
               {(state) => (
                 <Show when={target()}>
                   {(selected) => (
@@ -555,6 +655,7 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
                         credits: state(),
                         target: selected(),
                         pending: props.store.state.pending !== null,
+                        vat: vat() ?? "extra",
                         estimates: estimates(),
                         onPay: pay,
                       }}
@@ -570,6 +671,9 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
             </Match>
             <Match when={props.store.state.error}>
               {(message) => <CreditsLoadError store={props.store} message={message()} />}
+            </Match>
+            <Match when={credits()?.available && !target() && !props.store.state.loading}>
+              <CreditsLoadError store={props.store} message={t("server.settings.unavailable")} />
             </Match>
           </Switch>
         </div>
@@ -595,12 +699,13 @@ export function BuyCreditsPage(props: BuyCreditsPageProps): JSX.Element {
           </Show>
         )}
       </Show>
-      <Show when={moving() && ready() ? ownedServer() : null}>
-        {(server) => (
+      <Show when={moving() && ready() ? transfer() : null}>
+        {(request) => (
           <MoveCreditsDialog
             store={props.store}
-            server={server()}
-            direction="to_server"
+            server={request().wallet}
+            direction={request().direction}
+            serverPictures={props.serverPictures}
             onClose={() => setMoving(false)}
           />
         )}

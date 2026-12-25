@@ -7,6 +7,13 @@ export interface LiveActivityInstance<Props> {
 }
 
 export const RESTART_AFTER_MS = 7 * 60 * 60 * 1000;
+export const STALE_AFTER_BACKGROUND_MS = 5 * 60 * 1000;
+const RENEW_STALE_AFTER_MS = 30_000;
+
+export function renewedStaleDate(saved: Date, now = Date.now()): Date {
+  const renewAt = saved.getTime() - STALE_AFTER_BACKGROUND_MS + RENEW_STALE_AFTER_MS;
+  return now < renewAt ? saved : new Date(now + STALE_AFTER_BACKGROUND_MS);
+}
 
 export interface LiveActivityStarter<Props> {
   start(props: Props, staleDate?: Date): LiveActivityInstance<Props>;

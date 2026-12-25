@@ -21,6 +21,7 @@ import type { AgentProfile } from "@openbot/ui/data";
 import { AgentAvatar } from "@openbot/ui/features/agents/AgentAvatar";
 import { useText } from "@openbot/ui/text";
 import { Dynamic, type JSX } from "@solidjs/web";
+import { matchesKeyboardEvent } from "@tanstack/hotkeys";
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { createScrollFades } from "./createScrollFades";
 import { GlobalSearchPlush } from "./GlobalSearchPlush";
@@ -43,7 +44,7 @@ import {
   type SearchTab,
   sectionOf,
 } from "./global-search-model";
-import { playDialogExit, trackResultHighlight, trackResultsHeight } from "./global-search-motion";
+import { playDialogExit, trackDialogInput, trackResultHighlight, trackResultsHeight } from "./global-search-motion";
 import { matchParts, snippetAround } from "./global-search-text";
 import { VirtualListbox, type VirtualRowProps } from "./VirtualListbox";
 
@@ -58,6 +59,8 @@ export { messagePreview } from "./global-search-model";
 
 interface GlobalSearchProps {
   open: boolean;
+  openedByKeyboard?: boolean;
+  isToggleShortcut?: (event: KeyboardEvent) => boolean;
   agents: AgentProfile[];
   channels?: GlobalSearchChannel[] | undefined;
   routines?: GlobalSearchRoutine[] | undefined;
@@ -114,7 +117,11 @@ function ResultsBody(props: { children: JSX.Element; onResize: () => void }) {
   );
 }
 
-function DialogExitMotion(props: { dialog: () => HTMLElement | undefined }) {
+function DialogMotion(props: { dialog: () => HTMLElement | undefined; keyboard: boolean }) {
+  onSettled(() => {
+    const dialog = props.dialog();
+    if (dialog) return trackDialogInput(dialog, props.keyboard);
+  });
   onCleanup(() => {
     const dialog = props.dialog();
     if (dialog) playDialogExit(dialog);
@@ -248,6 +255,7 @@ function ResultRow(props: { result: GlobalSearchResult; query: string }) {
 
 export function GlobalSearch(props: GlobalSearchProps) {
   const { t } = useText();
+  const openedByKeyboard = untrack(() => props.openedByKeyboard === true);
   const [tab, setTab] = createSignal<SearchTab>("all");
   const [query, setQuery] = createSignal("");
   let input: HTMLInputElement | undefined;
@@ -327,7 +335,7 @@ export function GlobalSearch(props: GlobalSearchProps) {
   }
 
   function onInputKeyDown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (event.isComposing || event.keyCode === 229 || event.key === "Process") return;
     if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
       if (!event.shiftKey && retryButton?.isConnected) retryButton.focus();
@@ -343,7 +351,7 @@ export function GlobalSearch(props: GlobalSearchProps) {
     }
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
     const index = Number(event.key) - 1;
-    if (!Number.isInteger(index) || index < 0 || index > 8) return;
+    if (!Number.isInteger(index) || index < 0 || index > 8 || props.isToggleShortcut?.(event)) return;
     event.preventDefault();
     activate(flatResults()[index]);
   }
@@ -351,16 +359,21 @@ export function GlobalSearch(props: GlobalSearchProps) {
   return (
     <Dialog.Root open={props.open} onOpenChange={props.onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay class="global-search-overlay" />
+        <Dialog.Overlay class="global-search-overlay" data-instant={openedByKeyboard ? "" : undefined} />
         <Dialog.Content
           ref={(element) => (dialog = element)}
           class="global-search-dialog"
+          data-instant={openedByKeyboard ? "" : undefined}
           aria-describedby={undefined}
           onKeyDown={(event) => {
-            if (event.key === "Escape" && !event.isComposing) props.onOpenChange(false);
+            if (matchesKeyboardEvent(event, "Escape")) props.onOpenChange(false);
+            else if (props.isToggleShortcut?.(event)) {
+              event.preventDefault();
+              if (!event.repeat) props.onOpenChange(false);
+            }
           }}
         >
-          <DialogExitMotion dialog={() => dialog} />
+          <DialogMotion dialog={() => dialog} keyboard={openedByKeyboard} />
           <Dialog.Title class="sr-only">{t("conversation.globalSearch.title")}</Dialog.Title>
           <Combobox.Root<GlobalSearchResult, GlobalSearchSection>
             options={sections()}

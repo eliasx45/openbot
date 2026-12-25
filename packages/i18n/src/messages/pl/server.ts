@@ -2,6 +2,7 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/server";
 
 export const messages = {
+  "server.mcp.relayHint": "Żądania i odpowiedzi przechodzą przez OpenBot. OpenBot ich nie przechowuje.",
   "server.connection.planEnded": "Plan serwera {name} wygasł",
   "server.connection.wakeFailed": "Nie udało się uruchomić: {name}",
   "server.connection.startTimeout": "{name} nie uruchomił się na czas",
@@ -31,6 +32,7 @@ export const messages = {
   "server.connection.panelsFailed": "Nie udało się wczytać niektórych paneli obszaru roboczego. Spróbuj ponownie.",
   "server.connection.retry": "Ponów",
   "server.connection.manage": "Otwórz ustawienia",
+  "server.connection.switchAccount": "Zmień konto",
   "server.connection.restored": "Przywrócono połączenie z: {name}",
   "server.connection.details": "Szczegóły",
 
@@ -383,6 +385,15 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "Pokaż stronę CRM właścicielom i administratorom, pozwól agentom czytać CRM i synchronizuj Stripe. Po wyłączeniu dane zostają.",
+  "server.settings.appStudio": "App Studio",
+  "server.settings.appStudioDescription":
+    "Pokaż App Studio wszystkim członkom tego serwera. Mogą tam tworzyć aplikacje na czacie. Po wyłączeniu aplikacje zostają. Członkowie na innych komputerach zobaczą zmianę po ponownym połączeniu.",
+  "server.settings.appStudioLoadFailed": "Nie udało się wczytać ustawienia App Studio tego serwera.",
+  "server.settings.backgroundCompaction": "Kompaktowanie w tle",
+  "server.settings.backgroundCompactionDescription":
+    "Agenci Claude i Pi przygotowują kompaktowanie podczas pracy, więc długi czat na nie nie czeka. Każde przygotowane kompaktowanie to jedno dodatkowe wywołanie modelu.",
+  "server.settings.backgroundCompactionLoadFailed":
+    "Nie udało się wczytać ustawienia kompaktowania w tle tego serwera.",
   "server.settings.email": "Poczta",
   "server.settings.emailDescription":
     "Pokaż stronę Poczta wszystkim członkom i sprawdzaj nowe wiadomości w skrzynkach. Po wyłączeniu konta zostają.",
@@ -500,6 +511,9 @@ export const messages = {
     other: "Co {count} tury",
   },
   "server.settings.memoryReviewLoadFailed": "Nie udało się wczytać ustawienia przeglądu wspomnień.",
+  "server.settings.skillLimit": "Umiejętności na agenta",
+  "server.settings.skillLimitDescription": "Ile umiejętności może mieć każdy agent na tym serwerze.",
+  "server.settings.skillLimitLoadFailed": "Nie udało się wczytać limitu umiejętności tego serwera.",
   "server.settings.skillLearning": "Uczenie się umiejętności",
   "server.settings.skillLearningDescription":
     "Czy agenci na tym serwerze zapisują to, czego się nauczą, jako umiejętności.",
@@ -516,6 +530,8 @@ export const messages = {
     "Wybierz agentów, których mogą używać członkowie. Członek dostaje najwyższy dostęp spośród roli Wszyscy i swoich ról. Właściciele i administratorzy mogą używać wszystkich agentów.",
   "server.settings.remoteOnline": "Host jest online. Publikacją zarządza jego właściciel.",
   "server.settings.remoteOffline": "Host jest offline. Publikacją zarządza jego właściciel.",
+  "server.settings.thisComputerPublication":
+    "OpenBot publikuje serwery na tym komputerze, dopóki konto jest zalogowane.",
   "server.settings.reachable": "Dostępny online. Zalogować się mogą tylko zaproszone osoby.",
   "server.settings.notReachable": "Niedostępny online. Obecni członkowie i zaproszenia pozostają.",
   "server.settings.notPublished": "Niedostępny online.",
@@ -532,14 +548,24 @@ export const messages = {
   "server.settings.hostKeyChanged": "Ostatnia zmiana",
   "server.settings.hostKeyChangedDescription": "{date}. Poprzedni i nowy klucz podpisały tę zmianę.",
   "server.settings.hostKeyOwnerOnly": "Tylko właściciel może zmienić klucz serwera.",
+  "server.settings.newServerTitle": "Utwórz z tego nowy serwer",
+  "server.settings.newServerDescription":
+    "Użyj tego, gdy ten komputer skopiowano z innego komputera, na przykład Asystentem migracji, i oba komputery nie widzą nawzajem swoich serwerów.",
+  "server.settings.newServerAction": "Nowy serwer",
+  "server.settings.newServerConfirmTitle": "Zrobić z tego komputera nowy serwer?",
+  "server.settings.newServerConfirmDescription":
+    "Ten komputer otrzyma nową tożsamość serwera. Jego agenci, czaty i pliki pozostaną tutaj. Stary serwer pozostanie na drugim komputerze wraz z członkami, zaproszeniami, kredytami, opublikowanymi witrynami, linkami webhooków, powiązaniami z innymi serwerami oraz połączeniami ze Slackiem, Discordem i Telegramem. Na nowym serwerze ponownie zaproś osoby, opublikuj witryny oraz połącz serwery i aplikacje czatu.",
+  "server.settings.newServerDone": "Ten komputer jest teraz nowym serwerem",
   "server.settings.removeTitle": "Usuń serwer",
   "server.settings.removeDescription":
     "Usuń ten serwer z usługi kont dla wszystkich członków. Użyj tej opcji, gdy jego komputer nie jest już dostępny.",
   "server.settings.removeConfirmTitle": "Usunąć: {name}?",
   "server.settings.removeConfirmDescription":
-    "Serwer zostanie usunięty z usługi kont dla wszystkich członków, a zdalny dostęp się zakończy. Pliki i czaty na jego komputerze pozostaną nienaruszone. Aby użyć go ponownie, zarejestruj go z tamtego komputera.",
+    "Serwer zostanie usunięty z twojego konta na wszystkich twoich urządzeniach i dla wszystkich członków, a zdalny dostęp się zakończy. Pliki i czaty na jego komputerze pozostaną nienaruszone. Aby użyć go ponownie, włącz Opublikuj ten serwer w Ustawienia serwera > Członkowie w aplikacji OpenBot na tamtym komputerze. Jeśli tamten komputer nie ma okna OpenBot, uruchom na nim openbot mobile-connect. Pozostali członkowie potrzebują nowego zaproszenia.",
   "server.settings.removing": "Usuwanie…",
   "server.settings.removedTitle": "Usunięto: {name}",
+  "server.settings.removedDescription":
+    "Aby użyć go ponownie, włącz Opublikuj ten serwer w Ustawienia serwera > Członkowie w aplikacji OpenBot na jego komputerze. Jeśli tamten komputer nie ma okna OpenBot, uruchom na nim openbot mobile-connect.",
   "server.settings.leaveTitle": "Opuść serwer",
   "server.settings.leaveDescription":
     "Usuń ten serwer ze swojej listy serwerów. Serwer i jego pozostali członkowie pozostaną.",
@@ -599,7 +625,6 @@ export const messages = {
   "server.members.rolesOf": "Role osoby {name}: {roles}",
   "server.roles.everyone": "Wszyscy",
   "server.roles.allMembers": "Wszyscy członkowie",
-  "server.roles.title": { other: "Role – {count}" },
   "server.roles.create": "Utwórz rolę",
   "server.roles.newRole": "Nowa rola",
   "server.roles.delete": "Usuń",
@@ -607,20 +632,42 @@ export const messages = {
   "server.roles.deleteDescription": "Członkowie z tą rolą stracą dostęp do agentów, który daje im ta rola.",
   "server.roles.name": "Nazwa roli",
   "server.roles.agents": "Agenci",
-  "server.roles.noAgents": "Ten serwer nie ma agentów.",
-  "server.roles.open": "Otwórz: {name}",
   "server.roles.memberCount": {
     one: "{count} członek",
     few: "{count} członków",
     many: "{count} członków",
     other: "{count} członka",
   },
-  "server.roles.agentList": "Agenci: {names}",
   "server.roles.agentLevel": "Dostęp roli {role} do agenta {agent}",
-  "server.roles.changeInEveryone": "Zmień w roli Wszyscy",
-  "server.roles.setAll": "Ustaw wszystkie",
-  "server.roles.setAllLabel": "Ustaw wszystkie: dostęp roli {role} do wszystkich agentów",
   "server.roles.loadFailed": "Nie udało się wczytać ról tego serwera.",
+  "server.roles.listLabel": "Role",
+  "server.roles.search": "Szukaj ról",
+  "server.roles.noMatch": "Żadna rola nie pasuje do „{query}”.",
+  "server.roles.agentCount": {
+    one: "{count} agent",
+    few: "{count} agentów",
+    many: "{count} agentów",
+    other: "{count} agenta",
+  },
+  "server.roles.agentsTitle": { other: "Agenci – {count}" },
+  "server.roles.otherAgents": { other: "Inni agenci – {count}" },
+  "server.roles.everyoneLevel": "Wszyscy: {level}",
+  "server.roles.addAgents": "Dodaj agentów",
+  "server.roles.addAgentsTo": "Dodaj agentów do roli {role}",
+  "server.roles.addCount": {
+    one: "Dodaj {count} agenta",
+    few: "Dodaj {count} agentów",
+    many: "Dodaj {count} agentów",
+    other: "Dodaj {count} agenta",
+  },
+  "server.roles.chooseAgents": "Wybierz agentów",
+  "server.roles.levelToGive": "Dostęp",
+  "server.roles.removeAgent": "Usuń {agent} z roli {role}",
+  "server.roles.actions": "Akcje roli {role}",
+  "server.roles.rename": "Zmień nazwę",
+  "server.roles.deleteRole": "Usuń rolę",
+  "server.roles.noRoleAgents": "Ta rola nie daje dostępu do żadnego agenta.",
+  "server.roles.noEveryoneAgents": "Wszyscy agenci mają domyślny dostęp.",
   "server.agentAccess.level.none": "Brak dostępu",
   "server.agentAccess.level.view": "Może wyświetlać",
   "server.agentAccess.level.chat": "Może czatować",
@@ -654,6 +701,22 @@ export const messages = {
     many: "Ten serwer ma maksymalną liczbę członków ({count}). Usuń członka, aby zaprosić nową osobę.",
     other: "Ten serwer ma maksymalną liczbę członków ({count}). Usuń członka, aby zaprosić nową osobę.",
   },
+  "server.invite.planFull": {
+    one: "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, zmień plan w sekcji Rozliczenia.",
+    few: "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, zmień plan w sekcji Rozliczenia.",
+    many: "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, zmień plan w sekcji Rozliczenia.",
+    other:
+      "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, zmień plan w sekcji Rozliczenia.",
+  },
+  "server.invite.planFullAskOwner": {
+    one: "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, poproś właściciela o zmianę planu.",
+    few: "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, poproś właściciela o zmianę planu.",
+    many: "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, poproś właściciela o zmianę planu.",
+    other:
+      "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, poproś właściciela o zmianę planu.",
+  },
+  "server.invite.planFullLicense":
+    "Twoja licencja nie ma wolnego użytkownika, więc nowa osoba doda też 1 użytkownika do twojej licencji.",
   "server.invite.qrLabel": "Kod QR zaproszenia",
   "server.invite.qrDescription": "Zeskanuj ten kod w OpenBot Mobile, aby dołączyć do tego serwera.",
   "server.invite.accepted": "Zaproszenie przyjęte",
@@ -800,6 +863,8 @@ export const messages = {
   "server.update.dialog.downloadPreparing": "Przygotowywanie pobierania…",
   "server.update.dialog.downloadRunning": "{progress} · Agenci pracują dalej.",
   "server.update.dialog.downloadDone": "Pobrano.",
+  "server.update.dialog.downloadFailed":
+    "Ostatnie pobieranie nie powiodło się. Jeśli znowu się nie uda, skontaktuj się z administratorem hosta.",
   "server.update.dialog.restartStep": "Uruchom ponownie {name}",
   "server.update.dialog.restartPending": "Członkowie stracą połączenie na około minutę.",
   "server.update.dialog.restartWaiting": "Restart czeka na: {reasons}.",
@@ -832,6 +897,7 @@ export const messages = {
   "server.update.reason.fileTransfer": "transfer pliku",
   "server.update.reason.browserControl": "sterowanie przeglądarką przez agenta",
   "server.update.reason.updateOperation": "inny krok aktualizacji",
+  "server.update.reason.temporarySpace": "wolne miejsce na pliki tymczasowe na serwerze",
   "server.update.reason.initialization": "uruchomienie OpenBot",
   "server.update.reason.openQuestion": "odpowiedź na pytanie agenta",
   "server.update.reason.other": "inną pracę",
@@ -901,6 +967,8 @@ export const messages = {
   "server.settings.computerAccess": "Udostępniaj ten komputer agentom",
   "server.settings.computerAccessDescription":
     "Agenci na tym serwerze mogą wtedy uruchamiać polecenia, czytać i zapisywać pliki, otwierać strony i robić zrzuty ekranu na tym komputerze, gdy ich o to poprosisz. Mogą z tego korzystać tylko twoje własne wiadomości i tylko wtedy, gdy OpenBot jest tu otwarty.",
+  "server.settings.computerAccessComputerUseDescription":
+    "Agenci na tym serwerze mogą wtedy na tym komputerze uruchamiać polecenia, czytać i zapisywać pliki, otwierać strony, robić zrzuty ekranu i obsługiwać Twoje aplikacje myszą i klawiaturą przez Computer Use, gdy ich o to poprosisz. Mogą z tego korzystać tylko Twoje własne wiadomości i tylko wtedy, gdy OpenBot jest tu otwarty.",
   "server.settings.computerAccessMode": "Zatwierdzanie",
   "server.settings.computerAccessAsk": "Pytaj za każdym razem",
   "server.settings.computerAccessFull": "Pełny dostęp",
@@ -919,6 +987,7 @@ export const messages = {
   "server.computer.approve.open": "Otwórz {target}",
   "server.computer.approve.screenshot": "Zrób zrzut ekranu głównego wyświetlacza",
   "server.computer.approve.rename": "Zmień nazwę tego komputera na {name}",
+  "server.computer.approve.computerUse": "Używaj myszy, klawiatury i ekranu tego komputera: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "Odrzuć",
   "server.computer.approve.allow": "Zezwól",
   "server.computer.approve.always": "Zawsze zezwalaj temu agentowi",

@@ -1,13 +1,15 @@
 import { AGENT_PROVIDERS, type AgentProviderId } from "./agent-providers";
 import { INPUT_LIMITS } from "./input-limits";
-import { type AgentReasoningEffort, isAgentModel } from "./ipc-agent-identity";
-import { isBoundedString } from "./ipc-bounded-values";
-import { isDynamicRecord, isNumber, isOneOf, isString } from "./runtime-values";
+import { type AgentReasoningEffort, firstChatModel, isAgentModel } from "./ipc-agent-identity";
+import { integerInRange, isBoundedString } from "./ipc-bounded-values";
+import { ENCODED_MODEL_PREFIX } from "./model-id-encoding";
+import { isDynamicRecord, isOneOf, isString } from "./runtime-values";
 
 export const CUSTOM_PROVIDER_LIMITS = {
   apiKey: 4_096,
   baseUrl: 2_048,
   models: 64,
+  listedModels: 1_024,
   headers: 32,
   contextWindowMin: 1_024,
   contextWindowMax: 100_000_000,
@@ -82,21 +84,24 @@ function isOrderedSubset(known: readonly unknown[], value: unknown): boolean {
 }
 
 export function isCustomProviderContextWindow(value: unknown): value is number {
-  return (
-    isNumber(value) &&
-    Number.isSafeInteger(value) &&
-    value >= CUSTOM_PROVIDER_LIMITS.contextWindowMin &&
-    value <= CUSTOM_PROVIDER_LIMITS.contextWindowMax
-  );
+  const { contextWindowMin, contextWindowMax } = CUSTOM_PROVIDER_LIMITS;
+  return integerInRange(value, contextWindowMin, contextWindowMax);
 }
 
 export function isCustomProviderMaxOutput(value: unknown): value is number {
-  return (
-    isNumber(value) &&
-    Number.isSafeInteger(value) &&
-    value >= CUSTOM_PROVIDER_LIMITS.maxOutputMin &&
-    value <= CUSTOM_PROVIDER_LIMITS.maxOutputMax
-  );
+  const { maxOutputMin, maxOutputMax } = CUSTOM_PROVIDER_LIMITS;
+  return integerInRange(value, maxOutputMin, maxOutputMax);
+}
+
+export function customModelOutputFitsWindow({
+  contextWindow,
+  maxOutput,
+}: {
+  contextWindow?: number | undefined;
+  maxOutput?: number | undefined;
+}): boolean {
+  if (contextWindow === undefined || maxOutput === undefined) return true;
+  return contextWindow > maxOutput;
 }
 
 export interface CustomProviderHeader {
@@ -143,6 +148,16 @@ export interface CustomProviderSummary {
   harness?: CustomProviderHarness;
 }
 
+export interface UnreadableCustomProvider {
+  key: string;
+  name: string | null;
+  wholeList?: boolean;
+}
+
+export interface RemoveUnreadableCustomProviderInput {
+  key: string;
+}
+
 export const CUSTOM_PROVIDER_RESTARTS = ["restarted", "skipped-busy", "not-running"] as const;
 export type CustomProviderRestart = (typeof CUSTOM_PROVIDER_RESTARTS)[number];
 
@@ -177,8 +192,16 @@ export function isCustomProviderSummary(value: unknown): value is CustomProvider
     (value.headerNames === undefined || isHeaderNames(value.headerNames)) &&
     (value.harness === undefined || isCustomProviderHarness(value.harness)) &&
     Array.isArray(value.models) &&
-    value.models.length <= CUSTOM_PROVIDER_LIMITS.models &&
     value.models.every(isCustomProviderModel)
+  );
+}
+
+export function isUnreadableCustomProvider(value: unknown): value is UnreadableCustomProvider {
+  return (
+    isDynamicRecord(value) &&
+    isBoundedString(value.key, INPUT_LIMITS.identifier) &&
+    (value.name === null || isBoundedString(value.name, INPUT_LIMITS.agentName)) &&
+    (value.wholeList === undefined || typeof value.wholeList === "boolean")
   );
 }
 
@@ -211,8 +234,8 @@ export function isCustomProviderResult(value: unknown): value is CustomProviderR
   );
 }
 
-const ESCAPED_MODEL_CHARACTERS = /[!#$%&()*+;<>?@^{|}~=]/g;
-const ESCAPABLE_MODEL_ID = /^[A-Za-z0-9._:/[\],!#$%&()*+;<>?@^{|}~=-]*$/;
+const ESCAPED_MODEL_CHARACTERS = /[ !#$%&()*+;<>?@^{|}~=]/g;
+const ESCAPABLE_MODEL_ID = /^[A-Za-z0-9._:/[\], !#$%&()*+;<>?@^{|}~=-]*$/;
 
 function escapedModelCharacter(character: string): string {
   return `=${character.charCodeAt(0).toString(16).toUpperCase()}`;
@@ -228,8 +251,6 @@ export function customModelKey(providerId: string, modelId: string): string {
   return composedCustomModelId(providerId, modelId).slice(providerId.length + 1);
 }
 
-const ENCODED_MODEL = "b64:";
-
 function base64Url(value: string): string {
   let binary = "";
   for (const byte of new TextEncoder().encode(value)) binary += String.fromCharCode(byte);
@@ -238,9 +259,9 @@ function base64Url(value: string): string {
 
 export function encodedModelId(prefix: string, value: string): string {
   const plain = `${prefix}${value}`;
-  return isAgentModel(plain) && !value.startsWith(ENCODED_MODEL)
+  return isAgentModel(plain) && !value.startsWith(ENCODED_MODEL_PREFIX)
     ? plain
-    : `${prefix}${ENCODED_MODEL}${base64Url(value)}`;
+    : `${prefix}${ENCODED_MODEL_PREFIX}${base64Url(value)}`;
 }
 
 export function savedCustomModelId(
@@ -251,6 +272,14 @@ export function savedCustomModelId(
   return (harness ?? DEFAULT_CUSTOM_PROVIDER_HARNESS) === "pi"
     ? encodedModelId(`${endpointId}/`, modelId)
     : composedCustomModelId(endpointId, modelId);
+}
+
+export function firstSavedChatModel(
+  endpoints: readonly Pick<SaveCustomProviderInput, "id" | "harness" | "models">[],
+): string | null {
+  const listed = endpoints.flatMap((endpoint) => endpoint.models.map((model) => ({ id: model.id, endpoint })));
+  const first = firstChatModel(listed);
+  return first ? savedCustomModelId(first.endpoint.id, first.endpoint.harness, first.id) : null;
 }
 
 export function isCustomProviderModelId(modelId: string, providerIds: ReadonlySet<string>): boolean {
@@ -270,4 +299,12 @@ export function customProviderOfModel<T extends { readonly id: string }>(
 
 export function isCustomProviderHeaderName(value: unknown): value is string {
   return isString(value) && value.length > 0 && CUSTOM_PROVIDER_HEADER_NAME_PATTERN.test(value);
+}
+
+export function isCustomProviderApiKeyText(value: string): boolean {
+  return /^[\x21-\x7e]+$/u.test(value);
+}
+
+export function isCustomProviderHeaderValueText(value: string): boolean {
+  return /^[\t\x20-\x7e\x80-\xff]*$/u.test(value);
 }

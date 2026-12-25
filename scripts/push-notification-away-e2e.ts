@@ -4,19 +4,26 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AgentEvent, AgentProviderState, AgentRuntimeSnapshot, AgentSummary } from "@openbot/contracts/ipc";
-import type { LiveActivityRelayPush } from "@openbot/contracts/live-activity-relay";
+import type { AndroidLiveUpdateRelayPush, LiveActivityRelayPush } from "@openbot/contracts/live-activity-relay";
+import { FOLLOW_UPS_CAPABILITY, type FollowUpsEvent } from "@openbot/contracts/team-protocol/follow-ups-v1";
 import { optionalRouteCodec } from "@openbot/contracts/team-protocol/optional-routes";
+import { ASSISTANCE_CAPABILITY } from "@openbot/contracts/team-protocol/proactive-assistance-v1";
 import { PUSH_NOTIFICATION_THREADS_CAPABILITY } from "@openbot/contracts/team-protocol/push-notification-threads-v1";
 import {
   PUSH_NOTIFICATION_VOICE_CALL_QUIET_MS,
   PUSH_NOTIFICATION_VOICE_CALL_ROUTES,
 } from "@openbot/contracts/team-protocol/push-notification-voice-call-v1";
 import { createOpenBotLogger } from "@openbot/logging";
-import { encodeLiveActivityBytes, LIVE_ACTIVITY_SECRET_BYTES } from "@openbot/team-client/live-activity-seal";
-import { pushNotificationKeys } from "@openbot/team-client/push-notification-seal";
+import {
+  encodeLiveActivityBytes,
+  LIVE_ACTIVITY_SECRET_BYTES,
+  liveActivityKeys,
+} from "@openbot/team-client/live-activity-seal";
+import { openPushNotification, pushNotificationKeys } from "@openbot/team-client/push-notification-seal";
 import { Effect } from "effect";
 import { openSealedLiveActivity } from "../apps/mobile/src/features/live-activity/model/live-activity-open";
 import { ProviderSignInWaits } from "../src/backend/agent/provider-sign-in-waits";
+import type { FollowUpPost } from "../src/backend/follow-ups/service";
 import { LiveActivityPushService } from "../src/main/live-activity-push";
 import {
   type NotificationRelayRequest,
@@ -44,9 +51,12 @@ const state: {
   working: Set<string>;
   unread: Map<string, number>;
   failedTurns: { agentId: string; turnId: string }[];
-} = { working: new Set(), unread: new Map(), failedTurns: [] };
+  messageId: string;
+  newestAgent: string | null;
+} = { working: new Set(), unread: new Map(), failedTurns: [], messageId: "message", newestAgent: null };
 const sent: NotificationRelayRequest[] = [];
 const activityPushes: LiveActivityRelayPush[] = [];
+const cards: AndroidLiveUpdateRelayPush[] = [];
 const waiters = new Set<() => void>();
 let failNextSend = false;
 let clockOffset = 0;
@@ -87,9 +97,9 @@ function snapshot(): AgentRuntimeSnapshot {
     work: [],
     latestMessages: [...state.unread.keys()].map((agentId) => ({
       agentId,
-      id: `${agentId}-message`,
+      id: `${agentId}-${state.messageId}`,
       text: "Done.",
-      createdAt: "2026-10-30T00:00:00.000Z",
+      createdAt: agentId === state.newestAgent ? "2026-10-30T00:00:01.000Z" : "2026-10-30T00:00:00.000Z",
     })),
     attentionComplete: true,
     pendingPrompts: [],
@@ -103,7 +113,7 @@ function reads() {
   return Object.fromEntries(
     [...state.unread].map(([agentId, unreadCount]) => [
       agentId,
-      { unreadCount, firstUnreadMessageId: `${agentId}-message`, throughMessageId: null },
+      { unreadCount, firstUnreadMessageId: `${agentId}-${state.messageId}`, throughMessageId: null },
     ]),
   );
 }
@@ -128,13 +138,27 @@ const liveActivity = new LiveActivityPushService({
       activityPushes.push(push);
       return "sent" as const;
     }),
+  sendAndroid: (push) =>
+    Effect.sync(() => {
+      cards.push(push);
+      for (const wake of waiters) wake();
+      return "sent" as const;
+    }),
+  notifiedReplies: (sessionId) => phones.notifiedReplies(sessionId),
   memberActive: (memberId) => memberId === MEMBER,
   randomBytes: (size) => new Uint8Array(randomBytes(size)),
 });
 
 const signInWaits = new ProviderSignInWaits((agentId) => agentId === AGENT_A || agentId === AGENT_B);
 
-const phones = new PushNotificationService({
+const followUps = new EventEmitter<{ changed: [string, FollowUpsEvent, readonly FollowUpPost[], string?] }>();
+const phones: PushNotificationService = new PushNotificationService({
+  followUps: {
+    subscribe(listener) {
+      followUps.on("changed", listener);
+      return () => followUps.off("changed", listener);
+    },
+  },
   now: () => Date.now() + clockOffset,
   agents,
   signInWaits,
@@ -155,6 +179,7 @@ const phones = new PushNotificationService({
   atHostComputer: () => false,
   liveActivityShows: (sessionId, subject, alert, startedAt) =>
     liveActivity.showsEvent(sessionId, subject, alert, startedAt),
+  replyNotificationSettled: (sessionId) => liveActivity.replyNotificationSettled(sessionId),
   randomBytes: (size) => new Uint8Array(randomBytes(size)),
   logger,
 });
@@ -233,6 +258,54 @@ function sendsUntil(sessionId: string, from: number, last: string): Promise<stri
   });
 }
 
+function shownCard(push: AndroidLiveUpdateRelayPush): { event: string; urgent: boolean; view: string | null } {
+  if (!push.sealed) return { event: push.event, urgent: push.urgent, view: null };
+  const secret = secrets.get(ANDROID);
+  assert.ok(secret, "The Android phone has no secret.");
+  const keys = liveActivityKeys(secret);
+  const text = openSealedLiveActivity(
+    push.sealed,
+    encodeLiveActivityBytes(keys.seal),
+    encodeLiveActivityBytes(keys.tag),
+  );
+  assert.ok(text, "The phone cannot open the card.");
+  const props = JSON.parse(text);
+  return { event: push.event, urgent: push.urgent, view: `${props.mode} ${props.title} ${props.footer}`.trim() };
+}
+
+function cardAfter(from: number): Promise<ReturnType<typeof shownCard>> {
+  return new Promise((resolveCard, reject) => {
+    const deadline = setTimeout(() => {
+      waiters.delete(check);
+      reject(new Error("The card did not change before the deadline."));
+    }, STEP_DEADLINE_MS);
+    const check = () => {
+      const push = cards[from];
+      if (!push) return;
+      clearTimeout(deadline);
+      waiters.delete(check);
+      resolveCard(shownCard(push));
+    };
+    waiters.add(check);
+    check();
+  });
+}
+
+function registerAndroidCard(): void {
+  liveActivity.registerAndroid(
+    ANDROID,
+    { memberId: MEMBER, hiddenAgentIds: () => new Set(), readOptions },
+    {
+      serverId: "fixture-server",
+      token: "android-token-".padEnd(40, "x"),
+      secret: androidSecret,
+      locale: "en",
+      away: true,
+      photos: [],
+    },
+  );
+}
+
 const reply = (agentId: string, turnId: string, origin: "user" | "agent" = "user"): AgentEvent => ({
   type: "turn-completed",
   agentId,
@@ -253,7 +326,11 @@ const sideReply = (
   status: "completed",
   origin,
 });
-const failure = (agentId: string, turnId: string, origin: "user" | "agent" = "user"): AgentEvent => ({
+const failure = (
+  agentId: string,
+  turnId: string,
+  origin: "user" | "agent" = "user",
+): Extract<AgentEvent, { type: "turn-completed" }> => ({
   type: "turn-completed",
   agentId,
   threadId: agentId,
@@ -283,6 +360,87 @@ async function step(name: string, run: () => Promise<unknown>): Promise<void> {
 let passed = false;
 try {
   phones.start();
+
+  await step("Only a supported phone of the correct member receives a private follow-up alert", async () => {
+    const from = sent.length;
+    const alert = { type: "follow-ups-changed", ready: true, alert: true } as const;
+    registerAndroid(true);
+    followUps.emit("changed", MEMBER, alert, []);
+    registerAndroid(true, [FOLLOW_UPS_CAPABILITY], "needs-me");
+    followUps.emit("changed", MEMBER, alert, []);
+    registerAndroid(true, [FOLLOW_UPS_CAPABILITY]);
+    followUps.emit("changed", "a different member", alert, []);
+    followUps.emit("changed", MEMBER, { ...alert, alert: false }, []);
+    followUps.emit("changed", MEMBER, alert, []);
+    const said = await sendsUntil(ANDROID, from, "follow-up ");
+    assert.equal(said.length, 1);
+    const request = sent[from];
+    const secret = secrets.get(ANDROID);
+    assert.ok(request && secret);
+    const opened = openPushNotification(request.push.sealed, "fixture-server", pushNotificationKeys(secret));
+    assert.deepEqual(opened, {
+      serverId: "fixture-server",
+      agentId: "",
+      threadId: null,
+      kind: "follow-up",
+      title: "Proactivity",
+      body: "An item needs your attention.",
+    });
+    return { encrypted: true, previews: false };
+  });
+
+  await step("Only a phone that can open a suggestion receives its private alert", async () => {
+    const alert = { type: "follow-ups-changed", ready: false, alert: true } as const;
+    for (const supported of [false, true]) {
+      registerAndroid(true, supported ? [FOLLOW_UPS_CAPABILITY, ASSISTANCE_CAPABILITY] : [FOLLOW_UPS_CAPABILITY]);
+      const from = sent.length;
+      followUps.emit("changed", MEMBER, alert, [], ASSISTANCE_CAPABILITY);
+      events.emit("event", reply(AGENT_B, `after-suggestion-${supported}`));
+      const barrier = `reply ${AGENT_B}`;
+      assert.deepEqual(await sendsUntil(ANDROID, from, barrier), supported ? ["follow-up ", barrier] : [barrier]);
+    }
+  });
+
+  await step("A failed check-in sends the phone one private alert without an error preview", async () => {
+    registerAndroid(true, [FOLLOW_UPS_CAPABILITY]);
+    const from = sent.length;
+    events.emit("event", { ...failure(AGENT_A, "failed-check-in"), quiet: true });
+    followUps.emit("changed", MEMBER, { type: "follow-ups-changed", ready: true, alert: true }, []);
+    events.emit("event", reply(AGENT_B, "next-check-in"));
+    const said = await sendsUntil(ANDROID, from, `reply ${AGENT_B}`);
+    assert.deepEqual(said, ["follow-up ", `reply ${AGENT_B}`]);
+    const content = sent
+      .slice(from)
+      .filter((request) => request.push.sessionId === ANDROID)
+      .map(openedContent);
+    assert.equal(content[0]?.threadId, null);
+    assert.equal(content[1]?.threadId, AGENT_B);
+    return { notifications: said };
+  });
+
+  await step("A message that the agent wrote on its own reaches only that member as a normal reply", async () => {
+    registerAndroid(true);
+    const from = sent.length;
+    const post: FollowUpPost = {
+      agentId: AGENT_A,
+      threadId: AGENT_A,
+      turnId: "proactive-fixture",
+      text: "The quote for Maya is due today at 15:00. Do you want a short note to send her?",
+      createdAt: new Date().toISOString(),
+    };
+    const quiet = { type: "follow-ups-changed", ready: true, alert: false } as const;
+    followUps.emit("changed", "a different member", quiet, [post]);
+    followUps.emit("changed", MEMBER, quiet, [post]);
+    const said = await sendsUntil(ANDROID, from, `reply ${AGENT_A}`);
+    assert.equal(said.length, 1);
+    const request = sent.slice(from).find((candidate) => candidate.push.sessionId === ANDROID);
+    assert.ok(request);
+    const content = openedContent(request);
+    assert.equal(content.kind, "reply");
+    assert.equal(content.agentId, AGENT_A);
+    assert.equal(content.threadId, AGENT_A);
+    return { kind: content.kind, title: content.title };
+  });
 
   await step("an unread reply that came while the phone looked on screen goes out when its path fails", async () => {
     registerAndroid(false);
@@ -428,6 +586,77 @@ try {
     const said = await sendsUntil(IPHONE, from, `failed ${AGENT_A}`);
     assert.deepEqual(said, [`reply ${AGENT_A}`, `failed ${AGENT_A}`]);
     return { said };
+  });
+
+  await step("an Android notification of a reply ends the card and does not put the reply on it later", async () => {
+    registerAndroid(true);
+    state.failedTurns = [];
+    state.unread.clear();
+    state.working.add(AGENT_A);
+    const start = cards.length;
+    registerAndroidCard();
+    assert.equal((await cardAfter(start)).view, "working Agent A");
+    state.working.delete(AGENT_A);
+    state.unread.set(AGENT_A, 1);
+    const from = sent.length;
+    events.emit("event", reply(AGENT_A, "turn-card-1"));
+    assert.deepEqual(await sendsUntil(ANDROID, from, `reply ${AGENT_A}`), [`reply ${AGENT_A}`]);
+    const ended = await cardAfter(start + 1);
+    assert.deepEqual(ended, { event: "end", urgent: true, view: null });
+
+    state.working.add(AGENT_B);
+    const again = cards.length;
+    registerAndroidCard();
+    assert.equal((await cardAfter(again)).view, "working Agent B");
+    state.working.delete(AGENT_B);
+    state.unread.set(AGENT_B, 1);
+    events.emit("event", reply(AGENT_B, "turn-card-2"));
+    assert.deepEqual(await cardAfter(again + 1), { event: "end", urgent: true, view: null });
+
+    state.working.add(AGENT_A);
+    state.unread.delete(AGENT_B);
+    const routine = cards.length;
+    registerAndroidCard();
+    assert.equal((await cardAfter(routine)).view, "working Agent A");
+    state.working.delete(AGENT_A);
+    state.unread.set(AGENT_A, 2);
+    events.emit("event", {
+      type: "thread-turn-completed",
+      taskId: "task-routine",
+      routine: true,
+      turn: { ...sideReply(AGENT_A, "turn-card-3"), routineReport: { threadId: AGENT_A, taskId: null } },
+    });
+    assert.deepEqual(await cardAfter(routine + 1), { event: "end", urgent: true, view: null });
+    return { ended };
+  });
+
+  await step("the Android card shows a reply that sent no notification, also after a failed send", async () => {
+    state.unread.clear();
+    state.messageId = "later-message";
+    state.working.add(AGENT_A);
+    const start = cards.length;
+    registerAndroidCard();
+    await cardAfter(start);
+    state.working.delete(AGENT_A);
+    state.unread.set(AGENT_A, 1);
+    const quiet = sent.length;
+    events.emit("event", reply(AGENT_A, "turn-card-quiet", "agent"));
+    const quietCard = await cardAfter(start + 1);
+    assert.equal(quietCard.view, "message Agent A 1 unread");
+    assert.equal(sent.length, quiet);
+
+    failNextSend = true;
+    state.newestAgent = AGENT_B;
+    state.unread.set(AGENT_B, 1);
+    events.emit("event", reply(AGENT_B, "turn-card-failed"));
+    const failedCard = await cardAfter(start + 2);
+    assert.equal(failedCard.view, "message Agent B 2 unread");
+    assert.equal(sent.length, quiet, "The failed send was counted as sent.");
+    await sendsUntil(ANDROID, quiet, `reply ${AGENT_B}`);
+    const resentCard = await cardAfter(start + 3);
+    assert.equal(resentCard.view, "message Agent A 1 unread");
+    liveActivity.remove(ANDROID);
+    return { quietCard, failedCard, resentCard };
   });
 
   await step(

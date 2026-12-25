@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type {
   AgentDockAction,
   AgentDockDragPhase,
@@ -84,7 +85,15 @@ const PRESENTATION: AgentDockPresentation = {
   results: [],
 };
 
-const DISPLAYS = [{ id: 1, label: "Built-in Retina Display", primary: true, internal: true }];
+const DISPLAYS = [
+  {
+    id: 1,
+    label: "Built-in Retina Display",
+    primary: true,
+    internal: true,
+    bounds: { x: 0, y: 0, width: 1512, height: 982 },
+  },
+];
 
 const SEND: AgentDockAction = {
   type: "send",
@@ -292,7 +301,10 @@ describe("agent dock handlers", () => {
     expect(call("getPresentation", DOCK_ID)).toEqual(PRESENTATION);
     const channelSend: AgentDockAction = { ...SEND, seat: { kind: "channel", id: "channel-1" } };
     const threadSend: AgentDockAction = { ...SEND, taskId: "task-1" };
-    const fileSend: AgentDockAction = { ...SEND, attachmentDraftIds: ["draft-file-1", "draft-file-2"] };
+    const fileSend: AgentDockAction = {
+      ...SEND,
+      attachmentDraftIds: Array.from({ length: INPUT_LIMITS.attachments }, (_, index) => `draft-file-${index}`),
+    };
     const threadActions: AgentDockAction[] = [
       { type: "open-thread", serverId: "local", agentId: "agent-1", threadId: "main" },
       { type: "open-thread", serverId: "local", agentId: "agent-1", threadId: "task-2", started: true },
@@ -345,7 +357,7 @@ describe("agent dock handlers", () => {
     expect(() =>
       call("performAction", DOCK_ID, {
         ...SEND,
-        attachmentDraftIds: Array.from({ length: 11 }, (_, index) => `draft-file-${index}`),
+        attachmentDraftIds: Array.from({ length: INPUT_LIMITS.attachments + 1 }, (_, index) => `draft-file-${index}`),
       }),
     ).toThrow("action is invalid");
     expect(() =>

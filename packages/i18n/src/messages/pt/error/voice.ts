@@ -18,6 +18,8 @@ export const messages = {
   "error.voice.transcriptionTimedOut": "A transcrição de voz excedeu o tempo limite.",
   "error.voice.prepareRequired":
     "A transcrição de voz local não está disponível. Execute `bun run voice:prepare` e reinicie o OpenBot.",
+  "error.voice.runtimeLoadFailed":
+    "Não foi possível iniciar a transcrição de voz local. Atualize o OpenBot ou escolha um modelo de ditado na nuvem ou um servidor de voz em Configurações → Voz.",
   "error.voice.transcriptionFailed": "O OpenBot não pôde transcrever esta gravação.",
   "error.voice.notUnderstood":
     "O OpenBot não entendeu esta gravação. Fale de novo ou verifique o idioma e o modelo de reconhecimento de fala em Configurações → Voz.",
@@ -39,7 +41,8 @@ export const messages = {
   "error.voice.speech.failed": "O OpenBot não conseguiu ler a resposta em voz alta.",
   "error.voice.speech.providerRefused": "{provider} recusou-se a criar o áudio: {reason}",
   "error.voice.recordingNotKept": "O OpenBot não conseguiu guardar a gravação de voz.",
-  "error.voice.live.timedOut": "A voz ao vivo do Codex não começou a tempo. Tente novamente.",
+  "error.voice.live.timedOut":
+    "A voz ao vivo do Codex não começou a tempo. Verifique a conexão com a internet e tente novamente, ou desative a voz ao vivo em Configurações para falar por voz.",
   "error.voice.live.failed": "A voz ao vivo parou: {reason}",
   "error.voice.live.disconnected": "A voz ao vivo foi desligada.",
   "error.voice.live.connectionLost": "A voz ao vivo perdeu a conexão. Ative o microfone para iniciá-la de novo.",
@@ -67,4 +70,7 @@ export const messages = {
     "A voz ao vivo do Gemini perdeu a conexão. Ative o microfone para iniciá-la de novo.",
   "error.voice.server.modelUnsupported":
     "{host} não consegue transcrever com {model}. Em Definições → Voz, escolha outro modelo de ditado para o servidor de voz.",
+  "error.voice.server.speechModelUnsupported":
+    "{host} não consegue ler as respostas em voz alta com {model}. Em Definições → Voz, escolha outro modelo de respostas faladas para o servidor de voz.",
+  "error.voice.server.noModels": "{host} não tem modelos para ditado ou respostas faladas. Verifique o endereço.",
 } as const satisfies PartialTranslation<typeof source>;

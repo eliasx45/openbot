@@ -31,6 +31,8 @@ const useMobileFeatures = create<{
   checkedAt: 0,
 }));
 
+let sharedRequest: { apiUrl: string; flags: Promise<MobileFeatureFlags> } | null = null;
+
 export async function refreshMobileFeatures(apiUrl: string, force = false): Promise<MobileFeatureFlags> {
   const current = useMobileFeatures.getState();
   if (current.apiUrl !== apiUrl) {
@@ -44,6 +46,18 @@ export async function refreshMobileFeatures(apiUrl: string, force = false): Prom
   } else if (!force && Date.now() - current.checkedAt < FLAGS_TTL_MS) {
     return current.flags;
   }
+  if (force) return requestMobileFeatures(apiUrl);
+  if (sharedRequest?.apiUrl === apiUrl) return sharedRequest.flags;
+  const request = { apiUrl, flags: requestMobileFeatures(apiUrl) };
+  sharedRequest = request;
+  try {
+    return await request.flags;
+  } finally {
+    if (sharedRequest === request) sharedRequest = null;
+  }
+}
+
+async function requestMobileFeatures(apiUrl: string): Promise<MobileFeatureFlags> {
   const platform = isIOS ? "ios" : isAndroid ? "android" : null;
   if (!platform) return mobileFeaturesOff();
 

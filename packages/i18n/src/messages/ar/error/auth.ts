@@ -13,6 +13,7 @@ export const messages = {
   "error.auth.accountChangedDuringRegister": "تغيّر الحساب المسجّل الدخول أثناء تسجيل هذا الخادم.",
   "error.auth.hostCredentialUnavailable": "بيانات اعتماد المضيف البعيد غير متاحة. سجّل المضيف مرة أخرى.",
   "error.auth.codeNotVerified": "تعذّر التحقق من رمز تسجيل الدخول.",
+  "error.auth.earlierCodeExpired": "انتهت صلاحية هذا الرمز. استخدم الرمز الموجود في أحدث رسالة بريد إلكتروني.",
   "error.auth.serviceError": "أعادت خدمة الحساب خطأً.",
   "error.auth.serviceUnreachable": "تعذّر على OpenBot الوصول إلى خدمة الحساب. تحقّق من اتصالك، ثم أعد المحاولة.",
   "error.auth.serviceTimeout": "لم تستجب خدمة الحساب في الوقت المحدد. أعد المحاولة.",
@@ -22,6 +23,7 @@ export const messages = {
   "error.auth.invalidAccountDeletion": "أعادت خدمة الحساب حالة حذف حساب غير صالحة.",
   "error.auth.codeNotSent": "تعذّر على OpenBot إرسال رمز تسجيل الدخول.",
   "error.auth.emailUndeliverable": "ارتدّ البريد المرسل إلى هذا العنوان. تحقّق من العنوان أو استخدم بريدًا إلكترونيًا آخر.",
+  "error.auth.hostedServerSessionProtected": "لا يمكن قطع اتصال جلسة هذا الخادم. لحذف الخادم، افتح الفوترة.",
   "error.auth.deliveryTimeout":
     "تعذّر على OpenBot تأكيد التسليم في الوقت المحدد. قد يصل الرمز رغم ذلك؛ تحقّق من التسليم قبل الإرسال مرة أخرى.",
   "error.auth.deliveryInterrupted": "انقطع الاتصال قبل أن يؤكد OpenBot التسليم. تحقّق من التسليم لتجنّب إرسال رمز آخر.",

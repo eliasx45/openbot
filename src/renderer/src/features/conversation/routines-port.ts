@@ -4,6 +4,8 @@ import {
   type RoutineFields,
   type RoutineLimitPolicy,
   type RoutineMissedPolicy,
+  type RoutineModelChoice,
+  type RoutineModelEntry,
   type RoutineResultConnectionOption,
   type RoutineResultDelivery,
   type RoutineResultDestination,
@@ -30,6 +32,7 @@ export interface RoutineSaveInput {
   missedPolicy?: RoutineMissedPolicy;
   runIn?: RoutineRunPlace;
   trigger?: EventRoutineTriggerInput;
+  endsAt?: string | null;
 }
 
 export type RoutineEditorRecord = RoutineFields | (EventRoutine & Pick<RoutineFields, "checkScript">);
@@ -37,6 +40,12 @@ export type RoutineEditorRecord = RoutineFields | (EventRoutine & Pick<RoutineFi
 interface RoutineSaveResult {
   routine: RoutineEditorRecord;
   secret: string | null;
+  urlToken?: string | undefined;
+}
+
+interface RoutineModelsPort {
+  list: () => Promise<RoutineModelEntry[]>;
+  set: (routineId: string, model: RoutineModelChoice | null) => Promise<RoutineModelChoice | null>;
 }
 
 interface RoutineResultsPort {
@@ -57,18 +66,25 @@ export interface RoutinesPort {
   missedPolicy: boolean;
   onceSchedule: boolean;
   runIn: boolean;
+  routineCards?: boolean | undefined;
   checkScripts: boolean;
+  endTimes: boolean;
+  endTimeInSave?: boolean;
   list: () => Promise<RoutineEditorRecord[]>;
   listRuns: (routineId: string, limit: number) => Promise<RoutineRunFields[]>;
   save: (input: RoutineSaveInput) => Promise<RoutineSaveResult>;
   remove: (routineId: string) => Promise<void>;
   test: (routineId: string) => Promise<void>;
   removeCheckScript?: (routineId: string) => Promise<void>;
+  setEndTime?: (routineId: string, endsAt: string | null) => Promise<void>;
   runCommand?: (routineId: string) => Promise<string>;
   subscribe: (reload: () => void) => () => void;
   events?: { owner: EventRoutineOwner; api: RoutineWebhooksApi };
   results?: RoutineResultsPort;
+  models?: RoutineModelsPort;
 }
+
+export type RoutineModelsCalls = OpenBotDesktopApi["routineModels"];
 
 export interface RoutineResultsCalls {
   options: () => Promise<RoutineResultConnectionOption[]>;
@@ -98,34 +114,53 @@ function agentRoutineResults(agentId: string, serverId?: string | RoutineResults
   };
 }
 
+function agentRoutineModels(agentId: string, serverId: string, calls: RoutineModelsCalls): RoutineModelsPort {
+  return {
+    list: () => calls.list({ agentId }, serverId),
+    set: (routineId, model) => calls.set({ agentId, routineId, model }, serverId),
+  };
+}
+
 export type AgentRoutinesApi = Pick<
   OpenBotDesktopApi["agent"],
   "listRoutines" | "listRoutineRuns" | "createRoutine" | "updateRoutine" | "deleteRoutine" | "testRoutine" | "onEvent"
 > &
   Partial<Pick<OpenBotDesktopApi["agent"], "onSyncChanged">>;
 
-export function agentRoutinesPort(
-  agentId: string,
-  runCommand?: (input: TestRoutineInput) => Promise<string>,
-  localHost = false,
-  api: AgentRoutinesApi = window.openbot.agent,
-  runPlace = localHost,
-  resultsServerId?: string | RoutineResultsCalls,
-  onceSchedule = localHost,
-  checkScripts = localHost,
-): RoutinesPort {
+interface AgentRoutinesOptions {
+  runCommand?: ((input: TestRoutineInput) => Promise<string>) | undefined;
+  localHost?: boolean | undefined;
+  api?: AgentRoutinesApi | undefined;
+  runPlace?: boolean | undefined;
+  resultsServerId?: string | RoutineResultsCalls | undefined;
+  modelsServer?: { id: string; calls?: RoutineModelsCalls | undefined } | undefined;
+  onceSchedule?: boolean | undefined;
+  checkScripts?: boolean | undefined;
+  endTimes?: boolean | undefined;
+  routineCards?: boolean | undefined;
+}
+
+export function agentRoutinesPort(agentId: string, options: AgentRoutinesOptions = {}): RoutinesPort {
+  const { localHost = false, api = window.openbot.agent, runCommand, resultsServerId } = options;
+  const runPlace = localHost || options.runPlace === true;
+  const checkScripts = localHost || options.checkScripts === true;
+  const endTimes = localHost || options.endTimes === true;
   const results = localHost || resultsServerId ? agentRoutineResults(agentId, resultsServerId) : undefined;
+  const modelsServer = options.modelsServer ?? (localHost ? { id: LOCAL_SERVER_ID } : undefined);
   return {
     ownerId: agentId,
     ownerNoun: "agent",
     limitPolicy: localHost,
     missedPolicy: localHost,
-    onceSchedule,
+    onceSchedule: localHost || options.onceSchedule === true,
     runIn: runPlace,
+    routineCards: localHost || options.routineCards === true,
     checkScripts,
+    endTimes,
     list: () => api.listRoutines(agentId),
     listRuns: (routineId, limit) => api.listRoutineRuns({ agentId, routineId, limit }),
-    save: ({ routineId, name, instruction, active, timezone, schedule, limitPolicy, missedPolicy, runIn }) => {
+    endTimeInSave: localHost,
+    save: ({ routineId, name, instruction, active, timezone, schedule, limitPolicy, missedPolicy, runIn, endsAt }) => {
       const policy = {
         ...(localHost && limitPolicy ? { limitPolicy } : {}),
         ...(localHost && missedPolicy ? { missedPolicy } : {}),
@@ -133,8 +168,26 @@ export function agentRoutinesPort(
       };
       return (
         routineId
-          ? api.updateRoutine({ agentId, routineId, name, instruction, active, schedule, ...policy })
-          : api.createRoutine({ agentId, name, instruction, active, timezone, schedule, ...policy })
+          ? api.updateRoutine({
+              agentId,
+              routineId,
+              name,
+              instruction,
+              active,
+              schedule,
+              ...policy,
+              ...(localHost && endsAt !== undefined ? { endsAt } : {}),
+            })
+          : api.createRoutine({
+              agentId,
+              name,
+              instruction,
+              active,
+              timezone,
+              schedule,
+              ...policy,
+              ...(localHost && endsAt ? { endsAt } : {}),
+            })
       ).then((routine) => ({ routine, secret: null }));
     },
     remove: (routineId) => api.deleteRoutine({ agentId, routineId }),
@@ -148,8 +201,20 @@ export function agentRoutinesPort(
           },
         }
       : {}),
+    ...(endTimes
+      ? {
+          setEndTime: async (routineId: string, endsAt: string | null) => {
+            await api.updateRoutine({ agentId, routineId, endsAt });
+          },
+        }
+      : {}),
     ...(runCommand ? { runCommand: (routineId: string) => runCommand({ agentId, routineId }) } : {}),
     ...(results ? { results } : {}),
+    ...(modelsServer
+      ? {
+          models: agentRoutineModels(agentId, modelsServer.id, modelsServer.calls ?? window.openbot.routineModels),
+        }
+      : {}),
     subscribe: (reload) => {
       const stopEvents = api.onEvent((event) => {
         if (event.type === "routines-changed" && event.agentId === agentId) reload();
@@ -191,6 +256,7 @@ export function channelRoutinesPort(
     onceSchedule,
     runIn: false,
     checkScripts: false,
+    endTimes: false,
     list: () => api.listChannelRoutines(channelId),
     listRuns: (routineId, limit) => api.listChannelRoutineRuns({ channelId, routineId, limit }),
     save: ({ routineId, name, instruction, active, timezone, schedule, limitPolicy, missedPolicy }) => {
@@ -226,14 +292,20 @@ export function eventRoutinesPort(
     | "missedPolicy"
     | "onceSchedule"
     | "runIn"
+    | "routineCards"
     | "checkScripts"
     | "removeCheckScript"
+    | "setEndTime"
+    | "endTimeInSave"
     | "results"
+    | "models"
   >,
 ): RoutinesPort {
-  const { runCommand, results } = legacy;
+  const { runCommand, results, models } = legacy;
   const removeCheckScript = legacy.checkScripts && owner.kind === "agent" ? legacy.removeCheckScript : undefined;
   const checkScripts = removeCheckScript !== undefined;
+  const setEndTime = owner.kind === "agent" ? legacy.setEndTime : undefined;
+  const endTimeInSave = setEndTime !== undefined && legacy.endTimeInSave === true;
   const recoveryRuns = api.listRuns;
   const missedPolicyKept = legacy.missedPolicy || recoveryRuns !== undefined;
   return {
@@ -243,7 +315,9 @@ export function eventRoutinesPort(
     missedPolicy: missedPolicyKept,
     onceSchedule: legacy.onceSchedule,
     runIn: legacy.runIn,
+    routineCards: legacy.routineCards,
     checkScripts,
+    endTimes: setEndTime !== undefined,
     list: checkScripts
       ? async () => {
           const [routines, scripted] = await Promise.all([api.listRoutines({ owner }), legacy.list().catch(() => [])]);
@@ -259,7 +333,20 @@ export function eventRoutinesPort(
         }
       : legacy.listRuns,
     events: { owner, api },
-    save: ({ routineId, name, instruction, active, timezone, schedule, trigger, limitPolicy, missedPolicy, runIn }) =>
+    endTimeInSave,
+    save: ({
+      routineId,
+      name,
+      instruction,
+      active,
+      timezone,
+      schedule,
+      trigger,
+      limitPolicy,
+      missedPolicy,
+      runIn,
+      endsAt,
+    }) =>
       api.saveRoutine({
         ...(routineId ? { id: routineId } : {}),
         owner,
@@ -271,12 +358,15 @@ export function eventRoutinesPort(
         ...(limitPolicy ? { limitPolicy } : {}),
         ...(missedPolicyKept && missedPolicy ? { missedPolicy } : {}),
         ...(legacy.runIn && runIn ? { runIn } : {}),
+        ...(endTimeInSave && endsAt !== undefined ? { endsAt } : {}),
       }),
     remove: (routineId) => api.deleteRoutine({ id: routineId, owner }),
     test: (routineId) => api.testRoutine({ id: routineId, owner }),
     ...(runCommand ? { runCommand } : {}),
     ...(removeCheckScript ? { removeCheckScript } : {}),
+    ...(setEndTime ? { setEndTime } : {}),
     ...(results ? { results } : {}),
+    ...(models ? { models } : {}),
     subscribe: legacy.subscribe,
   };
 }

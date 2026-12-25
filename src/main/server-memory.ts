@@ -4,7 +4,7 @@ import { getPriority, setPriority } from "node:os";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { Deferred, Effect, Schema } from "effect";
 import { causeHelpers } from "../backend/effect-boundary";
-import type { HostMemory, HostMemoryLevel } from "../backend/host-memory";
+import type { HostMemory, HostMemoryKind, HostMemoryLevel, HostProcessLimit } from "../backend/host-memory";
 
 const SAMPLE_INTERVAL_MS = 5_000;
 const MIB = 1024 * 1024;
@@ -27,6 +27,8 @@ const AGENT_CGROUP = "/agents";
 const SHORTAGE_WINDOW_MS = 60_000;
 const OOM_KILLS = /^oom_kill (\d+)$/mu;
 const HOST_VM_STAT = "/proc/vmstat";
+const PROCESS_LIMIT_MARGIN = 8;
+const PROCESS_LIMIT_MARGIN_SHARE = 0.02;
 
 export interface ServerMemoryOptions {
   hostedPlan: boolean;
@@ -35,7 +37,7 @@ export interface ServerMemoryOptions {
   now?: () => number;
 }
 
-export interface StoppedAgentProcess {
+interface StoppedAgentProcess {
   pid: number;
   name: string;
   rssBytes: number;
@@ -73,11 +75,11 @@ export class ServerMemory implements HostMemory {
   #oomKills: number | null = null;
   #shortAt: number | null = null;
 
-  readonly hostedPlan: boolean;
+  readonly host: Exclude<HostMemoryKind, "computer">;
 
   constructor(options: ServerMemoryOptions) {
     this.#options = options;
-    this.hostedPlan = options.hostedPlan;
+    this.host = options.hostedPlan ? "hosted" : "server";
   }
 
   start(): void {
@@ -117,7 +119,7 @@ export class ServerMemory implements HostMemory {
 
   browserTabLimit(): typeof SMALL_HOSTED_SERVER_BROWSER_TABS | typeof INPUT_LIMITS.browserTabs {
     const total = this.#sample?.total;
-    return this.hostedPlan && total !== undefined && total < SMALL_HOSTED_SERVER_BYTES
+    return this.host === "hosted" && total !== undefined && total < SMALL_HOSTED_SERVER_BYTES
       ? SMALL_HOSTED_SERVER_BROWSER_TABS
       : INPUT_LIMITS.browserTabs;
   }
@@ -231,6 +233,52 @@ const findOomKillsFile = Effect.fn("ServerMemory.findOomKillsFile")(function* ()
 function readOomKills(file: string): number | null {
   const count = OOM_KILLS.exec(optionalSync(() => readFileSync(file, "utf8")) ?? "")?.[1];
   return count === undefined ? null : Number(count);
+}
+
+interface ProcessLimitReading {
+  limit: number;
+  current: number;
+  hits: number;
+}
+
+export class CgroupProcessLimit implements HostProcessLimit {
+  limitHits(): number | null {
+    return this.#read()?.hits ?? null;
+  }
+
+  reachedLimit(hitsAtStart: number | null): number | null {
+    const reading = this.#read();
+    if (!reading) return null;
+    const freshHit = hitsAtStart !== null && reading.hits > hitsAtStart;
+    const margin = Math.min(PROCESS_LIMIT_MARGIN, Math.ceil(reading.limit * PROCESS_LIMIT_MARGIN_SHARE));
+    return freshHit || reading.limit - reading.current <= margin ? reading.limit : null;
+  }
+
+  #read(): ProcessLimitReading | null {
+    const own = /^0::(\/\S*)$/m.exec(readOptionalText("/proc/self/cgroup") ?? "")?.[1];
+    if (own === undefined) return null;
+    let tightest: { limit: number; current: number } | null = null;
+    let hits = 0;
+    for (const dir of cgroupAncestors(own)) {
+      const base = `/sys/fs/cgroup${dir}`;
+      const events = readOptionalText(`${base}/pids.events.local`) ?? readOptionalText(`${base}/pids.events`);
+      hits += Number(/^max (\d+)$/m.exec(events ?? "")?.[1] ?? 0);
+      const limit = Number(readOptionalText(`${base}/pids.max`));
+      const current = Number(readOptionalText(`${base}/pids.current`));
+      if (!Number.isInteger(limit) || limit <= 0 || !Number.isInteger(current)) continue;
+      if (tightest === null || limit - current < tightest.limit - tightest.current) tightest = { limit, current };
+    }
+    return tightest === null ? null : { ...tightest, hits };
+  }
+}
+
+function cgroupAncestors(path: string): string[] {
+  const parts = path.split("/").filter(Boolean);
+  return parts.map((_, index) => `/${parts.slice(0, parts.length - index).join("/")}`).concat("");
+}
+
+function readOptionalText(file: string): string | null {
+  return optionalSync(() => readFileSync(file, "utf8").trim());
 }
 
 export function isMemoryLow(sample: MemorySample): boolean {

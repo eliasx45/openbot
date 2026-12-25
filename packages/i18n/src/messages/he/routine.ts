@@ -9,6 +9,7 @@ export const messages = {
   "routine.kind.monthly": "חודשית",
   "routine.kind.yearly": "שנתית",
   "routine.kind.custom": "מותאמת אישית",
+  "routine.kind.interval": "מרווח זמן",
 
   "routine.feed.calendarName": "שגרות OpenBot",
   "routine.feed.eventAgent": "סוכן: {name}",
@@ -102,6 +103,8 @@ export const messages = {
   "routine.picker.cronExpression": "ביטוי cron",
   "routine.picker.lateMonthDay": "מדלגים על חודשים שאין בהם יום {day}.",
   "routine.picker.cronHint": "חמישה שדות: דקה, שעה, יום בחודש, חודש, יום בשבוע.",
+  "routine.picker.intervalFirstRun": "הריצה הראשונה: {start}",
+  "routine.picker.intervalStarted": "התחלה: {start}",
 
   "routine.history.title": "היסטוריה",
   "routine.history.empty": "אין ריצות עדיין.",
@@ -126,9 +129,23 @@ export const messages = {
     other: "דולגו יותר מ-{count} ריצות: OpenBot לא הפעיל אותן בזמן המתוכנן",
   },
   "routine.history.ranLate": "רצה באיחור ב-{time}",
+  "routine.history.nothingNew": "אין חדש",
+  "routine.history.linkedFailed": "הסוכן {name} נכשל: {reason}",
+  "routine.history.linkedUnfinished": "הסוכן {name} לא סיים.",
   "routine.history.range": "{from} – {until}",
   "routine.history.activityFailed": "לא ניתן לטעון את בקשות ה-Webhook.",
 
+  "routine.card.running": { one: "שגרה אחת פועלת", two: "שתי שגרות פועלות", other: "{count} שגרות פועלות" },
+  "routine.card.ran": { one: "שגרה אחת הופעלה", two: "שתי שגרות הופעלו", other: "{count} שגרות הופעלו" },
+  "routine.card.settings": "הגדרות השגרה",
+  "routine.card.stopped": { one: "אחת הופסקה", two: "שתיים הופסקו", other: "{count} הופסקו" },
+  "routine.card.showEarlier": {
+    one: "הצגת {count} ריצה קודמת",
+    two: "הצגת {count} ריצות קודמות",
+    other: "הצגת {count} ריצות קודמות",
+  },
+  "routine.card.progressLabel": "שגרות שהסתיימו",
+  "routine.card.actions": "פעולות נוספות עבור {name}",
   "routine.runStatus.queued": "בתור",
   "routine.runStatus.running": "פועלת",
   "routine.runStatus.needsAttention": "דורשת תשומת לב",
@@ -238,6 +255,9 @@ export const messages = {
   "routine.calendar.loadFailed": "לא ניתן לטעון את השגרות.",
   "routine.calendar.tomorrowAt": "מחר ב-{time}",
   "routine.calendar.entryMeta": "{when} · {schedule} · {status}",
+  "routine.calendar.workflowRunLabel": "תהליך העבודה {name}, {time}, {status}",
+  "routine.calendar.openWorkflow": "פתיחת תהליך העבודה {name}",
+  "routine.calendar.workflowEntryMeta": "תהליך עבודה · {when} · {schedule} · {status}",
   "routine.calendar.openAgent": "פתיחת {name}",
   "routine.calendar.completed": "הושלמה",
   "routine.calendar.new": "שגרה חדשה",
@@ -291,6 +311,7 @@ export const messages = {
   "routine.trigger.monthlyDescription": "כל חודש ביום שנבחר",
   "routine.trigger.yearlyDescription": "כל שנה בתאריך שנבחר",
   "routine.trigger.customDescription": "לפי תזמון cron",
+  "routine.trigger.intervalDescription": "במרווח זמן קבוע",
   "routine.trigger.webhookDescription": "כש-Webhook הזה מקבל בקשה",
 
   "routine.webhook.url": "נקודת קצה",
@@ -321,6 +342,10 @@ export const messages = {
   "routine.webhook.secretWarning": "יש להעתיק את הסוד עכשיו. הוא לא יוצג שוב.",
   "routine.webhook.secretHidden": "מוסתר",
   "routine.webhook.copySecret": "העתקת הסוד",
+  "routine.webhook.secretUrl": "כתובת עם הסוד",
+  "routine.webhook.copySecretUrl": "העתקת הכתובת עם הסוד",
+  "routine.webhook.secretUrlHint":
+    "יש לתת את הכתובת הזו לשולח שאינו יכול ליצור את חתימת OpenBot, כמו Tally או Gumroad. היא מקבלת כל גוף JSON או גוף טופס.",
   "routine.webhook.regenerateSecret": "יצירה מחדש של סוד החתימה",
   "routine.webhook.regenerateTitle": "ליצור מחדש את סוד החתימה?",
   "routine.webhook.regenerateDescription":
@@ -364,6 +389,9 @@ export const messages = {
   "routine.settings.instructionPlaceholderAgent": "יש לתאר מה הסוכן הזה צריך לעשות.",
   "routine.settings.instructionPlaceholderChannel": "יש לתאר מה הערוץ הזה צריך לעשות.",
   "routine.settings.instructionNoUpdateHint": "כדי לשמור על שקט כשאין מה לדווח, יש לבקש מהסוכן לענות [[no-update]].",
+  "routine.settings.model.agent": "כמו הסוכן ({model}, {effort})",
+  "routine.settings.model.own": "מודל אחר",
+  "routine.settings.model.saveFailed": "השגרה נשמרה, אבל המודל שלה לא נשמר. יש לנסות שוב.",
   "routine.settings.limitPolicy": "אם החשבון הגיע למגבלה",
   "routine.settings.limitPolicy.wait": "להמתין ולהריץ אחרי האיפוס",
   "routine.settings.limitPolicy.skip": "לדלג על הריצה הזו",
@@ -371,6 +399,7 @@ export const messages = {
   "routine.settings.missedPolicy.skip": "לדלג על הריצה הזו",
   "routine.settings.missedPolicy.runOnce": "להריץ פעם אחת כש-OpenBot נפתח",
   "routine.settings.runInThread": "הרצה בשרשור נפרד",
+  "routine.settings.keepReportsInThread": "שמירת דוחות בשרשור השגרה",
   "routine.settings.runInSaveFailed": "השגרה נשמרה, אבל ההגדרה של השרשור הנפרד לא נשמרה. יש לנסות שוב.",
   "routine.settings.checkScript.label": "סקריפט בדיקה",
   "routine.settings.checkScript.help":
@@ -395,5 +424,15 @@ export const messages = {
   "routine.webhook.domainHint":
     "פרוקסי בדומיין הזה חייב לשלוח כל בקשה ללא שינוי אל hooks.openbot.run. כל נקודות הקצה של Webhook בשרת הזה משתמשות בו. השאר ריק כדי להשתמש בברירת המחדל.",
   "routine.webhook.domainChecking": "בודק את הדומיין…",
+  "routine.end.cutoffNotice": "השגרה ״{name}״ הגיעה לשעת הסיום שלה ונעצרה. לא יתבצעו עוד בדיקות.",
+  "routine.settings.endTime.label": "שעת סיום",
+  "routine.settings.endTime.help":
+    "בשעה הזו OpenBot עוצר את השגרה ומפרסם עדכון אחד בצ׳אט. הסוכן יכול לסיים אותה מוקדם יותר כשהמשימה הושלמה.",
+  "routine.settings.endTime.add": "הוספת שעת סיום",
+  "routine.settings.endTime.remove": "הסרת שעת הסיום",
+  "routine.settings.endsAt": "מסתיימת {time}",
+  "routine.settings.endedDone": "הושלמה · {time}",
+  "routine.settings.endedCutoff": "נעצרה בשעת הסיום · {time}",
+  "routine.settings.endTime.resumeHint": "כדי לחדש את השגרה, יש לקבוע שעת סיום מאוחרת יותר או להסיר אותה.",
   "routine.webhook.domainFailed": "לא ניתן לשמור את הדומיין.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -1,6 +1,6 @@
 import { ticketSignalHome } from "@openbot/contracts/signal-protocol/ticket";
 import { quantize } from "./resource-summary";
-import type { TraceSpan } from "./trace-file";
+import type { TraceFile } from "./trace-file";
 
 export const REMOTE_CONNECT_PHASES = [
   "session",
@@ -43,7 +43,7 @@ export interface RemoteConnectSummary {
 }
 
 interface Attempt {
-  readonly id: number;
+  readonly sequence: number;
   readonly startedAt: number;
   readonly phases: Partial<Record<RemoteConnectPhase, number>>;
   lastPhase: RemoteConnectPhase | "start";
@@ -53,79 +53,87 @@ interface Attempt {
 }
 
 interface Streak {
+  current: Attempt | null;
   readonly startedAt: number;
   failures: number;
 }
 
 const SESSION_KINDS = { ok: "new", stored: "stored", reused: "reused" } as const;
 
-export class RemoteConnectTrace {
-  readonly #record: (span: TraceSpan) => void;
-  readonly #summarize: (summary: RemoteConnectSummary) => void;
-  readonly #attempts = new Map<string, Attempt>();
-  readonly #streaks = new Map<string, Streak>();
-  readonly #connected = new Set<string>();
-  #nextAttempt = 0;
+export type HostDirectoryTrace = Pick<RemoteConnectTrace, "directory" | "mark" | "hostedStart">;
+export type TransportConnectTrace = Pick<RemoteConnectTrace, "begin" | "mark" | "fail" | "signalHome">;
 
-  constructor(record: (span: TraceSpan) => void, summarize: (summary: RemoteConnectSummary) => void = () => {}) {
-    this.#record = record;
+type RecordSpan = TraceFile["record"];
+
+export class RemoteConnectTrace {
+  readonly #span: (name: RemoteConnectPhase | "start" | "directory" | "failed", ms: number, outcome: string) => void;
+  readonly #summarize: (summary: RemoteConnectSummary) => void;
+  readonly #pending = new Map<string, Streak>();
+  readonly #connected = new Set<string>();
+  #sequence = 0;
+
+  constructor(record: RecordSpan, summarize: (summary: RemoteConnectSummary) => void = () => {}) {
+    this.#span = (phase, durationMs, outcome) =>
+      record({ kind: "connect", name: `remote-connect:${phase}`, outcome, durationMs });
     this.#summarize = summarize;
   }
 
   begin(hostId: string): number {
     const startedAt = performance.now();
-    this.#nextAttempt += 1;
-    const id = this.#nextAttempt;
-    this.#attempts.set(hostId, { id, startedAt, phases: {}, lastPhase: "start" });
-    if (!this.#streaks.has(hostId)) this.#streaks.set(hostId, { startedAt, failures: 0 });
-    this.#write("start", startedAt, "ok");
-    return id;
+    const sequence = this.#sequence + 1;
+    this.#sequence = sequence;
+    const streak = this.#pending.get(hostId) ?? { startedAt, failures: 0, current: null };
+    streak.current = { sequence, startedAt, lastPhase: "start", phases: {} };
+    this.#pending.set(hostId, streak);
+    this.#span("start", startedAt, "ok");
+    return sequence;
   }
 
   mark(hostId: string, phase: RemoteConnectPhase, outcome = "ok"): void {
-    const attempt = this.#attempts.get(hostId);
-    if (!attempt || attempt.phases[phase] !== undefined) return;
+    const streak = this.#pending.get(hostId);
+    if (!streak?.current) return;
+    const attempt = streak.current;
+    if (Object.hasOwn(attempt.phases, phase)) return;
     const now = performance.now();
-    attempt.phases[phase] = now - attempt.startedAt;
+    const elapsed = now - attempt.startedAt;
+    attempt.phases[phase] = elapsed;
     attempt.lastPhase = phase;
     if (phase === "session" && (outcome === "ok" || outcome === "stored" || outcome === "reused"))
       attempt.session = SESSION_KINDS[outcome];
-    this.#write(phase, now - attempt.startedAt, outcome);
-    if (phase !== "first-request") return;
-    this.#attempts.delete(hostId);
-    const streak = this.#streaks.get(hostId);
-    this.#streaks.delete(hostId);
-    this.#summary(hostId, attempt, "connected", now, streak, outcome === "ok" ? "ok" : "error");
-    this.#connected.add(hostId);
+    this.#span(phase, elapsed, outcome);
+    if (phase === "first-request") {
+      this.#pending.delete(hostId);
+      this.#summary(hostId, attempt, "connected", now, streak, outcome === "ok" ? "ok" : "error");
+      this.#connected.add(hostId);
+    }
   }
 
   hostedStart(hostId: string, waitedMs: number): void {
-    const attempt = this.#attempts.get(hostId);
+    const attempt = this.#pending.get(hostId)?.current;
     if (attempt) attempt.hostedStartWaitMs = waitedMs;
   }
 
   signalHome(hostId: string, ticket: string): void {
-    const attempt = this.#attempts.get(hostId);
+    const attempt = this.#pending.get(hostId)?.current;
     if (attempt) attempt.signalHome = signalHomeOf(ticket);
   }
 
   fail(hostId: string, attemptId: number, outcome: "error" | "cancelled"): void {
-    const attempt = this.#attempts.get(hostId);
-    if (attempt?.id !== attemptId) return;
-    this.#attempts.delete(hostId);
+    const streak = this.#pending.get(hostId);
+    if (streak?.current?.sequence !== attemptId) return;
+    const attempt = streak.current;
+    streak.current = null;
     const now = performance.now();
-    this.#write("failed", now - attempt.startedAt, outcome);
-    const streak = this.#streaks.get(hostId);
-    if (outcome === "cancelled" || !streak) {
-      this.#streaks.delete(hostId);
-      return;
+    this.#span("failed", now - attempt.startedAt, outcome);
+    if (outcome === "cancelled") this.#pending.delete(hostId);
+    else {
+      if (!streak.failures) this.#summary(hostId, attempt, "failed", now, streak);
+      streak.failures += 1;
     }
-    if (streak.failures === 0) this.#summary(hostId, attempt, "failed", now, streak);
-    streak.failures += 1;
   }
 
   directory(durationMs: number, outcome: "ok" | "error"): void {
-    this.#write("directory", durationMs, outcome);
+    this.#span("directory", durationMs, outcome);
   }
 
   #summary(
@@ -133,7 +141,7 @@ export class RemoteConnectTrace {
     attempt: Attempt,
     outcome: RemoteConnectSummary["outcome"],
     now: number,
-    streak: Streak | undefined,
+    streak: Streak,
     firstRequest?: RemoteConnectSummary["firstRequest"],
   ): void {
     const phases: Partial<Record<RemoteConnectPhase, number>> = {};
@@ -141,7 +149,7 @@ export class RemoteConnectTrace {
       const ms = attempt.phases[phase];
       if (ms !== undefined) phases[phase] = quantize(ms);
     }
-    const failedAttempts = outcome === "connected" ? (streak?.failures ?? 0) : 0;
+    const failedAttempts = outcome === "connected" ? streak.failures : 0;
     this.#summarize({
       outcome,
       connection: this.#connected.has(hostId) ? "reconnect" : "first",
@@ -150,14 +158,10 @@ export class RemoteConnectTrace {
       phases,
       totalMs: quantize(now - attempt.startedAt),
       failedAttempts,
-      waitMs: quantize(now - (failedAttempts > 0 && streak ? streak.startedAt : attempt.startedAt)),
+      waitMs: quantize(now - (failedAttempts > 0 ? streak.startedAt : attempt.startedAt)),
       ...(attempt.hostedStartWaitMs === undefined ? {} : { hostedStartWaitMs: quantize(attempt.hostedStartWaitMs) }),
       ...(attempt.signalHome === undefined ? {} : { signalHome: attempt.signalHome }),
       ...(firstRequest ? { firstRequest } : {}),
     });
-  }
-
-  #write(name: string, durationMs: number, outcome: string): void {
-    this.#record({ kind: "connect", name: `remote-connect:${name}`, durationMs, outcome });
   }
 }

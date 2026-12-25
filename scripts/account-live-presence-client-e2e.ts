@@ -12,7 +12,12 @@ import {
   encodeAccountLivePresence,
 } from "@openbot/contracts/account-live";
 import { sourceText } from "@openbot/i18n/source";
-import { ACCOUNT_LIVE_RECONNECT_SPREAD_MS, ACCOUNT_LIVE_RETRY_MIN_MS } from "@openbot/team-client/account-live";
+import {
+  ACCOUNT_LIVE_RECONNECT_SPREAD_MS,
+  ACCOUNT_LIVE_RETRY_MIN_MS,
+  type AccountLiveSocket,
+  startAccountLiveClient,
+} from "@openbot/team-client/account-live";
 import { plugin, type ServerWebSocket } from "bun";
 import { Effect } from "effect";
 
@@ -28,6 +33,10 @@ const TIMER_SLACK_MS = 400;
 const QUIET_WINDOW_MS = 2_500;
 const SLOW_RETRY_MIN_MS = 4 * 60_000;
 const WAIT_LIMIT_MS = 10_000;
+const FLAP_WINDOW_MS = 5_000;
+const FLAP_STEP_MS = 50;
+const FLAP_OPENS_LIMIT = 4;
+const AWAY_WINDOW_MS = 10_500;
 const ACCOUNT_LIVE_RETRY_WAIT_MS = ACCOUNT_LIVE_RETRY_MIN_MS + ACCOUNT_LIVE_RECONNECT_SPREAD_MS + WAIT_LIMIT_MS;
 
 delete process.env.ELECTRON_RENDERER_URL;
@@ -82,7 +91,17 @@ const { createRemoteConnectionRecovery } = await import("@openbot/team-client/re
 const steps: { name: string; passed: boolean; detail?: unknown; error?: string }[] = [];
 const requests = new Map<string, number>();
 const liveUpgrades: { path: string; caps: string | null; authorization: string | null }[] = [];
+const upgradeTimes: number[] = [];
+
+function upgradeDelay(index: number): number {
+  const before = upgradeTimes[index - 1];
+  const after = upgradeTimes[index];
+  assert.ok(before !== undefined && after !== undefined);
+  return after - before;
+}
+
 let liveSocket: ServerWebSocket<undefined> | null = null;
+let firstOpenAt = 0;
 
 const realSetTimeout = globalThis.setTimeout;
 const slowTimers: { at: number; delay: number }[] = [];
@@ -102,16 +121,20 @@ function requestCount(key: string): number {
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch(request, bunServer) {
+  idleTimeout: 45,
+  async fetch(request, bunServer) {
     const url = new URL(request.url);
     const key = `${request.method} ${url.pathname}`;
     requests.set(key, requestCount(key) + 1);
     if (url.pathname === ACCOUNT_LIVE_PATH) {
+      upgradeTimes.push(Date.now());
       liveUpgrades.push({
         path: url.pathname,
         caps: url.searchParams.get(ACCOUNT_LIVE_CAPS_PARAM),
         authorization: request.headers.get("authorization"),
       });
+      if (liveUpgrades.length === 1) await Bun.sleep(11_000);
+      if (liveUpgrades.length === 2) return new Response(null, { status: 503, headers: { "Retry-After": "5" } });
       if (bunServer.upgrade(request)) return undefined;
       return new Response("upgrade required", { status: 426 });
     }
@@ -145,6 +168,11 @@ const server = Bun.serve({
   websocket: {
     open(opened) {
       liveSocket = opened;
+      if (liveUpgrades.length === 1) {
+        firstOpenAt = Date.now();
+        opened.send(ACCOUNT_LIVE_PONG);
+        return;
+      }
       opened.send(JSON.stringify({ type: "state", version: 1 }));
     },
     message(target, message) {
@@ -280,7 +308,8 @@ manager.on("directoryInvalidated", () => {
 const delivered: AccountLivePresence[] = [];
 const accountLive = createAccountLiveConnection({
   apiUrl: () => apiUrl,
-  bearer: () => Effect.succeed(LIVE_BEARER),
+  bearer: () =>
+    upgradeTimes.length === 0 ? Effect.as(Effect.sleep(10_000), LIVE_BEARER) : Effect.succeed(LIVE_BEARER),
   refused: () => undefined,
   resolveProxy: () => Effect.succeed("DIRECT"),
   changed: () => undefined,
@@ -311,16 +340,121 @@ function attemptsSince(since: number): number {
 let passed = false;
 let failure: string | undefined;
 const hostOfflineText = sourceText("error.remote.hostOffline");
+const phoneFlaps = step(
+  "fast background and foreground changes of the phone do not open a socket each time",
+  async () => {
+    const phoneServer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request, bunServer) =>
+        bunServer.upgrade(request) ? undefined : new Response("upgrade required", { status: 426 }),
+      websocket: {
+        open: (opened) => {
+          opened.send(JSON.stringify({ type: "state", version: 1 }));
+        },
+        message: () => undefined,
+      },
+    });
+    const opens: number[] = [];
+    const client = startAccountLiveClient({
+      open: () => {
+        opens.push(Date.now());
+        const socket = new WebSocket(`ws://127.0.0.1:${phoneServer.port}${ACCOUNT_LIVE_PATH}`);
+        const adapter: AccountLiveSocket = {
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          onerror: null,
+          send: (text) => socket.send(text),
+          close: () => socket.close(),
+        };
+        socket.onopen = () => adapter.onopen?.();
+        socket.onmessage = (event) => adapter.onmessage?.({ data: event.data });
+        socket.onclose = (event) => adapter.onclose?.({ code: event.code });
+        socket.onerror = () => adapter.onerror?.();
+        return adapter;
+      },
+      changed: () => undefined,
+    });
+    const resumeDelay = async () => {
+      const count = opens.length;
+      const resumedAt = Date.now();
+      client.resume();
+      await waitFor(() => opens.length > count, "open after the resume");
+      return (opens[count] ?? Number.POSITIVE_INFINITY) - resumedAt;
+    };
+    try {
+      await waitFor(() => client.live, "live socket");
+      await sleep(ACCOUNT_LIVE_RETRY_MIN_MS);
+      client.suspend();
+      const firstResumeMs = await resumeDelay();
+      const flapsFrom = opens.length;
+      let flaps = 0;
+      for (const until = Date.now() + FLAP_WINDOW_MS; Date.now() < until; flaps += 1) {
+        client.suspend();
+        await sleep(FLAP_STEP_MS);
+        client.resume();
+        await sleep(FLAP_STEP_MS);
+      }
+      const opensWhileFlapping = opens.length - flapsFrom;
+      await waitFor(() => client.live, "live socket after the last resume");
+      const opensAfterFlapping = opens.length - flapsFrom - opensWhileFlapping;
+      client.suspend();
+      await sleep(AWAY_WINDOW_MS);
+      const returnMs = await resumeDelay();
+      await waitFor(() => client.live, "live socket after the return");
+      const detail = { firstResumeMs, flaps, opensWhileFlapping, opensAfterFlapping, returnMs };
+      assert.ok(firstResumeMs <= TIMER_SLACK_MS, "The first resume did not open at once.");
+      assert.ok(
+        opensWhileFlapping <= FLAP_OPENS_LIMIT,
+        `${flaps} fast resumes opened ${opensWhileFlapping} sockets in ${FLAP_WINDOW_MS / 1_000} s.`,
+      );
+      assert.ok(opensAfterFlapping <= 1, "The pending resumes did not combine into one open.");
+      assert.ok(returnMs <= TIMER_SLACK_MS, "A real return to the foreground did not open at once.");
+      return detail;
+    } finally {
+      client.stop();
+      phoneServer.stop(true);
+    }
+  },
+);
+phoneFlaps.catch(() => undefined);
+
 try {
-  await step("the member signs in and the desktop retries the unreachable joined server", async () => {
+  await step("a slow bearer and a valid slow handshake can finish before the account state timer starts", async () => {
     const state = await runCauseEffect(centralAuth.initialize());
     assert.equal(state.status, "signed_in");
+    const started = Date.now();
+    accountLive.authChanged(state);
+    await waitFor(() => liveSocket !== null, "account live socket", 30_000);
+    assert.equal(upgradeTimes.length, 1);
+    const setupMs = firstOpenAt - started;
+    assert.ok(setupMs >= 21_000 - TIMER_SLACK_MS, "The connection did not test a slow handshake.");
+    return { setupMs };
+  });
+
+  await step("the client replaces a socket that sends a pong without an initial state", async () => {
+    assert.equal(accountLive.live, false);
+    await waitFor(() => upgradeTimes.length >= 2, "retry after the missing state", 30_000);
+    assert.equal(accountLive.live, false);
+    const retryMs = (upgradeTimes[1] ?? 0) - firstOpenAt;
+    assert.ok(retryMs >= 20_000 - TIMER_SLACK_MS, "The client closed the socket too soon.");
+    return { retryMs };
+  });
+
+  await step("the account client waits for Retry-After before it reconnects", async () => {
+    await waitFor(() => accountLive.live, "state on the new connection", 15_000);
+    const gap = upgradeDelay(2);
+    assert.equal(upgradeTimes.length, 3);
+    assert.ok(gap >= 5_000 - TIMER_SLACK_MS, "The client tried again too soon.");
+    return { gap };
+  });
+
+  await step("the desktop retries the unreachable joined server", async () => {
     await runCauseEffect(manager.initialize());
     await runCauseEffect(manager.awaitHostDirectory());
     await runCauseEffect(manager.startEventConnections());
     await waitFor(() => attemptsSince(0) >= 1, "first connect attempt");
-    accountLive.authChanged(state);
-    await waitFor(() => liveSocket !== null, "account live socket");
     return { summary: summary(), attempts: attemptsSince(0) };
   });
 
@@ -610,6 +744,8 @@ try {
     assert.ok(first.afterMs >= 900 && first.afterMs <= ONLINE_SPREAD_LIMIT_MS + TIMER_SLACK_MS);
     return { calls };
   });
+
+  await phoneFlaps;
 
   passed = steps.every((entry) => entry.passed);
 } catch (error) {

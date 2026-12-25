@@ -19,6 +19,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Result, Schema, Scope, Semaphore 
 import type { AppImageUpdater, ProgressInfo, UpdateInfo } from "electron-updater";
 import type { HostUpdateState } from "../../packages/contracts/src/host-manager";
 import { causeHelpers } from "../backend/effect-boundary";
+import { retargetAppImageLauncher } from "./linux-appimage-launcher";
 import { startOutsideOwnMount } from "./linux-appimage-relaunch";
 import { type NotInstalledUpdate, writeUpdateHandover, writeUpdateInstallRecord } from "./update-install-guard";
 import type { OpenBotSiblingInstance, SiblingScanFailed } from "./update-sibling-instances";
@@ -39,6 +40,10 @@ export type UpdateCheckOutcome = {
 
 type DownloadedUpdateInfo = UpdateInfo & { readonly downloadedFile?: string };
 
+class UpdateWaitingForSpace extends Schema.TaggedError<UpdateWaitingForSpace>()("UpdateWaitingForSpace", {
+  cause: Schema.Literals(["/tmp", "TMPDIR"]),
+}) {}
+
 export type UpdateAdapter = {
   allowPrerelease: boolean;
   autoDownload: boolean;
@@ -52,6 +57,7 @@ export type UpdateAdapter = {
   on(event: "update-downloaded", listener: (info: DownloadedUpdateInfo) => void): unknown;
   on(event: "error", listener: (error: Error) => void): unknown;
   quitAndInstall: (isSilent?: boolean, isForceRunAfter?: boolean) => void;
+  temporarySpaceBlocker?: () => Effect.Effect<UpdateWaitingForSpace["cause"] | undefined>;
   isUserWithinRollout?: (info: UpdateInfo) => boolean | Promise<boolean>;
 };
 
@@ -97,6 +103,9 @@ export async function loadElectronUpdater(): Promise<UpdateAdapter | null> {
       if (!appImageUpdater) {
         const Updater = startingOutsideOwnMount(AppImageUpdaterClass);
         appImageUpdater = new Updater();
+        appImageUpdater.on("appimage-filename-updated", (path) =>
+          Effect.runSync(retargetAppImageLauncher(path, process.env)),
+        );
       }
       return appImageUpdater;
     }
@@ -135,7 +144,7 @@ interface UpdateServiceOptions {
   autoDownload: boolean;
   earlyAccess?: boolean;
   beforeInstall: (install: UpdateInstallPreparation) => Promise<void>;
-  stageInstall?: (() => Effect.Effect<void, UpdateOperationFailure>) | undefined;
+  stageInstall?(): Effect.Effect<void, UpdateOperationFailure>;
   checkSiblingInstances?: (() => Effect.Effect<readonly OpenBotSiblingInstance[], SiblingScanFailed>) | undefined;
   currentUid?: number | undefined;
   platform?: NodeJS.Platform;
@@ -197,28 +206,12 @@ function unsupportedMessage(): string {
 
 export class UpdateService extends EventEmitter<UpdateServiceEvents> {
   readonly #updater: UpdateAdapter;
-  readonly #options: Required<
-    Pick<UpdateServiceOptions, "currentVersion" | "enabled" | "platform" | "initialCheckDelayMs" | "checkIntervalMs">
-  > &
-    Pick<
-      UpdateServiceOptions,
-      | "appBundlePath"
-      | "restartFromInstalledCopy"
-      | "appImagePath"
-      | "beforeInstall"
-      | "checkSiblingInstances"
-      | "currentUid"
-      | "handoverPath"
-      | "installRecordPath"
-      | "logDirectory"
-      | "notInstalledUpdate"
-      | "openDownloadPage"
-      | "shipItDirectory"
-      | "stageInstall"
-      | "updaterCacheDirectory"
-    > & {
-      phaseTimeoutsMs: Record<UpdateBusyPhase, number>;
-    };
+  readonly #options: UpdateServiceOptions & {
+    platform: NodeJS.Platform;
+    initialCheckDelayMs: number;
+    checkIntervalMs: number;
+    phaseTimeoutsMs: Record<UpdateBusyPhase, number>;
+  };
   #status: UpdateStatus;
   #checkTimer: ReturnType<typeof setTimeout> | null = null;
   #phaseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -228,10 +221,11 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
   #pendingInstallRequests = 0;
   #installHandedOver = false;
   #installedCopyRestart: Deferred.Deferred<boolean> | null = null;
+  #installedCopyRestarted = false;
   #operation: UpdateOperation = "check";
   #history: UpdateDiagnosticEvent[] = [];
   readonly #logLock = Semaphore.makeUnsafe(1);
-  readonly #logWrites = new Set<Fiber.Fiber<void, UpdateOperationFailure>>();
+  readonly #pendingDiagnostics = new Set<Fiber.Fiber<void, UpdateOperationFailure>>();
   readonly #workScope = Scope.makeUnsafe();
   #autoDownload: boolean;
   #earlyAccess: boolean;
@@ -286,18 +280,23 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
       message: options.enabled ? null : unsupportedMessage(),
       errorCode: null,
     };
-    this.on("diagnostic", (event) => {
-      const directory = this.#options.logDirectory;
-      if (!directory) return;
-      const write = Effect.runFork(this.#logLock.withPermit(appendUpdateLog(directory, event)));
-      this.#logWrites.add(write);
-      write.addObserver(() => this.#logWrites.delete(write));
-    });
+    const logFolder = options.logDirectory;
+    if (logFolder) this.on("diagnostic", (event) => this.#writeDiagnostic(logFolder, event));
     this.#recordStatus();
   }
 
+  #writeDiagnostic(directory: string, entry: UpdateDiagnosticEvent) {
+    const append = this.#logLock.withPermit(appendUpdateLog(directory, entry));
+    const job = Effect.runFork(append);
+    this.#pendingDiagnostics.add(job);
+    job.addObserver(() => this.#pendingDiagnostics.delete(job));
+  }
+
   flushLog(): Effect.Effect<void> {
-    return Effect.suspend(() => Fiber.awaitAll([...this.#logWrites])).pipe(Effect.asVoid);
+    return Effect.gen({ self: this }, function* () {
+      const current = Array.from(this.#pendingDiagnostics);
+      if (current.length) yield* Fiber.awaitAll(current);
+    });
   }
 
   start(scheduleChecks = true): void {
@@ -362,9 +361,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
     this.#scheduleCheck(this.#options.initialCheckDelayMs, true);
   }
 
-  installHandedOff(): boolean {
-    return this.#teardownCommitted;
-  }
+  readonly installHandedOff = () => this.#teardownCommitted || this.#installedCopyRestarted;
 
   getStatus(): UpdateStatus {
     const status = { ...this.#status };
@@ -489,7 +486,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
   #check(joinOutstandingRequest: boolean): Effect.Effect<UpdateStatus, UpdateOperationFailure> {
     return Effect.gen({ self: this }, function* () {
       if (this.#managedByHost || !this.#options.enabled || this.#teardownCommitted) return this.getStatus();
-      if (this.#status.phase === "ready") return yield* this.#checkSupersedingRelease();
+      if (this.#status.phase === "ready" || this.#signatureRejected()) return yield* this.#checkSupersedingRelease();
       if (["checking", "downloading", "installing"].includes(this.#status.phase)) {
         if (this.#status.phase === "downloading" && !joinOutstandingRequest) {
           this.#scheduleCheck(this.#options.checkIntervalMs);
@@ -539,22 +536,25 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
     });
   }
 
+  #canReplaceDownload(): boolean {
+    return this.#signatureRejected() || (this.#status.phase === "ready" && this.#autoDownload);
+  }
+
   #checkSupersedingRelease(): Effect.Effect<UpdateStatus, UpdateOperationFailure> {
     return Effect.gen({ self: this }, function* () {
       this.#scheduleCheck(this.#options.checkIntervalMs);
-      if (!this.#autoDownload || this.#checkRequest) return this.getStatus();
+      if (!this.#canReplaceDownload() || this.#checkRequest) return this.getStatus();
       const downloaded = this.#downloadedVersion;
       const checked = yield* Effect.result(this.#issueCheck());
       if (Result.isFailure(checked)) return this.getStatus();
       const result = checked.success;
       if (
-        this.#status.phase !== "ready" ||
+        !this.#canReplaceDownload() ||
         this.#downloadedVersion !== downloaded ||
         this.#installStarted ||
         this.#pendingInstallRequests > 0 ||
         this.#managedByHost ||
         this.#teardownCommitted ||
-        !this.#autoDownload ||
         !result?.isUpdateAvailable ||
         downloaded === null ||
         !isNewerRelease(result.updateInfo.version, downloaded)
@@ -564,7 +564,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
       this.#cancellationToken = result.cancellationToken ?? null;
       this.#downloadedVersion = null;
       this.#markAvailable(result.updateInfo.version);
-      yield* Effect.forkIn(this.downloadUpdate(), this.#workScope, { startImmediately: true });
+      if (this.#autoDownload) yield* Effect.forkIn(this.downloadUpdate(), this.#workScope, { startImmediately: true });
       return this.getStatus();
     });
   }
@@ -619,6 +619,10 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
     });
   }
 
+  #signatureRejected(): boolean {
+    return this.#status.errorCode === "install_failed" && this.#status.message === MAC_SIGNATURE_REJECTED;
+  }
+
   openDownloadPageIfInstallKeepsFailing(): Effect.Effect<boolean> {
     return Effect.gen({ self: this }, function* () {
       const { openDownloadPage } = this.#options;
@@ -642,18 +646,18 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
     });
   }
 
-  stageUpdate(): Effect.Effect<void, UpdateOperationFailure> {
+  stageUpdate(): Effect.Effect<void, UpdateOperationFailure | UpdateWaitingForSpace> {
     return Effect.gen({ self: this }, function* () {
       if (!this.#canInstall() || this.#installStarted)
         return yield* new UpdateOperationFailure({ cause: new Error(sourceText("error.update.notReady")) });
       if (this.#managedByHost) return yield* new UpdateOperationFailure({ cause: new Error(MANAGED_HOST_MESSAGE) });
       if (yield* this.#downloadAgainIfMissing())
         return yield* new UpdateOperationFailure({ cause: new Error(sourceText("error.update.notReady")) });
-      const stage = this.#stage().pipe(
-        Effect.mapError(
-          () => new UpdateOperationFailure({ cause: new Error(sourceText("error.update.restartFailed")) }),
-        ),
-      );
+      if (this.#updater.temporarySpaceBlocker) {
+        const blocked = yield* this.#updater.temporarySpaceBlocker();
+        if (blocked) return yield* new UpdateWaitingForSpace({ cause: blocked });
+      }
+      const stage = this.#stage();
       if (this.#staging?.version === this.#downloadedVersion) return yield* stage;
       this.#pendingInstallRequests += 1;
       yield* Effect.gen({ self: this }, function* () {
@@ -738,9 +742,17 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
       const staging = { version, result };
       this.#staging = staging;
       return yield* Effect.suspend(stageInstall).pipe(
-        Effect.tapError(({ cause }) =>
-          Effect.sync(() => logUpdateFailure("OpenBot could not stage the update.", cause)),
-        ),
+        Effect.catch(({ cause }) => {
+          logUpdateFailure("OpenBot could not stage the update.", cause);
+          const rejected =
+            this.#options.platform === "darwin" &&
+            cause instanceof Error &&
+            /\bcode signature\b.*\bdid not pass validation\b/i.test(cause.message);
+          if (rejected && this.#downloadedVersion === version && (this.#canInstall() || this.#isInstallLive()))
+            this.#setError("install_failed", MAC_SIGNATURE_REJECTED);
+          const message = rejected ? MAC_SIGNATURE_REJECTED : sourceText("error.update.restartFailed");
+          return new UpdateOperationFailure({ cause: new Error(message) });
+        }),
         Effect.onExit((exit) =>
           Effect.gen({ self: this }, function* () {
             yield* Deferred.done(result, exit);
@@ -764,6 +776,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
         Effect.onExit((exit) =>
           Effect.gen({ self: this }, function* () {
             const restarted = Exit.isSuccess(exit) && exit.value;
+            this.#installedCopyRestarted = restarted;
             if (!restarted) this.#installedCopyRestart = null;
             yield* Deferred.succeed(result, restarted);
           }),
@@ -811,7 +824,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
       const staged = yield* Effect.result(this.#stage());
       if (Result.isFailure(staged)) {
         if (this.#installGeneration === generation) this.#reopenInstall();
-        return yield* new UpdateOperationFailure({ cause: new Error(sourceText("error.update.restartFailed")) });
+        return yield* staged.failure;
       }
       if (this.#installGeneration !== generation) return;
       this.#armPhaseTimer();
@@ -914,15 +927,13 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
   #reopenInstall(): void {
     this.#installStarted = false;
     this.#activeInstall = null;
-    this.#markReady(this.#downloadedVersion);
+    if (!this.#signatureRejected()) this.#markReady(this.#downloadedVersion);
   }
 
   #siblingSessionMessage(siblings: readonly OpenBotSiblingInstance[]): string {
-    const currentUid = this.#options.currentUid;
-    if (currentUid !== undefined && siblings.every((sibling) => sibling.uid === currentUid)) {
-      return sourceText("error.update.siblingSessionSameAccount");
-    }
-    return SIBLING_SESSION_MESSAGE;
+    const { currentUid } = this.#options;
+    const differentAccount = currentUid === undefined || siblings.some(({ uid }) => uid !== currentUid);
+    return differentAccount ? SIBLING_SESSION_MESSAGE : sourceText("error.update.siblingSessionSameAccount");
   }
 
   stop(): Effect.Effect<void> {
@@ -1120,6 +1131,7 @@ export class UpdateService extends EventEmitter<UpdateServiceEvents> {
 }
 
 const INSTALL_FAILED_MESSAGE = sourceText("error.update.installFailed");
+const MAC_SIGNATURE_REJECTED = sourceText("error.update.macSignatureRejected");
 const MANAGED_HOST_MESSAGE = sourceText("error.update.managedByHost");
 const NOT_INSTALLED_MESSAGE = sourceText("error.update.notInstalled");
 const NOT_INSTALLED_AGAIN_MESSAGE = sourceText("error.update.notInstalledAgain");

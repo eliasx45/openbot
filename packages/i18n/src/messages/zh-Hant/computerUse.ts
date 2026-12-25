@@ -5,10 +5,15 @@ import type { messages as source } from "../en/computerUse";
 export const messages = {
   "computerUse.permission.screenRecording.title": "螢幕錄製",
   "computerUse.permission.screenRecording.description": "讓 OpenBot 檢視應用視窗。",
+  "computerUse.permission.screenRecording.stillMissing":
+    "如果開關已經開啟，請用 − 從「螢幕與系統音訊錄製」中移除 OpenBot，然後重新新增。之後重新啟動 OpenBot。",
   "computerUse.permission.screenRecording.pane": "螢幕與系統音訊錄製",
   "computerUse.permission.accessibility.title": "輔助功能",
   "computerUse.permission.accessibility.description": "讓 OpenBot 可以點選和輸入。",
+  "computerUse.permission.accessibility.stillMissing":
+    "如果開關已經開啟，請用 − 從「輔助功能」中移除 OpenBot，然後重新新增。",
   "computerUse.permission.accessibility.pane": "輔助功能",
+  "computerUse.permission.accessibility.newName": "在 macOS 27 中，「輔助功能」名為「系統與App保護覆蓋」。",
   "computerUse.error.check": "OpenBot 未能檢查 Computer Use。",
   "computerUse.error.openSettings": "OpenBot 無法開啟「系統設定」。",
   "computerUse.error.startDriver": "OpenBot 無法啟動 Computer Use 驅動程式。",
@@ -17,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "Computer Use 還不能使用",
   "computerUse.permissions.title": "系統權限",
   "computerUse.permissions.description": "權限交由 macOS 管理。",
+  "computerUse.browserProfileAccess.title": "使用已登入的瀏覽器個人資料",
+  "computerUse.browserProfileAccess.description":
+    "獲准使用這台電腦的所有智慧體均可透過遠端除錯訪問你在 Chrome 和其他受支援瀏覽器中的帳號。更改此設定會重新啟動電腦使用功能。",
   "computerUse.ready.title": "Computer Use 已準備好",
   "computerUse.ready.description": "OpenBot 可以檢視這台電腦上的應用並與之互動。此係統無需額外權限。",
   "computerUse.limited.title": "Computer Use 在此桌面上受限",

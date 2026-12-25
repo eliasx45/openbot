@@ -374,6 +374,8 @@ export function ChannelFeedView(props: { model: ChannelFeedModel }) {
           <div class="channel-feed-live">
             <div class="question-prompt-with-author">
               <ConversationQuestionPrompt
+                answered={scope.answeredPrompt}
+                onUnsavedKeyChange={scope.keepUnsavedKey}
                 elementRef={setRequiredInteractionElement}
                 registerComposerAnswer={registerPromptComposerAnswer}
               />

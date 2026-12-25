@@ -38,6 +38,10 @@ export const messages = {
     "Een eerdere stap is de laatste keer mislukt of gestopt. Voer eerst die stap opnieuw uit.",
   "error.workflow.checkInvalid": "De controle van deze stap is ongeldig. Corrigeer hem en voer de stap opnieuw uit.",
   "error.workflow.modelFailed": "Het model kon niet antwoorden. Voer de stap opnieuw uit.",
+  "error.workflow.modelNoAnswer":
+    "Het model gaf geen bruikbaar antwoord. Kies een ander model, of voer de stap opnieuw uit.",
+  "error.workflow.modelStopped":
+    "Het model stopte voordat het antwoordde. Voer de stap opnieuw uit, of kies een ander model.",
   "error.workflow.modelTimedOut":
     "Het model antwoordde niet op tijd. Kies een lager denkniveau of een sneller model voor deze stap en voer hem opnieuw uit.",
   "error.workflow.modelToolUse":
@@ -48,6 +52,8 @@ export const messages = {
     "Een modelstap kan alleen PNG-, JPEG-, GIF- en WebP-afbeeldingen lezen. Verbind een afbeelding van een van deze typen.",
   "error.workflow.modelUnavailable":
     "Het model van deze stap is niet beschikbaar. Kies een ander model voor deze stap.",
+  "error.workflow.providerNoSteps":
+    "{provider} kan geen workflowstappen uitvoeren. Kies voor deze stap een model van een andere provider.",
   "error.workflow.providerBusy": "De provider is bezet. Wacht een paar minuten en voer de stap dan opnieuw uit.",
   "error.workflow.providerOffline":
     "OpenBot kon de provider niet bereiken. Controleer de internetverbinding en voer de stap dan opnieuw uit.",
@@ -81,6 +87,9 @@ export const messages = {
   "error.workflow.stepMissing": "Deze stap bestaat niet meer.",
   "error.workflow.nodeMissing": "Deze stap staat niet in de workflow.",
   "error.workflow.runMissing": "Deze run bestaat niet meer.",
+  "error.workflow.queuedMissing": "Deze wachtende gebeurtenis bestaat niet meer.",
+  "error.workflow.githubItemBusy":
+    "Er staat nog een run open voor dit issue of deze pull request. Deze gebeurtenis start wanneer die run eindigt.",
   "error.workflow.notRetryable": "Alleen een stap die is mislukt of gestopt, kan opnieuw worden uitgevoerd.",
   "error.workflow.noDecision": "Deze stap wacht niet op een beslissing.",
   "error.workflow.outputPlaceMissing": "Kies een berichtenplek voor deze uitvoer.",
@@ -121,6 +130,8 @@ export const messages = {
   "error.workflow.githubRepositoryMissing": "Kies een repository voor deze uitvoer.",
   "error.workflow.githubItemMissing":
     "Deze uitvoer heeft geen issue of pull request. Start de run vanuit een GitHub-event of zet het nummer in de invoer.",
+  "error.workflow.githubItemOtherRepository":
+    "Het GitHub-event komt uit {eventRepository}, maar deze uitvoer staat op {repository}. Zet de repository op “Zelfde als trigger”, of zet het nummer in de invoer.",
   "error.workflow.githubPullRequestOnly": "Deze actie werkt alleen bij pull requests.",
   "error.workflow.githubTextMissing":
     "Deze uitvoer heeft geen tekst om te sturen. Verbind een stap die de tekst schrijft.",
@@ -156,6 +167,8 @@ export const messages = {
     "Dit Higgsfield-model heeft een Higgsfield-abonnement nodig. Kies een abonnement op higgsfield.ai/pricing of selecteer een ander model.",
   "error.workflow.higgsfieldBlocked":
     "Higgsfield heeft het bestand niet gemaakt, omdat de inhoudscontrole het heeft gestopt. Wijzig de prompt of de invoerafbeeldingen en voer de stap daarna opnieuw uit.",
+  "error.workflow.higgsfieldFramesWithReferences":
+    "Dit Higgsfield-model kan begin- of eindframes niet samen met referentiemedia gebruiken. Verwijder de frames of de referenties en voer de stap daarna opnieuw uit.",
   "error.workflow.higgsfieldFailed": "Higgsfield kon het bestand niet maken: {reason}",
   "error.workflow.higgsfieldTimeout":
     "Higgsfield heeft het bestand niet op tijd afgemaakt. Kijk in je geschiedenis op higgsfield.ai voordat je de stap opnieuw uitvoert.",

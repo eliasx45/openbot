@@ -6,9 +6,12 @@ import {
   type AccountUsageReadFailedReason,
   type AccountUsageWindow,
   MAX_USAGE_GROUPS,
+  MAX_USAGE_MONEY,
 } from "@openbot/contracts/ipc";
 import { isNumber } from "@openbot/contracts/runtime-values";
 import type { AccountRateLimitGroupResult, AccountRateLimitResult, AccountRateLimitsReadResult } from "../protocol";
+
+export const ACCOUNT_USAGE_READ_TIMEOUT_MS = 30_000;
 
 export class UsageReadFailed extends Error {
   readonly reason: AccountUsageReadFailedReason | null;
@@ -19,11 +22,28 @@ export class UsageReadFailed extends Error {
   }
 }
 
+export function asksForAccountVerification(error: { readonly cause: unknown }): boolean {
+  return error.cause instanceof UsageReadFailed && error.cause.reason === "accountVerification";
+}
+
+export class UsageSignInExpired extends Error {}
+
+export function foundExpiredSignIn(error: { readonly cause: unknown }): boolean {
+  return error.cause instanceof UsageSignInExpired;
+}
+
 export function readFailedUsageLimit(id: string, reason: AccountUsageReadFailedReason | null): AccountUsageLimit {
   return { id, primary: null, secondary: null, readFailed: true, ...(reason ? { readFailedReason: reason } : {}) };
 }
 
-export function normalizeAccountUsage(rateLimits: AccountRateLimitsReadResult | null, model?: string): AccountUsage {
+export interface ModelAccountUsage extends AccountUsage {
+  readonly modelWindowUnknown?: true;
+}
+
+export function normalizeAccountUsage(
+  rateLimits: AccountRateLimitsReadResult | null,
+  model?: string,
+): ModelAccountUsage {
   const entries = rateLimits?.rateLimitsByLimitId
     ? Object.entries(rateLimits.rateLimitsByLimitId).filter((entry): entry is [string, AccountRateLimitResult] =>
         Boolean(entry[1]),
@@ -36,12 +56,16 @@ export function normalizeAccountUsage(rateLimits: AccountRateLimitsReadResult | 
   const limits = selectedEntries.map(([id, limit]) => normalizeAccountLimit(id, limit));
   const groups = rateLimits?.groups?.slice(0, MAX_USAGE_GROUPS).map(normalizeUsageGroup);
   if (groups?.length && limits.length === 1 && limits[0]) limits[0] = { ...limits[0], groups };
+  const modelWindows = rateLimits?.modelWindows?.slice(0, MAX_USAGE_GROUPS).map(normalizeUsageGroup);
+  if (modelWindows?.length && limits.length === 1 && limits[0]) limits[0] = { ...limits[0], modelWindows };
   if (rateLimits?.sharedQuotaWith && limits.length === 1 && limits[0])
     limits[0] = { ...limits[0], sharedQuotaWith: rateLimits.sharedQuotaWith };
   const tertiary = normalizeUsageWindow(rateLimits?.tertiary);
   if (tertiary && limits.length === 1 && limits[0]) limits[0] = { ...limits[0], tertiary };
+  const money = rateLimits?.money?.slice(0, MAX_USAGE_MONEY);
+  if (money?.length && limits.length === 1 && limits[0]) limits[0] = { ...limits[0], money };
 
-  return { limits };
+  return rateLimits?.modelWindowUnknown ? { limits, modelWindowUnknown: true } : { limits };
 }
 
 function normalizeUsageGroup(group: AccountRateLimitGroupResult): AccountUsageGroup {

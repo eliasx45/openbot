@@ -4,6 +4,7 @@ import type { ProviderClientOperationError } from "./provider-client-effects";
 
 export interface ProviderHistoryFragment {
   turnId: string;
+  rootTurnId?: string;
   status?: string;
   startedAt?: number;
   itemOffset?: number;
@@ -19,6 +20,7 @@ export interface ProviderHistoryRequest {
   items: "none" | "full";
   providerOnly?: boolean;
   resumeKey?: string;
+  background?: boolean;
 }
 
 export type ProviderHistoryConsumer = (

@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import type { McpTestResult, SignInRelayStatus } from "@openbot/contracts/ipc";
 import { sourceText, translateFor } from "@openbot/i18n";
 import { Deferred, Effect } from "effect";
+import { MCP_OAUTH_REDIRECT_PORT, MCP_OAUTH_RELAY_URL } from "../src/backend/mcp-oauth-provider";
 import { SignInRelayClient, type SignInRelayRemote } from "../src/main/sign-in-relay-client";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/sign-in-relay-paste-e2e");
@@ -30,6 +31,7 @@ interface CaseResult {
 
 interface Report {
   passed: boolean;
+  siteReturn: { ownPort: boolean | undefined; otherPort: boolean | undefined } | null;
   cases: CaseResult[];
 }
 
@@ -107,7 +109,37 @@ async function runCase(
   };
 }
 
-const report: Report = { passed: false, cases: [] };
+async function listensForSiteReturn(ownPort: number): Promise<boolean | undefined> {
+  const page = `${PAGE}&redirect_uri=${encodeURIComponent(MCP_OAUTH_RELAY_URL)}`;
+  const opened = Promise.withResolvers<void>();
+  const client = new SignInRelayClient({
+    openExternal: async () => opened.resolve(),
+    language: { locale: "en", translate: translateFor("en") },
+    ownListener: () => ({ port: ownPort, paths: ["/mcp-auth"] }),
+    deepLinkRedirectUrl: () => undefined,
+  });
+  let result: McpTestResult | null = null;
+  const status = (): SignInRelayStatus => ({ authorizeUrl: page, callback: null, result });
+  const run = Effect.runPromise(
+    client.run(KEY, {
+      start: Effect.succeed({ flowId: "flow-site" }),
+      status: () => Effect.sync(status),
+      complete: () =>
+        Effect.sync(() => {
+          result = SUCCESS;
+          return status();
+        }),
+      cancel: () => Effect.void,
+    }),
+  );
+  await opened.promise;
+  const listening = client.page(KEY)?.listening;
+  client.paste(KEY, `http://127.0.0.1:${MCP_OAUTH_REDIRECT_PORT}/mcp-auth?code=site&state=${STATE}`);
+  assert.deepEqual(await run, SUCCESS, "A pasted return through the site finishes the sign-in.");
+  return listening;
+}
+
+const report: Report = { passed: false, cases: [], siteReturn: null };
 try {
   const deliver = (client: SignInRelayClient) => assert.ok(client.deliver(STATE, new URL(CALLBACK).search.slice(1)));
   const paste = (client: SignInRelayClient) => client.paste(KEY, CALLBACK);
@@ -137,6 +169,11 @@ try {
     assert.deepEqual(result.result, SUCCESS, `${result.name}: the host's result arrives.`);
     assert.equal(result.pasteAfterEnd, sourceText("error.mcp.relayEnded"), `${result.name}: a paste after the end.`);
   }
+  report.siteReturn = {
+    ownPort: await listensForSiteReturn(MCP_OAUTH_REDIRECT_PORT),
+    otherPort: await listensForSiteReturn(MCP_OAUTH_REDIRECT_PORT + 1),
+  };
+  assert.deepEqual(report.siteReturn, { ownPort: true, otherPort: false }, "The dialog names the real return.");
   report.passed = true;
 } finally {
   await mkdir(OUT, { recursive: true });

@@ -12,13 +12,15 @@ import {
   isStorageGb,
   isStripeCheckoutUrl,
 } from "./billing";
+import { type CancelFeedback, parseCancelFeedback } from "./cancel-feedback";
+import { parseConfiguredServer } from "./configured-server";
 import { INPUT_LIMITS } from "./input-limits";
 import type { ConversationMessage } from "./ipc-conversation-messages";
 import type { MachineMetrics } from "./ipc-machine-resources";
 import type { StorageDisk } from "./ipc-storage";
 import { type LicenseOrder, parseLicenseOrder } from "./license";
 import { isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "./runtime-values";
-import { slugifyTeamServerName } from "./validation";
+import { serverNameIssue, slugifyTeamServerName } from "./validation";
 
 export const HOSTED_SERVER_SIZES = {
   small: { vcpu: 2, memoryGb: 4, diskGb: 12 },
@@ -102,11 +104,20 @@ export const HOSTED_SERVER_ERRORS = [
 export type HostedServerError = (typeof HOSTED_SERVER_ERRORS)[number];
 
 export function parseHostedServerName(value: string): string | null {
-  const name = value.trim();
-  if (name.length < INPUT_LIMITS.serverNameMin || name.length > INPUT_LIMITS.serverName || /\p{Cc}/u.test(name)) {
-    return null;
+  return serverNameIssue(value) ? null : value.trim();
+}
+
+const LATIN_SERVER_NAME = "OpenBot";
+
+export function serverNameForOlderHost(name: string): string {
+  if (slugifyTeamServerName(name).length >= INPUT_LIMITS.serverNameMin) return name;
+  const characters = Array.from(name);
+  let latin = `${LATIN_SERVER_NAME} ${name}`;
+  while (latin.length > INPUT_LIMITS.serverName) {
+    characters.pop();
+    latin = `${LATIN_SERVER_NAME} ${characters.join("")}`;
   }
-  return slugifyTeamServerName(name).length >= INPUT_LIMITS.serverNameMin ? name : null;
+  return latin.trim();
 }
 
 const HOSTED_SERVER_CONTACT_SUBJECT = "Custom OpenBot setup";
@@ -136,6 +147,8 @@ export interface HostedServerSummary {
   createdAt: string;
   updatedAt: string;
   storageGb?: number;
+  configuration?: string;
+  deliveryPending?: boolean;
   restoring?: boolean;
   movingTo?: BillingPlanId;
   dataKeptUntil?: number | null;
@@ -155,6 +168,11 @@ export interface HostedServerList {
   available: boolean;
   servers: HostedServerSummary[];
   maxServers: number | null;
+}
+
+export interface RedeemHostedServerClaimInput {
+  claim: string;
+  acceptsAnyServerName?: boolean;
 }
 
 export interface HostedServerClaim {
@@ -209,6 +227,10 @@ export function parseHostedServerSummary(value: unknown): HostedServerSummary | 
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
     ...(isStorageGb(value.storageGb) ? { storageGb: value.storageGb } : {}),
+    ...(isString(value.configuration) && parseConfiguredServer(value.configuration)?.currency === value.currency
+      ? { configuration: value.configuration }
+      : {}),
+    ...(value.deliveryPending === true ? { deliveryPending: true } : {}),
     ...(value.restoring === true ? { restoring: true } : {}),
     ...(isOneOf(BILLING_PLAN_IDS, value.movingTo) ? { movingTo: value.movingTo } : {}),
     ...(isTimestamp(value.dataKeptUntil) ? { dataKeptUntil: value.dataKeptUntil } : {}),
@@ -296,6 +318,7 @@ export const HOSTED_SERVER_ENTRY_POINTS = [
 export type HostedServerEntryPoint = (typeof HOSTED_SERVER_ENTRY_POINTS)[number];
 
 export interface CreateHostedServerInput {
+  configuration?: string;
   name: string;
   plan: BillingPlanId;
   interval: BillingInterval;
@@ -359,6 +382,17 @@ export function parseCreateHostedServerInput(value: unknown): CreateHostedServer
     const license = parseLicenseOrder(value.license);
     if (!license) return null;
     input.license = license;
+  }
+  if (value.configuration !== undefined) {
+    if (
+      !isString(value.configuration) ||
+      input.plan !== "pro" ||
+      input.interval !== "month" ||
+      input.license ||
+      parseConfiguredServer(value.configuration)?.currency !== input.currency
+    )
+      return null;
+    input.configuration = value.configuration;
   }
   if (value.earlyStart === true) input.earlyStart = true;
   return input;
@@ -453,6 +487,7 @@ export interface HostedServerLifecycleInput {
   timing?: "period-end" | "now";
   confirmName?: string;
   expectedPeriodEnd?: number;
+  feedback?: CancelFeedback;
 }
 
 export function parseHostedServerLifecycleInput(value: unknown): HostedServerLifecycleInput | null {
@@ -486,7 +521,8 @@ export function parseHostedServerLifecycleInput(value: unknown): HostedServerLif
       ...(value.expectedPeriodEnd === undefined ? {} : { expectedPeriodEnd: value.expectedPeriodEnd }),
     };
   }
-  return { serverId: value.serverId, action: value.action };
+  const feedback = value.action === "cancel" ? parseCancelFeedback(value.feedback) : null;
+  return { serverId: value.serverId, action: value.action, ...(feedback ? { feedback } : {}) };
 }
 
 export interface ServerClaim {

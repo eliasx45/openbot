@@ -30,6 +30,12 @@ const VOICES = ["af_heart", "am_adam"];
 const TRANSCRIPT = "Voice server smoke transcript";
 const SPEECH_RATE = 24_000;
 const SPEECH_SAMPLES = 6_000;
+const GROQ_VOICES: Readonly<Record<string, readonly string[]>> = {
+  "canopylabs/orpheus-v1-english": ["autumn", "diana", "hannah", "austin", "daniel", "troy"],
+  "canopylabs/orpheus-arabic-saudi": ["abdullah", "aisha", "fahad", "sultan", "lulwa", "noura"],
+};
+const [GROQ_ENGLISH = "", GROQ_ARABIC = ""] = Object.keys(GROQ_VOICES);
+const GROQ_INPUT_LENGTH = 200;
 
 interface Check {
   name: string;
@@ -83,8 +89,9 @@ function tone(count: number, sampleRate: number): Int16Array {
   return samples;
 }
 
+const GROQ_PATH = "/groq/openai/v1";
 const requests: ServerRequest[] = [];
-let echoPrompt = false;
+let transcriptFor: ((prompt: string) => string) | null = null;
 const fake = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -94,6 +101,26 @@ const fake = Bun.serve({
     const entry: ServerRequest = { method: request.method, path: url.pathname, authorized, body: null };
     requests.push(entry);
     if (!authorized) return Response.json({ error: { message: "Invalid API key" } }, { status: 401 });
+    if (url.pathname.startsWith(GROQ_PATH)) {
+      const route = url.pathname.slice(GROQ_PATH.length);
+      if (route === "/models")
+        return Response.json({ object: "list", data: Object.keys(GROQ_VOICES).map((id) => ({ id, object: "model" })) });
+      if (route !== "/audio/speech")
+        return Response.json({ error: { message: "Unknown request URL" } }, { status: 404 });
+      entry.body = await request.json();
+      const { body } = entry;
+      const accepted =
+        isDynamicRecord(body) &&
+        isString(body.model) &&
+        isString(body.voice) &&
+        isString(body.input) &&
+        GROQ_VOICES[body.model]?.includes(body.voice) === true &&
+        body.input.length <= GROQ_INPUT_LENGTH;
+      if (!accepted) return Response.json({ error: { code: "invalid_voice" } }, { status: 400 });
+      return new Response(wav(tone(SPEECH_SAMPLES, SPEECH_RATE), SPEECH_RATE), {
+        headers: { "content-type": "audio/wav" },
+      });
+    }
     if (request.method === "GET" && url.pathname === "/v1/models")
       return Response.json({
         object: "list",
@@ -109,6 +136,7 @@ const fake = Bun.serve({
       entry.body = {
         model: form.get("model"),
         language: form.get("language"),
+        languages: form.getAll("languages[]"),
         prompt: form.get("prompt"),
         responseFormat: form.get("response_format"),
         fileName: file instanceof File ? file.name : null,
@@ -117,7 +145,7 @@ const fake = Bun.serve({
         riff: file instanceof File ? new TextDecoder().decode((await file.arrayBuffer()).slice(0, 4)) : null,
       };
       const prompt = form.get("prompt");
-      return Response.json({ text: echoPrompt && isString(prompt) ? prompt : ` ${TRANSCRIPT} ` });
+      return Response.json({ text: transcriptFor && isString(prompt) ? transcriptFor(prompt) : ` ${TRANSCRIPT} ` });
     }
     if (request.method === "POST" && url.pathname === "/v1/audio/speech") {
       entry.body = await request.json();
@@ -147,6 +175,55 @@ async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, t
     if (done(value) || Date.now() > deadline) return value;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+}
+
+function readReplies(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.openbot.voice.getSpeechSettings().then((settings) => settings.readReplies));
+}
+
+function voiceNote(page: Page, key: "settings.voice.speech.serverSpeaks" | "settings.voice.speech.serverVoice") {
+  return page.getByRole("tabpanel").getByText(t(key), { exact: true });
+}
+
+async function checkReadRepliesTurnedOn(page: Page) {
+  const turnedOn = await waitFor(
+    () => readReplies(page),
+    (value) => value,
+  );
+  const readRepliesSwitch = page
+    .getByRole("tabpanel")
+    .getByRole("switch", { name: t("settings.voice.speech.readReplies.title"), exact: true });
+  check(
+    "saving the server with Spoken replies turns on Read replies aloud",
+    turnedOn && (await readRepliesSwitch.getAttribute("aria-checked")) === "true",
+    { readRepliesBefore, turnedOn },
+  );
+  check(
+    "the Reply voice card says that the server reads replies aloud",
+    (await voiceNote(page, "settings.voice.speech.serverSpeaks").count()) === 1,
+  );
+  if (readRepliesBefore !== false) {
+    skipped.push(
+      "Read replies aloud turn-on, turn-off and Edit: Read replies aloud was already on before the server was saved.",
+    );
+    return;
+  }
+  await page.getByRole("tabpanel").getByText(t("settings.voice.speech.readReplies.title"), { exact: true }).click();
+  const turnedOff = await waitFor(
+    () => readReplies(page),
+    (value) => !value,
+  );
+  const serverVoiceShown = await voiceNote(page, "settings.voice.speech.serverVoice")
+    .waitFor()
+    .then(
+      () => true,
+      () => false,
+    );
+  check(
+    "with Read replies aloud off, the Reply voice card no longer says that replies are read aloud",
+    !turnedOff && serverVoiceShown && (await voiceNote(page, "settings.voice.speech.serverSpeaks").count()) === 0,
+    { turnedOff, serverVoiceShown },
+  );
 }
 
 function settingsTitle(page: Page) {
@@ -214,6 +291,85 @@ async function setUpServer(page: Page) {
   await form.waitFor({ state: "hidden" });
 }
 
+async function checkServerWithoutVoiceList(page: Page) {
+  const groqAddress = `http://${host}${GROQ_PATH}`;
+  await page.evaluate((input) => window.openbot.voice.setServer({ server: input }), {
+    address: groqAddress,
+    apiKey: KEY,
+    routes: { dictation: false, speech: true, transcriptionModel: null, speechModel: GROQ_ENGLISH, voice: "alloy" },
+  });
+  await openVoiceTab(page);
+  await serverSection(page)
+    .getByRole("button", { name: t("common.edit"), exact: true })
+    .click();
+  const form = page.getByRole("dialog", { name: t("settings.voice.server.dialog.editTitle") });
+  const select = (key: "settings.voice.server.route.voice" | "settings.voice.server.route.speechModel") =>
+    form.getByRole("button", { name: t(key) }).and(page.locator(":enabled"));
+  const voiceSelect = select("settings.voice.server.route.voice");
+  const shownVoice = (voice: string) =>
+    waitFor(
+      () => voiceSelect.innerText(),
+      (text) => text.trim() === voice,
+    ).then((text) => text.trim());
+  const voices = async () => {
+    await voiceSelect.click();
+    const options = page.getByRole("option");
+    await options.first().waitFor();
+    return options.allInnerTexts();
+  };
+  await voiceSelect.waitFor();
+  const corrected = await shownVoice("autumn");
+  check("Edit replaces a saved voice that the Groq model does not have", corrected === "autumn", corrected);
+  const english = await voices();
+  check(
+    "the Voice list shows the voices of the Groq English model",
+    JSON.stringify(english) === JSON.stringify(GROQ_VOICES[GROQ_ENGLISH]),
+    english,
+  );
+  await page.screenshot({ path: resolve(OUT, "dialog-groq-voices.png") });
+  await page.getByRole("option", { name: "hannah", exact: true }).click();
+  const picked = await shownVoice("hannah");
+  check("a voice of the Groq English model can be selected", picked === "hannah", picked);
+  await select("settings.voice.server.route.speechModel").click();
+  await page.getByRole("option", { name: "orpheus-arabic-saudi", exact: true }).click();
+  const switched = await shownVoice("abdullah");
+  const arabic = await voices();
+  check(
+    "a change of the model changes the voice and the Voice list",
+    switched === "abdullah" && JSON.stringify(arabic) === JSON.stringify(GROQ_VOICES[GROQ_ARABIC]),
+    { switched, arabic },
+  );
+  await page.getByRole("option", { name: "noura", exact: true }).click();
+  await shownVoice("noura");
+  await form.getByRole("button", { name: t("common.save"), exact: true }).click();
+  await form.waitFor({ state: "hidden" });
+  const stored = await server(page);
+  check(
+    "the selected Groq model and voice are saved",
+    stored?.routes.speechModel === GROQ_ARABIC && stored.routes.voice === "noura",
+    stored,
+  );
+  const before = requests.length;
+  const text = "This is a long reply for the voice server. ".repeat(12).trim();
+  const spoken = await page.evaluate(async (input) => {
+    const audio = await window.openbot.voice.speak({ text: input, language: "en" });
+    return audio.pcm.byteLength;
+  }, text);
+  const inputs = requests
+    .slice(before)
+    .map((entry) => (isDynamicRecord(entry.body) && isString(entry.body.input) ? entry.body.input : ""));
+  check(
+    "a long reply goes to Groq in parts of at most 200 characters and plays in full",
+    inputs.length > 1 &&
+      inputs.every((input) => input.length > 0 && input.length <= GROQ_INPUT_LENGTH) &&
+      inputs.join(" ") === text &&
+      spoken === inputs.length * SPEECH_SAMPLES * 2,
+    { lengths: inputs.map((input) => input.length), spoken },
+  );
+  await page.evaluate(() => window.openbot.voice.setServer({ server: null }));
+  await closeSettings(page);
+}
+
 mkdirSync(OUT, { recursive: true });
 const session = await connectToDevApp(instance.remoteDebuggingPort, logger, {
   expectedRendererPort: instance.rendererPort,
@@ -222,9 +378,13 @@ const session = await connectToDevApp(instance.remoteDebuggingPort, logger, {
 const page = session.page;
 page.setDefaultTimeout(15_000);
 let saved: VoiceServerSettings | null = null;
+let serverReplaced = false;
+let readRepliesBefore: boolean | null = null;
 try {
   assert.equal(await page.evaluate(() => document.documentElement.lang), "en", "Set the app language to English.");
   assert.equal(await server(page), null, "Remove the voice server in Settings → Voice first.");
+  readRepliesBefore = await readReplies(page);
+  serverReplaced = true;
 
   await openVoiceTab(page);
   await setUpServer(page);
@@ -264,6 +424,7 @@ try {
     .getByText(t("settings.voice.model.serverDictates"), { exact: true })
     .count();
   check("the Model row says that the server takes dictation", notes === 1, notes);
+  await checkReadRepliesTurnedOn(page);
   const language = page
     .locator('[data-settings-row="settings.voice.language.section"]')
     .getByRole("button", { name: t("settings.voice.language.section") });
@@ -308,23 +469,91 @@ try {
     const automatic = await transcribeAs(AUTOMATIC_VOICE_LANGUAGE);
     check(
       "automatic language sends no language and no prompt",
-      automatic.form?.language === null && automatic.form.prompt === null,
+      automatic.form?.language === null &&
+        Array.isArray(automatic.form.languages) &&
+        automatic.form.languages.length === 0 &&
+        automatic.form.prompt === null,
       automatic,
     );
     const polish = await transcribeAs("pl");
     check(
       "a dictation language sends a punctuated prompt in that language",
       polish.form?.language === "pl" &&
+        Array.isArray(polish.form.languages) &&
+        polish.form.languages.length === 0 &&
         isString(polish.form.prompt) &&
         /[,.]/u.test(polish.form.prompt) &&
         polish.text === TRANSCRIPT,
       polish,
     );
-    echoPrompt = true;
+    transcriptFor = (prompt) => prompt;
     const echoed = await transcribeAs("pl");
     check("a transcript that only repeats the prompt is dropped", echoed.text === "", echoed);
+    const speech = "Bom dia a todos. O orçamento está pronto.";
+    transcriptFor = (prompt) => `${speech} ${prompt}`;
+    const appended = await transcribeAs("pt");
+    check("a prompt that is repeated after real speech is removed", appended.text === speech, appended);
+    transcriptFor = () =>
+      `${speech} A terceira parte precisa de mais tempo, por isso podemos falar sobre ela na sexta-feira.`;
+    const changed = await transcribeAs("pt");
+    check("a prompt sentence with a changed word is removed after real speech", changed.text === speech, changed);
+    const similar = `${speech} A segunda parte precisa de mais tempo, por isso podemos falar sobre o orçamento na segunda-feira.`;
+    transcriptFor = () => similar;
+    const kept = await transcribeAs("pt");
+    check("real speech that is similar to the prompt stays", kept.text === similar, kept);
+    const whole = "Vou ler o relatório amanhã à noite, e depois envio as notas.";
+    transcriptFor = () => whole;
+    const alone = await transcribeAs("pt");
+    check("a whole message that is almost a prompt sentence stays", alone.text === whole, alone);
+    transcriptFor = null;
+    assert.ok(saved);
+    const routes = saved.routes;
+    const selectModel = (transcriptionModel: string) =>
+      page.evaluate((server) => window.openbot.voice.setServer({ server }), {
+        address,
+        apiKey: null,
+        routes: { ...routes, transcriptionModel },
+      });
+    for (const id of ["gpt-transcribe", "openai/gpt-transcribe-2026-11-18"]) {
+      await selectModel(id);
+      const { form } = await transcribeAs("es");
+      check(
+        `${id} sends only the Spanish language list and keeps the prompt`,
+        form?.model === id &&
+          form.language === null &&
+          Array.isArray(form.languages) &&
+          form.languages.length === 1 &&
+          form.languages[0] === "es" &&
+          isString(form.prompt),
+        form,
+      );
+    }
+    const javanese = await transcribeAs("jw");
+    check(
+      "GPT-Transcribe gets the ISO code for Javanese",
+      javanese.form?.language === null &&
+        Array.isArray(javanese.form.languages) &&
+        javanese.form.languages.length === 1 &&
+        javanese.form.languages[0] === "jv",
+      javanese.form,
+    );
+    const { form } = await transcribeAs(AUTOMATIC_VOICE_LANGUAGE);
+    check(
+      "GPT-Transcribe with automatic detection sends no language or prompt",
+      form?.language === null && Array.isArray(form.languages) && form.languages.length === 0 && form.prompt === null,
+      form,
+    );
+    await selectModel(TRANSCRIPTION_MODEL);
+    const whisperJavanese = await transcribeAs("jw");
+    check(
+      "Whisper keeps its own code for Javanese",
+      whisperJavanese.form?.language === "jw" &&
+        Array.isArray(whisperJavanese.form.languages) &&
+        whisperJavanese.form.languages.length === 0,
+      whisperJavanese.form,
+    );
   } finally {
-    echoPrompt = false;
+    transcriptFor = null;
     await page.evaluate((settings) => window.openbot.voice.setSettings(settings), savedVoice);
   }
   const beforePreparation = requests.length;
@@ -453,6 +682,8 @@ try {
     afterEdit?.routes.dictation === false && afterEdit.routes.speech && afterEdit.hasApiKey,
     afterEdit,
   );
+  if (readRepliesBefore === false)
+    check("an Edit that keeps Spoken replies on keeps Read replies aloud off", !(await readReplies(page)));
   const summaryAfterEdit = (await serverSection(page).innerText()).replace(/\s+/gu, " ");
   check(
     "the Voice tab no longer shows server dictation",
@@ -495,11 +726,19 @@ try {
   saved = removed;
   await page.getByRole("tabpanel").screenshot({ path: resolve(OUT, "voice-tab-removed.png") });
   await closeSettings(page);
+  await checkServerWithoutVoiceList(page);
 } finally {
   const open = page.getByRole("dialog").getByRole("button", { name: t("common.close"), exact: true });
   if (await open.isVisible().catch(() => false)) await open.click().catch(() => undefined);
-  if (saved !== null)
+  if (serverReplaced)
     await page.evaluate(() => window.openbot.voice.setServer({ server: null })).catch(() => undefined);
+  if (readRepliesBefore === false)
+    await page
+      .evaluate(async () => {
+        const settings = await window.openbot.voice.getSpeechSettings();
+        if (settings.readReplies) await window.openbot.voice.setSpeechSettings({ ...settings, readReplies: false });
+      })
+      .catch(() => undefined);
   await session.close();
   await fake.stop(true);
 }

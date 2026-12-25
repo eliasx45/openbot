@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { AGENT_INSTRUCTIONS_CHANGE_ITEM_TYPE, AGENT_PROVIDERS } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
-import { readJsonl } from "./provider-fakes/host";
+import { readJsonl, waitForProvider } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/opencode-instructions-undo");
 const START_TEXT = "# Rules\n- Docs: see docs/old-place.md\n";
@@ -104,16 +104,6 @@ const browser: AgentBrowserHost = {
   agentTab: () => null,
 };
 
-async function waitFor<T>(label: string, read: () => Promise<T | null | undefined | false>, timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await read();
-    if (value) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}.`);
-    await new Promise((done) => setTimeout(done, 25));
-  }
-}
-
 async function run(scenario: Scenario, index: number): Promise<ScenarioResult> {
   const folder = join(root, `scenario-${index}`);
   const executable = join(folder, "bin", "opencode");
@@ -184,14 +174,14 @@ async function run(scenario: Scenario, index: number): Promise<ScenarioResult> {
         initialMessage: "hello",
       }),
     );
-    await waitFor("the first turn to end", async () => idle(agent.id));
+    await waitForProvider("the first turn to end", async () => idle(agent.id));
     const file = join(agent.workspacePath, "AGENTS.md");
     await writeFile(file, START_TEXT);
     turnStarted = false;
     await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: "rewrite" }));
-    await waitFor("the turn to start", async () => turnStarted);
+    await waitForProvider("the turn to start", async () => turnStarted);
     await writeFile(join(folder, "go"), "");
-    const change = await waitFor("the instructions change marker", async () => {
+    const change = await waitForProvider("the instructions change marker", async () => {
       if (!idle(agent.id)) return null;
       const snapshot = await runCauseEffect(agents.readConversation(agent.id));
       return snapshot.messages.find((message) => message.itemType === AGENT_INSTRUCTIONS_CHANGE_ITEM_TYPE) ?? null;

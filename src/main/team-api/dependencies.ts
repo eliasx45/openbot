@@ -3,6 +3,7 @@ import type {
   AgentModelId,
   AgentNotificationLevelsSnapshot,
   AgentProviderId,
+  AgentReasoningEffort,
   CentralAuthUser,
   DirectMessageRealtimeEvent,
   DirectTypingRealtimeEvent,
@@ -11,6 +12,8 @@ import type {
   NotificationException,
   NotificationRules,
   RemoteControlAccess,
+  RemoteControlPolicy,
+  RemoteControlPolicySettings,
   RemoveNotificationExceptionInput,
   RoutineResultConnectionOption,
   RoutineResultDestination,
@@ -27,6 +30,7 @@ import type {
   VoiceLiveEvent,
   VoiceTranscriptionResult,
 } from "@openbot/contracts/ipc";
+import type { McpManagementInput, McpManagementState } from "@openbot/contracts/openbot-mcp";
 import type { TeamClientUseKind } from "@openbot/contracts/team-protocol/client-kind-v1";
 import type { WatchRelaySetup } from "@openbot/contracts/team-protocol/watch-relay-v1";
 import type { WorkflowSpotEvent } from "@openbot/contracts/team-protocol/workflow-presence-v1";
@@ -36,6 +40,7 @@ import type { AgentService } from "../../backend/agent-service";
 import type { BrowserHost } from "../../backend/browser-host";
 import type { ChannelService } from "../../backend/channel-service";
 import type { CrmPeopleOperations } from "../../backend/crm/crm-handle";
+import type { CustomWidgetStore } from "../../backend/custom-widget-store";
 import type { MailboxStore } from "../../backend/mailbox-store";
 import type { MessagingService } from "../../backend/messaging/messaging-service";
 import type { RoutineFlowsHandle } from "../../backend/routine-flows/routine-flows";
@@ -53,8 +58,11 @@ import type { AgentImportService } from "../agent-import-service";
 import type { AgentInstructionsFiles } from "../agent-instructions-files";
 import type { AgentMarketplaceService } from "../agent-marketplace-service";
 import type { AgentMemoryLimitSetting } from "../agent-memory-limit-preference-store";
+import type { AgentSkillLimitPreferenceStore } from "../agent-skill-limit-preference-store";
 import type { AgentTemplateService } from "../agent-template-service";
+import type { AppStudioControl } from "../app-studio-preference-store";
 import type { PreviewFile } from "../attachment-previews";
+import type { BackgroundCompactionControl } from "../background-compaction-preference-store";
 import type { listBackgroundProcesses, stopBackgroundProcess } from "../background-processes";
 import type { BitwardenConnectorService } from "../bitwarden-connector-service";
 import type { BrowserProfileService } from "../browser-profile-service";
@@ -114,6 +122,7 @@ import type { RemoteChatContentPreferenceStore } from "../remote-chat-content-pr
 import type { RemoteScreenGateway } from "../remote-screen-gateway";
 import type { RemoteWorkflowError } from "../remote-service-effects";
 import type { RequestedUpdate } from "../requested-update";
+import type { RetentionSetting } from "../retention-policy-store";
 import type { ServerAuditStore } from "../server-audit-store";
 import type { ServerPersonalityPreferenceStore } from "../server-personality-preference-store";
 import type { ServerSharedInstructionsPreferenceStore } from "../server-shared-instructions-preference-store";
@@ -136,6 +145,7 @@ type TeamApiAgentMethods = Pick<
   | "getStatus"
   | "getRuntimeSnapshot"
   | "getUsage"
+  | "refreshUsage"
   | "getAnalytics"
   | "getHostAnalytics"
   | "getMemberMessageStats"
@@ -162,7 +172,13 @@ type TeamApiAgentMethods = Pick<
   | "updateMemory"
   | "deleteMemory"
   | "clearMemories"
+  | "listArchivedMemories"
+  | "archiveMemory"
+  | "restoreMemory"
   | "listRoutines"
+  | "listRoutineModels"
+  | "mainChatRoutineIds"
+  | "setRoutineModel"
   | "createRoutine"
   | "updateRoutine"
   | "deleteRoutine"
@@ -195,8 +211,10 @@ type TeamApiAgentMethods = Pick<
   | "resolveWorkspaceFile"
   | "resolveLocalWorkspaceFile"
   | "listWorkspaceDirectory"
+  | "findWorkspacePath"
   | "sendMessage"
   | "listQueue"
+  | "queuedDeliveryPositions"
   | "listActiveQueues"
   | "acknowledgeFailedTurn"
   | "setMessageReaction"
@@ -212,6 +230,7 @@ type TeamApiAgentMethods = Pick<
   | "reorderQueue"
   | "interrupt"
   | "retryTurn"
+  | "stopBackgroundWork"
   | "clearAgentContext"
   | "deleteAgentHistory"
   | "clearChannelContext"
@@ -235,9 +254,31 @@ type TeamApiAgentMethods = Pick<
 >;
 
 export type TeamApiAgents = TeamApiAgentMethods & {
+  studioHistory?: AgentService["studioHistory"];
+  studioShare?: AgentService["studioShare"];
+  routineCalendarRows?: AgentService["routineCalendarRows"];
+  followUps?: Pick<
+    AgentService["followUps"],
+    | "status"
+    | "controls"
+    | "serverStatus"
+    | "list"
+    | "change"
+    | "assistance"
+    | "subscribe"
+    | "reconcile"
+    | "forget"
+    | "adoptFormerIds"
+  >;
+  readonly meetEnabled?: boolean;
+  readonly meetModelSettings?: AgentService["meetModelSettings"];
   on: (event: "event", listener: (event: AgentEvent, memberId?: string) => void) => void;
   off: (event: "event", listener: (event: AgentEvent, memberId?: string) => void) => void;
 };
+
+export interface TeamApiOpenBotMcp {
+  manage(input: McpManagementInput, includeLinkIssues?: boolean): Effect.Effect<McpManagementState, unknown>;
+}
 
 export type TeamApiMcpServers = Pick<
   AgentService,
@@ -261,7 +302,10 @@ export type TeamApiMcpSignIns = Pick<
 >;
 
 export interface TeamApiConnectors {
-  github: Pick<GitHubConnectorService, "status" | "pages" | "connect" | "cancel" | "disconnect" | "repositories">;
+  github: Pick<
+    GitHubConnectorService,
+    "status" | "pages" | "connect" | "cancel" | "disconnect" | "disconnectAccount" | "repositories"
+  >;
   messaging: Pick<
     MessagingService,
     | "slackOverview"
@@ -293,8 +337,10 @@ export interface TeamApiConnectors {
     | "removeWhatsAppSender"
     | "answerWhatsAppRequest"
     | "setWhatsAppOwnNumber"
+    | "statusMessages"
     | "setWhatsAppWorkingMessage"
     | "setWhatsAppStatusReactions"
+    | "setWhatsAppFailureNotices"
     | "setWhatsAppSenderReadOnly"
     | "setWhatsAppGroupEveryMessage"
     | "whatsappAgentOverview"
@@ -305,7 +351,14 @@ export interface TeamApiConnectors {
 
 export type TeamApiSignInRelay = Pick<
   SignInRelayHost,
-  "startMcp" | "startProvider" | "startProviderAccount" | "startLink" | "status" | "complete" | "cancel"
+  | "startMcp"
+  | "startMcpReturn"
+  | "startProvider"
+  | "startProviderAccount"
+  | "startLink"
+  | "status"
+  | "complete"
+  | "cancel"
 >;
 
 export type TeamApiProviderHostSignIns = Pick<ProviderHostSignIns, "start" | "status" | "cancel">;
@@ -314,6 +367,7 @@ export type TeamApiProviderAccounts = Pick<
   ProviderAccountsHost,
   | "list"
   | "models"
+  | "speeds"
   | "pools"
   | "setPool"
   | "poolStrategies"
@@ -343,11 +397,12 @@ export type TeamApiLibraryFolders = Pick<
   LibraryFoldersService,
   "snapshot" | "change" | "removeAgent" | "removeFiles" | "workflowFiles"
 >;
-export type TeamApiDashboard = Pick<DashboardService, "snapshot" | "cardCount" | "change" | "removeAgent">;
+export type TeamApiDashboard = Pick<DashboardService, "snapshot" | "cardCount" | "change" | "refresh" | "removeAgent">;
 export type TeamApiDashboardPages = Pick<
   DashboardPagesService,
   "list" | "read" | "change" | "removeAgent" | "canPublish"
 >;
+export type TeamApiCustomWidgets = Pick<CustomWidgetStore, "snapshot" | "find" | "apply" | "readPicture">;
 export type TeamApiWorkflowFolders = Pick<WorkflowFoldersService, "read" | "change">;
 export type TeamApiMachine = Pick<
   MachineAlertMonitor,
@@ -413,6 +468,7 @@ export type TeamApiAgentTasks = Pick<
   AgentService,
   | "listAgents"
   | "listTasks"
+  | "tasksForReader"
   | "listArchivedTasks"
   | "readTask"
   | "readTaskPage"
@@ -420,7 +476,9 @@ export type TeamApiAgentTasks = Pick<
   | "startTask"
   | "sendMessage"
   | "stopTask"
+  | "stopRoutineRun"
   | "closeTask"
+  | "archiveTasks"
   | "reopenTask"
   | "renameTask"
   | "deleteTask"
@@ -428,6 +486,7 @@ export type TeamApiAgentTasks = Pick<
   | "markTaskRead"
   | "branchTask"
   | "runQueuedMessageAsTask"
+  | "setTaskModel"
 >;
 
 export type TeamApiBrowserProfiles = BrowserProfileService;
@@ -455,10 +514,12 @@ export type TeamApiWorkflows = Pick<
   WorkflowsHandle,
   | "list"
   | "listWithGraphs"
+  | "scheduledTriggers"
   | "get"
   | "create"
   | "rename"
   | "setPaused"
+  | "setConcurrency"
   | "remove"
   | "saveGraph"
   | "versions"
@@ -468,10 +529,15 @@ export type TeamApiWorkflows = Pick<
   | "runStep"
   | "stopStep"
   | "stopRun"
+  | "stopAllRuns"
   | "retryStep"
   | "decide"
   | "runs"
   | "run"
+  | "queue"
+  | "runQueued"
+  | "removeQueued"
+  | "clearQueue"
   | "stepSettings"
   | "workflowOf"
   | "githubHistory"
@@ -499,6 +565,7 @@ interface TeamApiDefaultProvider {
 export interface ProviderDefaultSetting {
   provider: AgentProviderId | null;
   model: AgentModelId | null;
+  effort: AgentReasoningEffort | null;
 }
 
 interface TeamApiLocalServer {
@@ -532,6 +599,8 @@ export interface TeamApiAdmin {
   >;
   skills?: Pick<
     SkillMarketplaceService,
+    | "newAgentSkills"
+    | "setNewAgentSkill"
     | "listInstalled"
     | "install"
     | "uninstall"
@@ -541,7 +610,7 @@ export interface TeamApiAdmin {
     | "deleteLibrarySkills"
     | "localLibrary"
   >;
-  sharedTables?: Pick<AgentService, "listTables" | "deleteTable">;
+  sharedTables?: Pick<AgentService, "listTables" | "readTable" | "deleteTable">;
   marketplaceAgents?: Pick<AgentMarketplaceService, "install">;
   agentTemplates?: Pick<AgentTemplateService, "install" | "preview" | "publish" | "unpublish">;
   providers?: TeamApiProviders;
@@ -560,12 +629,16 @@ export interface TeamApiAdmin {
   restart?: { request(memberId: string): void };
   ownerTransfer?: true;
   timezone?: Pick<ServerTimezonePreferenceStore, "get" | "set">;
-  voiceModel?: Pick<HostVoiceModelService, "snapshot" | "change">;
+  voiceModel?: Pick<HostVoiceModelService, "snapshot" | "change" | "setLanguage">;
   signalHome?: Pick<HostSignalHomeService, "snapshot" | "set">;
   turnLimits?: Pick<HostTurnLimitsPreferenceStore, "get" | "set">;
   agentLimit?: Pick<HostAgentLimitSetting, "get" | "set">;
   personality?: Pick<ServerPersonalityPreferenceStore, "get" | "set">;
   sharedInstructions?: Pick<ServerSharedInstructionsPreferenceStore, "get" | "set">;
+  remoteControlPolicy?: {
+    get(): RemoteControlPolicySettings;
+    set(policy: RemoteControlPolicy): Effect.Effect<RemoteControlPolicySettings, RemoteWorkflowError>;
+  };
   hostKey?: { rotate(): Effect.Effect<{ publicKey: string }, RemoteWorkflowError> };
   localServers?: {
     list(): Effect.Effect<TeamApiLocalServerList, RemoteWorkflowError>;
@@ -573,6 +646,8 @@ export interface TeamApiAdmin {
     delete(serverId: string): Effect.Effect<void, RemoteWorkflowError>;
   };
   memoryLimit?: AgentMemoryLimitSetting;
+  skillLimit?: AgentSkillLimitPreferenceStore;
+  retention?: RetentionSetting;
   memoryReview?: MemoryReviewPreferenceStore;
   skillLearning?: SkillLearningPreferenceStore;
   browsingMemory?: BrowsingMemoryPreferenceStore;
@@ -580,6 +655,8 @@ export interface TeamApiAdmin {
   promptCacheTtl?: Pick<PromptCacheTtlPreferenceStore, "get" | "set">;
   claudeUserSetup?: ClaudeUserSetupControl;
   cacheExpiryCompaction?: CacheExpiryCompactionControl;
+  backgroundCompaction?: BackgroundCompactionControl;
+  appStudio?: AppStudioControl;
   promptSuggestions?: PromptSuggestionsControl;
   voiceAudio?: Pick<VoiceAudioControl, "read" | "set">;
   mediaApprovalCredits?: MediaApprovalCreditsControl;
@@ -627,7 +704,13 @@ interface TeamApiProviders {
   credentials: Pick<ProviderCredentialStore, "status" | "set" | "clear">;
   runtimes: Pick<
     ProviderRuntimeManager,
-    "getStatus" | "download" | "cancel" | "checkForUpdates" | "startKeyProviderCli"
+    | "getStatus"
+    | "download"
+    | "cancel"
+    | "checkForUpdates"
+    | "startKeyProviderCli"
+    | "measureDownload"
+    | "removeDownload"
   >;
   customProviders: PeerCustomProviderChanges;
   pasteSignIn: boolean;
@@ -667,6 +750,7 @@ export type TeamApiBrowser = Pick<
   | "startTeach"
   | "stopTeach"
   | "stop"
+  | "clearSiteData"
   | "answerPermission"
   | "importSignIn"
   | "answerHttpSignIn"
@@ -676,6 +760,7 @@ export type TeamApiBrowser = Pick<
   | "dispatchViewInput"
   | "copyViewSelection"
   | "answerViewDialog"
+  | "answerViewFileChooser"
 >;
 export type TeamApiBrowserView = Pick<
   BrowserViewGateway,
@@ -748,7 +833,14 @@ export interface TeamApiVoiceTranscription {
 
 export type TeamApiClientBrowser = Pick<
   ClientBrowserHub,
-  "setPresence" | "resolve" | "sessionEnded" | "connectionLost" | "connectionBack" | "subscribe" | "shares"
+  | "setPresence"
+  | "resolve"
+  | "sessionEnded"
+  | "connectionLost"
+  | "connectionBack"
+  | "subscribe"
+  | "shares"
+  | "sentFromChrome"
 >;
 
 export type TeamApiClientComputer = Pick<
@@ -774,6 +866,7 @@ export interface TeamApiOptions {
   onClientMessage?: ((client: TeamClientUseKind) => void) | undefined;
   events?: HostEventsApi | undefined;
   channels?: ChannelService | undefined;
+  openbotMcp?: TeamApiOpenBotMcp | undefined;
   mcpServers?: TeamApiMcpServers | undefined;
   mcpServerOwners?: TeamApiMcpServerOwners | undefined;
   mcpAccess?: TeamApiMcpAccess | undefined;
@@ -794,6 +887,7 @@ export interface TeamApiOptions {
   libraryFolders?: TeamApiLibraryFolders;
   dashboard?: TeamApiDashboard;
   dashboardPages?: TeamApiDashboardPages;
+  customWidgets?: TeamApiCustomWidgets;
   workflowFolders?: TeamApiWorkflowFolders;
   machine?: TeamApiMachine;
   backgroundProcesses?: TeamApiBackgroundProcesses;

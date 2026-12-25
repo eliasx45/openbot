@@ -2,6 +2,7 @@ import { eventFilterDraftsValid, eventFiltersFromDrafts } from "@openbot/contrac
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   type AgentMemorySelectionState,
+  type ArchivedAgentMemory,
   type CreateRoutineInput,
   type EventRoutine,
   type EventRoutineTriggerInput,
@@ -14,7 +15,7 @@ import {
   type UpdateRoutineInput,
   type RoutineWebhookTrigger as WebhookTriggerFields,
 } from "@openbot/contracts/ipc";
-import type { EventRoutineOwner } from "@openbot/contracts/ipc-events";
+import type { EventRoutineOwner, WebhookSecret } from "@openbot/contracts/ipc-events";
 import type { MobileTextKey } from "@openbot/i18n/mobile";
 import { routineOnceInstant } from "@openbot/team-client/routine-schedule";
 import {
@@ -32,6 +33,7 @@ import { View } from "react-native";
 import { useCSSVariable, useUniwind } from "uniwind";
 import { showFailureAlert } from "@/features/analytics/failure-reports";
 import { useQueryScope } from "@/features/auth/context/mobile-session-context";
+import { useAgentAccessLevels } from "@/features/servers/model/use-server-roles";
 import { SettingsNote, SettingsRow, SettingsSection } from "@/features/settings/components/settings-content";
 import {
   type MobileAgent,
@@ -52,6 +54,9 @@ import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { useText } from "@/shared/lib/text";
 import { useDiscardGuard } from "@/shared/lib/use-discard-guard";
 import { Check } from "@/shared/ui/icons";
+import { InstructionsLimit, instructionsTooLong } from "./instructions-limit";
+import { RoutineEndTimeSection, routineEndTimePassed, sameRoutineEndTime } from "./routine-end-time";
+import { RoutineModelSection } from "./routine-model";
 import { type RoutineResultChoice, RoutineResultDestinationSection } from "./routine-result-destination";
 import { RoutineScheduleFields } from "./routine-schedule-fields";
 import { type RoutineTriggerChoice, RoutineTriggerPicker } from "./routine-trigger-picker";
@@ -154,6 +159,8 @@ export function MemoryEditor({
   const workspace = useMobileWorkspaceActions();
   const action = useRecordAction(port?.queryKey);
   const inclusion = useRecordAction();
+  const archive = useRecordAction(undefined, "mobile.agent.record.archiveMemoryFailed");
+  const canArchive = useMobileWorkspaceSelector((current) => current.canArchiveAgentMemories(agent.serverId));
   const selected = selection?.selections.find((entry) => entry.memoryId === memory?.id);
   const accent = String(useCSSVariable("--openbot-accent"));
   const [editedText, setEditedText] = useState<string | undefined>();
@@ -161,25 +168,33 @@ export function MemoryEditor({
   const [savedText, setSavedText] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
   const dirty = text.trim() !== (memory ? memory.text : (savedText ?? ""));
-  useRecordDraftGuard(dirty && !finished, action.pending || inclusion.pending);
+  useRecordDraftGuard(dirty && !finished, action.pending || inclusion.pending || archive.pending);
   useEffect(() => {
     if (finished) router.back();
   }, [finished]);
-  const disabled = !available || action.pending || inclusion.pending || (!memory && savedText !== null);
+  const disabled =
+    !available || action.pending || inclusion.pending || archive.pending || (!memory && savedText !== null);
+  const tooLong = instructionsTooLong(text.trim(), INPUT_LIMITS.agentMemoryText);
   return (
     <View className="gap-5">
-      <SheetFormField
-        label={t("mobile.agent.record.memory")}
-        appearance="soft"
-        multiline
-        value={text}
-        editable={!disabled}
-        maxLength={INPUT_LIMITS.agentMemoryText}
-        onChangeText={(value) => setEditedText(value === (memory?.text ?? "") ? undefined : value)}
-      />
+      <View className="gap-1">
+        <SheetFormField
+          label={t("mobile.agent.record.memory")}
+          appearance="soft"
+          multiline
+          value={text}
+          editable={!disabled}
+          onChangeText={(value) => setEditedText(value === (memory?.text ?? "") ? undefined : value)}
+        />
+        <InstructionsLimit
+          text={text.trim()}
+          limit={INPUT_LIMITS.agentMemoryText}
+          tooLong="mobile.agent.record.memoryTooLong"
+        />
+      </View>
       <SheetSaveAction
         dirty={dirty}
-        canSave={!disabled && Boolean(text.trim())}
+        canSave={!disabled && Boolean(text.trim()) && !tooLong}
         pending={action.pending}
         onSave={() =>
           void action.run(
@@ -271,6 +286,22 @@ export function MemoryEditor({
       <SaveError error={inclusion.error} cause={inclusion.cause} />
       {memory ? (
         <SettingsSection>
+          {!port && canArchive ? (
+            <SettingsRow
+              disclosure={false}
+              disabled={disabled || dirty}
+              onPress={() =>
+                void archive.run(
+                  () => workspace.archiveAgentMemory({ agentId: agent.id, memoryId: memory.id }, agent.serverId),
+                  () => setFinished(true),
+                )
+              }
+            >
+              <Typography.Paragraph className="text-accent">
+                {t("mobile.agent.record.archiveMemory")}
+              </Typography.Paragraph>
+            </SettingsRow>
+          ) : null}
           <SettingsRow
             disclosure={false}
             disabled={disabled}
@@ -298,7 +329,81 @@ export function MemoryEditor({
           </SettingsRow>
         </SettingsSection>
       ) : null}
+      <SaveError error={archive.error} cause={archive.cause} />
       <SaveError error={action.error} cause={action.cause} />
+    </View>
+  );
+}
+
+export function ArchivedMemoryView({
+  agent,
+  memory,
+  available,
+}: {
+  agent: Pick<MobileAgent, "id" | "serverId">;
+  memory: ArchivedAgentMemory;
+  available: boolean;
+}) {
+  const { t, format } = useText();
+  const workspace = useMobileWorkspaceActions();
+  const restore = useRecordAction(undefined, "mobile.agent.record.restoreMemoryFailed");
+  const remove = useRecordAction();
+  const [finished, setFinished] = useState(false);
+  useRecordDraftGuard(false, restore.pending || remove.pending);
+  useEffect(() => {
+    if (finished) router.back();
+  }, [finished]);
+  const disabled = !available || restore.pending || remove.pending || finished;
+  const target = { agentId: agent.id, memoryId: memory.id };
+  return (
+    <View className="gap-5">
+      <SettingsSection
+        footer={t("mobile.agent.info.memory.archivedAt", {
+          date: format.date(new Date(memory.archivedAt), { dateStyle: "medium", timeStyle: "short" }),
+        })}
+      >
+        <SettingsRow>
+          <Typography.Paragraph selectable>{memory.text}</Typography.Paragraph>
+        </SettingsRow>
+      </SettingsSection>
+      <SettingsSection>
+        <SettingsRow
+          disclosure={false}
+          disabled={disabled}
+          onPress={() =>
+            void restore.run(
+              () => workspace.restoreAgentMemory(target, agent.serverId),
+              () => setFinished(true),
+            )
+          }
+        >
+          <Typography.Paragraph className="text-accent">{t("mobile.agent.record.restoreMemory")}</Typography.Paragraph>
+        </SettingsRow>
+        <SettingsRow
+          disclosure={false}
+          disabled={disabled}
+          onPress={() =>
+            showConfirmSheet(t("mobile.agent.record.deleteMemoryTitle"), t("mobile.agent.record.deleteMemoryBody"), [
+              { text: t("common.cancel"), style: "cancel" },
+              {
+                text: t("common.delete"),
+                style: "destructive",
+                onPress: () =>
+                  void remove.run(
+                    () => workspace.deleteAgentMemory(agent.id, memory.id, agent.serverId),
+                    () => setFinished(true),
+                  ),
+              },
+            ])
+          }
+        >
+          <Typography.Paragraph className="text-danger-text">
+            {t("mobile.agent.record.deleteMemory")}
+          </Typography.Paragraph>
+        </SettingsRow>
+      </SettingsSection>
+      <SaveError error={restore.error} cause={restore.cause} />
+      <SaveError error={remove.error} cause={remove.cause} />
     </View>
   );
 }
@@ -353,6 +458,8 @@ function RoutineCheckScriptSection({
   );
 }
 
+const NEW_ROUTINE_END = { active: true } as const;
+
 export function RoutineEditor({
   agent,
   routine,
@@ -381,7 +488,7 @@ export function RoutineEditor({
   const [givenTo, setGivenTo] = useState<string | null>(null);
   const [testStarted, setTestStarted] = useState(false);
   const [activeOverride, setActiveOverride] = useState<boolean | null>(null);
-  const [secret, setSecret] = useState<string | null>(null);
+  const [secret, setSecret] = useState<WebhookSecret | null>(null);
   const [created, setCreated] = useState<WebhookRoutine | null>(null);
   const keepOpen = useRef(false);
   const eventOwner = { kind: port ? "channel" : "agent", id: agent.id } as const;
@@ -415,6 +522,7 @@ export function RoutineEditor({
     eventType?: string;
     filters?: FilterDraft[];
     missedPolicy?: RoutineMissedPolicy;
+    endsAt?: string | null;
   }>({});
   const name = edits.name ?? routine?.name ?? "";
   const instruction = edits.instruction ?? routine?.instruction ?? "";
@@ -430,6 +538,10 @@ export function RoutineEditor({
   const onceSupported = useMobileWorkspaceSelector((current) => current.canUseOnceRoutines(agent.serverId));
   const routineResults = useMobileWorkspaceSelector((current) => current.canManageRoutineResults(agent.serverId));
   const checkScripts = useMobileWorkspaceSelector((current) => current.canManageRoutineCheckScripts(agent.serverId));
+  const endTimesSupported = useMobileWorkspaceSelector((current) => current.canUseRoutineEndTimes(agent.serverId));
+  const routineModels = useMobileWorkspaceSelector((current) => current.canUseRoutineModels(agent.serverId));
+  const access = useAgentAccessLevels(agent.serverId);
+  const managesAgent = !access.limited || access.level(agent.id) === "manage";
   const agentSecretSupported = useMobileWorkspaceSelector((current) =>
     current.canGiveWebhookSecretToAgent(agent.serverId),
   );
@@ -456,6 +568,7 @@ export function RoutineEditor({
               ...(choice === "once" ? { missedPolicy: "run-once" as const } : {}),
             },
     );
+  const setEndsAt = (endsAt: string | null) => setEdits((current) => ({ ...current, endsAt }));
   const setEventType = (eventType: string) => setEdits((current) => ({ ...current, eventType }));
   const setFilters = (filters: FilterDraft[]) => setEdits((current) => ({ ...current, filters }));
   const [timezone, setTimezone] = useState(routine?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -470,6 +583,7 @@ export function RoutineEditor({
     timezone,
     missedPolicy,
     destination: newDestination,
+    endsAt: edits.endsAt ?? null,
   });
   const nameChanged = name.trim() !== (routine?.name ?? "");
   const instructionChanged = instruction.trim() !== (routine?.instruction ?? "");
@@ -483,8 +597,21 @@ export function RoutineEditor({
       (eventType.trim() !== savedEventType ||
         JSON.stringify(eventFiltersFromDrafts(filters)) !== JSON.stringify(savedFilters)));
   const missedPolicyChanged = missedRuns && trigger === "schedule" && missedPolicy !== savedMissedPolicy;
+  const showsEndTime = Boolean(
+    endTimesSupported && !port && !webhookRoutine && trigger === "schedule" && schedule.kind !== "once",
+  );
+  const savedEndsAt = routine?.endsAt ?? null;
+  const endsAt = edits.endsAt === undefined ? savedEndsAt : edits.endsAt;
+  const endTimeChanged = showsEndTime && managesAgent && !sameRoutineEndTime(endsAt, savedEndsAt);
+  const resumes = Boolean(
+    routine &&
+      !routine.active &&
+      routine.ended &&
+      endTimeChanged &&
+      (endsAt === null || Date.parse(endsAt) > Date.now()),
+  );
   const dirty = routine
-    ? nameChanged || instructionChanged || scheduleChanged || webhookChanged || missedPolicyChanged
+    ? nameChanged || instructionChanged || scheduleChanged || webhookChanged || missedPolicyChanged || endTimeChanged
     : draft !==
       (savedDraft ??
         JSON.stringify({
@@ -497,6 +624,7 @@ export function RoutineEditor({
           timezone: initialTimezone.current,
           missedPolicy: "skip",
           destination: null,
+          endsAt: null,
         }));
   useRecordDraftGuard(dirty && !finished, action.pending);
   useEffect(() => {
@@ -512,14 +640,37 @@ export function RoutineEditor({
   );
   const validTrigger =
     trigger === "webhook" ? eventFilterDraftsValid(filters) : scheduleProblem === null && isRoutineSchedule(schedule);
+  async function saveNewEndTime(routineId: string, removeRoutine: () => Promise<unknown>) {
+    if (!endTimeChanged || endsAt === null) return;
+    try {
+      await workspace.setRoutineEndTime({ agentId: agent.id, routineId, endsAt }, agent.serverId);
+    } catch (cause) {
+      await removeRoutine().catch(() => undefined);
+      throw cause;
+    }
+  }
   async function save() {
+    if (endTimeChanged && endsAt !== null && Date.parse(endsAt) <= Date.now())
+      throw new Error(t("mobile.agent.record.endTime.passed"));
+    const endTimeAfterSave = Boolean(routine && endTimeChanged && scheduleChanged && savedSchedule.kind === "once");
+    if (routine && endTimeChanged && !endTimeAfterSave) {
+      await workspace.setRoutineEndTime({ agentId: agent.id, routineId: routine.id, endsAt }, agent.serverId);
+      const releasedChanged =
+        nameChanged || instructionChanged || scheduleChanged || webhookChanged || missedPolicyChanged || reopens;
+      if (!releasedChanged && !resumes) return;
+    }
+    await saveRoutine();
+    if (routine && endTimeAfterSave)
+      await workspace.setRoutineEndTime({ agentId: agent.id, routineId: routine.id, endsAt }, agent.serverId);
+  }
+  async function saveRoutine() {
     if (webhookRoutine || trigger === "webhook" || missedRuns) {
       const input: SaveEventRoutineInput = {
         ...(routine ? { id: routine.id } : {}),
         owner: eventOwner,
         name: name.trim(),
         instruction: instruction.trim(),
-        active: reopens || (routine?.active ?? true),
+        active: reopens || resumes || (routine?.active ?? true),
         timezone,
         trigger:
           trigger === "webhook"
@@ -529,7 +680,16 @@ export function RoutineEditor({
         ...(missedRuns && trigger === "schedule" && (!routine || missedPolicyChanged) ? { missedPolicy } : {}),
       };
       const result = await workspace.saveEventRoutine(input, agent.serverId);
-      if (result.secret || result.routine.trigger.kind === "schedule") setSecret(result.secret);
+      if (result.secret || result.routine.trigger.kind === "schedule")
+        setSecret(
+          result.secret
+            ? { secret: result.secret, ...(result.urlToken === undefined ? {} : { urlToken: result.urlToken }) }
+            : null,
+        );
+      if (!routine)
+        await saveNewEndTime(result.routine.id, () =>
+          workspace.deleteEventRoutine({ id: result.routine.id, owner: eventOwner }, agent.serverId),
+        );
       if (!routine && isWebhookRoutine(result.routine)) {
         keepOpen.current = true;
         setCreated(result.routine);
@@ -567,18 +727,20 @@ export function RoutineEditor({
         {
           agentId: agent.id,
           routineId: routine.id,
-          ...(reopens ? { active: true } : {}),
+          ...(reopens || resumes ? { active: true } : {}),
           ...(nameChanged ? { name: name.trim() } : {}),
           ...(instructionChanged ? { instruction: instruction.trim() } : {}),
           ...(scheduleChanged ? { schedule } : {}),
         },
         agent.serverId,
       );
-    else
-      await workspace.createAgentRoutine(
+    else {
+      const routineId = await workspace.createAgentRoutine(
         { agentId: agent.id, name: name.trim(), instruction: instruction.trim(), schedule, timezone, active: true },
         agent.serverId,
       );
+      await saveNewEndTime(routineId, () => workspace.deleteAgentRoutine(agent.id, routineId, agent.serverId));
+    }
   }
   const shownWebhook = webhookRoutine ?? created ?? undefined;
   const savedWebhook = trigger === "webhook" && shownWebhook ? shownWebhook : undefined;
@@ -587,6 +749,7 @@ export function RoutineEditor({
       value={trigger === "webhook" ? "webhook" : scheduleDraft.kind}
       webhook={Boolean(webhookRoutine || eventsSupported)}
       once={onceSupported || savedSchedule.kind === "once"}
+      interval={scheduleDraft.kind === "interval"}
       disabled={disabled}
       onSelect={selectTrigger}
     />
@@ -621,6 +784,7 @@ export function RoutineEditor({
           draft={scheduleDraft}
           disabled={disabled}
           header={triggerPicker}
+          timeZone={timezone}
           onChange={setSchedule}
           footer={
             routine ? (
@@ -640,7 +804,8 @@ export function RoutineEditor({
         <RoutineWebhookTrigger
           header={triggerPicker}
           url={savedWebhook ? savedWebhook.trigger.url : undefined}
-          secret={secret}
+          secret={secret?.secret ?? null}
+          urlToken={secret?.urlToken}
           eventType={eventType}
           filters={filters}
           disabled={disabled}
@@ -657,7 +822,7 @@ export function RoutineEditor({
                       agent.serverId,
                     );
                     setGivenTo(null);
-                    setSecret(rotated.secret);
+                    setSecret(rotated);
                   })
               : undefined
           }
@@ -709,6 +874,15 @@ export function RoutineEditor({
           ))}
         </SettingsSection>
       ) : null}
+      {showsEndTime ? (
+        <RoutineEndTimeSection
+          routine={routine ?? NEW_ROUTINE_END}
+          value={endsAt}
+          editable={managesAgent}
+          disabled={disabled}
+          onChange={setEndsAt}
+        />
+      ) : null}
       {routineResults && !port && !routine && (missedRuns || trigger === "webhook") ? (
         <RoutineResultDestinationSection
           agentId={agent.id}
@@ -746,7 +920,7 @@ export function RoutineEditor({
                 <AppSwitch
                   label={t("mobile.agent.record.enabled")}
                   value={activeOverride ?? routine.active}
-                  disabled={disabled || toggle.pending}
+                  disabled={disabled || toggle.pending || routineEndTimePassed(routine)}
                   modifiers={nativeLabelFont}
                   onValueChange={toggleActive}
                 />
@@ -807,6 +981,14 @@ export function RoutineEditor({
             </Typography.Paragraph>
           </SettingsRow>
         </SettingsSection>
+      ) : null}
+      {routineModels && !port && routine ? (
+        <RoutineModelSection
+          agentId={agent.id}
+          serverId={agent.serverId}
+          routineId={routine.id}
+          disabled={disabled || !managesAgent}
+        />
       ) : null}
       {checkScripts && !port && routine ? (
         <RoutineCheckScriptSection agent={agent} routineId={routine.id} disabled={disabled} />

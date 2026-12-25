@@ -39,7 +39,7 @@ const OBJECTS_BUCKET = "objects";
 const COPIES_BUCKET = "copies";
 const STATEMENT_KEY_LENGTH = 160;
 
-export type D1Name = "main" | "billing";
+export type D1Name = "main" | "billing" | "hosts";
 export type D1Session = "raw" | "first-primary" | "first-unconstrained" | "bookmark";
 export type D1Access = "read" | "write";
 export type QueryOrigin = "worker" | "object";
@@ -361,6 +361,7 @@ function countedEnv(source: WorkerBindings, origin: QueryOrigin): WorkerBindings
     ...source,
     DB: countedDatabase({ db: "main", origin }, source.DB),
     ...(source.BILLING_DB && { BILLING_DB: countedDatabase({ db: "billing", origin }, source.BILLING_DB) }),
+    ...(source.HOST_DB && { HOST_DB: countedDatabase({ db: "hosts", origin }, source.HOST_DB) }),
     ...(source.HOST_STATE && { HOST_STATE: countedNamespace("HostState", source.HOST_STATE) }),
     ...(source.ACCOUNT_LIVE && { ACCOUNT_LIVE: countedNamespace("AccountLive", source.ACCOUNT_LIVE) }),
     ...(source.APNS_PROVIDER_TOKEN && {

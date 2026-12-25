@@ -1,5 +1,6 @@
 import {
   type AgentProviderId,
+  type AgentStatus,
   agentProviderName,
   INSTALLER_PROVIDERS,
   isInstallerProvider,
@@ -13,11 +14,12 @@ import {
 import { matchingSourceKeys } from "@openbot/i18n";
 import {
   type ProviderUpdate,
+  providerAnnouncesUpdate,
   providerUpdateAvailable,
   providerUpdatesToAnnounce,
 } from "@openbot/ui/features/provider-updates/provider-update";
 import { currentText } from "@openbot/ui/text";
-import { createEffect, createSignal, flush, onSettled } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, onSettled, untrack } from "solid-js";
 import { desktopAnalytics } from "../../analytics";
 import { FALLBACK_PROVIDER_RUNTIMES } from "../../app-defaults";
 import {
@@ -52,6 +54,9 @@ const DOWNLOAD_FAILURE_CODES: Readonly<Record<string, string>> = {
   "error.provider.largeMemoryPages": "large_memory_pages",
   "error.provider.ipv6Missing": "ipv6_missing",
   "error.provider.windowsBlocked": "windows_blocked",
+  "error.provider.windowsBlockedUpdate": "windows_blocked",
+  "error.provider.programRefused": "program_refused",
+  "error.provider.programRefusedUpdate": "program_refused",
   "error.provider.runtimeInstallFailed": "runtime_install_failed",
   "error.provider.runtimeSetupFailed": "runtime_setup_failed",
   "error.provider.cliUpdateFailed": "cli_update_failed",
@@ -79,6 +84,7 @@ export interface ProviderCliOwners {
   isLocalServer?: () => boolean;
   managesRuntimes?: () => boolean;
   hostConnection?: () => number | undefined;
+  hostProviders?: () => AgentStatus["providers"] | undefined;
 }
 
 export function createProviderRuntimeStore(
@@ -218,7 +224,7 @@ export function createProviderRuntimeStore(
     }
     setProviderRuntimeSnapshot(snapshot);
     for (const provider of MANAGED_RUNTIME_PROVIDERS) {
-      if (updating.has(provider) || !isLocalServer()) continue;
+      if (updating.has(provider) || !isLocalServer() || !providerAnnouncesUpdate(provider)) continue;
       const next = snapshot.providers[provider];
       if (next.phase !== "download-error" || next.version === null) continue;
       if (current.providers[provider].phase === "download-error") continue;
@@ -247,9 +253,15 @@ export function createProviderRuntimeStore(
         dismissProviderUpdateToast(provider);
         continue;
       }
-      if (update.runtime.phase === "not-downloaded" || (update.runtime.phase === "ready" && update.availableVersion))
+      const completedInstall = installing.has(provider) && update.runtime.phase === "ready";
+      if (
+        update.runtime.phase === "not-downloaded" ||
+        (update.runtime.phase === "ready" && update.availableVersion && !completedInstall)
+      )
         continue;
-      reportProviderUpdateToast(update, () => retryDownload(provider));
+      reportProviderUpdateToast(completedInstall ? { ...update, availableVersion: null } : update, () =>
+        retryDownload(provider),
+      );
       if (update.runtime.phase === "download-error") failed.add(provider);
       else failed.delete(provider);
       if (update.runtime.phase !== "downloading" && update.runtime.phase !== "finishing") {
@@ -261,7 +273,7 @@ export function createProviderRuntimeStore(
       if (updating.has(provider)) continue;
       const previous = runtimeStatus(provider, current);
       const next = runtimeStatus(provider, snapshot);
-      if (next?.phase !== "ready" || next.availableVersion) continue;
+      if (next?.phase !== "ready" || (next.availableVersion && !installing.has(provider))) continue;
       if (previous?.phase === "ready" && previous.version === next.version) continue;
       failed.delete(provider);
       installing.delete(provider);
@@ -399,6 +411,21 @@ export function createProviderRuntimeStore(
       hostReconnected = true;
       refreshProviderRuntimes(source);
     },
+  );
+
+  const hostProviderStates = createMemo(() => {
+    const providers = owners.hostProviders?.();
+    return providers?.map((row) => `${row.id}:${row.state}:${row.off === true}:${row.version ?? ""}`).join("|");
+  });
+  createEffect(
+    () => {
+      if (hostProviderStates() === undefined) return undefined;
+      return untrack(() => (Object.values(providerRuntimeSnapshot().providers).some(downloadRuns) ? undefined : api()));
+    },
+    (source) => {
+      refreshProviderRuntimes(source);
+    },
+    { defer: true },
   );
 
   onSettled(() => {

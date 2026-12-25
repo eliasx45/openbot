@@ -6,11 +6,13 @@ import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import { Effect } from "effect";
+import { RemoteWorkflowError } from "../src/main/remote-service-effects";
 import { RemoteViewerProxy } from "../src/main/remote-viewer-proxy";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, ".openbot-build/remote-viewer-proxy-e2e");
 const SESSION = "session-1";
+const REFUSED_SESSION = "session-2";
 const VIEWER = TEAM_API_ROUTES.remoteScreen.viewer(SESSION);
 
 const transport = Object.assign(new EventEmitter(), { sendDesktop: () => Effect.void });
@@ -18,8 +20,9 @@ const fetched: { serverId: string; path: string }[] = [];
 const proxy = new RemoteViewerProxy({
   transport,
   fetchResource: (serverId, path) =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
       fetched.push({ serverId, path });
+      if (path.includes(REFUSED_SESSION)) return yield* new RemoteWorkflowError({ cause: new Error("refused") });
       return new Response(`<script src="${TEAM_API_ROUTES.remoteScreen.prefix}/app.js"></script>`, {
         headers: { "content-type": "text/html" },
       });
@@ -109,6 +112,23 @@ try {
       wrongSecret: wrongSecret.status,
       otherRoute: otherRoute.status,
     },
+  );
+
+  const refusedRoot = TEAM_API_ROUTES.remoteScreen.session(REFUSED_SESSION);
+  const refusedViewer = await send(at(tokenA, "server-a", `${refusedRoot}/viewer`));
+  const refusedStream = await send(at(tokenA, "server-a", `${refusedRoot}/moonlight/stream.html?hostId=1`));
+  const refusedFile = await send(at(tokenA, "server-a", `${refusedRoot}/moonlight/stream.js`));
+  const tellsApp = (reply: Reply) =>
+    reply.status === 502 &&
+    reply.body.includes("parent.postMessage") &&
+    reply.body.includes(`"sessionId":"${REFUSED_SESSION}","state":"error"`);
+  check(
+    "a viewer page that the server refuses tells the app about the error, and a refused file stays plain text",
+    tellsApp(refusedViewer) &&
+      tellsApp(refusedStream) &&
+      refusedFile.status === 502 &&
+      refusedFile.body === "Remote viewer resource unavailable",
+    { refusedViewer, refusedStream, refusedFile },
   );
 
   const tunnel = await upgrade(at(tokenA, "server-a", TEAM_API_ROUTES.compatibility));

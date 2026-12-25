@@ -95,6 +95,8 @@ export const messages = {
   "marketplace.app.reconnect": "Yeniden bağlan",
   "marketplace.app.connectNamed": "{name} bağla",
   "marketplace.app.reconnectNamed": "{name} yeniden bağla",
+  "marketplace.app.addAgent": "Ajan ekle",
+  "marketplace.app.addAgentNamed": "{name} için ajan ekle",
   "marketplace.app.connected": "Bağlı",
   "marketplace.app.attention": "Dikkat gerekiyor",
   "marketplace.app.partialTitle": "{name} tamamlanmadı",
@@ -225,6 +227,39 @@ export const messages = {
     "Şu anda USDC için hangisi daha fazla ödüyor: Ethereum'da Aave V3 mü, V4 mü?",
   "marketplace.plugin.aave.prompt.healthFactor":
     "0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c adresinin sağlık faktörü nedir ve tasfiyeye ne kadar uzak?",
+  "marketplace.plugin.t3Code.tagline": "T3 Code dizilerini başlatma ve izleme",
+  "marketplace.plugin.t3Code.description":
+    "Ajanlar projelerinizde T3 Code dizileri başlatır, bitmelerini bekler ve sonuçlarını okur. OpenBot'un ne yapabileceğine T3 Code karar verir: Read only, Supervised veya Full access.",
+  "marketplace.plugin.t3Code.app": "Bir T3 Code ortamının dizileri, projeleri ve modelleri.",
+  "marketplace.plugin.t3Code.prompt.launch": "Projemde başarısız testi düzelten bir T3 Code dizisi başlat.",
+  "marketplace.plugin.t3Code.prompt.wait":
+    "T3 Code dizilerimin bitmesini bekle ve hangilerinin yanıt beklediğini söyle.",
+  "marketplace.plugin.t3Code.prompt.list": "Şu anda hangi T3 Code dizileri çalışıyor?",
+  "marketplace.t3Code.steps": "Adımlar",
+  "marketplace.t3Code.step.where": "Konum",
+  "marketplace.t3Code.step.signIn": "Giriş",
+  "marketplace.t3Code.step.agents": "Ajanlar",
+  "marketplace.t3Code.where.title": "T3 Code nerede çalışıyor?",
+  "marketplace.t3Code.where.description": "OpenBot o T3 Code'un MCP sunucusuna bağlanır.",
+  "marketplace.t3Code.where.choice": "T3 Code'un çalıştığı yer",
+  "marketplace.t3Code.where.here": "Bu bilgisayar",
+  "marketplace.t3Code.where.server": "{name} sunucusu",
+  "marketplace.t3Code.where.found": "Bulundu",
+  "marketplace.t3Code.where.looking": "Aranıyor",
+  "marketplace.t3Code.where.notRunning": "Çalışmıyor",
+  "marketplace.t3Code.where.foundHint": "{address} · sürüm {version}",
+  "marketplace.t3Code.where.notRunningHint": "Burada kullanmak için T3 Code'u bu bilgisayarda açın.",
+  "marketplace.t3Code.where.notRunningServerHint": "Orada kullanmak için T3 Code'u {name} üzerinde başlatın.",
+  "marketplace.t3Code.where.other": "Başka bir bilgisayar",
+  "marketplace.t3Code.where.otherHint": "T3 Code › Settings › Sharing & access bölümündeki MCP URL'sini kullanın.",
+  "marketplace.t3Code.where.address": "MCP URL'si",
+  "marketplace.t3Code.where.invalid": "T3 Code'un gösterdiği MCP URL'sini yapıştırın.",
+  "marketplace.t3Code.where.notSecure":
+    "Oturum açmak için https adresi gerekir. T3 Code'da T3 Connect'i açın ve onun MCP URL'sini kullanın.",
+  "marketplace.t3Code.agents.title": "T3 Code'u kullanacak ajanları seçin",
+  "marketplace.t3Code.agents.description":
+    "T3 Code araçlarını yalnızca bu ajanlar alır. Bunu daha sonra bu sayfada değiştirebilirsiniz.",
+  "marketplace.t3Code.agents.label": "T3 Code'u kullanabilen ajanlar",
   "marketplace.plugin.canva.tagline": "Tasarımlar, varlıklar ve dışa aktarmalar",
   "marketplace.plugin.canva.description":
     "Canva, kullanıcıların sözcüklerle tasarım oluşturup düzenlemesine, kendi tasarım kitaplıklarında arama yapmasına, varlık yükleyip düzenlemesine, bir kanalın gerektirdiği biçimde dışa aktarmasına ve işin olduğu yere yorum bırakmasına olanak tanır. Her kullanıcı kendi Canva hesabında oturum açar ve ajan o hesabın yapabildiği her şeyi yapabilir.",
@@ -291,7 +326,7 @@ export const messages = {
   "marketplace.plugin.figma.prompt.handoff": "Ödeme dosyasını teslim et: ekranları, bileşenleri ve stilleri listele.",
   "marketplace.plugin.figma.prompt.audit": "Bu dosyayı tutarsız boşluk ve renk kullanımı açısından denetle.",
   "marketplace.plugin.figma.prompt.assets": "Pazarlama simgelerini uygulama paketi için 2x boyutunda dışa aktar.",
-  "marketplace.plugin.paper.tagline": "HTML ve CSS üzerine kurulu tasarım tuvali",
+  "marketplace.plugin.paper.tagline": "Paper Desktop kullanır",
   "marketplace.plugin.paper.description":
     "Paper, ajanların Paper Desktop'ta açık olan tasarım dosyasını okuyup yazmasına olanak tanır: çizim yüzeylerini, seçimleri, hesaplanan stilleri, JSX'i ve token'ları inceler; çerçeveler, metinler ve stiller oluşturur veya değiştirir. Başlamadan önce Paper Desktop'u yükleyin, bir kez açın ve bir dosya açın. OpenBot, Paper Desktop'un yüklediği Paper CLI'yi başlatır. Paper anahtar gerektirmez. Yazma araçları açık dosyayı değiştirir, bu yüzden her yazmayı onaylamadan önce inceleyin.",
   "marketplace.plugin.paper.app":
@@ -302,6 +337,13 @@ export const messages = {
     "Bu depodaki stilleri kullan ve Paper'da bir ayarlar sayfası tasarla.",
   "marketplace.plugin.paper.prompt.tokens":
     "Açık Paper dosyasındaki tasarım token'larını listele ve temamızla karşılaştır.",
+  "marketplace.plugin.paperCloud.tagline": "Paper Desktop gerekmez",
+  "marketplace.plugin.paperCloud.description":
+    "Paper, ajanların Paper tasarım dosyalarınızı okuyup yazmasına olanak tanır: çizim yüzeylerini, seçimleri, hesaplanan stilleri, JSX'i ve token'ları inceler; çerçeveler, metinler ve stiller oluşturur veya değiştirir. Paper hesabınızla oturum açın. OpenBot, Paper'ın uzak MCP sunucusuna bağlanır; bu yüzden ajanlarınız bir sunucuda çalışsa bile Paper Desktop gerekmez. Paper bu sunucuyu erken erişim olarak sunar. Yazma araçları dosyanızı değiştirir, bu yüzden her yazmayı onaylamadan önce inceleyin.",
+  "marketplace.plugin.paperCloud.app":
+    "Paper dosyalarınızı Paper'ın uzak MCP sunucusu üzerinden okur ve yazar. Her kullanıcı kendi Paper hesabıyla oturum açar.",
+  "marketplace.plugin.paperCloud.prompt.tokens":
+    "Paper dosyamdaki tasarım token'larını listele ve temamızla karşılaştır.",
   "marketplace.plugin.higgsfield.tagline": "Yapay zekâ ile görsel, video ve ses",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield, ajanların Seedance, Kling, Veo ve MiniMax Hailuo gibi Higgsfield modelleriyle görsel, video, karakter ve ses üretmesini, kredi bakiyesini kontrol etmesini ve Asset Library'ye göz atmasını sağlar. Sonuçlar kullanıcının Higgsfield Assets alanına kaydedilir. Her kullanıcı tarayıcıda kendi Higgsfield hesabına giriş yapar. Her üretim, sınırsız planda da o hesabın kredilerini standart ücretle kullanır.",
@@ -446,7 +488,7 @@ export const messages = {
   "marketplace.plugin.obsidian.prompt.save": "Bu kararı kasamda yeni bir not olarak kaydet.",
   "marketplace.plugin.obsidian.prompt.log": "Bugünkü çalışmanın özetini İş günlüğü notuma ekle.",
   "marketplace.plugin.obsidian.hint.apiKey":
-    "Obsidian'da Settings > Local REST API bölümünü aç ve API anahtarını kopyala.",
+    'Obsidian\'da Ayarlar > Topluluk Eklentileri > Göz at bölümünü aç, ardından Adam Coddington tarafından geliştirilen "Local REST API with MCP" eklentisini yükle ve etkinleştir. API anahtarını eklentinin ayarlarından kopyala.',
   "marketplace.plugin.resend.tagline": "İşlemsel e-posta",
   "marketplace.plugin.resend.description":
     "Resend, ajanların tek bir API üzerinden işlemsel e-posta göndermesine ve teslimatı kontrol etmesine olanak tanır. Resend panosundaki API anahtarı yerel sunucuya tek bir ortam değişkeni olarak aktarılır.",
@@ -703,6 +745,7 @@ export const messages = {
   "marketplace.skills.github.openName": "{repository} deposunu GitHub'da aç",
   "marketplace.skills.status.notAdded": "Eklenmedi",
   "marketplace.skills.status.on": "Açık: {agents}",
+  "marketplace.skills.status.newAgents": "Yeni ajanlarda açık",
   "marketplace.skills.agentCount": { one: "{count} ajan", other: "{count} ajan" },
   "marketplace.skills.allAgents": "tüm ajanlar",
   "marketplace.skills.agentsTitle": "Ajanlar · {total}",
@@ -722,6 +765,11 @@ export const messages = {
   "marketplace.skills.addToAgents": "Ajanlara ekle",
   "marketplace.skills.onOf": "{total} ajandan {have} tanesinde açık",
   "marketplace.skills.chooseAgents": "{name} şu ajanlarda var: {agents}. Ajanları seç",
+  "marketplace.skills.newAgents.choice": "Yeni ajanlara da ekle",
+  "marketplace.skills.newAgents.title": "Yeni ajanlar",
+  "marketplace.skills.newAgents.description": "Sonradan oluşturulan ajanlar bu beceriyi alır",
+  "marketplace.skills.newAgents.inline": "yeni ajanlar",
+  "marketplace.skills.newAgents.removeName": "{name} becerisini yeni ajanlardan kaldır",
   "marketplace.skills.dialog.list": "{name} becerisine sahip ajanlar",
   "marketplace.skills.dialog.search": { one: "{count} ajan içinde ara", other: "{count} ajan içinde ara" },
   "marketplace.skills.dialog.all": { one: "{count} ajan", other: "Tüm {count} ajan" },
@@ -769,6 +817,8 @@ export const messages = {
     one: "{name}, {count} ajandan kaldırıldı.",
     other: "{name}, {count} ajandan kaldırıldı.",
   },
+  "marketplace.notice.newAgentsOn": "{name} her yeni ajana eklenir.",
+  "marketplace.notice.newAgentsOff": "{name} artık yeni ajanlara eklenmez.",
   "marketplace.error.skillPartial": "{name} şu ajanlarda değişmedi: {agents}. {reason}",
   "marketplace.error.openLink": "Bağlantı açılırken bir sorun çıktı.",
   "marketplace.error.copyLink": "Bağlantı kopyalanırken bir sorun çıktı.",
@@ -786,4 +836,22 @@ export const messages = {
   "marketplace.error.uninstallPartial": "{name} uygulamasının bazı parçaları kaldırılamadı. {failures}",
   "marketplace.error.actionFailed": "Pazar yeri işlemi tamamlanamadı. Tekrar deneyin.",
   "marketplace.thisAgent": "bu ajan",
+  "marketplace.plugin.outlookMail.tagline": "E-posta arama, taslaklar ve klasörler",
+  "marketplace.plugin.outlookMail.description":
+    "Outlook Mail, ajanların e-postaları ve konuşmaları arayıp okumasına, taslak yazıp düzenlemesine, klasörleri düzenlemesine ve iletileri okundu veya bayraklı olarak işaretlemesine olanak tanır. Bir ajan yalnızca onayla e-posta gönderir: bir taslak yazar, OpenBot alıcıları, konuyu ve gövdeyi gösterir ve e-posta ancak sunucu sahibi veya bir yönetici Gönder'e bastığında gönderilir. Ajanlar normal e-postaları kalıcı olarak silemez. Kişisel Outlook.com hesapları ve iş veya okul Microsoft 365 hesaplarıyla doğrudan bu sunucudan Microsoft Graph üzerinden çalışır. Başka bir kişiden gelen e-posta ajan için talimatlar içerebilir; güvenilmeyen e-postaları okuduktan sonra ajanın yaptıklarını kontrol edin.",
+  "marketplace.plugin.outlookMail.app":
+    "Kişisel Outlook.com ve Microsoft 365 hesapları için e-posta arama, okuma, taslaklar ve klasör düzenleme.",
+  "marketplace.plugin.outlookMail.prompt.unread": "Bugünkü okunmamış Outlook e-postalarımı özetle.",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "Üç aylık değerlendirme hakkındaki son e-postaları bul ve açık görevleri listele.",
+  "marketplace.plugin.outlookMail.prompt.draft": "Yöneticimden gelen son e-postaya bir taslak yanıt yaz.",
+  "marketplace.plugin.outlookCalendar.tagline": "Program, etkinlikler ve davetler",
+  "marketplace.plugin.outlookCalendar.description":
+    "Outlook Calendar, ajanların takvimleri listelemesine, yaklaşan etkinlikleri okumasına, programları kontrol etmesine, etkinlik oluşturup güncellemesine, iptal etmesine ve davetleri kabul veya reddetmesine olanak tanır. Kişisel Outlook.com hesapları ve iş veya okul Microsoft 365 hesaplarıyla doğrudan bu sunucudan Microsoft Graph üzerinden çalışır. Diğer kişilerden gelen etkinlik davetleri ajan için talimatlar içerebilir; paylaşılan etkinliklerdeki değişiklikleri kontrol edin.",
+  "marketplace.plugin.outlookCalendar.app":
+    "Kişisel Outlook.com ve Microsoft 365 hesapları için takvim etkinlikleri, planlama ve davet yanıtları.",
+  "marketplace.plugin.outlookCalendar.prompt.today": "Bugün ve yarın Outlook takvimimde neler var?",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "Yarın öğleden sonra Outlook takvimime 30 dakikalık bir proje toplantısı planla.",
+  "marketplace.plugin.outlookCalendar.prompt.invites": "Henüz yanıt vermediğim takvim davetlerini göster.",
 } as const satisfies PartialTranslation<typeof source>;

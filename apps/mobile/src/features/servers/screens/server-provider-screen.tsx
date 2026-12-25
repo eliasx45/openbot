@@ -9,6 +9,7 @@ import {
   isContextCompactionSizeProvider,
   isInstallerProvider,
   isKeyOnlyProvider,
+  isManagedRuntimeProvider,
   isProviderEnvironmentProvider,
   PROMPT_CACHE_TTLS,
   PROVIDER_ACCOUNT_POOL_STRATEGIES,
@@ -18,7 +19,6 @@ import {
   type ProviderAccountStatus,
   type ProviderApiKeyStatus,
 } from "@openbot/contracts/ipc";
-import { CLAUDE_API_KEY_ACCOUNT_ID } from "@openbot/contracts/team-protocol/claude-api-key-v1";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Chip, Typography } from "heroui-native";
 import { useRef, useState } from "react";
@@ -34,18 +34,19 @@ import { ServerUnavailablePage } from "@/features/servers/components/server-unav
 import { TrailingValue } from "@/features/servers/components/trailing-value";
 import {
   apiKeyAccountsOffered,
+  isPlanlessAccount,
   type ProviderAdmin,
   type ProviderRow,
   providerAccountStateKey,
   providerAccountsAreKeys,
   providerRuntimeBusy,
   providerSignOutOffered,
-  usesAccountKey,
 } from "@/features/servers/model/provider-admin";
 import { useOpenSignIn } from "@/features/servers/model/use-open-sign-in";
 import { useProviderModels } from "@/features/servers/model/use-provider-models";
 import {
   useHostProviderDefault,
+  useProviderDownload,
   useProviderKeyState,
   useProviderSetting,
   useServerProviderAccounts,
@@ -86,6 +87,7 @@ import {
   Smartphone,
   Sparkles,
   Star,
+  Trash2,
   UserPlus,
   UserRound,
   Users,
@@ -122,7 +124,8 @@ function keyDescription(row: ProviderRow, key: ProviderApiKeyStatus | undefined,
   const saved = key === "saved";
   if (row.id === "opencode") return t("mobile.server.providers.keyOptional");
   if (row.id === "antigravity" && saved) return t("mobile.server.providers.geminiKeyInUse");
-  if (row.id === "claude" && saved) return t("mobile.server.providers.claudeKeyInUse");
+  if (row.id === "claude")
+    return t(saved ? "mobile.server.providers.claudeKeyInUse" : "mobile.server.providers.claudeKeyAlternative");
   if (row.id === "muse" && saved) return t("mobile.server.providers.museKeyInUse");
   if (row.id === "codex")
     return t(saved ? "mobile.server.providers.codexKeyInUse" : "mobile.server.providers.codexKeyAlternative");
@@ -132,17 +135,19 @@ function keyDescription(row: ProviderRow, key: ProviderApiKeyStatus | undefined,
 
 export function ServerProviderScreen() {
   const text = useText();
-  const { t, sourceText, errorMessage } = text;
+  const { t, format, sourceText, errorMessage } = text;
   const { theme } = useUniwind();
   const params = useLocalSearchParams<{ serverId: string; provider: string }>();
   const serverId = params.serverId;
   const provider = isAgentProvider(params.provider) ? params.provider : null;
   const providers = useServerProviders(serverId);
-  const { available, admin, status, rows, applyRuntimes, refreshStatus } = providers;
+  const { available, admin, status, runtimes, offProviders, rows, applyRuntimes, applyOffProviders, refreshStatus } =
+    providers;
   const accounts = useServerProviderAccounts(serverId, admin);
   const row = rows.find((candidate) => candidate.id === provider);
   const models = useProviderModels(serverId, row?.status?.off ? null : provider, admin);
   const keyState = useProviderKeyState(serverId, row?.apiKey ? admin : null, provider);
+  const download = useProviderDownload(serverId, row?.status?.off ? admin?.providerDownload : null, provider);
   const defaultProvider = useHostProviderDefault(serverId, admin?.defaultProvider ?? null);
   const { agents } = useMobileWorkspace();
   const locked = useRef(false);
@@ -225,7 +230,8 @@ export function ServerProviderScreen() {
   const message = row.status?.message ?? row.status?.checkError ?? null;
   const signOut = admin.signOut;
   const keySaved = row.apiKey && keyState.data === "saved";
-  const disconnectable = signOut !== null && providerSignOutOffered(row) && !keySaved && !hasAccounts;
+  const signedInWithoutKey = provider === "muse" ? keyState.data === "missing" : !keySaved;
+  const disconnectable = signOut !== null && providerSignOutOffered(row) && signedInWithoutKey && !hasAccounts;
   const modelList = models.list.data;
   const modelsShown = !off && models.available && ((modelList?.models.length ?? 0) > 0 || models.list.isError);
   const users = agents.filter((agent) => agent.serverId === serverId && agent.provider === provider);
@@ -235,7 +241,12 @@ export function ServerProviderScreen() {
   const keyAccounts = providerAccountsAreKeys(provider);
   const connectKey = admin.accounts?.connectKey ?? null;
   const providerUse = provider !== "acp" ? admin.providerUse : null;
+  const useUnknown = providerUse !== null && offProviders.data === undefined;
   const addWithKey = connectable && apiKeyAccountsOffered(provider, admin.accounts);
+  const claudePlanHint =
+    provider === "claude" && state === "sign-in-required" && !keySaved
+      ? t("mobile.server.providers.claudePlanHint")
+      : null;
   const signInShown = hasAccounts
     ? keyAccounts && connectable && Boolean(connect)
     : Boolean(row.status?.email) || (connectable && Boolean(connect)) || disconnectable;
@@ -245,9 +256,32 @@ export function ServerProviderScreen() {
     if (!providerUse || !provider) return;
     const target = provider;
     void run("use", async () => {
-      await providerUse.set(target, on);
+      await applyOffProviders(await providerUse.set(target, on));
       await Promise.all([refreshStatus(), accounts.refresh()]);
     });
+  }
+  const providerDownload = admin.providerDownload;
+  const downloadBytes = off && isManagedRuntimeProvider(provider) ? (download.data?.bytes ?? 0) : 0;
+  function deleteDownload() {
+    if (!providerDownload || !provider || !isManagedRuntimeProvider(provider)) return;
+    const target = provider;
+    const { t, format } = currentText();
+    showConfirmSheet(
+      t("mobile.server.providers.deleteTitle", { name: providerName }),
+      t("mobile.server.providers.deleteBody", { name: providerName, size: format.fileSize(downloadBytes) }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("common.delete"),
+          style: "destructive",
+          onPress: () =>
+            void run("delete-download", async () => {
+              await providerDownload.remove(target);
+              await Promise.all([download.refetch(), runtimes.refetch(), refreshStatus()]);
+            }),
+        },
+      ],
+    );
   }
   const signedInAs = row.status?.email ?? row.name;
   function disconnect() {
@@ -311,13 +345,18 @@ export function ServerProviderScreen() {
         <SettingsSection
           title={t("mobile.server.providers.sectionSignIn")}
           footer={
-            message
-              ? sourceText(message)
-              : connectable && connect
-                ? t(connect === "relay" ? "mobile.server.providers.relayHint" : "mobile.server.providers.connectHint")
-                : connectOnComputer
-                  ? t("mobile.server.providers.connectOnComputer")
-                  : undefined
+            [
+              message
+                ? sourceText(message)
+                : connectable && connect
+                  ? t(connect === "relay" ? "mobile.server.providers.relayHint" : "mobile.server.providers.connectHint")
+                  : connectOnComputer
+                    ? t("mobile.server.providers.connectOnComputer")
+                    : null,
+              claudePlanHint,
+            ]
+              .filter((text): text is string => Boolean(text))
+              .join(" ") || undefined
           }
         >
           {row.status?.email && !hasAccounts ? (
@@ -417,7 +456,7 @@ export function ServerProviderScreen() {
           footer={
             off
               ? t("mobile.server.providers.turnOnToUse", { name: row.name })
-              : !admin.defaultProvider
+              : useUnknown || !admin.defaultProvider
                 ? undefined
                 : isDefault
                   ? t("mobile.server.providers.startsWith", { name: row.name })
@@ -426,14 +465,17 @@ export function ServerProviderScreen() {
                     : undefined
           }
           loadFailed={
-            defaultProvider.current.isError
-              ? errorMessage(defaultProvider.current.error, t("mobile.server.providers.loadFailed"))
-              : models.list.isError
-                ? errorMessage(models.list.error, t("mobile.server.providers.modelsLoadFailed"))
-                : null
+            offProviders.isError
+              ? errorMessage(offProviders.error, t("mobile.server.providers.loadFailed"))
+              : defaultProvider.current.isError
+                ? errorMessage(defaultProvider.current.error, t("mobile.server.providers.loadFailed"))
+                : models.list.isError
+                  ? errorMessage(models.list.error, t("mobile.server.providers.modelsLoadFailed"))
+                  : null
           }
-          retrying={defaultProvider.current.isFetching || models.list.isFetching}
+          retrying={offProviders.isFetching || defaultProvider.current.isFetching || models.list.isFetching}
           onRetry={() => {
+            if (offProviders.isError) void offProviders.refetch();
             if (defaultProvider.current.isError) void defaultProvider.current.refetch();
             if (models.list.isError) void models.list.refetch();
           }}
@@ -443,8 +485,8 @@ export function ServerProviderScreen() {
           {providerUse ? (
             <SettingsRow leading={<RowIcon icon={Power} />}>
               <SettingsSwitch
-                value={!off}
-                disabled={busy}
+                value={useUnknown ? state === "available" : !off}
+                disabled={busy || useUnknown}
                 label={t("mobile.server.providers.useProvider", { name: row.name })}
                 dark={theme === "dark"}
                 onValueChange={setProviderOn}
@@ -508,6 +550,9 @@ export function ServerProviderScreen() {
       !off &&
       admin.cacheExpiryCompaction ? (
         <CacheExpiryCompactionSection serverId={serverId} setting={admin.cacheExpiryCompaction} />
+      ) : null}
+      {(provider === "claude" || provider === "pi") && !off && admin.backgroundCompaction ? (
+        <BackgroundCompactionSection serverId={serverId} setting={admin.backgroundCompaction} />
       ) : null}
       {suggestsNextMessage(provider) && !off && admin.promptSuggestions ? (
         <PromptSuggestionsSection serverId={serverId} setting={admin.promptSuggestions} />
@@ -620,6 +665,21 @@ export function ServerProviderScreen() {
           ) : null}
         </SettingsSection>
       ) : null}
+      {downloadBytes > 0 ? (
+        <SettingsSection>
+          <SettingsRow
+            disclosure={false}
+            disabled={busy}
+            leading={<RowIcon icon={Trash2} tone="danger" />}
+            trailing={<TrailingValue value={format.fileSize(downloadBytes)} />}
+            onPress={deleteDownload}
+          >
+            <Typography.Paragraph className="text-danger-text">
+              {t("mobile.server.providers.deleteTitle", { name: row.name })}
+            </Typography.Paragraph>
+          </SettingsRow>
+        </SettingsSection>
+      ) : null}
     </SettingsContent>
   );
 }
@@ -712,6 +772,46 @@ function CacheExpiryCompactionSection({
           value={current.data?.enabled === true}
           disabled={saving || !current.isSuccess}
           label={t("mobile.server.providers.cacheExpiryCompaction")}
+          dark={theme === "dark"}
+          onValueChange={(enabled) => save(enabled)}
+        />
+      </SettingsRow>
+    </ProviderSettingSection>
+  );
+}
+
+function BackgroundCompactionSection({
+  serverId,
+  setting,
+}: {
+  serverId: string;
+  setting: NonNullable<ProviderAdmin["backgroundCompaction"]>;
+}) {
+  const { t, errorMessage } = useText();
+  const { theme } = useUniwind();
+  const queryScope = useQueryScope();
+  const { current, saving, error, failure, save } = useProviderSetting(
+    queryKeys.providerBackgroundCompaction(queryScope, serverId),
+    setting,
+  );
+  return (
+    <ProviderSettingSection
+      footer={t("mobile.server.providers.backgroundCompactionHint")}
+      loadFailed={
+        current.isError
+          ? errorMessage(current.error, t("mobile.server.providers.backgroundCompactionLoadFailed"))
+          : null
+      }
+      retrying={current.isFetching}
+      onRetry={() => void current.refetch()}
+      saveError={error}
+      saveFailure={failure}
+    >
+      <SettingsRow leading={<RowIcon icon={Minimize2} />}>
+        <SettingsSwitch
+          value={current.data?.enabled === true}
+          disabled={saving || !current.isSuccess}
+          label={t("mobile.server.providers.backgroundCompaction")}
           dark={theme === "dark"}
           onValueChange={(enabled) => save(enabled)}
         />
@@ -869,9 +969,7 @@ function ProviderAccountsSection({
   const { t } = useText();
   const { theme } = useUniwind();
   const accountName = useProviderAccountName();
-  const planAccounts = accounts.filter(
-    (account) => account.id !== CLAUDE_API_KEY_ACCOUNT_ID && !usesAccountKey(provider, account),
-  );
+  const planAccounts = accounts.filter((account) => !isPlanlessAccount(provider, account));
   const poolOffered =
     onPoolChange !== null && (Boolean(pool) || (poolsProviderAccounts(provider) && planAccounts.length > 1));
   const poolStrategy = pool?.strategy ?? "fillFirst";
@@ -879,7 +977,7 @@ function ProviderAccountsSection({
     <SettingsSection
       title={t("mobile.server.providers.accounts")}
       footer={t(
-        keyAccounts && canAdd
+        keyAccounts && canAdd && !pool
           ? "mobile.server.providers.accountsKeyHint"
           : pool
             ? canAdd || canAddWithCode || canAddWithKey
@@ -928,7 +1026,7 @@ function ProviderAccountsSection({
       ) : null}
       {accounts.map((account, index) => {
         const name = accountName(account, index, accounts);
-        const member = account.id !== CLAUDE_API_KEY_ACCOUNT_ID && !usesAccountKey(provider, account);
+        const member = !isPlanlessAccount(provider, account);
         const leftOut = member && pool?.leftOut.includes(account.id) === true;
         const inUse = member && !leftOut && pool?.inUse === account.id;
         return (

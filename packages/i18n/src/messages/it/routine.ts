@@ -9,6 +9,7 @@ export const messages = {
   "routine.kind.monthly": "Mensile",
   "routine.kind.yearly": "Annuale",
   "routine.kind.custom": "Su misura",
+  "routine.kind.interval": "Intervallo",
   "routine.feed.calendarName": "Le routine di OpenBot",
   "routine.feed.eventAgent": "Agente: {name}",
   "routine.feed.eventChannel": "Canale: {name}",
@@ -102,6 +103,8 @@ export const messages = {
   "routine.picker.cronExpression": "Espressione cron",
   "routine.picker.lateMonthDay": "Viene saltata nei mesi che non hanno il giorno {day}.",
   "routine.picker.cronHint": "Cinque campi: minuto, ora, giorno del mese, mese e giorno della settimana.",
+  "routine.picker.intervalFirstRun": "Prima esecuzione: {start}",
+  "routine.picker.intervalStarted": "Inizio: {start}",
   "routine.history.title": "Storico",
   "routine.history.empty": "Ancora nessuna esecuzione.",
   "routine.history.manualRun": "Avvio manuale · {time}",
@@ -124,8 +127,21 @@ export const messages = {
     other: "Più di {count} saltate: non eseguite all’ora prevista",
   },
   "routine.history.ranLate": "Eseguita in ritardo alle {time}",
+  "routine.history.nothingNew": "Nessuna novità",
+  "routine.history.linkedFailed": "Errore di {name}: {reason}",
+  "routine.history.linkedUnfinished": "{name} non ha terminato.",
   "routine.history.range": "{from} – {until}",
   "routine.history.activityFailed": "Non è stato possibile caricare le richieste del webhook.",
+  "routine.card.running": { one: "{count} routine in esecuzione", other: "{count} routine in esecuzione" },
+  "routine.card.ran": { one: "{count} routine eseguita", other: "{count} routine eseguite" },
+  "routine.card.settings": "Impostazioni routine",
+  "routine.card.stopped": { one: "{count} interrotta", other: "{count} interrotte" },
+  "routine.card.showEarlier": {
+    one: "Mostra {count} esecuzione precedente",
+    other: "Mostra {count} esecuzioni precedenti",
+  },
+  "routine.card.progressLabel": "Routine terminate",
+  "routine.card.actions": "Altre azioni su {name}",
   "routine.runStatus.queued": "Accodata",
   "routine.runStatus.running": "In corso",
   "routine.runStatus.needsAttention": "Serve attenzione",
@@ -235,6 +251,9 @@ export const messages = {
   "routine.calendar.loadFailed": "Non è stato possibile caricare le routine.",
   "routine.calendar.tomorrowAt": "Domani alle {time}",
   "routine.calendar.entryMeta": "{when} · {schedule} · {status}",
+  "routine.calendar.workflowRunLabel": "Flusso di lavoro {name}, {time}, {status}",
+  "routine.calendar.openWorkflow": "Vai al flusso di lavoro {name}",
+  "routine.calendar.workflowEntryMeta": "Flusso di lavoro · {when} · {schedule} · {status}",
   "routine.calendar.openAgent": "Apri {name}",
   "routine.calendar.completed": "Conclusa",
   "routine.calendar.new": "Nuova routine",
@@ -284,6 +303,7 @@ export const messages = {
   "routine.trigger.monthlyDescription": "Ogni mese in un giorno scelto",
   "routine.trigger.yearlyDescription": "Ogni anno in una data scelta",
   "routine.trigger.customDescription": "Secondo una pianificazione cron",
+  "routine.trigger.intervalDescription": "A intervalli fissi",
   "routine.trigger.webhookDescription": "Quando questo webhook riceve una chiamata",
   "routine.webhook.url": "Endpoint",
   "routine.webhook.copyUrl": "Copia l’endpoint",
@@ -318,6 +338,10 @@ export const messages = {
   "routine.webhook.secretWarning": "Copia questo segreto ora. Non verrà mostrato di nuovo.",
   "routine.webhook.secretHidden": "Non visibile",
   "routine.webhook.copySecret": "Copia il segreto",
+  "routine.webhook.secretUrl": "URL con segreto",
+  "routine.webhook.copySecretUrl": "Copia l’URL con segreto",
+  "routine.webhook.secretUrlHint":
+    "Dai questo URL a un mittente che non può creare la firma di OpenBot, come Tally o Gumroad. Accetta qualsiasi corpo JSON o un corpo di modulo.",
   "routine.webhook.regenerateSecret": "Crea un nuovo segreto di firma",
   "routine.webhook.regenerateTitle": "Vuoi creare un nuovo segreto di firma?",
   "routine.webhook.regenerateDescription":
@@ -343,6 +367,9 @@ export const messages = {
   "routine.settings.instructionPlaceholderChannel": "Spiega che cosa deve fare questo canale.",
   "routine.settings.instructionNoUpdateHint":
     "Per restare in silenzio quando non c’è nulla da segnalare, chiedi all’agente di rispondere [[no-update]].",
+  "routine.settings.model.agent": "Come l’agente ({model}, {effort})",
+  "routine.settings.model.own": "Altro modello",
+  "routine.settings.model.saveFailed": "La routine è salvata, ma il suo modello no. Riprova.",
   "routine.settings.limitPolicy": "Se l’account ha raggiunto il limite",
   "routine.settings.limitPolicy.wait": "Attendi ed esegui dopo il ripristino",
   "routine.settings.limitPolicy.skip": "Ignora questa esecuzione",
@@ -351,6 +378,7 @@ export const messages = {
   "routine.settings.missedPolicy.runOnce": "Esegui una volta all’apertura di OpenBot",
 
   "routine.settings.runInThread": "Esegui in un thread separato",
+  "routine.settings.keepReportsInThread": "Conserva i report nel thread della routine",
   "routine.settings.runInSaveFailed": "La routine è salvata, ma la sua impostazione del thread separato no. Riprova.",
   "routine.settings.checkScript.label": "Script di controllo",
   "routine.settings.checkScript.help":
@@ -376,5 +404,17 @@ export const messages = {
   "routine.webhook.domainHint":
     "Un proxy su questo dominio deve inviare ogni richiesta senza modifiche a hooks.openbot.run. Tutti gli endpoint webhook di questo server lo usano. Lascia vuoto per usare quello predefinito.",
   "routine.webhook.domainChecking": "Verifica del dominio…",
+  "routine.end.cutoffNotice":
+    'La routine "{name}" ha raggiunto l\'ora di fine e si è fermata. Non verranno eseguiti altri controlli.',
+  "routine.settings.endTime.label": "Ora di fine",
+  "routine.settings.endTime.help":
+    "A quest'ora OpenBot ferma la routine e pubblica un aggiornamento nella chat. L'agente può terminarla prima quando il compito è finito.",
+  "routine.settings.endTime.add": "Aggiungi ora di fine",
+  "routine.settings.endTime.remove": "Rimuovi ora di fine",
+  "routine.settings.endsAt": "Termina {time}",
+  "routine.settings.endedDone": "Completata · {time}",
+  "routine.settings.endedCutoff": "Fermata all'ora di fine · {time}",
+  "routine.settings.endTime.resumeHint":
+    "Per riprendere questa routine, imposta un'ora di fine successiva o rimuovila.",
   "routine.webhook.domainFailed": "Impossibile salvare il dominio.",
 } as const satisfies PartialTranslation<typeof source>;

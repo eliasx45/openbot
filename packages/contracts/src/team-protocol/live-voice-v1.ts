@@ -1,7 +1,11 @@
 import { isDynamicRecord, isOneOf, isString } from "../runtime-values";
-import { adminRoute, empty, fields, identifier, type OptionalRouteCodec, oneOf, string } from "./admin-wire";
+import { adminRoute, fields, identifier, list, type OptionalRouteCodec, oneOf, string } from "./admin-wire";
 
 export const LIVE_VOICE_CAPABILITY = "live-voice-v1";
+export const LIVE_VOICE_MODEL_CAPABILITY = "live-voice-model-v1";
+export const LIVE_VOICE_THREADS_CAPABILITY = "live-voice-threads-v1";
+export const LIVE_VOICE_LANGUAGES_CAPABILITY = "live-voice-languages-v1";
+export const LIVE_VOICE_UNSENT_WORDS_CAPABILITY = "live-voice-unsent-words-v1";
 
 export const LIVE_VOICE_ROUTES = {
   start: "/v1/live-voice/start",
@@ -11,8 +15,14 @@ export const LIVE_VOICE_ROUTES = {
 export const LIVE_VOICE_EVENT = "live-voice";
 
 const SDP_LIMIT = 65_536;
+const MODEL_LIMIT = 64;
+const LIVE_VOICE_MODEL = /^gpt-live-[a-z0-9.-]+$/;
+const LANGUAGES_LIMIT = 9;
+const LANGUAGE_CODE_LIMIT = 3;
+const LANGUAGE_CODE = /^[a-z]{2,3}$/;
 export const LIVE_VOICE_TRANSCRIPT_LIMIT = 100_000;
 export const LIVE_VOICE_REASON_LIMIT = 4_000;
+export const LIVE_VOICE_WORDS_LIMIT = 100_000;
 
 const LIVE_VOICE_NAMES = [
   "juniper",
@@ -48,21 +58,50 @@ export function isLiveVoiceName(value: unknown): value is LiveVoiceName {
   return isOneOf(LIVE_VOICE_NAMES, value);
 }
 
+export function isLiveVoiceLanguages(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= LANGUAGES_LIMIT && value.every(isLanguageCode);
+}
+
+export function liveVoiceLanguages(
+  spoken: string | null,
+  preferred: readonly string[] | null,
+  systemLocales: readonly string[],
+): string[] {
+  const system = systemLocales.map((locale) => locale.toLowerCase().split(/[-_]/u)[0] ?? "");
+  const codes = [...(spoken === null ? [] : [spoken]), ...(preferred ?? system)].filter(isLanguageCode);
+  const chosen = spoken !== null || preferred !== null;
+  return chosen || codes.some((code) => code !== "en") ? [...new Set(codes)].slice(0, LANGUAGES_LIMIT) : [];
+}
+
 export const LIVE_VOICE_CODECS: ReadonlyMap<string, OptionalRouteCodec> = new Map([
   [
     LIVE_VOICE_ROUTES.start,
     adminRoute(
-      fields({ agentId: identifier, sdp: string(SDP_LIMIT) }, { voice: oneOf(...LIVE_VOICE_NAMES) }),
+      fields(
+        { agentId: identifier, sdp: string(SDP_LIMIT) },
+        {
+          voice: oneOf(...LIVE_VOICE_NAMES),
+          model: string(MODEL_LIMIT),
+          taskId: identifier,
+          languages: list(string(LANGUAGE_CODE_LIMIT), LANGUAGES_LIMIT),
+        },
+      ),
       fields({ sessionId: identifier, sdp: string(SDP_LIMIT) }),
     ),
   ],
-  [LIVE_VOICE_ROUTES.stop, adminRoute(fields({ sessionId: identifier }), empty)],
+  [
+    LIVE_VOICE_ROUTES.stop,
+    adminRoute(fields({ sessionId: identifier }), fields({}, { unsentWords: string(LIVE_VOICE_WORDS_LIMIT) })),
+  ],
 ]);
 
 export interface LiveVoiceStartRequest {
   agentId: string;
   sdp: string;
   voice?: LiveVoiceName;
+  model?: string;
+  taskId?: string;
+  languages?: string[];
 }
 
 export interface LiveVoiceSessionResponse {
@@ -74,12 +113,29 @@ export function decodeLiveVoiceStartRequest(value: unknown): LiveVoiceStartReque
   if (!isDynamicRecord(value) || !isIdentifier(value.agentId) || !isText(value.sdp, SDP_LIMIT))
     throw new Error("Invalid live voice start.");
   if (value.voice !== undefined && !isLiveVoiceName(value.voice)) throw new Error("Invalid live voice start.");
-  return { agentId: value.agentId, sdp: value.sdp, ...(value.voice ? { voice: value.voice } : {}) };
+  if (value.model !== undefined && !isLiveVoiceModel(value.model)) throw new Error("Invalid live voice start.");
+  if (value.taskId !== undefined && !isIdentifier(value.taskId)) throw new Error("Invalid live voice start.");
+  if (value.languages !== undefined && !isLiveVoiceLanguages(value.languages))
+    throw new Error("Invalid live voice start.");
+  return {
+    agentId: value.agentId,
+    sdp: value.sdp,
+    ...(value.voice ? { voice: value.voice } : {}),
+    ...(value.model ? { model: value.model } : {}),
+    ...(value.taskId ? { taskId: value.taskId } : {}),
+    ...(value.languages ? { languages: value.languages } : {}),
+  };
 }
 
 export function decodeLiveVoiceStopRequest(value: unknown): string {
   if (!isDynamicRecord(value) || !isIdentifier(value.sessionId)) throw new Error("Invalid live voice stop.");
   return value.sessionId;
+}
+
+export function decodeLiveVoiceStopResponse(value: unknown): string | undefined {
+  if (!isDynamicRecord(value) || value.unsentWords === undefined) return undefined;
+  if (!isText(value.unsentWords, LIVE_VOICE_WORDS_LIMIT)) throw new Error("Invalid live voice stop.");
+  return value.unsentWords;
 }
 
 export function decodeLiveVoiceSessionResponse(value: unknown): LiveVoiceSessionResponse {
@@ -123,6 +179,14 @@ export function liveVoiceEvent(value: unknown): LiveVoiceEvent | null {
 
 function isIdentifier(value: unknown): value is string {
   return isString(value) && value.length > 0 && value.length <= 128;
+}
+
+function isLanguageCode(value: unknown): value is string {
+  return isString(value) && LANGUAGE_CODE.test(value);
+}
+
+function isLiveVoiceModel(value: unknown): value is string {
+  return isText(value, MODEL_LIMIT) && LIVE_VOICE_MODEL.test(value);
 }
 
 function isText(value: unknown, maximum: number): value is string {

@@ -11,6 +11,10 @@ export const messages = {
   "status.messaging.stalled":
     "De agent liet lange tijd geen voortgang zien, dus OpenBot heeft dit verzoek beëindigd. Stuur het bericht opnieuw.",
   "status.messaging.noAnswer": "OpenBot is klaar zonder geschreven antwoord.",
+  "status.messaging.answerNotPosted":
+    "De agent is klaar, maar OpenBot kon niet bevestigen dat het antwoord hier is geplaatst. Zie je het niet, stuur je bericht dan opnieuw.",
+  "status.messaging.answerNotConfirmed":
+    "OpenBot kon niet bevestigen dat dit antwoord is geplaatst, dus de persoon heeft het misschien niet gekregen.",
   "status.messaging.noAgent": "Er kan hier nog geen agent antwoorden. Voeg de Slack-orchestrator toe in OpenBot.",
   "status.messaging.delegated": "Een teamgenoot is ermee bezig. Het antwoord komt hier.",
   "status.messaging.delegatedBehindOtherWork":
@@ -48,23 +52,25 @@ export const messages = {
   "status.messaging.telegramLinked":
     "OpenBot is verbonden met deze chat. Noem {bot} of reageer op een bericht van OpenBot om de agents iets te vragen.",
   "status.messaging.telegramNotLinked":
-    "OpenBot is niet verbonden met deze chat. Open de OpenBot-app, ga naar Marktplaats → Apps → Telegram en kies 'Toevoegen aan een groep' of 'Open een directe chat' om te verbinden.",
+    "OpenBot is niet verbonden met deze chat. Open de OpenBot-app, ga naar Marktplaats → Apps → Telegram. Kies op een computer eerst 'Verbind Telegram', of 'Koppel een chat' als je al gekoppelde chats hebt. Kies daarna 'Toevoegen aan een groep' of 'Open een directe chat' om te verbinden.",
   "status.messaging.telegramLinkTaken":
     "Een ander OpenBot-account is verbonden met deze chat. Om hem met jouw OpenBot te verbinden, verbreek je eerst de verbinding in het andere account: Marktplaats → Apps → Telegram → 'Verbreken'.",
   "status.messaging.telegramLinkLimit":
     "Deze OpenBot-server heeft het maximale aantal Telegram-chats. Om deze chat te verbinden, verbreek je in OpenBot de verbinding met een andere chat: Marktplaats → Apps → Telegram.",
   "status.messaging.telegramLinkExpired":
-    "Deze link is verlopen of al gebruikt. Ga in OpenBot naar Marktplaats → Apps → Telegram en kies opnieuw 'Open een directe chat' of 'Toevoegen aan een groep'.",
+    "Deze link is verlopen of al gebruikt. Ga in OpenBot naar Marktplaats → Apps → Telegram. Kies op een computer eerst 'Verbind Telegram', of 'Koppel een chat' als je al gekoppelde chats hebt. Kies daarna opnieuw 'Open een directe chat' of 'Toevoegen aan een groep'.",
   "status.messaging.telegramLinkFailed":
-    "OpenBot kon deze chat niet verbinden. Wacht een paar minuten. Ga dan in OpenBot naar Marktplaats → Apps → Telegram en kies opnieuw 'Toevoegen aan een groep' of 'Open een directe chat'.",
+    "OpenBot kon deze chat niet verbinden. Wacht een paar minuten. Ga dan in OpenBot naar Marktplaats → Apps → Telegram. Kies op een computer eerst 'Verbind Telegram', of 'Koppel een chat' als je al gekoppelde chats hebt. Kies vervolgens opnieuw 'Toevoegen aan een groep' of 'Open een directe chat'.",
   "status.messaging.telegramLinkRefusedGroup":
-    "OpenBot kon deze groep niet verbinden. Mogelijke oorzaken: de link is verlopen, de OpenBot-server heeft het maximale aantal chats, of een ander OpenBot-account is verbonden met deze groep. Ga in OpenBot naar Marktplaats → Apps → Telegram en kies opnieuw 'Toevoegen aan een groep'.",
+    "OpenBot kon deze groep niet verbinden. Mogelijke oorzaken: de link is verlopen, de OpenBot-server heeft het maximale aantal chats, of een ander OpenBot-account is verbonden met deze groep. Ga in OpenBot naar Marktplaats → Apps → Telegram. Kies op een computer eerst 'Verbind Telegram', of 'Koppel een chat' als je al gekoppelde chats hebt. Kies daarna opnieuw 'Toevoegen aan een groep'.",
   "status.messaging.telegramOrchestratorName": "Telegram-orchestrator",
   "status.messaging.telegramOrchestratorTitle": "Antwoordt in Telegram en vraagt het team",
+  "status.messaging.whatsappGroupFailed": "Ik kon je verzoek niet voltooien.",
   "status.messaging.whatsappNoAgent":
     "Er kan hier nog geen agent antwoorden. Voeg de WhatsApp-orchestrator toe in OpenBot.",
   "status.messaging.whatsappApprovalMenu": "Antwoord 1 om goed te keuren of 2 om te weigeren.",
   "status.messaging.whatsappStopMenu": "Antwoord “stop” om te stoppen.",
+  "status.messaging.whatsappQuotedMedia": "Bijlage",
   "status.messaging.whatsappPairingCode":
     "Dit nummer antwoordt alleen mensen die de eigenaar heeft toegestaan. Geef de eigenaar deze code: {code}",
   "status.messaging.whatsappPairingApproved": "Je kunt nu verzoeken naar dit nummer sturen.",

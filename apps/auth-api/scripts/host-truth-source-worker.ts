@@ -6,9 +6,10 @@ import {
   AUTH_EVENT_STORED_HEADER,
 } from "@openbot/contracts/signal-protocol/auth-events";
 import { Effect } from "effect";
+import { decodeJwt } from "jose";
 import { NO_ACCOUNT_ANALYTICS } from "../src/server/account-analytics";
 import { withAccountLiveCredits } from "../src/server/account-live";
-import { ACTIVITY_COPY_GAP_MS } from "../src/server/activity-truth";
+import { ACTIVITY_COPY_GAP_MS, type ActivityRow } from "../src/server/activity-truth";
 import { REMOTE_AUTH_EVENT_DELIVERED } from "../src/server/auth-event-push";
 import { billingD1 } from "../src/server/billing-d1";
 import { D1AuthRepository } from "../src/server/d1-auth-repository";
@@ -208,26 +209,27 @@ Object.defineProperty(OldHostState.prototype, "readTruthHostSessions", { value: 
 
 const MISSING_JOINED_READ = 'The RPC receiver does not implement the method "readTruthHostSessions".';
 const objectCalls: string[] = [];
+const accountCalls: string[] = [];
 const countedNamespaces = new Map<string, DurableObjectNamespace<SourceHostState>>();
 
 interface StubMethods {
   readonly [method: string]: unknown;
 }
 
-function countedStub<T extends StubMethods>(stub: T, hidden: boolean): T {
+function countedStub<T extends StubMethods>(stub: T, hidden: boolean, calls = objectCalls): T {
   return new Proxy(stub, {
     get(target, property) {
       if (typeof property !== "string") return undefined;
       if (hidden && property === "readTruthHostSessions") {
         return () => {
-          objectCalls.push(property);
+          calls.push(property);
           return Promise.reject(new TypeError(MISSING_JOINED_READ));
         };
       }
       const value = target[property];
       if (property === "then" || typeof value !== "function") return value;
       return (...args: unknown[]) => {
-        objectCalls.push(property);
+        calls.push(property);
         return Function.prototype.apply.call(value, target, args);
       };
     },
@@ -237,14 +239,15 @@ function countedStub<T extends StubMethods>(stub: T, hidden: boolean): T {
 function countedNamespace<T extends Rpc.DurableObjectBranded | undefined>(
   namespace: DurableObjectNamespace<T>,
   hidden: boolean,
+  calls = objectCalls,
 ): DurableObjectNamespace<T> {
   return {
     newUniqueId: (options) => namespace.newUniqueId(options),
     idFromName: (name) => namespace.idFromName(name),
     idFromString: (id) => namespace.idFromString(id),
-    get: (id, options) => countedStub(namespace.get(id, options), hidden),
-    getByName: (name, options) => countedStub(namespace.getByName(name, options), hidden),
-    jurisdiction: (jurisdiction) => countedNamespace(namespace.jurisdiction(jurisdiction), hidden),
+    get: (id, options) => countedStub(namespace.get(id, options), hidden, calls),
+    getByName: (name, options) => countedStub(namespace.getByName(name, options), hidden, calls),
+    jurisdiction: (jurisdiction) => countedNamespace(namespace.jurisdiction(jurisdiction), hidden, calls),
   };
 }
 
@@ -262,6 +265,8 @@ function rememberedNamespace(
 
 export class ProbeHostCopySink extends HostCopySink {
   readonly #batches: number[];
+  #lateByMs = 0;
+  #lateCopy: Promise<boolean> | null = null;
 
   constructor(ctx: DurableObjectState, env: WorkerBindings) {
     const batches: number[] = [];
@@ -271,6 +276,22 @@ export class ProbeHostCopySink extends HostCopySink {
 
   protected override windowMs(): number {
     return PROBE_COPY_WINDOW_MS;
+  }
+
+  override activity(rows: readonly ActivityRow[]): Promise<boolean> {
+    if (this.#lateByMs === 0) return super.activity(rows);
+    const wait = this.#lateByMs;
+    this.#lateByMs = 0;
+    this.#lateCopy = new Promise((resolve) => setTimeout(resolve, wait)).then(() => super.activity(rows));
+    return this.#lateCopy;
+  }
+
+  probeLateActivity(lateByMs: number): void {
+    this.#lateByMs = lateByMs;
+  }
+
+  async probeLateCopy(): Promise<boolean | null> {
+    return await this.#lateCopy;
   }
 
   probeBatches(): number[] {
@@ -350,6 +371,7 @@ export type ProbeRequest =
   | { op: "host"; hostId: string; token: string }
   | { op: "credential"; hostId: string; token: string }
   | { op: "host-ticket"; hostId: string; token: string }
+  | { op: "peer-ticket"; hostId: string; token: string; targetHostId: string; bookmark: boolean }
   | { op: "revoke-host"; hostId: string; token: string }
   | { op: "object"; hostId: string }
   | { op: "flush"; hostId: string }
@@ -358,11 +380,14 @@ export type ProbeRequest =
   | { op: "use-source"; hostId: string; source: HostTruthSource }
   | { op: "d1-sessions"; hostId: string }
   | { op: "revoke-sign-in"; userId: string }
+  | { op: "expire-sign-in"; userId: string; expiresAt: number }
   | { op: "remove-member"; hostId: string; membershipId: string }
   | { op: "delete-host"; hostId: string }
   | { op: "d1-events"; hostId: string }
   | { op: "alarm-copy"; hostIds: string[] }
   | { op: "activity-copy"; userIds: string[]; usedAt: number }
+  | { op: "late-activity-sink"; userId: string; lateByMs: number }
+  | { op: "late-activity-copy"; userId: string }
   | { op: "d1"; sql: string; binds: (string | number)[] }
   | { op: "forget-owners" }
   | { op: "revoke-account-session"; userId: string }
@@ -421,6 +446,8 @@ export interface ProbeOptions {
   laggingReplica?: "on";
   joined?: "hidden";
   localCache?: "on";
+  absenceCache?: "on";
+  cuts?: string;
 }
 
 export interface ProbeIngress {
@@ -489,6 +516,10 @@ interface ProbeContext {
   bindings: SessionTruthBindings;
   schedule: (effect: Effect.Effect<void>) => void;
   now: () => number;
+}
+
+function activitySink(env: ProbeEnv, userId: string): DurableObjectStub<ProbeHostCopySink> {
+  return env.HOST_COPY_SINK.get(env.HOST_COPY_SINK.idFromName(hostCopySinkName(`auth-${userId}`)));
 }
 
 async function sinkBatches(env: ProbeEnv, keys: readonly string[]): Promise<number[]> {
@@ -687,6 +718,25 @@ async function run(
       const result = await outcome(plane.issueHostTicket(request.hostId, request.token));
       return result.ok ? { ok: true } : result;
     }
+    case "peer-ticket": {
+      const bookmark = request.bookmark ? await probeBookmark(env) : null;
+      const peerRequest = new Request("http://probe.test/peer-ticket", {
+        method: bookmark ? "GET" : "POST",
+        headers: bookmark ? { [ACCOUNT_BOOKMARK_HEADER]: bookmark } : {},
+      });
+      const response = await withD1RequestSession(peerRequest, context.bindings.DB, async () => {
+        const result = await outcome(
+          plane.issuePeerTicket(request.hostId, request.token, {
+            targetHostId: request.targetHostId,
+            clientPublicKey: "probe-client-public-key",
+          }),
+        );
+        if (!result.ok) return Response.json(result);
+        const ticket = result.value.sessionTicket?.ticket;
+        return Response.json({ ok: true, ...(ticket ? { authEpoch: Number(decodeJwt(ticket).authEpoch) } : {}) });
+      });
+      return await response.json<Awaited<ReturnType<typeof outcome>> & { authEpoch?: number }>();
+    }
     case "revoke-host": {
       const result = await outcome(
         plane.revokeHostCredential(probeUser("owner"), { hostId: request.hostId, machineToken: request.token }),
@@ -742,6 +792,12 @@ async function run(
         .bind(Date.now(), request.userId)
         .run();
       return { ok: true };
+    case "expire-sign-in":
+      await env.DB.prepare("UPDATE auth_sessions SET expires_at = ? WHERE user_id = ?")
+        .bind(request.expiresAt, request.userId)
+        .run();
+      await Effect.runPromise(syncSessionTruthUsers(context.bindings, [request.userId]));
+      return { ok: true };
     case "remove-member": {
       const result = await outcome(
         plane.changeMembership("owner", { hostId: request.hostId, membershipId: request.membershipId, revoke: true }),
@@ -774,6 +830,12 @@ async function run(
       const activity: ProbeActivity = { touches, objects, sink: await sinkBatches(env, sessionIds) };
       return { ok: true, activity };
     }
+    case "late-activity-sink": {
+      await activitySink(env, request.userId).probeLateActivity(request.lateByMs);
+      return { ok: true };
+    }
+    case "late-activity-copy":
+      return { ok: true, lateCopied: await activitySink(env, request.userId).probeLateCopy() };
     case "ingress-tickets": {
       const bookmark = request.bookmark ? await probeBookmark(env) : null;
       const ingress = new Request("http://probe.test/ingress-tickets", {
@@ -880,6 +942,7 @@ export default {
   async fetch(request: Request, env: ProbeEnv): Promise<Response> {
     const body = await request.json<{ options: ProbeOptions; request: ProbeRequest }>();
     objectCalls.splice(0);
+    accountCalls.splice(0);
     const calls: D1Call[] = [];
     const count: D1Count = { rowsRead: 0 };
     const race = body.request.op === "register" ? (body.request.race ?? []) : [];
@@ -910,7 +973,7 @@ export default {
       HOST_TRUTH_MODE: "read",
       HOST_TRUTH_SOURCE: body.options.source,
       HOST_TRUTH_SAMPLE: "1000000",
-      ACCOUNT_LIVE: env.ACCOUNT_LIVE,
+      ACCOUNT_LIVE: countedNamespace(env.ACCOUNT_LIVE, false, accountCalls),
       SESSION_TRUTH_MODE: "read",
       SESSION_TRUTH_COMPARE_SAMPLE: "1000000",
       TICKET_TRUTH_MODE: "read",
@@ -918,11 +981,13 @@ export default {
       TICKET_TRUTH_READ_WAIT_MS: "2000",
       ...(env.HOST_COPY_SINK === undefined ? {} : { HOST_COPY_SINK: env.HOST_COPY_SINK }),
       ...(env.TRUTH_ADD_BACK_CUTS === undefined ? {} : { TRUTH_ADD_BACK_CUTS: env.TRUTH_ADD_BACK_CUTS }),
+      ...(body.options.cuts === undefined ? {} : { TRUTH_ADD_BACK_CUTS: body.options.cuts }),
       ...(body.options.sessions ? { SESSION_TRUTH_SOURCE: body.options.sessions } : {}),
       ...(body.options.authEventPush ? { AUTH_EVENT_PUSH: body.options.authEventPush } : {}),
       ...(body.options.memberships ? { MEMBERSHIP_TRUTH_MODE: body.options.memberships } : {}),
       ...(body.options.hostListCopy ? { HOST_LIST_COPY_MODE: body.options.hostListCopy } : {}),
       ...(body.options.localCache ? { TRUTH_LOCAL_CACHE: body.options.localCache } : {}),
+      ...(body.options.absenceCache ? { HOSTED_SERVER_D1_CUTS: body.options.absenceCache } : {}),
       ...webhook,
     };
     const plane = new RemoteControlPlane(bindings, {
@@ -950,6 +1015,7 @@ export default {
       backgroundD1: calls,
       signal: signalCalls,
       objectCalls: objectCalls.splice(0),
+      accountCalls: accountCalls.splice(0),
     });
   },
 };

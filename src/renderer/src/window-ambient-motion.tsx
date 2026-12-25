@@ -4,9 +4,13 @@ import {
   pauseOffscreenLoops,
   useMotionHolds,
 } from "@openbot/ui/ambient-motion";
+import { createRecentInput, type RecentInputEvent } from "@openbot/ui/recent-input";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import { usePlatform } from "./platform";
+
+const WINDOW_REST_MS = 60_000;
+const WINDOW_INPUT_EVENTS: readonly RecentInputEvent[] = ["pointermove", "pointerdown", "keydown", "wheel"];
 
 export function WindowAmbientMotion(props: { children: JSX.Element }): JSX.Element {
   const platform = usePlatform();
@@ -15,7 +19,15 @@ export function WindowAmbientMotion(props: { children: JSX.Element }): JSX.Eleme
   // Fork (FEATURES.md, "Backdrop motion budget"): ambient motion (avatar faces, shines, the backdrop)
   // also rests while a scroller scrolls or a large panel resizes, so those frames go to the scroll.
   const holds = useMotionHolds();
-  const allowed = createMemo(() => (platform.appFocused() || pointerOn()) && !holds.interaction());
+  const inUse = createRecentInput({
+    area: () => document.documentElement,
+    events: WINDOW_INPUT_EVENTS,
+    inUseAtStart: true,
+    inputOutsideAreaStops: false,
+    restMs: WINDOW_REST_MS,
+    windowFocusStarts: true,
+  });
+  const allowed = createMemo(() => inUse() && !holds.interaction() && (platform.appFocused() || pointerOn()));
 
   onSettled(() => {
     const move = () => setPointerOn(true);

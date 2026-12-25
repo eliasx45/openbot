@@ -2,6 +2,7 @@ import { ArrowUp, Button, Mic, Plus } from "@openbot/ui";
 import type { AgentMessage } from "@openbot/ui/data";
 import { ChatMessageRow } from "@openbot/ui/features/conversation/ChatMessageRow";
 import { ComposerEditor } from "@openbot/ui/features/conversation/ComposerEditor";
+import { ComposerStackCard } from "@openbot/ui/features/conversation/ComposerStackCard";
 import {
   ComposerCompactionNotice,
   ContextCompactionMarker,
@@ -23,6 +24,7 @@ const CODEX: ContextUsageView = {
   windowTokens: 272_000,
   autoCompactAt: 0.8,
   compacting: false,
+  compacted: true,
   lastCompaction: { beforeTokens: 219_000, afterTokens: 41_200 },
 };
 
@@ -64,9 +66,11 @@ function ComposerToolbar(props: {
 }) {
   return (
     <div class="composer-toolbar">
-      <Button type="button" variant="ghost" class="composer-button" aria-label="Add">
-        <Plus aria-hidden="true" />
-      </Button>
+      <div class="composer-add-actions">
+        <Button type="button" variant="ghost" class="composer-button" aria-label="Add">
+          <Plus aria-hidden="true" />
+        </Button>
+      </div>
       <div class="composer-primary-actions">
         <Show when={props.usage}>
           {(usage) => (
@@ -145,7 +149,7 @@ export const RingStates: Story = {
   render: () => (
     <div style={{ display: "grid", gap: "20px" }}>
       <Row label="18% — quiet, like the other toolbar icons">
-        <Composer usage={{ ...CODEX, usedTokens: 49_000, lastCompaction: undefined }} />
+        <Composer usage={{ ...CODEX, usedTokens: 49_000, compacted: false, lastCompaction: undefined }} />
       </Row>
       <Row label="62% — visible, no action needed">
         <Composer usage={CODEX} />
@@ -276,16 +280,18 @@ export const CompactionCycle: Story = {
             compacting: startedAt() !== null && !completed(),
           }}
           notice={
-            <Show when={startedAt()}>
-              {(started) => (
-                <ComposerCompactionNotice
-                  startedAt={started()}
-                  expectedMs={5_000}
-                  status={completed() ? "completed" : "running"}
-                  onDone={() => setStartedAt(null)}
-                />
-              )}
-            </Show>
+            <div class="composer-stack">
+              <ComposerStackCard when={startedAt()}>
+                {(started) => (
+                  <ComposerCompactionNotice
+                    startedAt={started()}
+                    expectedMs={5_000}
+                    status={completed() ? "completed" : "running"}
+                    onDone={() => setStartedAt(null)}
+                  />
+                )}
+              </ComposerStackCard>
+            </div>
           }
         />
       </div>

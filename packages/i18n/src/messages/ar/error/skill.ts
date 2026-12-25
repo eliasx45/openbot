@@ -3,9 +3,9 @@ import type { messages as source } from "../../en/error/skill";
 
 export const messages = {
   "error.skill.symlinks": "لا يمكن أن تحتوي حزم المهارات على روابط رمزية.",
-  "error.skill.expandedTooLarge": "يجب أن يكون حجم المهارة بعد فك الضغط أقل من 10 MB.",
+  "error.skill.expandedTooLarge": "يجب أن يكون حجم المهارة بعد فك الضغط أقل من {limit} MB.",
   "error.skill.irregularEntry": "يمكن أن تحتوي حزم المهارات على ملفات ومجلدات عادية فقط.",
-  "error.skill.packageTooLarge": "يجب أن يكون حجم حزمة المهارة أقل من 10 MB.",
+  "error.skill.packageTooLarge": "يجب أن يكون حجم حزمة المهارة أقل من {limit} MB.",
   "error.skill.missingSkillFile": "يجب أن تحتوي حزمة المهارة على SKILL.md في جذرها.",
   "error.skill.frontmatterMissing": "يجب أن يبدأ SKILL.md بترويسة YAML (frontmatter).",
   "error.skill.metadataInvalid": "بيانات SKILL.md الوصفية غير صالحة.",
@@ -29,13 +29,18 @@ export const messages = {
   "error.skill.replaceModified": "توجد تغييرات محلية في هذه المهارة. أكّد الاستبدال للمتابعة.",
   "error.skill.removeModified": "توجد تغييرات محلية في هذه المهارة. أكّد الإزالة لحذفها.",
   "error.skill.notFound": "لم يتم العثور على المهارة.",
+  "error.skill.folderSkillToggle":
+    "لم يثبّت OpenBot هذه المهارة، لذلك لا يمكنه تشغيلها أو إيقافها. عدّلها أو أزلها في {location}.",
   "error.skill.disableModified": "توجد تغييرات محلية في هذه المهارة. احفظ نسختي المزوّدين أو وفّق بينهما قبل تعطيلها.",
+  "error.skill.disableDifferentChanges":
+    "تم تغيير هذه المهارة بطريقتين مختلفتين. اطلب من الوكيل الإبقاء على نسخة واحدة فقط، ثم أوقف المهارة مرة أخرى.",
   "error.skill.disableNeedsRepair": "تحتاج هذه المهارة إلى إصلاح قبل تعطيلها.",
   "error.skill.enableNeedsRepair": "تحتاج هذه المهارة إلى إصلاح قبل تفعيلها.",
   "error.skill.providerFolderOccupied": "مجلد المزوّد لهذه المهارة مشغول. انقل ملفاته أو وفّق بينها قبل تفعيلها.",
   "error.skill.chooseLocalAgent": "اختر وكيلًا محليًا أولًا.",
   "error.skill.localLibraryUnavailable": "مكتبة المهارات المحلية غير متاحة.",
   "error.skill.lockInvalid": "سجل المهارة المثبّتة غير صالح. تُرك دون تغيير.",
+  "error.skill.recordDamaged": "سجل تثبيت هذه المهارة تالف. أصلح المهارة أو أزلها.",
   "error.skill.installPathSymlink": "لا يمكن أن تحتوي مسارات تثبيت المهارات على روابط رمزية.",
   "error.skill.duplicateSlug": "توجد مهارتان باسم «{slug}». أعد تسمية إحداهما قبل النشر.",
   "error.skill.publishNeedsRepair": "توجد تغييرات محلية في {name} أو يحتاج إلى إصلاح قبل النشر.",
@@ -43,6 +48,8 @@ export const messages = {
   "error.skill.tooManySkills": "يمكن أن يكون للوكيل {limit} مهارة كحد أقصى.",
   "error.skill.ownSkillExists":
     "لدى هذا الوكيل بالفعل مهارة خاصة به باسم {slug}. اطلب من الوكيل إعادة تسمية تلك المهارة أو حذفها، ثم أضف هذه المهارة مرة أخرى.",
+  "error.skill.ownCopyOlder":
+    "مهارة {slug} الخاصة بهذا الوكيل هي مراجعة أقدم من هذه المهارة. استبدل ملفاتها بهذه المراجعة، ثم أضف المهارة مرة أخرى.",
   "error.skill.managedSlug": "يمنح OpenBot كل وكيل مهارة {slug} خاصة به. أعطِ هذه المهارة اسمًا مختلفًا.",
   "error.skill.templateMarkdownTooLarge": "{name}: حجم SKILL.md أكبر من 64 KB. اختصره قبل النشر.",
   "error.skill.localNoRevisions": "لا توجد مراجعات منشورة للمهارة المحلية.",

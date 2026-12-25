@@ -86,16 +86,20 @@ export const GeminiVerificationRequired: Story = {
   ),
 };
 
+function DismissibleLimit() {
+  const [reset, setReset] = createSignal<number | null>(USAGE_RESETS_AT);
+  return (
+    <Show when={reset()} keyed>
+      {(time) => <ComposerUsageLimitNotice provider="codex" onDismiss={() => setReset(null)} resetsAt={time} />}
+    </Show>
+  );
+}
+
 export const BesideTheUsageLimit: Story = {
-  render: (args) => {
-    const [dismissed, setDismissed] = createSignal(false);
-    return (
-      <ComposerStack>
-        <Show when={!dismissed()}>
-          <ComposerUsageLimitNotice provider="codex" resetsAt={USAGE_RESETS_AT} onDismiss={() => setDismissed(true)} />
-        </Show>
-        <ComposerErrorBanner {...args} />
-      </ComposerStack>
-    );
-  },
+  render: (args) => (
+    <ComposerStack>
+      <DismissibleLimit />
+      <ComposerErrorBanner {...args} />
+    </ComposerStack>
+  ),
 };

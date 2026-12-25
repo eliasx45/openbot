@@ -6,6 +6,7 @@ export {
   ArrowDownWideNarrow,
   ArrowLeft,
   ArrowLeftRight,
+  ArrowLeftToLine,
   ArrowRight,
   ArrowRightToLine,
   ArrowUp,
@@ -49,6 +50,7 @@ export {
   Search,
   Send,
   SlidersHorizontal,
+  Stop,
   Trash2,
   Undo2,
   Upload,
@@ -149,6 +151,7 @@ export {
   CircleQuestionMark,
   Ellipsis,
   Folders,
+  Gamepad,
   LayoutDashboard,
   Mail,
   MessageCircle,
@@ -321,7 +324,12 @@ const FORK_ICON_SHAPES = {
   // Fork (docs/fork/FEATURES.md #192 "Video volume slider"): the low-volume speaker.
   Volume1: [["path", { d: "M3.5 7h3l5-4v14l-5-4h-3ZM14.5 7a4.25 4.25 0 0 1 0 6" }]],
   Wallet: [
-    ["path", { d: "M16.5 6.5V5a1.5 1.5 0 0 0-1.5-1.5H4.5A1.5 1.5 0 0 0 3 5v10a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 17 15v-2" }],
+    [
+      "path",
+      {
+        d: "M16.5 6.5V5a1.5 1.5 0 0 0-1.5-1.5H4.5A1.5 1.5 0 0 0 3 5v10a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 17 15v-2",
+      },
+    ],
     ["path", { d: "M3 5a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 1 17 8v1.5" }],
     ["path", { d: "M17.5 9.5h-3a1.5 1.5 0 0 0 0 3h3Z" }],
   ],

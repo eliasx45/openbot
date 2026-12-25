@@ -1,23 +1,27 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { BrowserTab } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { redactText } from "@openbot/logging";
-import { app, BrowserWindow } from "electron";
+import { app, type BrowserWindow } from "electron";
 import { BrowserHost } from "../src/backend/browser-host";
 import { runCauseEffect } from "../src/backend/effect-boundary";
+import {
+  argument,
+  destroyFixture,
+  fixturePaths,
+  fixtureProgress,
+  hiddenFixtureWindow,
+  launchFixture,
+  listenOnLoopback,
+  writeFixtureReport,
+} from "./browser-electron-fixture";
 
-const argument = (name: string) => {
-  const value = process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3);
-  if (!value) throw new Error(`Missing ${name}.`);
-  return value;
-};
-const fixtureRoot = argument("fixture-root");
-const reportPath = argument("report-path");
+const { fixtureRoot, reportPath } = fixturePaths();
 const runId = argument("run-id");
 
 app.commandLine.appendSwitch("ignore-certificate-errors");
@@ -25,9 +29,8 @@ app.commandLine.appendSwitch("ignore-certificate-errors");
 const USERNAME = "fixture-user";
 const PASSWORD = "fixture-password";
 const WRONG_PASSWORD = "fixture-wrong";
-const cases: string[] = [];
+const { cases, phase, recordCases, currentPhase } = fixtureProgress(runId);
 const requests: { path: string; authorization: "none" | "right" | "wrong" }[] = [];
-let currentPhase = "entry";
 
 function authorization(request: IncomingMessage): "none" | "right" | "wrong" {
   const header = request.headers.authorization;
@@ -73,15 +76,9 @@ let window: BrowserWindow | undefined;
 let secureServer: ReturnType<typeof createHttpsServer> | undefined;
 const plain = createHttpServer(site);
 
-void main().catch((error) => {
-  process.stderr.write(`${redactText(String(error))}\n`);
-  app.exit(1);
-});
+void launchFixture(fixtureRoot, main);
 
 async function main(): Promise<void> {
-  app.setPath("userData", join(fixtureRoot, "profile"));
-  app.setPath("sessionData", join(fixtureRoot, "session"));
-  if (process.platform === "darwin") app.setActivationPolicy("accessory");
   phase("entry-start");
   try {
     const keyPath = join(fixtureRoot, "key.pem");
@@ -106,17 +103,11 @@ async function main(): Promise<void> {
       { stdio: "ignore" },
     );
     secureServer = createHttpsServer({ key: await readFile(keyPath), cert: await readFile(certificatePath) }, site);
-    const secureOrigin = `https://127.0.0.1:${await listen(secureServer)}`;
-    const plainOrigin = `http://127.0.0.1:${await listen(plain)}`;
+    const secureOrigin = `https://127.0.0.1:${await listenOnLoopback(secureServer)}`;
+    const plainOrigin = `http://127.0.0.1:${await listenOnLoopback(plain)}`;
     await app.whenReady();
     phase("electron-ready");
-    window = new BrowserWindow({
-      show: false,
-      width: 1024,
-      height: 768,
-      focusable: false,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
+    window = hiddenFixtureWindow();
     browser = new BrowserHost(window, join(fixtureRoot, "downloads"), join(fixtureRoot, "tabs.json"));
     const host = browser;
     const tabOf = (tabId: string) => host.listTabs().find((tab) => tab.id === tabId);
@@ -147,6 +138,7 @@ async function main(): Promise<void> {
     const snapshot = await runCauseEffect(host.snapshot(tab.id));
     assert.equal(snapshot.challenge?.vendor, "http-sign-in");
     assert.equal(snapshot.challenge?.status, "needs-user");
+    assert.equal(snapshot.emptyPageNote, undefined, "A page that needs a sign-in has the empty page note.");
     assert.match(snapshot.challenge?.next ?? "", /request_takeover/u);
     recordCases("snapshot-tells-agent-to-ask-for-takeover");
 
@@ -215,46 +207,25 @@ async function main(): Promise<void> {
       scope:
         "Owned hidden native process, temporary profile, and loopback HTTP and HTTPS fixture sites with HTTP Basic sign-in. BrowserHost only: no Team API transport, no renderer, no real site.",
     };
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+    await writeFixtureReport(reportPath, report);
   } catch (error) {
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(
-      reportPath,
-      `${JSON.stringify({ status: "failed", runId, sourceSha: argument("source-sha"), phase: currentPhase, cases, reason: redactText(String(error)) }, null, 2)}\n`,
-    );
+    await writeFixtureReport(reportPath, {
+      status: "failed",
+      runId,
+      sourceSha: argument("source-sha"),
+      phase: currentPhase(),
+      cases,
+      reason: redactText(String(error)),
+    });
     process.exitCode = 1;
   } finally {
     phase("native-cleanup");
-    if (browser) await runCauseEffect(browser.destroy());
-    if (window && !window.isDestroyed()) window.destroy();
+    await destroyFixture(browser, window);
     for (const server of [secureServer, plain]) {
       if (!server?.listening) continue;
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     app.exit(Number(process.exitCode ?? 0));
-  }
-}
-
-async function listen(server: ReturnType<typeof createHttpServer> | ReturnType<typeof createHttpsServer>) {
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  assert(address && typeof address === "object", "Fixture server address missing.");
-  return address.port;
-}
-
-function phase(name: string): void {
-  currentPhase = name;
-  process.stdout.write(`${JSON.stringify({ runId, phase: name, status: "running" })}\n`);
-}
-
-function recordCases(...names: string[]): void {
-  for (const name of names) {
-    cases.push(name);
-    process.stdout.write(`${JSON.stringify({ runId, case: name, status: "passed" })}\n`);
   }
 }

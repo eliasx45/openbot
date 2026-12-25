@@ -17,6 +17,7 @@ import {
   Show,
   untrack,
 } from "solid-js";
+import type { NarrowPane } from "./features/window/narrow-window";
 import { type WindowPage, windowPageKind } from "./features/window/window-page-context";
 import { useLayout } from "./layout";
 import { LEFT_PANEL_COMPACT } from "./layout-constants";
@@ -31,6 +32,8 @@ const flag = (shown: boolean) => (shown ? "" : undefined);
 type WorkspaceFrameProps = ParentProps<
   {
     compact: boolean;
+    narrowPane?: NarrowPane | undefined;
+    narrowEdge?: boolean;
     hidden?: boolean;
     blockedServer: ServerSummary | null;
     paywall?: ServerPaywall;
@@ -43,6 +46,8 @@ type WorkspaceFrameProps = ParentProps<
     page?: JSX.Element;
     connection?: JSX.Element;
     initialLoading?: boolean;
+    pageLoading?: boolean;
+    loadingCover?: boolean;
     empty?: JSX.Element;
     after?: JSX.Element;
   } & Omit<JSX.HTMLAttributes<HTMLDivElement>, "children">
@@ -75,6 +80,8 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
   const rest = omit(
     props,
     "compact",
+    "narrowPane",
+    "narrowEdge",
     "hidden",
     "blockedServer",
     "paywall",
@@ -89,6 +96,8 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
     "children",
     "connection",
     "initialLoading",
+    "pageLoading",
+    "loadingCover",
     "empty",
     "class",
   );
@@ -169,6 +178,7 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
       data-window-page={shownPage()}
       data-window-page-kind={windowPageKind(shownPage())}
       data-window-page-motion={motion() ?? undefined}
+      data-narrow-pane={props.narrowPane}
       data-top-row-history={flag(props.topRowControls.history)}
       data-top-row-toggle={flag(props.topRowControls.toggle)}
       data-top-row-update={flag(props.topRowControls.update)}
@@ -177,8 +187,9 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
         props.class,
         {
           "app-frame-sidebar-compact": props.compact,
-          "app-frame-sidebar-closed": layout.sidebarClosed(),
+          "app-frame-sidebar-closed": layout.sidebarClosed() && !layout.narrowWindow(),
           "app-frame-edge": platform.appInfo() !== null,
+          "app-frame-edge-layout": platform.appInfo() !== null && (props.narrowEdge === true || !layout.narrowWindow()),
           "app-frame-with-server-rail": layout.serverRailVisible(),
           "app-frame-page-open": windowPageKind(shownPage()) !== "agents",
           "app-frame-platform-darwin": platform.appInfo()?.platform === "darwin",
@@ -195,6 +206,8 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
         <div
           class="app-frame-panes server-connection-workspace"
           data-under-page={motion() ?? undefined}
+          data-page-loading={flag(props.pageLoading === true)}
+          data-loading-cover={flag(props.loadingCover === true)}
           aria-hidden={pageOpen() ? "true" : undefined}
         >
           {props.connection}

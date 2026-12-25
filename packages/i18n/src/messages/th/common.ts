@@ -2,6 +2,15 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/common";
 
 export const messages = {
+  "common.statusMessages.title": "ข้อความสถานะ",
+  "common.statusMessages.working": "กำลังทำงาน",
+  "common.statusMessages.queued": "กำลังรอ",
+  "common.statusMessages.busy": "คิวเต็ม",
+  "common.statusMessages.delegated": "มอบหมายให้เพื่อนร่วมทีมแล้ว",
+  "common.statusMessages.stopped": "หยุดแล้ว",
+  "common.statusMessages.failed": "ล้มเหลว",
+  "common.statusMessages.noAnswer": "ไม่มีคำตอบเป็นข้อความ",
+  "common.statusMessages.hint": "เว้นช่องว่างไว้เพื่อใช้ข้อความเริ่มต้น",
   "common.cancel": "ยกเลิก",
   "common.save": "บันทึก",
   "common.close": "ปิด",
@@ -10,6 +19,9 @@ export const messages = {
   "common.edit": "แก้ไข",
   "common.rename": "เปลี่ยนชื่อ",
   "common.retry": "ลองอีกครั้ง",
+  "common.refresh": "รีเฟรช",
+  "common.refreshed": "รีเฟรชแล้ว",
+  "common.refreshFailed": "รีเฟรชไม่สำเร็จ",
   "common.copy": "คัดลอก",
   "common.copied": "คัดลอกแล้ว",
   "common.done": "เสร็จสิ้น",

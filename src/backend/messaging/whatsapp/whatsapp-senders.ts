@@ -1,10 +1,11 @@
 import { randomInt } from "node:crypto";
-import { MESSAGING_LIMITS, type WhatsAppPairingRequest } from "@openbot/contracts/ipc";
+import { MESSAGING_LIMITS, type MessagingStatusTexts, type WhatsAppPairingRequest } from "@openbot/contracts/ipc";
 
 const PAIRING_REQUEST_TTL_MS = 60 * 60 * 1000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export interface WhatsAppSenderRules {
+  statusTexts?: MessagingStatusTexts | undefined;
   ownNumber: boolean;
   contacts: ReadonlyMap<string, string>;
   groups: ReadonlySet<string>;
@@ -45,7 +46,7 @@ export function senderDecision(rules: WhatsAppSenderRules, facts: SenderFacts): 
   if (watched) return { type: "watch", number: watched };
   const allowedGroup = facts.isGroup && rules.groups.has(facts.chatJid);
   const allowedContact = !facts.isGroup && facts.contactNumber !== null && allowsContact(rules, facts.contactNumber);
-  if (facts.fromMe) return allowedGroup || allowedContact ? { type: "save" } : { type: "ignore" };
+  if (facts.fromMe && !allowedGroup) return allowedContact ? { type: "save" } : { type: "ignore" };
   if (facts.isGroup) {
     if (!allowedGroup) return { type: "ignore" };
     return rules.readOnly.has(facts.chatJid) ? { type: "save" } : { type: "allow" };
@@ -95,6 +96,14 @@ export function watchedNumber(rules: WhatsAppSenderRules, number: string): strin
   const watched = rules.watched;
   if (!watched?.size) return null;
   return whatsAppNumberForms(number).find((form) => watched.has(form)) ?? null;
+}
+
+export function contactName(rules: WhatsAppSenderRules, number: string): string | null {
+  for (const form of whatsAppNumberForms(number)) {
+    const name = rules.contacts.get(form);
+    if (name) return name;
+  }
+  return null;
 }
 
 export class WhatsAppPairingRequests {

@@ -26,6 +26,7 @@ interface Report {
   blocked?: Scenario & {
     versionAfterRestart: string | null;
     copyInUseKept: boolean;
+    agentCopyKept: boolean;
     unusedCopyKept: boolean;
   };
   notBlocked?: Scenario;
@@ -163,6 +164,10 @@ try {
   const copyInUseKept = await exists(blocked.blockedRoot);
   const old = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
   await utimes(blocked.blockedRoot, old, old);
+  restarted.setRunningExecutables(() => [join(blocked.blockedRoot, "bin", "opencode")]);
+  await runCauseEffect(restarted.checkForUpdates()).catch(() => undefined);
+  const agentCopyKept = await exists(blocked.blockedRoot);
+  restarted.setRunningExecutables(() => []);
   await runCauseEffect(restarted.checkForUpdates()).catch(() => undefined);
   report.blocked = {
     versionBefore,
@@ -170,12 +175,14 @@ try {
     blockedCopyKept,
     versionAfterRestart,
     copyInUseKept,
+    agentCopyKept,
     unusedCopyKept: await exists(blocked.blockedRoot),
   };
   assert.equal(versionAfter, pinnedVersion, "a copy on a blocked version moves back to the pinned one");
   assert.equal(blockedCopyKept, false, "the blocked copy goes after the move back");
   assert.equal(versionAfterRestart, pinnedVersion, "a restart keeps the pinned copy");
   assert.equal(copyInUseKept, true, "a blocked copy that another OpenBot process stamped stays");
+  assert.equal(agentCopyKept, true, "an old copy that an agent's own process runs from stays");
   assert.equal(report.blocked.unusedCopyKept, false, "the next check removes a blocked copy that nothing uses");
 
   const notBlocked = await startManager("not-blocked", []);

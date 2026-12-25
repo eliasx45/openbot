@@ -1,13 +1,12 @@
 import type { ServerSummary } from "@openbot/contracts/ipc";
-import { ConfirmDialog, Spinner, toast } from "@openbot/ui";
-import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js";
-import { CircleCheck, CircleDot, RotateCcw, TriangleAlert } from "../../icons";
+import { ConfirmDialog, toast } from "@openbot/ui";
+import { createEffect, createSignal, For, onCleanup, untrack } from "solid-js";
+import { RotateCcw, TriangleAlert } from "../../icons";
 import { useText } from "../../text";
+import { formatElapsed, StepIcon, type StepStatus } from "./server-steps";
 
-type RestartServer = Pick<ServerSummary, "id" | "name" | "state" | "hostedIssue">;
+type RestartServer = Pick<ServerSummary, "id" | "name" | "state" | "hostedIssue" | "connectionSequence">;
 type RestartPhase = "confirm" | "stopping" | "starting" | "online" | "failed";
-type StepStatus = "done" | "active" | "failed" | "pending";
 
 const STEPS = [
   { label: "server.settings.restartStepStop", detail: "server.settings.restartStepStopDetail" },
@@ -31,6 +30,7 @@ export function RestartServerDialog(props: {
   let run = 0;
   let requestDone = false;
   let wentDown = false;
+  let connectionSequenceAtStart = 0;
   let lastIssue: RestartServer["hostedIssue"] = null;
   let clock: ReturnType<typeof setInterval> | undefined;
   let primaryButton: HTMLButtonElement | undefined;
@@ -44,7 +44,6 @@ export function RestartServerDialog(props: {
     if (clock !== undefined) clearInterval(clock);
     clock = undefined;
   }
-  onCleanup(stopClock);
 
   function reset(): void {
     run += 1;
@@ -54,6 +53,17 @@ export function RestartServerDialog(props: {
     setError(null);
     setElapsed(0);
   }
+
+  function stopFollowing(): void {
+    toast.dismiss(toastId());
+    reset();
+  }
+  onCleanup(() => {
+    untrack(() => {
+      if (restarting()) stopFollowing();
+      else stopClock();
+    });
+  });
 
   createEffect(
     () => props.server?.id ?? null,
@@ -90,8 +100,12 @@ export function RestartServerDialog(props: {
     reset();
   }
 
-  function follow(server: Pick<RestartServer, "state" | "hostedIssue"> | null): void {
-    if (!restarting() || !server) return;
+  function follow(server: Pick<RestartServer, "state" | "hostedIssue" | "connectionSequence"> | null): void {
+    if (!restarting()) return;
+    if (!server) {
+      stopFollowing();
+      return;
+    }
     const down = server.state !== "online" && server.state !== "incompatible";
     if (down) wentDown = true;
     if (!requestDone) return;
@@ -103,13 +117,19 @@ export function RestartServerDialog(props: {
     lastIssue = issue;
     if (down) {
       if (phase() === "stopping") setPhase("starting");
-    } else if (wentDown) finish("online");
+    } else if (wentDown || (server.connectionSequence ?? 0) > connectionSequenceAtStart) finish("online");
   }
 
   createEffect(
     () => {
       const server = restartServer();
-      return server ? { state: server.state, hostedIssue: server.hostedIssue ?? null } : null;
+      return server
+        ? {
+            state: server.state,
+            hostedIssue: server.hostedIssue ?? null,
+            connectionSequence: server.connectionSequence ?? 0,
+          }
+        : null;
     },
     (server) => untrack(() => follow(server)),
   );
@@ -120,6 +140,7 @@ export function RestartServerDialog(props: {
     stopClock();
     requestDone = false;
     wentDown = false;
+    connectionSequenceAtStart = server.connectionSequence ?? 0;
     setRestartId(server.id);
     setError(null);
     setElapsed(0);
@@ -260,20 +281,4 @@ export function RestartServerDialog(props: {
       {phase() === "confirm" ? undefined : steps}
     </ConfirmDialog>
   );
-}
-
-function StepIcon(props: { status: StepStatus }): JSX.Element {
-  return (
-    <Show when={props.status !== "active"} fallback={<Spinner />}>
-      <Show when={props.status !== "done"} fallback={<CircleCheck />}>
-        <Show when={props.status === "failed"} fallback={<CircleDot />}>
-          <TriangleAlert />
-        </Show>
-      </Show>
-    </Show>
-  );
-}
-
-function formatElapsed(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }

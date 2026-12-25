@@ -16,6 +16,7 @@ export const messages = {
   "error.auth.hostCredentialUnavailable":
     "De inloggegevens van de externe host zijn niet beschikbaar. Registreer de host opnieuw.",
   "error.auth.codeNotVerified": "De inlogcode kon niet worden geverifieerd.",
+  "error.auth.earlierCodeExpired": "Deze code is verlopen. Gebruik de code uit je nieuwste e-mail.",
   "error.auth.serviceError": "De accountservice gaf een fout.",
   "error.auth.serviceUnreachable":
     "OpenBot kan de accountservice niet bereiken. Controleer je verbinding en probeer het opnieuw.",
@@ -27,6 +28,8 @@ export const messages = {
   "error.auth.codeNotSent": "OpenBot kon de inlogcode niet versturen.",
   "error.auth.emailUndeliverable":
     "E-mail naar dit adres kwam niet aan. Controleer het adres of gebruik een ander e-mailadres.",
+  "error.auth.hostedServerSessionProtected":
+    "De sessie van deze server kan niet worden verbroken. Open Facturering om de server te verwijderen.",
   "error.auth.deliveryTimeout":
     "OpenBot kon de bezorging niet op tijd bevestigen. De code kan nog aankomen; controleer de bezorging voordat je opnieuw verstuurt.",
   "error.auth.deliveryInterrupted":

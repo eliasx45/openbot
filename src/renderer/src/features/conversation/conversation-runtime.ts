@@ -1,4 +1,5 @@
 import type {
+  AgentEmailSendSettings,
   AgentNotificationLevelsSnapshot,
   AgentSessionSettings,
   AskSideQuestionInput,
@@ -12,6 +13,7 @@ import type {
   SaveSkillSuggestionResult,
   SetAgentSessionSettingInput,
   TestRoutineInput,
+  UpdateAgentEmailSendInput,
   WithdrawFeedbackResult,
 } from "@openbot/contracts/ipc";
 import type { AgentMemorySourceApi } from "@openbot/ui/features/conversation/AgentMemorySource";
@@ -21,34 +23,39 @@ import type { AgentSkillCalls, SkillCatalogCalls } from "../../skills-port";
 import type { AgentTemplatePublishCalls } from "../agent-templates/agent-templates-port";
 import type { BrowserProfileCalls } from "../browser/browser-profiles-port";
 import type { FilesPort } from "../files/files-port";
+import type { VaultCalls } from "../vault/vault-port";
 import type { AgentFoldersApi, AgentInstructionsApi } from "./agent-folders-port";
 import type { SharedTableCalls } from "./conversation-port";
 import type { ConversationProps } from "./conversation-types";
 import type { AgentMemoriesApi } from "./memories-port";
 import type { EventRoutinesApi } from "./routine-webhooks-api";
-import type { AgentRoutinesApi, RoutineResultsCalls } from "./routines-port";
+import type { AgentRoutinesApi, RoutineModelsCalls, RoutineResultsCalls } from "./routines-port";
 import type { CodexLivePort } from "./stores/codex-live-conversation-store";
 import type { GeminiLivePort } from "./stores/gemini-live-conversation-store";
 
+type DraftImportApi = Pick<
+  OpenBotDesktopApi["agent"],
+  "discardDraftAttachment" | "importAttachmentData" | "onAttachmentImport"
+>;
+
 export interface ConversationRuntime {
-  agent: Pick<
-    OpenBotDesktopApi["agent"],
-    | "discardDraftAttachment"
-    | "importAttachmentData"
-    | "downloadAttachments"
-    | "editQueuedMessage"
-    | "listInstalledSkills"
-    | "listMcpServers"
-    | "listWorkspaceDirectory"
-    | "onAttachmentImport"
-    | "openAttachment"
-    | "openSharedFile"
-    | "openWorkspaceFile"
-    | "previewSharedFile"
-    | "previewWorkspaceFile"
-    | "respondToBrowserSecret"
-    | "setMessageReaction"
-  > &
+  agent: DraftImportApi &
+    Pick<
+      OpenBotDesktopApi["agent"],
+      | "downloadAttachments"
+      | "editQueuedMessage"
+      | "findWorkspacePath"
+      | "listInstalledSkills"
+      | "listMcpServers"
+      | "listWorkspaceDirectory"
+      | "openAttachment"
+      | "openSharedFile"
+      | "openWorkspaceFile"
+      | "previewSharedFile"
+      | "previewWorkspaceFile"
+      | "respondToBrowserSecret"
+      | "setMessageReaction"
+    > &
     Partial<Pick<OpenBotDesktopApi["agent"], "openMessageLink" | "pasteMessageLink" | "cancelMessageLink">> &
     Partial<Pick<OpenBotDesktopApi["agent"], "stopAttachmentDownload" | "onAttachmentDownload">> &
     Partial<Pick<OpenBotDesktopApi["agent"], "retryAttachmentImport" | "discardAttachmentImport">> &
@@ -59,7 +66,18 @@ export interface ConversationRuntime {
         "watchPreviewFile" | "onPreviewFileChanged" | "readPdfViewerPosition" | "restorePdfViewerPosition"
       >
     > &
-    Partial<Pick<OpenBotDesktopApi["agent"], "testMcpServer">>;
+    Partial<Pick<OpenBotDesktopApi["agent"], "testMcpServer" | "getMcpAccess">> &
+    Partial<Pick<OpenBotDesktopApi["agent"], "readSpreadsheetCell" | "editSpreadsheetCell">> &
+    Partial<
+      Pick<
+        OpenBotDesktopApi["agent"],
+        | "openSpreadsheetPreview"
+        | "renderSpreadsheetViewport"
+        | "readSpreadsheetMedia"
+        | "readSpreadsheetPreviewCell"
+        | "closeSpreadsheetPreview"
+      >
+    >;
   browser: Pick<
     OpenBotDesktopApi["browser"],
     | "capturePreview"
@@ -75,6 +93,7 @@ export interface ConversationRuntime {
     | "publishWindowModel"
     | "reload"
     | "stop"
+    | "clearSiteData"
     | "answerPermission"
     | "answerHttpSignIn"
     | "changeElementNotes"
@@ -91,6 +110,7 @@ export interface ConversationRuntime {
     | "setSettings"
     | "getServer"
     | "onModelStatus"
+    | "getModelStatus"
     | "prepareModel"
     | "downloadModel"
     | "transcribe"
@@ -101,14 +121,17 @@ export interface ConversationRuntime {
     | "onStreamTranscript"
   >;
   openUrl: OpenBotDesktopApi["openUrl"];
+  githubConnector?: Pick<OpenBotDesktopApi["githubConnector"], "hostStatus"> | undefined;
   askSideQuestion?: ((input: AskSideQuestionInput) => Promise<string>) | undefined;
   sideQuestionThreads?: boolean | undefined;
   dictation?: boolean | undefined;
   liveVoice?: CodexLivePort | undefined;
   geminiLive?: GeminiLivePort | undefined;
+  liveVoiceThreads?: boolean | undefined;
   skillCatalog?: SkillCatalogCalls | undefined;
   withdrawFeedback?: ((input: { agentId: string; messageId: string }) => Promise<WithdrawFeedbackResult>) | undefined;
   nearWallet?: NearWalletDesktopApi | undefined;
+  vaultCalls?: VaultCalls | undefined;
   saveSkillSuggestion?: ((input: SaveSkillSuggestionInput) => Promise<SaveSkillSuggestionResult>) | undefined;
   retryTurn?: ((input: RetryTurnInput) => Promise<void>) | undefined;
   previewAttachment?: (attachment: AttachmentSummary) => Promise<FilePreview>;
@@ -123,6 +146,7 @@ export interface ConversationRuntime {
   agentFolders?: AgentFoldersApi | undefined;
   agentInstructions?: AgentInstructionsApi | undefined;
   routineResultCalls?: RoutineResultsCalls | undefined;
+  routineModelCalls?: RoutineModelsCalls | undefined;
   routineRunCommand?: ((input: TestRoutineInput) => Promise<string>) | undefined;
   agentMemoryLimit?: (() => Promise<number>) | undefined;
   storageCalls?: FilesPort | undefined;
@@ -134,6 +158,8 @@ export interface ConversationRuntime {
         agentTemplates: AgentTemplatePublishCalls;
         eventRoutines?: EventRoutinesApi | undefined;
         memorySource?: AgentMemorySourceApi | undefined;
+        emailSend?: AgentEmailSendCalls | undefined;
+        meetModelSettings?: OpenBotDesktopApi["agent"]["meetModelSettings"] | undefined;
         sessionSettings?:
           | {
               read(agentId: string): Promise<AgentSessionSettings>;
@@ -146,6 +172,12 @@ export interface ConversationRuntime {
     | undefined;
 }
 
+export interface AgentEmailSendCalls {
+  read(agentId: string): Promise<AgentEmailSendSettings>;
+  update(input: UpdateAgentEmailSendInput): Promise<AgentEmailSendSettings>;
+  subscribe(listener: () => void): () => void;
+}
+
 export interface AgentNotificationLevelCalls {
   list(): Promise<AgentNotificationLevelsSnapshot>;
   subscribe?(listener: (levels: AgentNotificationLevelsSnapshot) => void): () => void;
@@ -153,4 +185,12 @@ export interface AgentNotificationLevelCalls {
 
 export function conversationRuntime(props: Pick<ConversationProps, "runtime">): ConversationRuntime {
   return props.runtime ?? window.openbot;
+}
+
+export function discardDraft(
+  agent: Pick<ConversationRuntime["agent"], "discardDraftAttachment">,
+  id: string,
+  serverId: string | undefined,
+): void {
+  void agent.discardDraftAttachment(id, serverId).catch(() => {});
 }

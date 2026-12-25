@@ -1,0 +1,42 @@
+name: Main history
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  history:
+    name: Main history
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the history of the proposed branch
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          anchor=5ad843aaf831c332f65e812cdd7b115fa5927d13
+          git init --bare --quiet "$RUNNER_TEMP/history.git"
+          cd "$RUNNER_TEMP/history.git"
+          git fetch --quiet --no-tags --no-recurse-submodules --filter=tree:0 \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "refs/pull/$PR_NUMBER/head"
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$PR_HEAD" ]]; then
+            echo "::error::The branch changed. Check the latest run."
+            exit 1
+          fi
+
+          reject_history() {
+            echo "::error::This branch contains old history. Start a new branch from origin/main and cherry-pick only your new changes."
+            exit 1
+          }
+
+          git merge-base --is-ancestor "$anchor" "$PR_HEAD" || reject_history
+          range="$anchor..$PR_HEAD"
+          total=$(git rev-list --count "$range")
+          descendants=$(git rev-list --ancestry-path --count "$range")
+          [[ "$total" == "$descendants" ]] || reject_history

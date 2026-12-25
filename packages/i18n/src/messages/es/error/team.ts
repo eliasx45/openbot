@@ -11,6 +11,8 @@ export const messages = {
   "error.team.notConfigured": "Este OpenBot no se ha configurado.",
   "error.team.keyRotationMissing": "No hay ningún cambio de clave del servidor pendiente.",
   "error.team.serverNotActive": "Este servidor ya no es el activo para la cuenta con sesión iniciada.",
+  "error.team.newServerHasWallet":
+    "Solo el servidor anterior puede usar la cartera cripto conectada aquí. Mueve los fondos que necesites, selecciona Desconectar cartera en Vault y vuelve a intentarlo.",
   "error.team.logoInvalid": "Elige una imagen PNG, JPEG o WebP válida de hasta 512 KB.",
   "error.team.ownerMembershipConflict":
     "La membresía del propietario en el plano de control entra en conflicto con este host.",
@@ -20,6 +22,10 @@ export const messages = {
   "error.team.activeInviteLimit": "Un host puede tener hasta {limit} invitaciones activas.",
   "error.team.inviteInvalid": "La invitación no es válida o caducó.",
   "error.team.inviteEmailMismatch": "Esta invitación pertenece a otra dirección de correo.",
+  "error.team.inviteEmailRateLimited": {
+    one: "OpenBot no puede enviar más correos ahora. Espera {count} minuto y vuelve a enviar la invitación.",
+    other: "OpenBot no puede enviar más correos ahora. Espera {count} minutos y vuelve a enviar la invitación.",
+  },
   "error.team.memberDisabled": "Este miembro del equipo está desactivado.",
   "error.team.memberLimit": "Un host puede tener hasta {limit} miembros.",
   "error.team.accountNotMember": "Esta cuenta de OpenBot no es miembro del equipo.",
@@ -42,6 +48,8 @@ export const messages = {
   "error.team.avatarUrlInvalid": "La URL del avatar de la cuenta no es válida.",
   "error.team.serverNameLength": "El nombre del servidor debe contener entre {min} y {max} caracteres.",
   "error.team.serverNameHostname": "El nombre del servidor debe generar un nombre de host público válido.",
+  "error.team.serverNameControlCharacters":
+    "Elimina los saltos de línea y los caracteres de control del nombre del servidor.",
   "error.team.usernameInvalid":
     "El nombre de usuario debe contener entre 3 y 32 letras, números, puntos, guiones o guiones bajos.",
   "error.team.passwordLength": "La contraseña debe contener entre 12 y 256 caracteres.",
@@ -51,7 +59,13 @@ export const messages = {
   "error.team.agentNotFound": "No se encontró el agente.",
   "error.team.routeNotFound": "No se encontró la ruta.",
   "error.team.requestFailed": "La solicitud falló.",
+  "error.team.browserPageNotOpened":
+    "El navegador del servidor no pudo abrir esta página. Comprueba que la dirección funcione en el servidor.",
+  "error.team.browserProfileProxyFailed":
+    "La página no se abrió porque el proxy de este perfil del navegador no responde o rechazó el inicio de sesión. Un propietario o administrador puede revisar el proxy.",
   "error.team.tooManySignInAttempts": "Demasiados intentos de inicio de sesión. Inténtalo más tarde.",
+  "error.team.newAddressSignInLimit":
+    "Esta dirección de correo aún no tiene una cuenta de OpenBot, así que solo recibe unos pocos códigos de inicio de sesión. Vuelve a intentarlo más tarde.",
   "error.team.clientUpdateRequired": "Actualiza este cliente de OpenBot antes de conectarte a este host.",
   "error.team.hostUpdateRequired": "Actualiza OpenBot en el host antes de conectarte.",
   "error.team.serverSafeMode": "Este servidor está en modo seguro porque OpenBot no se inicia en él.",
@@ -68,6 +82,9 @@ export const messages = {
   "error.team.channelPictureUnsupported": "Esta conexión no admite imágenes de canal.",
   "error.team.channelDeleteUnsupported": "Esta conexión no admite la eliminación de canales.",
   "error.team.routineCheckScriptsUnsupported": "Esta conexión no admite scripts de comprobación de rutinas.",
+  "error.team.routineEndTimesUnsupported": "Esta conexión no admite la hora de fin de las rutinas.",
+  "error.team.routineModelsUnsupported": "Esta conexión no admite modelos para las rutinas.",
+  "error.team.threadModelsUnsupported": "Esta conexión no admite modelos para hilos.",
   "error.team.historyDeleteUnsupported": "Esta conexión no admite la eliminación del historial.",
   "error.team.channelTaskCancelUnsupported": "Esta conexión no admite la cancelación de tareas de canales.",
   "error.team.membersCannotDeleteChannels": "Los miembros no pueden eliminar canales.",
@@ -80,6 +97,7 @@ export const messages = {
   "error.team.agentColorsUnsupported": "Esta conexión no admite colores de agentes.",
   "error.team.agentVoicesUnsupported": "Esta conexión no admite voces de agentes.",
   "error.team.voiceAudioUnsupported": "Esta conexión no puede enviar grabaciones de voz a los modelos.",
+  "error.team.spokenMessagesUnsupported": "Esta conexión no puede enviar mensajes desde una llamada de voz.",
   "error.team.chatColorsUnsupported": "Esta conexión no admite colores de chat.",
   "error.team.routineRunPlaceUnsupported": "Esta conexión no puede cambiar dónde se ejecuta una rutina.",
   "error.team.routinePauseReasonsUnsupported": "Esta conexión no puede mostrar por qué una rutina está en pausa.",
@@ -105,6 +123,7 @@ export const messages = {
   "error.team.sidebarFoldersUnsupported": "Esta conexión no permite carpetas dentro de carpetas.",
   "error.team.libraryFoldersUnsupported": "Esta conexión no permite carpetas de la Biblioteca.",
   "error.team.dashboardUnsupported": "Esta conexión no permite el Panel.",
+  "error.team.customWidgetsUnsupported": "Esta conexión no admite widgets de la pantalla de inicio.",
   "error.team.dashboardPagesUnsupported": "Esta conexión no permite las páginas del Panel.",
   "error.team.workflowFoldersUnsupported": "Esta conexión no admite carpetas de flujos de trabajo.",
   "error.team.agentNotificationLevelsUnsupported":
@@ -120,6 +139,7 @@ export const messages = {
   "error.team.contextCompactUnsupported": "Esta conexión no admite compactar el contexto.",
   "error.team.messageDeleteUnsupported": "Esta conexión no permite eliminar mensajes.",
   "error.team.workspaceDirectoryUnsupported": "Esta conexión no permite mostrar carpetas.",
+  "error.team.spreadsheetCellsUnsupported": "Esta conexión no admite editar hojas de cálculo.",
   "error.team.conversationFileSearchUnsupported": "Esta conexión no permite buscar archivos.",
   "error.team.threadMessageSearchUnsupported": "Esta conexión no permite buscar en los hilos laterales.",
   "error.team.sideQuestionUnsupported": "Esta conexión no permite preguntas aparte.",
@@ -153,7 +173,11 @@ export const messages = {
   "error.team.hostKeyRotationUnsupported": "Esta conexión no admite cambiar la clave del servidor.",
   "error.team.localServersUnsupported": "Esta conexión no admite servidores en este ordenador.",
   "error.team.routineResultsUnsupported": "Esta conexión no admite destinos de rutinas.",
+  "error.team.agentSkillLimitUnsupported": "Esta conexión no admite el límite de habilidades de los agentes.",
+  "error.team.newAgentSkillsUnsupported": "Esta conexión no admite habilidades para agentes nuevos.",
   "error.team.agentMemoryLimitUnsupported": "Esta conexión no admite el límite de recuerdos de los agentes.",
+  "error.team.retentionUnsupported": "Esta conexión no admite los ajustes de conservación de datos.",
+  "error.team.agentMemoryArchiveUnsupported": "Este servidor no puede archivar recuerdos. Actualiza el servidor.",
   "error.team.agentFoldersUnsupported": "Esta conexión no admite las carpetas de los agentes.",
   "error.team.channelFoldersUnsupported": "Esta conexión no admite las carpetas de los canales.",
   "error.team.folderUnavailable": "Esta carpeta no está disponible en el ordenador anfitrión.",
@@ -166,6 +190,8 @@ export const messages = {
   "error.team.contextCompactionSizesUnsupported":
     "Esta conexión no admite el tamaño de compactación de este proveedor.",
   "error.team.cacheExpiryCompactionUnsupported": "Esta conexión no admite compactar antes de que caduque la caché.",
+  "error.team.appStudioUnsupported": "Esta conexión no admite el ajuste de App Studio.",
+  "error.team.backgroundCompactionUnsupported": "Esta conexión no admite la compactación en segundo plano.",
   "error.team.promptSuggestionsUnsupported": "Esta conexión no admite sugerencias del siguiente mensaje.",
   "error.team.mediaApprovalCreditsUnsupported": "Esta conexión no admite el límite de aprobación de créditos.",
   "error.team.mediaApprovalCreditsInvalid": "Introduce un número entero de créditos entre 0 y 100.000.",

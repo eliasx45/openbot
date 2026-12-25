@@ -1,5 +1,7 @@
 import { type DynamicRecord, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { createEffect, onCleanup, untrack } from "solid-js";
+import { createShortcut, useShortcutOverrides } from "../../keyboard-shortcut-preference";
+import { cancelChatLinkRequest } from "../chat-links/chat-link-requests";
 
 export type WebChatHistoryEntry = { hostId: string; kind: "agent" | "channel"; id: string };
 
@@ -29,6 +31,10 @@ export function createWebChatHistory(options: {
   let pushNext: ((entry: WebChatHistoryEntry) => boolean) | null = null;
   let popped: WebChatHistoryEntry | null = null;
   let restored = entryFromState(window.history.state);
+  const overrides = useShortcutOverrides();
+  for (const command of ["back", "forward"] as const) {
+    createShortcut(command, () => window.history[command](), { enabled: () => overrides()[command] !== undefined });
+  }
 
   function write(entry: WebChatHistoryEntry, push: boolean): void {
     const state = stateRecord(window.history.state);
@@ -82,6 +88,7 @@ export function createWebChatHistory(options: {
   );
 
   const onPopState = (event: PopStateEvent) => {
+    cancelChatLinkRequest();
     const entry = entryFromState(event.state);
     pushNext = null;
     restored = null;
@@ -96,6 +103,7 @@ export function createWebChatHistory(options: {
 
   return {
     userOpens(entry: WebChatHistoryEntry): void {
+      cancelChatLinkRequest();
       if (sameEntry(entry, untrack(options.current))) return;
       pushNext = (next) => sameEntry(next, entry);
       popped = null;
@@ -105,6 +113,7 @@ export function createWebChatHistory(options: {
       if (popped && match(popped)) openEntry(popped);
     },
     userOpensServer(hostId: string): void {
+      cancelChatLinkRequest();
       pushNext = (next) => next.hostId === hostId;
       popped = null;
       restored = null;

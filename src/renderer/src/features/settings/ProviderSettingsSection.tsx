@@ -1,27 +1,36 @@
 import {
   type AgentModelId,
   type AgentProviderId,
+  type AgentReasoningEffort,
   type AgentStatus,
-  type AppSetupState,
   agentProviderName,
+  type ClientAgentModelOption,
   CUSTOM_PROVIDER_HARNESSES,
   type CustomProviderRestart,
   type CustomProviderSummary,
   customProviderOfModel,
   DEFAULT_CUSTOM_PROVIDER_HARNESS,
+  firstSavedChatModel,
   isCustomProviderHarness,
+  isKnownNonChatModel,
   type ManagedProviderId,
   type ProviderApiKeyStatus,
   type ProviderRuntimeDownload,
   type ProviderRuntimeStatus,
   type SaveCustomProviderInput,
   savedCustomModelId,
+  type UnreadableCustomProvider,
   type UpdateCustomProviderInput,
 } from "@openbot/contracts/ipc";
 import { Text } from "@openbot/ui";
 import type { ProviderAccountActions } from "@openbot/ui/components/provider-accounts";
 import { servesCustomProvider } from "@openbot/ui/components/provider-row";
 import type { AccountUsageProviderRow } from "@openbot/ui/features/account/account-usage-view";
+import {
+  type CreationPreference,
+  savedCreationDefault,
+  savedDefaultRuns,
+} from "@openbot/ui/features/agents/agent-creation-model";
 import {
   AcpRegistrySettings,
   type AcpRegistrySettingsApi,
@@ -32,7 +41,10 @@ import {
 } from "@openbot/ui/features/custom-providers/CustomAgentSettings";
 import { CustomProviderDialog } from "@openbot/ui/features/custom-providers/CustomProviderDialog";
 import { CustomProviderPresetDialog } from "@openbot/ui/features/custom-providers/CustomProviderPresetDialog";
-import { savedCustomProviderDraft } from "@openbot/ui/features/custom-providers/custom-provider-form";
+import {
+  customProviderUpdate,
+  savedCustomProviderDraft,
+} from "@openbot/ui/features/custom-providers/custom-provider-form";
 import { localServerProbes, presetSetupProvider } from "@openbot/ui/features/custom-providers/custom-provider-presets";
 import { DetectedProviderSetup } from "@openbot/ui/features/custom-providers/DetectedProviderSetup";
 import { DetectedProviders } from "@openbot/ui/features/custom-providers/DetectedProviders";
@@ -45,6 +57,7 @@ import {
   ProviderDetectionSettings,
   type ProviderDetectionSettingsValue,
 } from "@openbot/ui/features/custom-providers/ProviderDetectionSettings";
+import type { DefaultModelControl } from "@openbot/ui/features/settings/DefaultModelRow";
 import {
   isKeyDialogProvider,
   type KeyDialogProvider,
@@ -64,7 +77,7 @@ import {
 } from "@openbot/ui/features/settings/ProviderSettingsPage";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, createStore, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, onCleanup, Show, untrack } from "solid-js";
 import { ProviderSignInDialogs } from "../../components/ProviderSignInDialogs";
 import type { ProviderConnectionApi } from "../../components/provider-connection-api";
 import { useLayout } from "../../layout";
@@ -74,6 +87,7 @@ import {
   createProviderContextCompactionSizes,
   type ProviderContextCompactionSizesSource,
 } from "./provider-context-compaction-sizes";
+import { createProviderDefaultModels, type ProviderDefaultModelsSource } from "./provider-default-models";
 import { createProviderEnvironment, type ProviderEnvironmentSource } from "./provider-environment";
 import { createHostDefaultProvider, type HostDefaultProviderSource } from "./provider-host-default";
 import { createProviderModelVisibility, type ProviderModelVisibilitySource } from "./provider-model-visibility";
@@ -82,12 +96,14 @@ import { createProviderPromptSuggestions, type ProviderPromptSuggestionsSource }
 import { createProviderVoiceAudio, type ProviderVoiceAudioSource } from "./provider-voice-audio";
 import { createSettingsGeneralStore, type SettingsGeneralStore } from "./stores/general-store";
 
-interface DefaultProviderSettings extends Pick<AppSetupState, "preferredProvider" | "preferredModel"> {
-  save: (provider: AgentProviderId, model?: AgentModelId | null) => Promise<void>;
+interface DefaultProviderSettings extends CreationPreference {
+  save: (provider: AgentProviderId, model?: AgentModelId | null, effort?: AgentReasoningEffort) => Promise<void>;
 }
 
 interface ProviderSettingsSectionProps {
   defaultProvider?: DefaultProviderSettings | undefined;
+  defaultModels?: ClientAgentModelOption[] | undefined;
+  agentStatus: AgentStatus;
   store: SettingsGeneralStore;
   selectMount: HTMLElement | undefined;
   onDownloadProvider?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
@@ -103,11 +119,14 @@ interface ProviderSettingsSectionProps {
   onCancelProviderSignIn?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
   onAddCustomProvider?: ((value: SaveCustomProviderInput) => Promise<CustomProviderRestart>) | undefined;
   customProviders?: readonly CustomProviderSummary[] | undefined;
+  unreadableCustomProviders?: readonly UnreadableCustomProvider[] | undefined;
+  onRemoveUnreadableCustomProvider?: ((key: string) => Promise<void>) | undefined;
   onDeleteCustomProvider?: ((id: string) => Promise<CustomProviderRestart>) | undefined;
   onUpdateCustomProvider?: ((input: UpdateCustomProviderInput) => Promise<CustomProviderRestart>) | undefined;
   refreshCustomProviders?: (() => void) | undefined;
   localEndpoints?: boolean | undefined;
   customProviderHarnessChoice?: boolean | undefined;
+  customProviderModelSettings?: boolean | undefined;
   onSignInProvider?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
   accountActions?: ProviderAccountActions | undefined;
   connection?: ProviderConnectionApi | undefined;
@@ -155,11 +174,7 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
     const model = defaultCustomModel() ?? firstEndpointModel();
     return harnessOf(customProviderOfModel(model, customProviders()));
   };
-  const firstEndpointModel = () => {
-    const endpoint = customProviders().find((item) => item.models.length > 0);
-    const firstModel = endpoint?.models[0];
-    return endpoint && firstModel ? savedCustomModelId(endpoint.id, endpoint.harness, firstModel.id) : null;
-  };
+  const firstEndpointModel = () => firstSavedChatModel(customProviders());
 
   async function selectProvider(
     provider: AgentProviderId,
@@ -183,6 +198,34 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
       });
     }
   }
+  const [modelChoice, setModelChoice] = createSignal<CreationPreference | null>(null);
+  let modelWrites: Promise<void> = Promise.resolve();
+  let lastModelWrite = 0;
+  function selectModel(provider: AgentProviderId, model: AgentModelId | null, effort?: AgentReasoningEffort): void {
+    const choice = props.defaultProvider;
+    if (saving.pending || !choice) return;
+    const write = ++lastModelWrite;
+    const input = savedCreationDefault(modelChoice() ?? choice, provider, model, effort);
+    setModelChoice(input);
+    setSaving((state) => {
+      state.error = "";
+    });
+    modelWrites = modelWrites
+      .then(() => choice.save(provider, input.preferredModel, input.preferredReasoningEffort))
+      .catch((error: unknown) => {
+        setSaving((state) => {
+          state.error = i18n.errorMessage(error, i18n.t("onboarding.setup.saveFailed"));
+        });
+      })
+      .then(() => {
+        if (write === lastModelWrite) setModelChoice(null);
+      });
+  }
+  const defaultModel = (): DefaultModelControl | undefined => {
+    const preference = modelChoice() ?? props.defaultProvider;
+    if (!preference || !props.defaultModels) return undefined;
+    return { preference, models: props.defaultModels, status: props.agentStatus, onChange: selectModel };
+  };
   async function downloadProvider(provider: AgentProviderId): Promise<void> {
     const download = props.onDownloadProvider;
     if (!download) return;
@@ -195,14 +238,44 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
       );
     }
   }
+  const currentDefaultRuns = () => {
+    const choice = props.defaultProvider;
+    if (!choice) return false;
+    const engine = props.store.providerOptions().find((option) => option.id === choice.preferredProvider);
+    if (engine?.off) return false;
+    return savedDefaultRuns(
+      choice,
+      props.defaultModels,
+      props.agentStatus,
+      defaultCustomModel() !== null && servesCustomProvider(engine),
+    );
+  };
   async function selectSavedEndpoint(value: SaveCustomProviderInput): Promise<void> {
-    const firstModel = value.models[0];
-    if (props.defaultProvider && firstModel) {
+    const chatModel = value.models.find((model) => !isKnownNonChatModel(model.id));
+    if (props.defaultProvider && chatModel) {
       await selectProvider(
         value.harness ?? DEFAULT_CUSTOM_PROVIDER_HARNESS,
         true,
-        savedCustomModelId(value.id, value.harness, firstModel.id),
+        savedCustomModelId(value.id, value.harness, chatModel.id),
       );
+    }
+  }
+  async function saveEndpoint<Saved>(value: SaveCustomProviderInput, save: () => Promise<Saved>): Promise<Saved> {
+    const keepsDefault = currentDefaultRuns();
+    const saved = await save();
+    if (!keepsDefault) await selectSavedEndpoint(value);
+    return saved;
+  }
+  function followUpdatedEndpoint(input: UpdateCustomProviderInput): void {
+    const provider = props.defaultProvider?.preferredProvider ?? null;
+    if (!isCustomProviderHarness(provider)) return;
+    const model = props.defaultProvider?.preferredModel;
+    if (!model?.startsWith(`${input.id}/`)) return;
+    const kept = input.models.find((item) => model === savedCustomModelId(input.id, provider, item.id));
+    if (!kept) {
+      void selectProvider(provider, false, null);
+    } else if (input.harness && input.harness !== provider) {
+      void selectProvider(input.harness, true, savedCustomModelId(input.id, input.harness, kept.id));
     }
   }
   const detectedApi = createMemo((): DetectedProviderApi | undefined => {
@@ -211,8 +284,10 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
     return {
       ...api,
       save: async (provider, value) => {
+        if (value.kind !== "models") return api.save(provider, value);
+        if (!provider.added) return saveEndpoint(value.value, () => api.save(provider, value));
         const restart = await api.save(provider, value);
-        if (value.kind === "models") await selectSavedEndpoint(value.value);
+        followUpdatedEndpoint(customProviderUpdate(value.value));
         return restart;
       },
     };
@@ -220,29 +295,20 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
   const [choosing, setChoosing] = createSignal(false);
   const [presetFor, setPresetFor] = createSignal<DetectedProvider | null>(null);
   const host = createCustomProviderHostState({
-    onAdd: (value) => props.onAddCustomProvider?.(value),
+    onAdd: (value) => {
+      const add = props.onAddCustomProvider;
+      return add && saveEndpoint(value, () => add(value));
+    },
     onDelete: (id) => props.onDeleteCustomProvider?.(id),
     onUpdate: (input) => props.onUpdateCustomProvider?.(input),
     discoverModels: () => props.detectedProviderApi?.discoverModels,
-    onSaved: (value) => void selectSavedEndpoint(value),
     onRemoved: (id) => {
       const provider = props.defaultProvider?.preferredProvider ?? null;
       if (isCustomProviderHarness(provider) && props.defaultProvider?.preferredModel?.startsWith(`${id}/`)) {
         void selectProvider(provider, false, null);
       }
     },
-    onUpdated: (input) => {
-      const provider = props.defaultProvider?.preferredProvider ?? null;
-      if (!isCustomProviderHarness(provider)) return;
-      const model = props.defaultProvider?.preferredModel;
-      if (!model?.startsWith(`${input.id}/`)) return;
-      const kept = input.models.find((item) => model === savedCustomModelId(input.id, provider, item.id));
-      if (!kept) {
-        void selectProvider(provider, false, null);
-      } else if (input.harness && input.harness !== provider) {
-        void selectProvider(input.harness, true, savedCustomModelId(input.id, input.harness, kept.id));
-      }
-    },
+    onUpdated: followUpdatedEndpoint,
   });
   function openAddCustomProvider(): void {
     props.refreshCustomProviders?.();
@@ -274,10 +340,13 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
               }
             : undefined
         }
+        defaultModel={defaultModel()}
         disabled={Boolean(saving.pending)}
         usage={props.usage}
         usagePace={{ shown: layout.usagePaceShown(), onChange: layout.setUsagePaceShown }}
         customProviders={customProviders()}
+        unreadableCustomProviders={props.unreadableCustomProviders}
+        onRemoveUnreadableCustomProvider={props.onRemoveUnreadableCustomProvider}
         customProviderHarnesses={Boolean(harnesses())}
         onDownloadProvider={props.onDownloadProvider ? downloadProvider : undefined}
         onCancelProviderDownload={props.onCancelProviderDownload}
@@ -315,6 +384,7 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
                     <DetectedProviders
                       detection={detection()}
                       onServer={!props.localEndpoints}
+                      modelSettings={props.customProviderModelSettings}
                       api={api()}
                       takenProviderIds={customProviders().map((provider) => provider.id)}
                       takenAgentIds={props.takenAgentIds}
@@ -359,7 +429,7 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
           draft={editDraft()}
           providerIdLocked={Boolean(editing())}
           apiKeyKept={Boolean(editing()?.hasApiKey)}
-          contextWindows={Boolean(props.localEndpoints)}
+          contextWindows={Boolean(props.localEndpoints || props.customProviderModelSettings)}
           harnesses={harnesses()}
           onDownloadHarness={downloadHarness()}
           harnessError={downloadError()}
@@ -388,6 +458,7 @@ function ProviderSettingsSection(props: ProviderSettingsSectionProps) {
               provider={presetFor()}
               api={api()}
               host={!props.localEndpoints}
+              modelSettings={props.customProviderModelSettings}
               takenProviderIds={customProviders().map((provider) => provider.id)}
               takenAgentIds={props.takenAgentIds}
               harnesses={harnesses()}
@@ -407,12 +478,14 @@ function createProviderKeyState(props: {
   readonly open: boolean;
   readonly providerKeys?: ProviderKeyApi | undefined;
   readonly codexState?: string | undefined;
+  readonly museState?: string | undefined;
 }) {
   const [keyDialogOpen, setKeyDialogOpen] = createSignal(false);
   const [keyProvider, setKeyProvider] = createSignal<KeyDialogProvider>("opencode");
   const [openCodeKeyStatus, setOpenCodeKeyStatus] = createSignal<ProviderApiKeyStatus | undefined>(undefined);
   const [claudeKeyStatus, setClaudeKeyStatus] = createSignal<ProviderApiKeyStatus | undefined>(undefined);
   const [codexKeyStatus, setCodexKeyStatus] = createSignal<ProviderApiKeyStatus | undefined>(undefined);
+  const [museKeyStatus, setMuseKeyStatus] = createSignal<ProviderApiKeyStatus | undefined>(undefined);
   async function readKeyStatus(keys: ProviderKeyApi, provider: AgentProviderId) {
     try {
       return (await keys.getProviderApiKeyState(provider)).status;
@@ -423,15 +496,17 @@ function createProviderKeyState(props: {
   async function refreshOpenCodeKeyStatus(): Promise<void> {
     const keys = props.providerKeys;
     if (!keys) return;
-    const [openCode, claude, codex] = await Promise.all([
+    const [openCode, claude, codex, muse] = await Promise.all([
       readKeyStatus(keys, "opencode"),
       keys.readsClaudeKey ? readKeyStatus(keys, "claude") : undefined,
       keys.readsCodexKey && keys.onHost ? readKeyStatus(keys, "codex") : undefined,
+      keys.onHost ? readKeyStatus(keys, "muse") : undefined,
     ]);
     if (keys !== props.providerKeys) return;
     setOpenCodeKeyStatus(openCode);
     setClaudeKeyStatus(claude);
     setCodexKeyStatus(codex);
+    setMuseKeyStatus(muse);
   }
   createEffect(
     () => (props.open ? props.providerKeys : undefined),
@@ -439,21 +514,38 @@ function createProviderKeyState(props: {
       setOpenCodeKeyStatus(undefined);
       setClaudeKeyStatus(undefined);
       setCodexKeyStatus(undefined);
+      setMuseKeyStatus(undefined);
       if (keys) void untrack(refreshOpenCodeKeyStatus);
     },
   );
-  let codexState: string | undefined;
-  createEffect(
-    () => props.codexState,
-    (state) => {
-      const previous = codexState;
-      codexState = state;
+  function rereadHostKeyOnStateChange(
+    provider: AgentProviderId,
+    state: () => string | undefined,
+    readsKey: (keys: ProviderKeyApi) => boolean,
+    setStatus: (status: ProviderApiKeyStatus | undefined) => void,
+  ) {
+    let current: string | undefined;
+    createEffect(state, (next) => {
+      const previous = current;
+      current = next;
       const keys = untrack(() => props.providerKeys);
-      if (previous === undefined || state === previous || !keys?.readsCodexKey || !keys.onHost) return;
-      void readKeyStatus(keys, "codex").then((status) => {
-        if (keys === props.providerKeys) setCodexKeyStatus(status);
+      if (previous === undefined || next === previous || !keys?.onHost || !readsKey(keys)) return;
+      void readKeyStatus(keys, provider).then((status) => {
+        if (keys === props.providerKeys) setStatus(status);
       });
-    },
+    });
+  }
+  rereadHostKeyOnStateChange(
+    "codex",
+    () => props.codexState,
+    (keys) => keys.readsCodexKey === true,
+    setCodexKeyStatus,
+  );
+  rereadHostKeyOnStateChange(
+    "muse",
+    () => props.museState,
+    () => true,
+    setMuseKeyStatus,
   );
   return {
     keyDialogOpen,
@@ -461,6 +553,7 @@ function createProviderKeyState(props: {
     openCodeKeyStatus,
     claudeKeyStatus,
     codexKeyStatus,
+    museKeyStatus,
     openKeyDialog(provider: AgentProviderId): void {
       if (
         isKeyDialogProvider(provider) &&
@@ -526,10 +619,13 @@ export interface HostProviderSettings {
   onMeasureProviderDownload?: ((provider: AgentProviderId) => Promise<ProviderRuntimeDownload>) | undefined;
   onRemoveProviderDownload?: ((provider: AgentProviderId) => Promise<void>) | undefined;
   customProviders?: readonly CustomProviderSummary[] | undefined;
+  unreadableCustomProviders?: readonly UnreadableCustomProvider[] | undefined;
+  onRemoveUnreadableCustomProvider?: ((key: string) => Promise<void>) | undefined;
   onAddCustomProvider?: ((value: SaveCustomProviderInput) => Promise<CustomProviderRestart>) | undefined;
   onDeleteCustomProvider?: ((id: string) => Promise<CustomProviderRestart>) | undefined;
   onUpdateCustomProvider?: ((input: UpdateCustomProviderInput) => Promise<CustomProviderRestart>) | undefined;
   customProviderHarnessChoice?: boolean | undefined;
+  customProviderModelSettings?: boolean | undefined;
   providerKeys?: ProviderKeyApi | undefined;
   connection?: ProviderConnectionApi | undefined;
   onCancelProviderSignIn?: ((provider: AgentProviderId) => void | Promise<void>) | undefined;
@@ -544,7 +640,52 @@ export interface HostProviderSettings {
   detectionSettingsError?: string | null | undefined;
   onShown?: (() => void) | undefined;
   refreshCustomProviders?: (() => void) | undefined;
+  onRecheckMissingProviders?: (() => Promise<void>) | undefined;
   usage?: readonly AccountUsageProviderRow[] | undefined;
+}
+
+const MISSING_PROVIDER_RECHECK_GAP_MS = 15_000;
+
+function recheckMissingProvidersOnFocus(
+  status: () => AgentStatus | undefined,
+  recheck: () => (() => Promise<void>) | undefined,
+): void {
+  let armed = false;
+  let lastRecheckAt = 0;
+  let gapTimer: ReturnType<typeof setTimeout> | undefined;
+  const missing = () =>
+    status()?.providers?.some((row) => row.state === "not-installed" && !row.off && row.id !== "acp") === true;
+  const clearGapTimer = () => {
+    if (gapTimer) clearTimeout(gapTimer);
+    gapTimer = undefined;
+  };
+  const blur = () => {
+    clearGapTimer();
+    armed = recheck() !== undefined && missing();
+  };
+  const focus = () => {
+    const run = recheck();
+    if (!armed || !run) return;
+    const wait = lastRecheckAt + MISSING_PROVIDER_RECHECK_GAP_MS - Date.now();
+    if (wait > 0) {
+      clearGapTimer();
+      gapTimer = setTimeout(() => {
+        gapTimer = undefined;
+        if (document.hasFocus()) focus();
+      }, wait);
+      return;
+    }
+    armed = false;
+    lastRecheckAt = Date.now();
+    void run().catch(() => undefined);
+  };
+  window.addEventListener("blur", blur);
+  window.addEventListener("focus", focus);
+  onCleanup(() => {
+    clearGapTimer();
+    window.removeEventListener("blur", blur);
+    window.removeEventListener("focus", focus);
+  });
 }
 
 export function HostProviderSettingsPanel(
@@ -560,9 +701,15 @@ export function HostProviderSettingsPanel(
     providerEnvironment?: ProviderEnvironmentSource | undefined;
     modelVisibility?: ProviderModelVisibilitySource | undefined;
     hostDefaultProvider?: HostDefaultProviderSource | undefined;
+    defaultModels?: ProviderDefaultModelsSource | undefined;
   },
 ) {
   const hostDefaultProvider = createHostDefaultProvider(() => props.hostDefaultProvider);
+  const defaultModels = createProviderDefaultModels(() => props.defaultModels);
+  recheckMissingProvidersOnFocus(
+    () => props.agentStatus,
+    () => props.onRecheckMissingProviders,
+  );
   const promptCache = createProviderPromptCache(
     () => props.promptCache,
     () => props.agentStatus,
@@ -599,6 +746,10 @@ export function HostProviderSettingsPanel(
     get codexState() {
       return props.agentStatus?.providers?.find((provider) => provider.id === "codex")?.state;
     },
+    get museState() {
+      const muse = props.agentStatus?.providers?.find((provider) => provider.id === "muse");
+      return muse ? `${muse.state}:${muse.connectionState ?? ""}` : undefined;
+    },
   });
   const store = createSettingsGeneralStore({
     get agentStatus() {
@@ -613,6 +764,7 @@ export function HostProviderSettingsPanel(
     openCodeKeyStatus: keys.openCodeKeyStatus,
     claudeKeyStatus: keys.claudeKeyStatus,
     codexKeyStatus: keys.codexKeyStatus,
+    museKeyStatus: keys.museKeyStatus,
     get providerHostName() {
       return props.hostName;
     },
@@ -633,6 +785,8 @@ export function HostProviderSettingsPanel(
     <>
       <ProviderSettingsSection
         defaultProvider={props.defaultProvider ?? hostDefaultProvider()}
+        defaultModels={defaultModels()}
+        agentStatus={props.agentStatus}
         store={store}
         selectMount={props.selectMount}
         onDownloadProvider={props.onDownloadProvider}
@@ -649,11 +803,14 @@ export function HostProviderSettingsPanel(
         onInstallProvider={props.onInstallProvider}
         onAddCustomProvider={props.onAddCustomProvider}
         customProviders={props.customProviders}
+        unreadableCustomProviders={props.unreadableCustomProviders}
+        onRemoveUnreadableCustomProvider={props.onRemoveUnreadableCustomProvider}
         onDeleteCustomProvider={props.onDeleteCustomProvider}
         onUpdateCustomProvider={props.onUpdateCustomProvider}
         refreshCustomProviders={props.refreshCustomProviders}
         localEndpoints={props.hostName === undefined}
         customProviderHarnessChoice={props.customProviderHarnessChoice}
+        customProviderModelSettings={props.customProviderModelSettings}
         accountActions={props.accountActions}
         providerDetection={props.detectionSettings?.enabled === false ? undefined : props.providerDetection}
         detectedProviderApi={props.detectedProviderApi}

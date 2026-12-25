@@ -31,11 +31,7 @@ import type {
 } from "@/features/remote-desktop/model/remote-desktop-relay";
 import { supportLog } from "@/features/support/model/support-log";
 import { referencedError } from "@/features/workspace/model/referenced-error";
-import {
-  BACKGROUND_READS_IN_FLIGHT,
-  createRequestLimiter,
-  isBackgroundRead,
-} from "@/features/workspace/model/request-lanes";
+import { createReadScheduler } from "@/features/workspace/model/request-lanes";
 import { rememberSignalHome, signalHomeOf, signalHomesGeneration } from "@/features/workspace/model/signal-homes";
 import { expoGoDomOptions } from "@/shared/lib/expo-go-dom";
 import type { NetworkChange } from "@/shared/lib/network-change";
@@ -55,6 +51,7 @@ export interface RemoteTeamTransportRef {
   disconnect(): Promise<void>;
   networkChanged(change: NetworkChange): void;
   newPage(): void;
+  cancelDownload(file: string): void;
   request<T>(
     method: string,
     path: string,
@@ -140,9 +137,7 @@ export const RemoteTeamTransport = memo(
     const mailbox = mailboxRef.current;
     const hostIdRef = useRef<string | null>(null);
     useEffect(() => () => mailbox.dispose(), [mailbox]);
-    const backgroundReads = useRef<ReturnType<typeof createRequestLimiter> | null>(null);
-    backgroundReads.current ??= createRequestLimiter(BACKGROUND_READS_IN_FLIGHT);
-    const backgroundLane = backgroundReads.current;
+    const [runRequest] = useState(createReadScheduler);
 
     const viewListeners = useRef(new Map<string, (event: BrowserViewBridgeEvent) => void>());
     const sendViewCommand = useCallback((command: BrowserViewBridgeCommand) => {
@@ -208,6 +203,10 @@ export const RemoteTeamTransport = memo(
           if (typeof networkChanged === "function") networkChanged(change);
         },
         newPage: () => newPage("on refresh"),
+        cancelDownload: (file) => {
+          const cancelDownload = bridge.current?.cancelDownload;
+          if (typeof cancelDownload === "function") cancelDownload(file);
+        },
         disconnect: async () => {
           const result = await enqueue({ type: "disconnect" });
           if (!result.ok)
@@ -227,13 +226,13 @@ export const RemoteTeamTransport = memo(
           download?: RemoteDownloadWatch,
         ): Promise<T> => {
           const started = Date.now();
-          const send = () =>
+          const result = await runRequest(method, path, () =>
             enqueue(
               { type: "request", method, path, body, upload, largeDownload, downloadSize: download?.size },
               onUploadProgress,
               download?.onProgress,
-            );
-          const result = await (isBackgroundRead(method, path) ? backgroundLane(send) : send());
+            ),
+          );
           return settleTeamRequest(hostIdRef.current, method, path, started, result, decode);
         },
         openBrowserView: (options, listener) => {
@@ -290,7 +289,7 @@ export const RemoteTeamTransport = memo(
           );
         },
       }),
-      [enqueue, sendViewCommand, sendDesktopCommand, backgroundLane, newPage],
+      [enqueue, sendViewCommand, sendDesktopCommand, runRequest, newPage],
     );
 
     const signalHomesFrom = useRef(signalHomesGeneration());

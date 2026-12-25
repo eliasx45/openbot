@@ -26,7 +26,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show
 import { ChatScrollRail, createChatScrollRail, type UnloadedHistory } from "./ChatScrollRail";
 import { calculateChatScrollMargin, chatHistoryBoundaryReached, createChatVirtualizer } from "./createChatVirtualizer";
 import { anchorNewMessages, type NewMessageTally, tallyNewMessages } from "./new-message-tally";
-import { isSendShortcutKey, type SendShortcut, sendShortcutAriaKey, sendShortcutHintKey } from "./send-shortcut";
+import { type SendShortcut, sendShortcutAriaKey, sendShortcutHintKey, submitsOnEnter } from "./send-shortcut";
 
 interface DirectConversationProps {
   member: TeamPresenceMember;
@@ -50,6 +50,7 @@ interface DirectConversationProps {
 
 export function DirectConversation(props: DirectConversationProps) {
   const { t, format, errorMessage } = useText();
+  const shortcut = () => props.sendShortcut ?? "enter";
   const [text, setText] = createSignal("");
   const [sending, setSending] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
@@ -93,6 +94,11 @@ export function DirectConversation(props: DirectConversationProps) {
     },
   });
   const virtualMessageRows = createMemo(() => messageVirtualizer.getVirtualItems());
+  const historyLine = createMemo<{ member: string; kept: boolean }>((previous) => {
+    const member = props.member.id;
+    const kept = Boolean(props.hasOlder || props.olderError) || (previous?.member === member && previous.kept);
+    return { member, kept };
+  });
   const rail = createChatScrollRail({
     rows: () => props.snapshot?.messages ?? [],
     question: (message) => (message.senderMemberId === props.currentMemberId ? message.text : undefined),
@@ -336,9 +342,15 @@ export function DirectConversation(props: DirectConversationProps) {
                 </div>
               }
             >
-              <Show when={props.loadingOlder || props.olderError}>
-                <div class="conversation-history-status" role={props.olderError ? "alert" : "status"}>
-                  <Show when={props.olderError} fallback={t("conversation.direct.loadingOlder")}>
+              <Show when={historyLine().kept}>
+                <div
+                  class="conversation-history-status"
+                  role={props.olderError ? "alert" : props.loadingOlder ? "status" : undefined}
+                >
+                  <Show
+                    when={props.olderError}
+                    fallback={props.loadingOlder ? t("conversation.direct.loadingOlder") : undefined}
+                  >
                     <span>{props.olderError}</span>
                     <Button type="button" variant="ghost" size="xs" onClick={() => props.onLoadOlder?.()}>
                       {t("common.retry")}
@@ -432,11 +444,7 @@ export function DirectConversation(props: DirectConversationProps) {
             disabled={sending()}
             onValueChange={updateText}
             onKeyDown={(event) => {
-              if (event.isComposing || event.keyCode === 229) return;
-              const shortcut = props.sendShortcut ?? "enter";
-              if (shortcut === "enter") {
-                if (event.key !== "Enter" || event.shiftKey) return;
-              } else if (!isSendShortcutKey(event, shortcut)) return;
+              if (event.isComposing || event.keyCode === 229 || !submitsOnEnter(event, shortcut())) return;
               event.preventDefault();
               void send();
             }}
@@ -445,8 +453,8 @@ export function DirectConversation(props: DirectConversationProps) {
             variant="default"
             type="button"
             aria-label={t("conversation.direct.send")}
-            aria-keyshortcuts={sendShortcutAriaKey(props.sendShortcut ?? "enter")}
-            title={t(sendShortcutHintKey(props.sendShortcut ?? "enter", "send"))}
+            aria-keyshortcuts={sendShortcutAriaKey(shortcut())}
+            title={t(sendShortcutHintKey(shortcut(), "send"))}
             disabled={!text().trim() || sending() || props.connectionReady === false}
             onClick={() => void send()}
           >

@@ -10,6 +10,7 @@ import {
   type CustomProviderDraft,
   type CustomProviderEndpoint,
   type DiscoveredModel,
+  type FoundModels,
   savedHeaderDrafts,
   tokenCountText,
 } from "./custom-provider-form";
@@ -55,7 +56,7 @@ export interface DetectedProviderApi {
   hide: (provider: DetectedProvider) => void;
   showHidden: () => void;
   scan?: (() => void) | undefined;
-  discoverModels?: ((endpoint: CustomProviderEndpoint) => Promise<readonly DiscoveredModel[]>) | undefined;
+  discoverModels?: ((endpoint: CustomProviderEndpoint) => Promise<FoundModels>) | undefined;
   checkAgent?: ((value: CustomAcpAgentDraft, savedAgentId?: string) => Promise<AcpAgentCheck>) | undefined;
 }
 
@@ -72,8 +73,11 @@ export function detectedModelsDraft(
   provider: Extract<DetectedProvider, { kind: "models" }>,
   format: Pick<AppFormat, "number">,
 ): CustomProviderDraft {
-  const source = provider.added && provider.savedModels ? provider.savedModels : provider.models;
-  const models = source.slice(0, CUSTOM_PROVIDER_LIMITS.models).map((model) => ({
+  const source =
+    provider.added && provider.savedModels
+      ? provider.savedModels
+      : provider.models.slice(0, CUSTOM_PROVIDER_LIMITS.models);
+  const models = source.map((model) => ({
     id: model.id,
     name: model.name ?? "",
     contextWindow: model.contextWindow === undefined ? "" : tokenCountText(model.contextWindow, format),

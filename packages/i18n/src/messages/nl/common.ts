@@ -2,6 +2,15 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/common";
 
 export const messages = {
+  "common.statusMessages.title": "Statusberichten",
+  "common.statusMessages.working": "Bezig",
+  "common.statusMessages.queued": "Wachten",
+  "common.statusMessages.busy": "Wachtrij vol",
+  "common.statusMessages.delegated": "Toegewezen aan een teamlid",
+  "common.statusMessages.stopped": "Gestopt",
+  "common.statusMessages.failed": "Mislukt",
+  "common.statusMessages.noAnswer": "Geen geschreven antwoord",
+  "common.statusMessages.hint": "Laat een veld leeg om het standaardbericht te gebruiken.",
   "common.cancel": "Annuleren",
   "common.save": "Opslaan",
   "common.close": "Sluiten",
@@ -10,6 +19,9 @@ export const messages = {
   "common.edit": "Bewerken",
   "common.rename": "Naam wijzigen",
   "common.retry": "Opnieuw",
+  "common.refresh": "Vernieuwen",
+  "common.refreshed": "Vernieuwd",
+  "common.refreshFailed": "Vernieuwen mislukt",
   "common.copy": "Kopiëren",
   "common.copied": "Gekopieerd",
   "common.done": "Gereed",

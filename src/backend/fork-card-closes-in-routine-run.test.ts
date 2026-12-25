@@ -233,7 +233,7 @@ describe("a user message closes the card of a routine run", () => {
     expect(runStatus()).toBe("running");
     expect(client.answers.has(card.id)).toBe(true);
     const message = stored(card.messageId);
-    expect(message?.questionPrompt?.resolution).toEqual({ status: "cancelled" });
+    expect(message?.questionPrompt?.resolution).toEqual({ status: "cancelled", closedBy: "message" });
     expect(message?.uiBlock?.state.status).toBe("closed");
     // The chat in memory agrees, so the next turn's write does not put the card back.
     const live = conversation.ensureSnapshot(AGENT_ID, THREAD_ID).messages.find((m) => m.id === card.messageId);

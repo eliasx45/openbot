@@ -66,6 +66,11 @@ function featuredListings(listings: readonly Listing[]): Listing[] {
   return listings.filter((listing) => listing.featured).slice(0, FEATURED_LIMIT);
 }
 
+function verifiedListings(listings: readonly Listing[]): Listing[] {
+  if (listings.every((listing) => listing.verified)) return [];
+  return listings.filter((listing) => listing.verified).slice(0, ROWS_PER_GROUP);
+}
+
 function filledCategories(listings: readonly Listing[]): SkillCategory[] {
   return SKILL_CATEGORIES.filter((category) => listings.some((listing) => listing.category === category));
 }
@@ -190,7 +195,7 @@ function Catalog(props: {
     ),
   );
   const featured = () => featuredListings(props.listings);
-  const verified = () => props.listings.filter((listing) => listing.verified);
+  const verified = () => verifiedListings(props.listings);
   const inCategory = (category: SkillCategory) => props.listings.filter((listing) => listing.category === category);
   const groupRows = (category: SkillCategory) => inCategory(category).slice(0, ROWS_PER_GROUP);
   const seeAll = (category: SkillCategory) => (inCategory(category).length > ROWS_PER_GROUP ? category : undefined);

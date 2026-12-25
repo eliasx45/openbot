@@ -22,6 +22,7 @@ export interface PendingSend {
   retrySafe: boolean;
   unconfirmed: boolean;
   voiceRecordingDraftId: string | null;
+  spoken: boolean;
   queued: boolean;
   sentDuringWelcome: boolean;
   late: boolean;
@@ -48,6 +49,10 @@ export function absentSentMessageIds(
   if (!reachesSend) return [];
   const pageIds = new Set(page.messages.map((message) => message.id));
   return messageIds.filter((messageId) => !pageIds.has(messageId));
+}
+
+export function pendingSendRestorable({ draft }: PendingSend): boolean {
+  return draft.text.trim() !== "" || draft.attachments.length > 0 || !!draft.selectionNotes?.length;
 }
 
 export function pendingSendHoldsQueue(send: PendingSend): boolean {
@@ -116,12 +121,13 @@ export function createPendingSendStore() {
   function add(
     target: ConversationTarget,
     input: Pick<PendingSend, "draft" | "text" | "retrySafe"> &
-      Partial<Pick<PendingSend, "voiceRecordingDraftId" | "queued" | "sentDuringWelcome">>,
+      Partial<Pick<PendingSend, "voiceRecordingDraftId" | "spoken" | "queued" | "sentDuringWelcome">>,
     deliver: DeliverPendingSend,
   ): void {
     const key = composerDraftKey(target);
     const send: PendingSend = {
       voiceRecordingDraftId: null,
+      spoken: false,
       queued: false,
       sentDuringWelcome: false,
       late: false,
@@ -232,11 +238,15 @@ export function createPendingSendStore() {
     publish(key);
   }
 
-  function unsentTexts(): Record<string, string[]> {
+  function unsentDrafts(): Record<string, Pick<ComposerDraft, "text" | "attachments" | "selectionNotes">[]> {
     return Object.fromEntries(
       Object.entries(sends).flatMap(([key, queue]) => {
-        const texts = queue.filter(pendingSendHoldsQueue).map((send) => send.draft.text);
-        return texts.length ? [[key, texts]] : [];
+        const unsent = queue.filter(pendingSendHoldsQueue).map((send) => ({
+          text: send.draft.text,
+          attachments: send.draft.attachments,
+          ...(send.draft.selectionNotes?.length ? { selectionNotes: send.draft.selectionNotes } : {}),
+        }));
+        return unsent.length ? [[key, unsent]] : [];
       }),
     );
   }
@@ -244,7 +254,7 @@ export function createPendingSendStore() {
   return {
     list: (target: ConversationTarget | undefined): readonly PendingSend[] =>
       target ? (sends[composerDraftKey(target)] ?? []) : [],
-    unsentTexts,
+    unsentDrafts,
     add,
     retry,
     confirm,

@@ -20,7 +20,14 @@ hash_partly_staged() {
 
 hash_partly_staged >"$work/before"
 echo "Running staged format and lint checks..."
-bun run check:staged
+if merge_head=$(git rev-parse --quiet --verify MERGE_HEAD); then
+  git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR "$merge_head" >"$work/changed-from-merged"
+  grep -Fx -f "$work/changed-from-merged" "$work/staged" >"$work/resolved" || true
+  tr '\n' '\0' <"$work/resolved" |
+    xargs -0 -r bunx biome check --write --files-ignore-unknown=true --no-errors-on-unmatched
+else
+  bun run check:staged
+fi
 if grep -Fxq .github/workflows/ci.yml "$work/staged"; then
   bun run check:ci-shards --fix
 fi
@@ -58,13 +65,19 @@ git diff --cached --name-only -z --diff-filter=ACMR -- 'changelog.d/*.md' 'apps/
   ':(exclude)changelog.d/README.md' ':(exclude)apps/mobile/changelog.d/README.md' |
   xargs -0 -r bun scripts/check-release-notes.ts --staged --fragments
 
-code_pattern='\.(ts|tsx|mts|cts|js|mjs|cjs|css|grit)$|(^|/)(tsconfig[^/]*|package|biome)\.json$|^apps/mobile/app\.json$|(^|/)bun\.lock$'
+code_pattern='\.(ts|tsx|mts|cts|js|mjs|cjs|css|grit)$|(^|/)(tsconfig[^/]*|package|biome|biome\.full)\.json$|^apps/mobile/app\.json$|(^|/)bun\.lock$'
 if printf '%s\n' "$staged_paths" | grep -Eq "$code_pattern"; then
-  echo "Running UI foundation check..."
-  bun run check:ui
-
-  echo "Running type checks..."
-  bun scripts/staged-typecheck.ts
+  echo "Running UI foundation check and type checks..."
+  bun run check:ui >"$work/ui" 2>&1 &
+  ui_check=$!
+  types_status=0
+  bun scripts/staged-typecheck.ts || types_status=$?
+  ui_status=0
+  wait "$ui_check" || ui_status=$?
+  cat "$work/ui"
+  if [ "$ui_status" -ne 0 ] || [ "$types_status" -ne 0 ]; then
+    exit 1
+  fi
 else
   echo "Skipping UI and type checks: no staged code, style, or configuration files."
 fi
@@ -72,5 +85,5 @@ fi
 schema_pattern='^src/backend/(openbot-database-schema|openbot-database-schema-parity\.test|migrations/[^/]+)\.ts$|^src/backend/openbot-database-schema-history\.json$'
 if printf '%s\n' "$staged_paths" | grep -Eq "$schema_pattern"; then
   echo "Running the database schema parity test..."
-  bun run test:desktop -- src/backend/openbot-database-schema-parity.test.ts
+  OPENBOT_LOG_LEVEL=silent bun run test:desktop -- src/backend/openbot-database-schema-parity.test.ts
 fi

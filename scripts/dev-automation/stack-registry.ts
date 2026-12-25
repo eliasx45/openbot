@@ -6,7 +6,7 @@ import {
   assertRegistryDirectoryOwnership,
   ensureOwnerOnlyDirectory,
   isLiveRecordedProcess,
-  isProcessGroupAlive,
+  outlivedProcessGroup,
   writeRegistryFile,
 } from "./registry-files";
 
@@ -120,7 +120,7 @@ export function removeDevStackRecord(
 export type RecordedProcessLiveness = (entry: { pid: number; startedAt: number }) => boolean;
 
 export function holdsDevStackResources(entry: { pid: number; startedAt: number }): boolean {
-  return isLiveRecordedProcess(entry) || isProcessGroupAlive(entry.pid);
+  return isLiveRecordedProcess(entry) || outlivedProcessGroup(entry.pid);
 }
 
 function supervisor(record: DevStackRecord): { pid: number; startedAt: number } {

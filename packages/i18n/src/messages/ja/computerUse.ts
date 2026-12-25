@@ -4,10 +4,16 @@ import type { messages as source } from "../en/computerUse";
 export const messages = {
   "computerUse.permission.screenRecording.title": "画面収録",
   "computerUse.permission.screenRecording.description": "OpenBot がアプリのウィンドウを見られるようにします。",
+  "computerUse.permission.screenRecording.stillMissing":
+    "スイッチがすでにオンの場合は、「画面収録とシステムオーディオ録音」から − で OpenBot を削除して、もう一度追加してください。その後、OpenBot を再起動してください。",
   "computerUse.permission.screenRecording.pane": "画面収録とシステムオーディオ録音",
   "computerUse.permission.accessibility.title": "アクセシビリティ",
   "computerUse.permission.accessibility.description": "OpenBot がクリックや入力をできるようにします。",
+  "computerUse.permission.accessibility.stillMissing":
+    "スイッチがすでにオンの場合は、「アクセシビリティ」から − で OpenBot を削除して、もう一度追加してください。",
   "computerUse.permission.accessibility.pane": "アクセシビリティ",
+  "computerUse.permission.accessibility.newName":
+    "macOS 27 では、「アクセシビリティ」は「システムとアプリの保護の上書き」という名前です。",
   "computerUse.error.check": "OpenBot は Computer Use を確認できませんでした。",
   "computerUse.error.openSettings": "OpenBot はシステム設定を開けませんでした。",
   "computerUse.error.startDriver": "OpenBot は Computer Use ドライバーを起動できませんでした。",
@@ -16,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "Computer Use はまだ利用できません",
   "computerUse.permissions.title": "システムの権限",
   "computerUse.permissions.description": "権限は macOS が管理します。",
+  "computerUse.browserProfileAccess.title": "ログイン済みのブラウザプロファイルを使用",
+  "computerUse.browserProfileAccess.description":
+    "このコンピュータの操作を許可されたすべてのエージェントが、リモートデバッグで Chrome などの対応ブラウザのアカウントにアクセスできます。設定を変更するとコンピュータ操作が再起動します。",
   "computerUse.ready.title": "Computer Use の準備ができました",
   "computerUse.ready.description":
     "OpenBot はこのコンピューターのアプリを見て操作できます。このシステムでは追加の権限は必要ありません。",

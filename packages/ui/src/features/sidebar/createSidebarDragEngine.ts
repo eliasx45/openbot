@@ -1,5 +1,6 @@
 import type { SidebarFolderItem, TeamPresenceMember } from "@openbot/contracts/ipc";
 import { createBoundedDragPreview } from "../../components/createBoundedDragPreview";
+import { createDragScrollStep } from "../../components/createDragScroll";
 import type { createScrollFades } from "../../components/createScrollFades";
 
 import {
@@ -107,6 +108,7 @@ export function createSidebarDragEngine(deps: SidebarDragEngineDeps) {
   let dragScrollFrame: number | null = null;
 
   let dragScrollSpeed = 0;
+  const dragScrollStep = createDragScrollStep();
 
   let personDragSlots = new Map<string, PersonDragSlot>();
 
@@ -453,19 +455,22 @@ export function createSidebarDragEngine(deps: SidebarDragEngineDeps) {
     return target;
   }
 
-  function runSidebarDragAutoScroll(): void {
+  function runSidebarDragAutoScroll(time: number): void {
     dragScrollFrame = null;
     const list = deps.getAgentList();
     if (!list || !dragSession || !dragPoint || dragScrollSpeed === 0) return;
-    const previousScrollTop = list.scrollTop;
-    list.scrollTop += dragScrollSpeed;
-    if (list.scrollTop === previousScrollTop) {
-      dragScrollSpeed = 0;
-      return;
+    const step = dragScrollStep(dragScrollSpeed, time);
+    if (step) {
+      const previousScrollTop = list.scrollTop;
+      list.scrollTop += step;
+      if (list.scrollTop === previousScrollTop) {
+        dragScrollSpeed = 0;
+        return;
+      }
+      dragOrigin = null;
+      applySidebarDropTarget(resolveSidebarDropTarget(dragPoint));
+      scrollFades.measure();
     }
-    dragOrigin = null;
-    applySidebarDropTarget(resolveSidebarDropTarget(dragPoint));
-    scrollFades.measure();
     dragScrollFrame = requestAnimationFrame(runSidebarDragAutoScroll);
   }
 

@@ -5,18 +5,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Routine, RoutineSchedule } from "@openbot/contracts/ipc";
-import { Effect } from "effect";
 import { ConversationRuntime } from "../src/backend/agent/conversation-runtime";
-import { RoutineScheduler } from "../src/backend/agent/routine-scheduler";
 import { AgentRoutineStore } from "../src/backend/agent-routine-store";
 import { AgentStore } from "../src/backend/agent-store";
-import { AgentWaitStore } from "../src/backend/agent-waits/agent-wait-store";
-import { AgentWaits } from "../src/backend/agent-waits/agent-waits";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import { MailboxStore } from "../src/backend/mailbox-store";
 import { OpenBotDatabase } from "../src/backend/openbot-database";
-import { RoutineTimer } from "../src/backend/routine-timer";
 import { parseSaveEventRoutine } from "../src/main/host-events-inputs";
+import { startTestScheduler } from "./routine-scheduler-fixture";
+import { routineTestThreads } from "./routine-test-threads";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, ".openbot-build", "routine-timezone-move-e2e");
@@ -35,50 +32,13 @@ const conversation = new ConversationRuntime(
   () => store.list(),
 );
 const errors: string[] = [];
-const timer = new RoutineTimer(
-  () => [],
-  () => false,
-  (code) => errors.push(code),
-);
-const scheduler = new RoutineScheduler({
-  store,
-  mailbox,
-  conversation,
-  timer,
-  waits: new AgentWaits({
-    store: new AgentWaitStore({ database }),
-    mailbox,
-    hooks: {
-      emit: () => {},
-      ownsRoutine: () => true,
-      hasRoutine: () => true,
-      requireKnownAgent: () => {},
-      isSideThread: () => false,
-    },
-  }),
-  timezone: () => "UTC",
-  hooks: {
-    emit: () => {},
+const { timer, scheduler } = startTestScheduler(
+  { store, mailbox, conversation },
+  {
     emitError: (code) => errors.push(code),
-    emitQueue: () => {},
-    scheduleDrain: () => {},
-    interrupt: () => Effect.void,
-    awaitDrain: () => undefined,
-    syncMailboxMessages: () => {},
-    listAgents: () => store.list(),
-    excludedAgents: () => new Set(),
-    isRunning: () => false,
-    usageLimited: () => false,
-    routineThread: () => null,
-    waitThread: () => null,
-    queueHold: () => null,
-    routineDeleted: () => Effect.void,
-    checkScriptSkips: () => Effect.succeed(false),
-    forkRun: (run) => {
-      Effect.runFork(run);
-    },
+    routineThread: routineTestThreads(store, mailbox, conversation),
   },
-});
+);
 const runStore = new AgentRoutineStore(database);
 
 interface Step {

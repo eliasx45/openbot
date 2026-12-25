@@ -28,6 +28,8 @@ export const messages = {
   "error.workflow.sourceNotDone": "ขั้นตอนก่อนหน้านี้ล้มเหลวหรือหยุดในการรันครั้งล่าสุด รันขั้นตอนนั้นอีกครั้งก่อน",
   "error.workflow.checkInvalid": "การตรวจสอบของขั้นตอนนี้ไม่ถูกต้อง แก้ไข แล้วรันขั้นตอนอีกครั้ง",
   "error.workflow.modelFailed": "โมเดลไม่สามารถตอบได้ รันขั้นตอนอีกครั้ง",
+  "error.workflow.modelNoAnswer": "โมเดลไม่ได้ให้คำตอบที่ใช้ได้ เลือกโมเดลอื่น หรือรันขั้นตอนอีกครั้ง",
+  "error.workflow.modelStopped": "โมเดลหยุดก่อนตอบ รันขั้นตอนอีกครั้ง หรือเลือกโมเดลอื่น",
   "error.workflow.modelTimedOut":
     "โมเดลไม่ตอบภายในเวลาที่กำหนด เลือกระดับความพยายามที่ต่ำลงหรือโมเดลที่เร็วกว่าสำหรับขั้นตอนนี้ แล้วรันอีกครั้ง",
   "error.workflow.modelToolUse": "โมเดลพยายามใช้เครื่องมือ แต่ขั้นตอนนี้ตอบได้เฉพาะข้อความ รันขั้นตอนอีกครั้ง หรือเลือกโมเดลอื่น",
@@ -35,6 +37,7 @@ export const messages = {
   "error.workflow.modelImageType":
     "ขั้นตอนโมเดลอ่านได้เฉพาะรูปภาพ PNG, JPEG, GIF และ WebP เชื่อมต่อรูปภาพประเภทใดประเภทหนึ่งเหล่านี้",
   "error.workflow.modelUnavailable": "ไม่สามารถใช้โมเดลของขั้นตอนนี้ได้ เลือกโมเดลอื่นสำหรับขั้นตอนนี้",
+  "error.workflow.providerNoSteps": "{provider} เรียกใช้ขั้นตอนของเวิร์กโฟลว์ไม่ได้ เลือกโมเดลจากผู้ให้บริการอื่นสำหรับขั้นตอนนี้",
   "error.workflow.providerBusy": "ผู้ให้บริการไม่ว่าง รอสักครู่ แล้วรันขั้นตอนอีกครั้ง",
   "error.workflow.providerOffline": "OpenBot เชื่อมต่อผู้ให้บริการไม่ได้ ตรวจสอบการเชื่อมต่ออินเทอร์เน็ต แล้วรันขั้นตอนอีกครั้ง",
   "error.workflow.providerBilling": "บัญชีไม่มีเครดิต หรือแพ็กเกจไม่รวมโมเดลนี้ ตรวจสอบแพ็กเกจ หรือเลือกโมเดลอื่น",
@@ -62,6 +65,8 @@ export const messages = {
   "error.workflow.stepMissing": "ขั้นตอนนี้ไม่มีอยู่แล้ว",
   "error.workflow.nodeMissing": "ขั้นตอนนี้ไม่อยู่ในเวิร์กโฟลว์",
   "error.workflow.runMissing": "การรันนี้ไม่มีอยู่แล้ว",
+  "error.workflow.queuedMissing": "เหตุการณ์ที่รอคิวนี้ไม่มีอยู่แล้ว",
+  "error.workflow.githubItemBusy": "ยังมีการรันของ issue หรือ pull request นี้เปิดอยู่ เหตุการณ์นี้จะเริ่มเมื่อการรันนั้นจบ",
   "error.workflow.notRetryable": "รันอีกครั้งได้เฉพาะขั้นตอนที่ล้มเหลวหรือหยุดเท่านั้น",
   "error.workflow.noDecision": "ขั้นตอนนี้ไม่ได้รอการตัดสินใจ",
   "error.workflow.outputPlaceMissing": "เลือกที่ส่งข้อความสำหรับเอาต์พุตนี้",
@@ -91,6 +96,8 @@ export const messages = {
   "error.workflow.githubActionMissing": "เลือกสิ่งที่เอาต์พุตนี้ทำบน GitHub",
   "error.workflow.githubRepositoryMissing": "เลือกรีโพสิทอรีสำหรับเอาต์พุตนี้",
   "error.workflow.githubItemMissing": "เอาต์พุตนี้ไม่มี issue หรือ pull request เริ่มการรันจากเหตุการณ์ GitHub หรือใส่หมายเลขในอินพุต",
+  "error.workflow.githubItemOtherRepository":
+    "เหตุการณ์ GitHub มาจาก {eventRepository} แต่เอาต์พุตนี้ตั้งค่าเป็น {repository} ตั้งค่าที่เก็บเป็น “เหมือนกับทริกเกอร์” หรือใส่หมายเลขในอินพุต",
   "error.workflow.githubPullRequestOnly": "การดำเนินการนี้ใช้ได้กับ pull request เท่านั้น",
   "error.workflow.githubTextMissing": "เอาต์พุตนี้ไม่มีข้อความที่จะส่ง เชื่อมต่อขั้นตอนที่เขียนข้อความ",
   "error.workflow.githubEventText": "เอาต์พุตนี้ไม่สามารถส่งเหตุการณ์ดิบของทริกเกอร์ได้ ใส่เอเจนต์ไว้ระหว่างทริกเกอร์และเอาต์พุตนี้",
@@ -119,6 +126,8 @@ export const messages = {
     "โมเดล Higgsfield นี้ต้องใช้แพ็กเกจ Higgsfield ซื้อแพ็กเกจที่ higgsfield.ai/pricing หรือเลือกโมเดลอื่น",
   "error.workflow.higgsfieldBlocked":
     "Higgsfield ไม่ได้สร้างไฟล์เพราะการตรวจสอบเนื้อหาหยุดไว้ เปลี่ยนพรอมต์หรือรูปภาพอินพุต แล้วรันขั้นตอนอีกครั้ง",
+  "error.workflow.higgsfieldFramesWithReferences":
+    "โมเดล Higgsfield นี้ใช้เฟรมเริ่มต้นหรือเฟรมสุดท้ายร่วมกับสื่ออ้างอิงไม่ได้ นำเฟรมหรือสื่ออ้างอิงออก แล้วเรียกใช้ขั้นตอนอีกครั้ง",
   "error.workflow.higgsfieldFailed": "Higgsfield ไม่สามารถสร้างไฟล์ได้: {reason}",
   "error.workflow.higgsfieldTimeout":
     "Higgsfield สร้างไฟล์ไม่เสร็จภายในเวลาที่กำหนด ตรวจดูในประวัติของคุณบน higgsfield.ai ก่อนรันขั้นตอนอีกครั้ง",

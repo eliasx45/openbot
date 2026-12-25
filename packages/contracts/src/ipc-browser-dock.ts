@@ -17,7 +17,14 @@ import {
 import { BROWSER_ELEMENT_NOTE_LIMITS } from "./ipc-browser";
 import { type AgentPromptQuestion, isAgentPromptQuestion } from "./ipc-conversation-messages";
 import { MCP_TRANSPORTS, type McpServerConfig } from "./ipc-mcp-servers";
-import { isQueueDelivery, isQueueHold, type QueueDelivery, type QueueHold } from "./ipc-queue";
+import {
+  isQueueDelivery,
+  isQueueHold,
+  isQueueWait,
+  type QueueDelivery,
+  type QueueHold,
+  type QueueWait,
+} from "./ipc-queue";
 import { INSTALLED_SKILL_ORIGINS, type InstalledSkill } from "./ipc-skills";
 import { isBoolean, isDynamicRecord, isOneOf, isString } from "./runtime-values";
 
@@ -34,6 +41,8 @@ export const BROWSER_DOCK_LIMITS = {
 } as const;
 
 export const BROWSER_DOCK_OVERLAY_WIDTH = 688;
+
+export const BROWSER_DOCK_STRIP_HEIGHT = 80;
 
 export interface BrowserDockAgent {
   id: string;
@@ -81,6 +90,7 @@ export interface BrowserDockPresentation {
   working: boolean;
   deliveries: QueueDelivery[];
   hold: QueueHold | null;
+  queueWait?: QueueWait;
   editingDeliveryId: string | null;
   canSteer: boolean;
   steerSupported: boolean;
@@ -106,6 +116,7 @@ export type BrowserDockAction =
   | { type: "dismiss-reply"; id: string }
   | { type: "answer-prompt"; requestId: string | number; answers: Record<string, string[]> }
   | { type: "respond-approval"; requestId: string | number; decision: "accept" | "decline" }
+  | { type: "secret-answer"; requestId: string | number; state: "sent" | "failed" }
   | { type: "open-chat" }
   | { type: "select-agent"; agentId: string }
   | { type: "open-link"; url: string }
@@ -145,6 +156,7 @@ export function isBrowserDockPresentation(value: unknown): value is BrowserDockP
     isBoolean(value.working) &&
     isList(value.deliveries, BROWSER_DOCK_LIMITS.deliveries, isQueueDelivery) &&
     (value.hold === null || isQueueHold(value.hold)) &&
+    (value.queueWait === undefined || isQueueWait(value.queueWait)) &&
     (value.editingDeliveryId === null || isIdentifier(value.editingDeliveryId)) &&
     isBoolean(value.canSteer) &&
     isBoolean(value.steerSupported) &&
@@ -178,6 +190,8 @@ export function isBrowserDockAction(value: unknown): value is BrowserDockAction 
       return isRequestId(value.requestId) && isPromptAnswers(value.answers);
     case "respond-approval":
       return isRequestId(value.requestId) && isOneOf(["accept", "decline"] as const, value.decision);
+    case "secret-answer":
+      return isRequestId(value.requestId) && isOneOf(["sent", "failed"] as const, value.state);
     case "select-agent":
       return isIdentifier(value.agentId);
     case "open-link":

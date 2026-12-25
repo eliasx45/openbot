@@ -6,14 +6,23 @@ export function liveActivityMarkdown(source: string, limit: number): string {
   return truncateMarkdown(inlineText(blockText(source)), limit);
 }
 
+function fenceStart(line: string) {
+  const match = /^\s{0,3}(`{3,}|~{3,})(.*)$/u.exec(line);
+  if (!match?.[1]) return null;
+  const marker = match[1];
+  const info = match[2] ?? "";
+  if (marker.startsWith("`") && info.includes("`")) return null;
+  const lines: string[] = [];
+  return { marker, math: /^\s*math(?![\w-])/u.test(info), lines };
+}
+
 function blockText(source: string): string {
   const parts: string[] = [];
   let fence: { marker: string; math: boolean; lines: string[] } | null = null;
   for (const line of source.replace(/\r\n?/gu, "\n").split("\n")) {
-    const opening = /^\s{0,3}(`{3,}(?!.*`)|~{3,})\s*([\w-]*)/u.exec(line);
-    if (!fence && opening?.[1]) {
-      fence = { marker: opening[1], math: opening[2] === "math", lines: [] };
-      continue;
+    if (!fence) {
+      fence = fenceStart(line);
+      if (fence) continue;
     }
     if (fence) {
       if (line.trim().startsWith(fence.marker)) {
@@ -87,9 +96,11 @@ function inlineText(source: string): string {
 
 function inlineMarks(text: string): string {
   return text
-    .replace(/<br\s*\/?>/giu, " ")
-    .replace(/<(https?:\/\/[^>]+)>/gu, "$1")
-    .replace(/<\/?[A-Za-z][^>]*>/gu, "")
+    .replace(/<\/?[A-Za-z][^>]*>/gu, (tag) => {
+      if (/^<br\s*\/?>$/iu.test(tag)) return " ";
+      const link = /^<(https?:\/\/.+)>$/su.exec(tag);
+      return link?.[1] ?? "";
+    })
     .replace(/!\[([^\]]*)\]\([^)]*\)/gu, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1")
     .replace(/__(?=\S)(.+?)(?<=\S)__/gu, "**$1**");
@@ -120,12 +131,13 @@ function truncateMarkdown(text: string, limit: number): string {
     if (run) {
       const end = text.indexOf(run, index + run.length);
       if (end > 0) {
-        const content = Array.from(text.slice(index + run.length, end));
-        const room = limit - 1 - visible;
-        if (content.length > room) {
-          return `${text.slice(0, index + run.length)}${content.slice(0, room).join("")}${run}…${closing(marks)}`;
+        let cursor = index + run.length;
+        while (cursor < end && visible < limit - 1) {
+          const scalar = text.codePointAt(cursor) ?? 0;
+          cursor += scalar > 0xffff ? 2 : 1;
+          visible += 1;
         }
-        visible += content.length;
+        if (cursor < end) return `${text.slice(0, cursor) + run}…${closing(marks)}`;
         index = end + run.length;
         continue;
       }

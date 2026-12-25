@@ -5,6 +5,18 @@ export function isStreamingReply(message: ChatMessage): boolean {
   return message.kind === "message" && message.author === "agent" && message.streaming;
 }
 
+function isShortenedReply(message: ChatMessage): boolean {
+  return message.kind === "message" && message.shortened === true;
+}
+
+export function isReplyInProgress(message: ChatMessage): boolean {
+  return isStreamingReply(message) && !isShortenedReply(message);
+}
+
+export function savedChatWorks(messages: readonly ChatMessage[], activeTurnId: string | null): boolean {
+  return messages.some(isReplyInProgress) || (activeTurnId !== null && !messages.some(isShortenedReply));
+}
+
 export function replyWordDelay(word: string): number {
   if (/[.!?…]["'”’)]*\s*$/u.test(word)) return 180;
   if (/[,;:]["'”’)]*\s*$/u.test(word)) return 100;
@@ -40,6 +52,7 @@ function isWholeWord(token: Token): boolean {
     token.type === "skillMention" ||
     token.type === "tabMention" ||
     token.type === "code" ||
+    token.type === "chatPage" ||
     token.type === "inlineMath" ||
     token.type === "blockMath"
   );
@@ -95,6 +108,12 @@ function wordsOfBlock(token: Token): readonly string[] {
   return words;
 }
 
+const receivedTables = new WeakMap<Tokens.Table, Tokens.Table>();
+
+export function receivedTable(table: Tokens.Table): Tokens.Table {
+  return receivedTables.get(table) ?? table;
+}
+
 export function createReplyReveal(tokens: Token[]) {
   const words: string[] = [];
   for (const token of tokens) for (const word of wordsOfBlock(token)) words.push(word);
@@ -131,7 +150,9 @@ export function createReplyReveal(tokens: Token[]) {
             if (remaining <= 0) break;
             rows.push(cells(row));
           }
-          result.push({ ...token, header, rows });
+          const revealed = { ...token, header, rows };
+          receivedTables.set(revealed, token);
+          result.push(revealed);
         } else if (isWholeWord(token)) {
           remaining -= 1;
           result.push(token);

@@ -18,9 +18,6 @@ export const messages = {
   "webClient.login.wait": "Подождите перед запросом нового кода.",
   "webClient.login.accountInvalid": "Ответ с данными аккаунта некорректен.",
   "webClient.login.responseInvalid": "Некорректный ответ при входе.",
-  "webClient.pane.navigation": "Навигация рабочего пространства",
-  "webClient.pane.chat": "Чат",
-  "webClient.pane.workspace": "Рабочее пространство",
   "webClient.phoneApp.title": "Используйте приложение OpenBot",
   "webClient.phoneApp.description": "На телефоне OpenBot лучше всего работает в приложении. Войдите с той же почтой.",
   "webClient.phoneApp.ios": "Скачать для iPhone",
@@ -45,6 +42,11 @@ export const messages = {
   "webClient.otherTab.title": "{name} открыт в другой вкладке",
   "webClient.otherTab.description": "OpenBot может использовать сервер только в одной вкладке одновременно.",
   "webClient.otherTab.useHere": "Использовать здесь",
+  "webClient.identityChanged.title": "У {name} новый идентификатор",
+  "webClient.identityChanged.description":
+    "Этот браузер знает другой идентификатор сервера {name}. Так бывает, когда владелец заново настраивает сервер. Спросите владельца, прежде чем доверять новому идентификатору.",
+  "webClient.identityChanged.code": "Код нового идентификатора: {code}",
+  "webClient.identityChanged.trust": "Доверять новому",
   "webClient.agent.modelsFailed": "Не удалось загрузить модели сервера.",
   "webClient.agent.refreshFailed":
     "Агент создан, но рабочее пространство не обновилось. Перезагрузите страницу, прежде чем повторять.",
@@ -56,6 +58,8 @@ export const messages = {
     "Распознавание речи не настроено на этом сервере. Владелец или администратор может выбрать модель в разделе Настройки сервера → Агенты → Распознавание речи.",
   "webClient.voice.notUnderstood":
     "OpenBot не удалось разобрать эту запись. Скажите ещё раз. Если это повторяется, владелец или администратор этого сервера может выбрать другую модель в разделе Настройки сервера → Агенты → Распознавание речи.",
+  "webClient.voice.liveTimedOut":
+    "Живой голос Codex не запустился вовремя. Проверьте подключение к интернету и попробуйте ещё раз.",
   "webClient.settings.preferences.title": "Параметры",
   "webClient.settings.preferences.description": "Выберите язык и звуки OpenBot для этого браузера.",
   "webClient.error.checkConversation": "Прежде чем отправлять снова, проверьте диалог.",

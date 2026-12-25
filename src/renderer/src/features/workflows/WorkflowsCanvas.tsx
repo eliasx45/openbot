@@ -3,6 +3,7 @@ import {
   type ProviderAccountStatus,
   type TeamPresenceMember,
   WORKFLOW_MEDIA_MODELS,
+  WORKFLOW_STEP_THREAD_FORMAT,
   type WorkflowCatalogProvider,
   type WorkflowMediaCatalogModel,
   type WorkflowMediaModel,
@@ -15,6 +16,7 @@ import {
 import { Spinner } from "@openbot/ui";
 import { providerAvailability, providerTurnedOff } from "@openbot/ui/components/provider-model-options";
 import { WorkflowCanvas } from "@openbot/ui/features/workflows/WorkflowCanvas";
+import { WorkflowsEmpty } from "@openbot/ui/features/workflows/WorkflowsEmpty";
 import type { WorkflowAgentProgress } from "@openbot/ui/features/workflows/workflow-board";
 import {
   WORKFLOW_FEATURES_V1,
@@ -246,6 +248,12 @@ export function WorkflowsCanvas(props: {
     get answers() {
       return props.host.answersSupported();
     },
+    get stepThread() {
+      return hostFormat() >= WORKFLOW_STEP_THREAD_FORMAT;
+    },
+    get telegramDirect() {
+      return props.host.telegramDirectSupported();
+    },
     get stepSettings() {
       return props.host.stepSettingsSupported() ? props.host.workflows.stepSettings : undefined;
     },
@@ -296,6 +304,7 @@ export function WorkflowsCanvas(props: {
       ),
     };
   });
+  const hostFormat = () => workflows.detail()?.hostFormat ?? WORKFLOW_FEATURES_V1.format;
   const features = createMemo<WorkflowFeatures>(() => {
     const github = props.admin && props.host.githubSupported();
     const discord = props.admin && workflows.discord().length > 0;
@@ -321,21 +330,31 @@ export function WorkflowsCanvas(props: {
       clips: props.host.clipsSupported(),
       triggers: [...WORKFLOW_FEATURES_V1.triggers, ...added],
       outputs: [...outputs, ...added],
-      format: workflows.detail()?.hostFormat ?? WORKFLOW_FEATURES_V1.format,
+      format: hostFormat(),
       presence: presenceShown(),
     };
   });
   const builderShown = () => props.admin && props.host.builderSupported() && !workflows.readOnly();
   const [builderCover, setBuilderCover] = createSignal(0);
+  const [runsOpen, setRunsOpen] = createSignal(false);
   return (
     <Show
       when={workflows.detail()}
       fallback={
-        <main class="window-page workflows-notice">
-          <Show when={!workflows.failed()}>
-            <Spinner size="lg" label={t("workflow.canvas.opening")} />
-          </Show>
-        </main>
+        <Show
+          when={workflows.none()}
+          fallback={
+            <main class="window-page workflows-notice">
+              <Show when={!workflows.failed()}>
+                <Spinner size="lg" label={t("workflow.canvas.opening")} />
+              </Show>
+            </main>
+          }
+        >
+          <main class="window-page workflows-notice wfn-stage wfn-canvas" data-frame="window">
+            <WorkflowsEmpty onCreate={() => void workflows.props.onCreate({ title: t("workflow.canvas.untitled") })} />
+          </main>
+        </Show>
       }
     >
       {(workflow) => (
@@ -351,6 +370,7 @@ export function WorkflowsCanvas(props: {
             agentProgress={props.agentProgress}
             presence={presence()}
             fitCover={builderCover}
+            onRunsOpenChange={setRunsOpen}
             {...workflows.props}
             onRotateWebhookSecret={props.admin ? workflows.props.onRotateWebhookSecret : undefined}
           />
@@ -364,6 +384,7 @@ export function WorkflowsCanvas(props: {
                 graph={workflow().graph}
                 models={props.models}
                 status={props.status}
+                runsOpen={runsOpen()}
                 onCover={setBuilderCover}
               />
             )}

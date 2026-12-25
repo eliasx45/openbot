@@ -14,11 +14,12 @@ const parses = async (source: string) => {
   }
 };
 
+// Newer Mermaid accepts bare @. Parentheses still require a quoted label.
 const FRANKY = `flowchart LR
   GH[GitHub main] -->|auto-deploy| CF[Cloudflare Pages]
   NC[Namecheap domain] -->|nameservers| DNS[Cloudflare DNS]
   DNS --> CF
-  DNS --> MAIL[hello@immunity-media.com → your Gmail]`;
+  DNS --> MAIL[hello@immunity-media.com → your Gmail (primary)]`;
 
 describe("quoteFlowchartLabels", () => {
   beforeAll(() => mermaid.initialize({ startOnLoad: false }));
@@ -26,13 +27,13 @@ describe("quoteFlowchartLabels", () => {
   it("repairs the diagram that failed in the Agency chat", async () => {
     expect(await parses(FRANKY)).toBe(false);
     const repaired = quoteFlowchartLabels(FRANKY);
-    expect(repaired).toContain('MAIL["hello@immunity-media.com → your Gmail"]');
+    expect(repaired).toContain('MAIL["hello@immunity-media.com → your Gmail (primary)"]');
     expect(repaired).toContain('-->|"auto-deploy"|');
     expect(await parses(repaired ?? "")).toBe(true);
   });
 
   it("repairs an email in an arrow label", async () => {
-    const source = "graph TD\n  A -->|mail@x.com| B";
+    const source = "graph TD\n  A -->|mail@x.com (work)| B";
     expect(await parses(source)).toBe(false);
     expect(await parses(quoteFlowchartLabels(source) ?? "")).toBe(true);
   });
@@ -63,7 +64,7 @@ describe("quoteFlowchartLabels", () => {
       "%% comment",
       "flowchart TB",
       "  subgraph web[Web @ edge]",
-      "    A[a@b.com]:::hot --> B",
+      "    A[a@b.com (work)]:::hot --> B",
       "  end",
       "  classDef hot fill:#f96",
       "  style B fill:#bbf",

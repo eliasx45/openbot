@@ -34,20 +34,24 @@ import { computerUsePort } from "./computer-use-port";
 
 export interface ComputerUseSetupProps {
   variant: "settings" | "compact";
+  canChangeBrowserProfileAccess?: boolean;
+  onRestartWhenIdle?: (() => Promise<void>) | undefined;
 }
 
 const PERMISSION_DETAILS: Record<
   MacPermissionId,
-  { title: AppTextKey; description: AppTextKey; icon: typeof Monitor }
+  { title: AppTextKey; description: AppTextKey; stillMissing: AppTextKey; icon: typeof Monitor }
 > = {
   "screen-recording": {
     title: "computerUse.permission.screenRecording.title",
     description: "computerUse.permission.screenRecording.description",
+    stillMissing: "computerUse.permission.screenRecording.stillMissing",
     icon: Monitor,
   },
   accessibility: {
     title: "computerUse.permission.accessibility.title",
     description: "computerUse.permission.accessibility.description",
+    stillMissing: "computerUse.permission.accessibility.stillMissing",
     icon: MousePointer2,
   },
 };
@@ -56,21 +60,32 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
   const { t, errorMessage } = useText();
   const [state, setState] = createSignal<ComputerUseState | null>(null);
   const [loading, setLoading] = createSignal(false);
+  const [savingAccess, setSavingAccess] = createSignal(false);
+  const [accessError, setAccessError] = createSignal(false);
   const [busyPermission, setBusyPermission] = createSignal<MacPermissionId | null>(null);
   const [restarting, setRestarting] = createSignal(false);
   const [restartError, setRestartError] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
+  const [grantAttempts, setGrantAttempts] = createSignal<ReadonlySet<MacPermissionId>>(new Set());
+  const [stillMissing, setStillMissing] = createSignal<ReadonlySet<MacPermissionId>>(new Set());
   let disposed = false;
+  let pushedState: ComputerUseState | null = null;
+
+  const newestState = (answer: ComputerUseState, pushedBefore: ComputerUseState | null) =>
+    pushedState !== null && pushedState !== pushedBefore ? pushedState : answer;
 
   const permissions = () => state()?.permissions ?? [];
 
   async function loadState(): Promise<void> {
-    if (loading()) return;
+    if (loading() || savingAccess()) return;
     setLoading(true);
     setError(null);
+    const pushedBefore = pushedState;
     try {
-      const next = await computerUsePort().computerUse.getState();
-      if (!disposed) setState(next);
+      const next = newestState(await computerUsePort().computerUse.getState(), pushedBefore);
+      if (disposed) return;
+      setState(next);
+      markStillMissing(next);
     } catch (cause) {
       if (!disposed) setError(errorMessage(cause, t("computerUse.error.check")));
     } finally {
@@ -78,13 +93,41 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
     }
   }
 
+  async function changeBrowserProfileAccess(enabled: boolean): Promise<void> {
+    if (savingAccess() || loading() || busyPermission()) return;
+    setSavingAccess(true);
+    setAccessError(false);
+    const pushedBefore = pushedState;
+    try {
+      const next = newestState(await computerUsePort().computerUse.setBrowserProfileAccess(enabled), pushedBefore);
+      if (!disposed) setState(next);
+    } catch {
+      if (!disposed) setAccessError(true);
+    } finally {
+      if (!disposed) setSavingAccess(false);
+    }
+  }
+
+  function markStillMissing(next: ComputerUseState): void {
+    const attempts = grantAttempts();
+    const missing =
+      next.status === "permissions-required"
+        ? next.permissions.filter((permission) => !permission.granted && attempts.has(permission.id))
+        : [];
+    setStillMissing(new Set(missing.map((permission) => permission.id)));
+  }
+
   async function openPermission(permission: MacPermissionId): Promise<void> {
-    if (busyPermission()) return;
+    if (busyPermission() || savingAccess()) return;
+    if (!permissions().some((entry) => entry.id === permission && entry.granted)) {
+      setGrantAttempts((attempts) => new Set(attempts).add(permission));
+    }
     setBusyPermission(permission);
     setError(null);
     desktopAnalytics.track("computer_use_action", { action: "permission_opened", permission });
+    const pushedBefore = pushedState;
     try {
-      const next = await computerUsePort().computerUse.openPermissionPane(permission);
+      const next = newestState(await computerUsePort().computerUse.openPermissionPane(permission), pushedBefore);
       if (!disposed) setState(next);
     } catch (cause) {
       if (!disposed) setError(errorMessage(cause, t("computerUse.error.openSettings")));
@@ -98,8 +141,12 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
     setRestarting(true);
     setRestartError(null);
     try {
-      const update = computerUsePort().update;
-      await update.restartWhenIdle(idleRestartTarget(await update.getStatus()));
+      if (props.onRestartWhenIdle) {
+        await props.onRestartWhenIdle();
+      } else {
+        const update = computerUsePort().update;
+        await update.restartWhenIdle(idleRestartTarget(await update.getStatus()));
+      }
     } catch (cause) {
       if (!disposed) setRestartError(errorMessage(cause, t("update.idleRestart.requestFailed")));
     } finally {
@@ -111,11 +158,18 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
     if (showPermissions()) void loadState();
   };
   window.addEventListener("focus", recheckOnReturn);
+  const stopStateUpdates = computerUsePort().computerUse.onStateChanged((next) => {
+    pushedState = next;
+    if (disposed) return;
+    setError(null);
+    setState(next);
+  });
 
   onSettled(() => void loadState());
   onCleanup(() => {
     disposed = true;
     window.removeEventListener("focus", recheckOnReturn);
+    stopStateUpdates();
   });
 
   const showPermissions = () => {
@@ -193,7 +247,10 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
           </AlertIcon>
           <AlertContent>
             <AlertTitle>{t("computerUse.restartRequired.title")}</AlertTitle>
-            <AlertDescription>{restartError() ?? t("computerUse.restartRequired.description")}</AlertDescription>
+            <AlertDescription>
+              {restartError() ??
+                `${t("computerUse.restartRequired.description")} ${t("computerUse.permission.accessibility.newName")}`}
+            </AlertDescription>
           </AlertContent>
           <AlertActions>
             <Button type="button" variant="outline" size="sm" loading={restarting()} onClick={() => void restart()}>
@@ -207,14 +264,26 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
       <Show when={showPermissions()}>
         <Show
           when={props.variant === "settings"}
-          fallback={<PermissionGroup busy={busyPermission()} permissions={permissions()} onOpen={openPermission} />}
+          fallback={
+            <PermissionGroup
+              busy={busyPermission()}
+              permissions={permissions()}
+              stillMissing={stillMissing()}
+              onOpen={openPermission}
+            />
+          }
         >
           <SettingsSection
             data-settings-row="computerUse.permissions.title"
             title={t("computerUse.permissions.title")}
             description={t("computerUse.permissions.description")}
           >
-            <PermissionGroup busy={busyPermission()} permissions={permissions()} onOpen={openPermission} />
+            <PermissionGroup
+              busy={busyPermission()}
+              permissions={permissions()}
+              stillMissing={stillMissing()}
+              onOpen={openPermission}
+            />
             {recheck()}
           </SettingsSection>
         </Show>
@@ -252,6 +321,25 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
        */}
       <Show when={props.variant === "settings" && state() !== null && !unavailable()}>
         <ChromeProfileSetting restarting={restarting()} restartError={restartError()} onRestart={restart} />
+      </Show>
+      <Show when={props.canChangeBrowserProfileAccess && state() !== null}>
+        <ItemGroup class="settings-modal-card computer-use-card">
+          <SwitchField
+            data-settings-row="computerUse.browserProfileAccess.title"
+            checked={state()?.browserProfileAccess === true}
+            disabled={savingAccess() || loading() || busyPermission() !== null}
+            onChange={(enabled) => void changeBrowserProfileAccess(enabled)}
+            label={t("computerUse.browserProfileAccess.title")}
+            description={t("computerUse.browserProfileAccess.description")}
+          />
+        </ItemGroup>
+        <Show when={accessError()}>
+          <Alert tone="danger" class="computer-use-alert" role="alert">
+            <AlertContent>
+              <AlertDescription>{t("settings.preferences.saveFailed")}</AlertDescription>
+            </AlertContent>
+          </Alert>
+        </Show>
       </Show>
 
       <Show when={error() && showPermissions()}>
@@ -292,6 +380,7 @@ export function ComputerUseSetup(props: ComputerUseSetupProps) {
 function PermissionGroup(props: {
   busy: MacPermissionId | null;
   permissions: ComputerUseState["permissions"];
+  stillMissing: ReadonlySet<MacPermissionId>;
   onOpen: (permission: MacPermissionId) => Promise<void>;
 }) {
   const { t } = useText();
@@ -309,6 +398,12 @@ function PermissionGroup(props: {
               <ItemContent>
                 <ItemTitle>{t(details.title)}</ItemTitle>
                 <ItemDescription>{t(details.description)}</ItemDescription>
+                <Show when={!permission.granted && props.stillMissing.has(permission.id)}>
+                  <ItemDescription class="computer-use-still-missing">{t(details.stillMissing)}</ItemDescription>
+                  <Show when={permission.id === "accessibility"}>
+                    <ItemDescription>{t("computerUse.permission.accessibility.newName")}</ItemDescription>
+                  </Show>
+                </Show>
               </ItemContent>
               <ItemActions>
                 <Show when={permission.granted}>

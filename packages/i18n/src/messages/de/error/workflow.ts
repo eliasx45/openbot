@@ -39,6 +39,10 @@ export const messages = {
   "error.workflow.checkInvalid":
     "Die Prüfung dieses Schritts ist ungültig. Korrigiere sie und führe den Schritt erneut aus.",
   "error.workflow.modelFailed": "Das Modell konnte nicht antworten. Führe den Schritt erneut aus.",
+  "error.workflow.modelNoAnswer":
+    "Das Modell hat keine brauchbare Antwort gegeben. Wähle ein anderes Modell, oder führe den Schritt erneut aus.",
+  "error.workflow.modelStopped":
+    "Das Modell wurde vor seiner Antwort beendet. Führe den Schritt erneut aus, oder wähle ein anderes Modell.",
   "error.workflow.modelTimedOut":
     "Das Modell hat nicht rechtzeitig geantwortet. Wähle für diesen Schritt einen geringeren Aufwand oder ein schnelleres Modell und führe ihn erneut aus.",
   "error.workflow.modelToolUse":
@@ -49,6 +53,8 @@ export const messages = {
     "Ein Modellschritt kann nur PNG-, JPEG-, GIF- und WebP-Bilder lesen. Verbinde ein Bild in einem dieser Formate.",
   "error.workflow.modelUnavailable":
     "Das Modell dieses Schritts ist nicht verfügbar. Wähle ein anderes Modell für diesen Schritt.",
+  "error.workflow.providerNoSteps":
+    "{provider} kann keine Workflow-Schritte ausführen. Wähle für diesen Schritt ein Modell eines anderen Anbieters.",
   "error.workflow.providerBusy":
     "Der Anbieter ist ausgelastet. Warte einige Minuten und führe den Schritt dann erneut aus.",
   "error.workflow.providerOffline":
@@ -84,6 +90,9 @@ export const messages = {
   "error.workflow.stepMissing": "Dieser Schritt existiert nicht mehr.",
   "error.workflow.nodeMissing": "Dieser Schritt ist nicht im Workflow.",
   "error.workflow.runMissing": "Dieser Lauf existiert nicht mehr.",
+  "error.workflow.queuedMissing": "Dieses wartende Ereignis ist nicht mehr vorhanden.",
+  "error.workflow.githubItemBusy":
+    "Ein Lauf für dieses Issue oder diesen Pull Request ist noch offen. Dieses Ereignis startet, wenn dieser Lauf endet.",
   "error.workflow.notRetryable": "Nur ein fehlgeschlagener oder gestoppter Schritt kann erneut laufen.",
   "error.workflow.noDecision": "Dieser Schritt wartet nicht auf eine Entscheidung.",
   "error.workflow.outputPlaceMissing": "Wähle einen Messaging-Ort für diese Ausgabe.",
@@ -125,6 +134,8 @@ export const messages = {
   "error.workflow.githubRepositoryMissing": "Wähle ein Repository für diese Ausgabe.",
   "error.workflow.githubItemMissing":
     "Diese Ausgabe hat kein Issue und keinen Pull Request. Starte den Lauf über ein GitHub-Ereignis oder gib die Nummer in ihre Eingabe.",
+  "error.workflow.githubItemOtherRepository":
+    "Das GitHub-Ereignis kommt aus {eventRepository}, aber diese Ausgabe ist auf {repository} eingestellt. Stelle ihr Repository auf „Wie Auslöser“ oder gib die Nummer in ihre Eingabe.",
   "error.workflow.githubPullRequestOnly": "Diese Aktion funktioniert nur bei Pull Requests.",
   "error.workflow.githubTextMissing":
     "Diese Ausgabe hat keinen Text zum Senden. Verbinde einen Schritt, der ihn schreibt.",
@@ -160,6 +171,8 @@ export const messages = {
     "Dieses Higgsfield-Modell braucht einen Higgsfield-Plan. Wähle einen Plan unter higgsfield.ai/pricing oder ein anderes Modell.",
   "error.workflow.higgsfieldBlocked":
     "Higgsfield hat die Datei nicht erstellt, weil die Inhaltsprüfung sie gestoppt hat. Ändere den Prompt oder die Eingabebilder und führe den Schritt dann erneut aus.",
+  "error.workflow.higgsfieldFramesWithReferences":
+    "Dieses Higgsfield-Modell kann Start- oder Endbilder nicht zusammen mit Referenzmedien verwenden. Entferne die Bilder oder die Referenzen und führe den Schritt dann erneut aus.",
   "error.workflow.higgsfieldFailed": "Higgsfield konnte die Datei nicht erstellen: {reason}",
   "error.workflow.higgsfieldTimeout":
     "Higgsfield hat die Datei nicht rechtzeitig fertiggestellt. Sieh in deinem Verlauf auf higgsfield.ai nach, bevor du den Schritt erneut ausführst.",

@@ -6,6 +6,8 @@ import type {
   MessagingDesktopApi,
   MessagingOverview,
   MessagingRole,
+  MessagingStatusInput,
+  MessagingStatusSettings,
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import type { AgentProfile } from "@openbot/ui/data";
@@ -13,11 +15,12 @@ import type {
   DiscordAccessControl,
   SlackOrchestratorChoice,
   SlackOrchestratorModels,
+  WorkspaceConnectResult,
   WorkspacePlatform,
 } from "@openbot/ui/features/settings/SlackIntegrationPanel";
-import type { TelegramChatPlace } from "@openbot/ui/features/settings/TelegramIntegrationPanel";
+import type { TelegramChatPlace, TelegramConnectResult } from "@openbot/ui/features/settings/TelegramIntegrationPanel";
 import { currentText } from "@openbot/ui/text";
-import { createSignal, createStore, untrack } from "solid-js";
+import { createSignal, createStore, onCleanup, untrack } from "solid-js";
 import {
   type ConnectorAnalyticsAction,
   type ConnectorController,
@@ -29,8 +32,10 @@ type MessagingConnectTarget = { platform: WorkspacePlatform } | { platform: "tel
 type MessagingOrchestratorTarget = { platform: WorkspacePlatform; workspaceId: string } | { platform: "telegram" };
 
 export interface MessagingApi {
+  statusMessages: (input: MessagingStatusInput) => Promise<MessagingStatusSettings | null>;
   overview: (platform: ConnectorMessagingPlatform) => Promise<MessagingOverview>;
-  connect: (target: MessagingConnectTarget) => Promise<void>;
+  connect: (target: MessagingConnectTarget) => Promise<string | null>;
+  onInstallFinished: (platform: WorkspacePlatform, listener: (accepted: boolean) => void) => () => void;
   disconnect: (platform: ConnectorMessagingPlatform, workspaceId: string) => Promise<void>;
   reconnect: (platform: ConnectorMessagingPlatform, workspaceId: string) => Promise<void>;
   setEnabled: (platform: ConnectorMessagingPlatform, workspaceId: string, enabled: boolean) => Promise<void>;
@@ -41,22 +46,27 @@ export interface MessagingApi {
   discordAccess: (workspaceId: string) => Promise<DiscordAccess>;
   discordRoles: (workspaceId: string) => Promise<DiscordRoleList>;
   setDiscordAccess: (workspaceId: string, allowedRoles: MessagingRole[]) => Promise<DiscordAccess>;
+  finishInstall?: ((link: string) => Promise<boolean>) | undefined;
 }
 
 export function localMessagingApi(messaging: () => MessagingDesktopApi = () => window.openbot.messaging): MessagingApi {
   return {
+    statusMessages: (input) => messaging().statusMessages(input),
     overview: (platform) =>
       platform === "slack"
         ? messaging().getSlackOverview()
         : platform === "discord"
           ? messaging().getDiscordOverview()
           : messaging().getTelegramOverview(),
-    connect: (target) =>
-      target.platform === "telegram"
-        ? messaging().connectTelegramChat({ place: target.place })
-        : target.platform === "slack"
-          ? messaging().connectSlackWorkspace()
-          : messaging().connectDiscordGuild(),
+    connect: async (target) => {
+      if (target.platform === "telegram") return messaging().connectTelegramChat({ place: target.place });
+      await (target.platform === "slack" ? messaging().connectSlackWorkspace() : messaging().connectDiscordGuild());
+      return null;
+    },
+    onInstallFinished: (platform, listener) =>
+      messaging().onInstallFinished((finished) => {
+        if (finished.serverId === null && finished.platform === platform) listener(finished.accepted);
+      }),
     disconnect: (platform, workspaceId) =>
       platform === "slack"
         ? messaging().disconnectSlackWorkspace({ workspaceId })
@@ -84,6 +94,7 @@ export function localMessagingApi(messaging: () => MessagingDesktopApi = () => w
     discordAccess: (workspaceId) => messaging().getDiscordAccess({ workspaceId }),
     discordRoles: (workspaceId) => messaging().listDiscordRoles({ workspaceId }),
     setDiscordAccess: (workspaceId, allowedRoles) => messaging().setDiscordAccess({ workspaceId, allowedRoles }),
+    finishInstall: (link) => messaging().finishMessagingInstall({ link }),
   };
 }
 
@@ -105,6 +116,7 @@ export interface MessagingConnectorOptions {
   serverId?: () => string | undefined;
   models?: () => SlackOrchestratorModels | undefined;
   onOrchestratorSection?: (sectionId: string) => void;
+  openLink?: (url: string) => void;
 }
 
 export function createMessagingConnector(
@@ -255,19 +267,24 @@ export function createMessagingConnector(
           },
           onRetry: reload,
           onConnectChat: (place) =>
-            new Promise<boolean>((resolve) => {
-              let opened = false;
+            new Promise<TelegramConnectResult>((resolve) => {
+              let result: TelegramConnectResult = null;
               actions.run(() => api.connect({ platform, place }), {
                 track: "connect_started",
-                done: () => {
-                  opened = true;
+                done: (link) => {
+                  result = { link };
                 },
                 settled: () => {
                   reload();
-                  resolve(opened);
+                  resolve(result);
                 },
               });
             }),
+          statusMessages: api.statusMessages,
+          get statusServer() {
+            return options.serverId?.();
+          },
+          onOpenLink: options.openLink,
           onDisconnectChat: shared.disconnect,
           onDisconnectAll: shared.disconnectAll,
           onReconnect: shared.reconnect,
@@ -277,7 +294,45 @@ export function createMessagingConnector(
       },
     };
 
-  const connect = () => run(() => api.connect({ platform }), "connect_started");
+  let stopListening = () => {};
+  onCleanup(() => stopListening());
+  const installResult = async (accepted: boolean, before: ReadonlySet<string>): Promise<WorkspaceConnectResult> => {
+    reload();
+    const added = await api.overview(platform).then(
+      (next) => next.connections.some((connection) => !before.has(connection.workspaceId)),
+      () => accepted,
+    );
+    if (added) return "connected";
+    return accepted ? "alreadyConnected" : "failed";
+  };
+  const connect = () =>
+    new Promise<WorkspaceConnectResult>((resolve) => {
+      const before = new Set(untrack(connections).map((connection) => connection.workspaceId));
+      let opened = false;
+      actions.run(() => api.connect({ platform }), {
+        track: "connect_started",
+        done: () => {
+          opened = true;
+          stopListening();
+          stopListening = api.onInstallFinished(platform, (accepted) => {
+            stopListening();
+            void installResult(accepted, before).then(resolve);
+          });
+        },
+        settled: () => {
+          reload();
+          if (!opened) resolve("notOpened");
+        },
+      });
+    });
+  const finishInstall = api.finishInstall;
+  const finishLink = finishInstall
+    ? async (link: string) => {
+        const finished = await finishInstall(link).catch(() => false);
+        if (finished) reload();
+        return finished;
+      }
+    : undefined;
   const discordAccess: DiscordAccessControl = {
     allowed: (workspaceId) => access.allowed[workspaceId] ?? null,
     loadRoles: async (workspaceId) => (await api.discordRoles(workspaceId)).roles,
@@ -322,6 +377,11 @@ export function createMessagingConnector(
         },
         onRetry: reload,
         onConnectWorkspace: connect,
+        statusMessages: api.statusMessages,
+        get statusServer() {
+          return options.serverId?.();
+        },
+        onFinishLink: finishLink,
         onDisconnectWorkspace: shared.disconnect,
         onDisconnectAll: shared.disconnectAll,
         onReconnect: shared.reconnect,

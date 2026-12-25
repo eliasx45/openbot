@@ -3,6 +3,15 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/common";
 
 export const messages = {
+  "common.statusMessages.title": "狀態訊息",
+  "common.statusMessages.working": "處理中",
+  "common.statusMessages.queued": "等待中",
+  "common.statusMessages.busy": "佇列已滿",
+  "common.statusMessages.delegated": "已交給隊友",
+  "common.statusMessages.stopped": "已停止",
+  "common.statusMessages.failed": "失敗",
+  "common.statusMessages.noAnswer": "沒有文字回覆",
+  "common.statusMessages.hint": "將欄位留空即可使用預設訊息。",
   "common.cancel": "取消",
   "common.save": "儲存",
   "common.close": "關閉",
@@ -11,6 +20,9 @@ export const messages = {
   "common.edit": "修改",
   "common.rename": "改名",
   "common.retry": "重新嘗試",
+  "common.refresh": "重新整理",
+  "common.refreshed": "已重新整理",
+  "common.refreshFailed": "重新整理失敗",
   "common.copy": "複製",
   "common.copied": "複製成功",
   "common.done": "完成",

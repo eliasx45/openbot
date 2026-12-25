@@ -26,6 +26,7 @@ export interface SmoothHeightResizeOptions {
   content: () => HTMLElement | undefined;
   enabled?: () => boolean;
   skip?: () => boolean;
+  holdMeasuredHeight?: boolean;
   snapBelow?: number;
   snapAbove?: number;
 }
@@ -127,11 +128,14 @@ export function createSmoothHeightResize(options: SmoothHeightResizeOptions): vo
     const previous = previousHeight;
     previousHeight = nextHeight;
     const container = options.container();
-    if (!container || previous === undefined || prefersReducedMotion()) return;
-    if (options.skip?.()) {
+    if (!container) return;
+    if (prefersReducedMotion() || options.skip?.()) {
+      if (options.holdMeasuredHeight) container.style.removeProperty("height");
       cancelAnimation();
       return;
     }
+    if (options.holdMeasuredHeight) container.style.height = `${nextHeight}px`;
+    if (previous === undefined) return;
     const animatedFrom = animatedHeight();
     const step = smoothHeightStep({
       previous,
@@ -167,6 +171,8 @@ export function createSmoothHeightResize(options: SmoothHeightResizeOptions): vo
       const stop = observeHeight(content, resized);
       return () => {
         stop();
+        if (options.holdMeasuredHeight) options.container()?.style.removeProperty("height");
+        cancelAnimation();
         previousHeight = undefined;
       };
     },

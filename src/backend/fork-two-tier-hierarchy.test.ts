@@ -19,6 +19,7 @@ import {
   newSubagentState,
   startSubagent,
 } from "./agent/subagent-updates";
+import { ThreadModels } from "./agent/thread-models";
 import {
   discoverTools,
   TASK_TOOL_NAMES,
@@ -47,7 +48,7 @@ function fake<T>(value: unknown): T {
 const roots: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 4 })));
 });
 
 const PROVIDERS: readonly AgentProviderId[] = ["claude", "antigravity", "codex"];
@@ -134,6 +135,20 @@ async function createTaskHarness(provider: AgentProviderId) {
 
   let tasks!: AgentTasks;
   tasks = new AgentTasks({
+    models: new ThreadModels({
+      database: database,
+      hooks: {
+        agent: (id) => (id === agent.id ? agent : undefined),
+        allowed: () => true,
+        offered: () => true,
+        held: () => false,
+        mayTryRefused: () => false,
+        ready: () => true,
+        account: (_agent, choice) => choice,
+        effort: (_choice, wanted) => wanted,
+        changed: () => {},
+      },
+    }),
     store: threadStore,
     mailbox,
     conversation: fake<ConstructorParameters<typeof AgentTasks>[0]["conversation"]>(conversation),
@@ -143,6 +158,10 @@ async function createTaskHarness(provider: AgentProviderId) {
       defaultTaskLimit: () => 4,
       hold: () => null,
       queued: () => {},
+      messagedTask: () => {},
+      backgroundWork: () => false,
+      waitsForUser: () => false,
+      activeRoutineIds: () => new Set(),
       reportShown: () => Effect.void,
       turnActive: () => false,
       archived: () => Effect.void,
@@ -214,6 +233,7 @@ async function createTaskHarness(provider: AgentProviderId) {
         redactMcp: (text: string) => text,
         redactMcpForAgent: (text: string) => text,
         turnUnfinished: () => false,
+        toolSucceeded: () => {},
         startedTask: () => {},
         requestNewChat: () => {},
         agentDefaults: () => DEFAULT_AGENT_DEFAULTS,
@@ -268,7 +288,7 @@ describe("2-tier hierarchy: direct AgentTasks.handleTool enforcement", () => {
           tool: START_TASK_TOOL,
           arguments: { title: "Audit API", brief: "Inspect the endpoints." },
         },
-        { agentId: agent.id, inExecutionThread: false, requesterIds: [] },
+        { agentId: agent.id, inExecutionThread: false, laneTaskId: null, requestedModel: () => null, requesterIds: [] },
       ),
     );
     expect(started?.success).toBe(true);
@@ -288,7 +308,7 @@ describe("2-tier hierarchy: direct AgentTasks.handleTool enforcement", () => {
           tool: MESSAGE_TASK_TOOL,
           arguments: { taskId, text: "Also check auth." },
         },
-        { agentId: agent.id, inExecutionThread: false, requesterIds: [] },
+        { agentId: agent.id, inExecutionThread: false, laneTaskId: null, requestedModel: () => null, requesterIds: [] },
       ),
     );
     expect(messaged?.success).toBe(true);
@@ -303,7 +323,7 @@ describe("2-tier hierarchy: direct AgentTasks.handleTool enforcement", () => {
           tool: CLOSE_TASK_TOOL,
           arguments: { taskId },
         },
-        { agentId: agent.id, inExecutionThread: false, requesterIds: [] },
+        { agentId: agent.id, inExecutionThread: false, laneTaskId: null, requestedModel: () => null, requesterIds: [] },
       ),
     );
     expect(closed?.success).toBe(true);
@@ -330,7 +350,13 @@ describe("2-tier hierarchy: direct AgentTasks.handleTool enforcement", () => {
             tool,
             arguments: args,
           },
-          { agentId: agent.id, inExecutionThread: true, requesterIds: [] },
+          {
+            agentId: agent.id,
+            inExecutionThread: true,
+            laneTaskId: null,
+            requestedModel: () => null,
+            requesterIds: [],
+          },
         ),
       );
       expect(result?.success).toBe(false);

@@ -1,4 +1,4 @@
-import type { AppTextKey } from "@openbot/i18n";
+import { type AppTextKey, translateFor } from "@openbot/i18n";
 import { Button, Server, Store } from "@openbot/ui";
 import { CONNECTOR_LISTINGS } from "@openbot/ui/features/connectors/connector-catalog";
 import type { ConnectorId } from "@openbot/ui/features/connectors/connectors";
@@ -9,6 +9,7 @@ import { usePlatform } from "../../platform";
 import { useAuth } from "../account/account-context";
 import { useConnectors } from "../connectors/connectors-context";
 import { canManageStorage, serverHasBackgroundProcesses } from "../files/storage-usage";
+import type { FollowUpSearch } from "../follow-ups/FollowUps";
 import type { ServerSettingsSection } from "../servers/ServerSettingsModal";
 import {
   activeServerHasProviderSettings,
@@ -19,7 +20,14 @@ import {
 import { useServerSettings } from "../servers/server-settings";
 import { useServers } from "../servers/servers-context";
 import { useSettings } from "../settings/settings-context";
-import { navItem, navItems, type SettingsTab, settingsRowShown, settingsTabShown } from "../settings/settings-tabs";
+import {
+  navItem,
+  navItems,
+  networkRouteSettingShown,
+  type SettingsTab,
+  settingsRowShown,
+  settingsTabShown,
+} from "../settings/settings-tabs";
 import {
   openFirstSettingsSection,
   PersonalSettingsLink,
@@ -34,9 +42,11 @@ type PersonalRow = {
   tab: SettingsTab;
   titleKey: AppTextKey;
   descriptionKey?: AppTextKey;
+  searchKeys?: readonly AppTextKey[];
   anchor?: AppTextKey;
   macOS?: boolean;
   windows?: boolean;
+  linux?: false;
 };
 
 type ServerRow = {
@@ -52,7 +62,12 @@ type MarketplaceRow = { app: ConnectorId | null; titleKey: AppTextKey; descripti
 type SearchRow = PersonalRow | ServerRow | MarketplaceRow;
 
 const SEARCH_ROWS: ReadonlyArray<PersonalRow> = navItems.flatMap((item) => [
-  { tab: item.value, titleKey: item.titleKey, descriptionKey: item.descriptionKey },
+  {
+    tab: item.value,
+    titleKey: item.titleKey,
+    descriptionKey: item.descriptionKey,
+    ...(item.searchKeys && { searchKeys: item.searchKeys }),
+  },
   ...item.rows.map((row) => ({ tab: item.value, ...row, anchor: row.titleKey })),
 ]);
 
@@ -92,34 +107,57 @@ const MARKETPLACE_APPS_ROW: MarketplaceRow = { app: null, titleKey: "app.setting
 
 const SEARCH_LIMIT = 12;
 
-function rankRows(query: string, rows: ReadonlyArray<SearchRow>, text: (key: AppTextKey) => string): SearchRow[] {
-  const needle = query.toLocaleLowerCase();
+const englishText = translateFor("en");
+const ENGLISH_RANK_OFFSET = 3;
+
+type RowText = { text: (key: AppTextKey) => string; lower: (value: string) => string };
+
+const ENGLISH_ROW_TEXT: RowText = {
+  text: (key) => englishText(key),
+  lower: (value) => value.toLocaleLowerCase("en"),
+};
+
+function rowRank(query: string, row: SearchRow, { text, lower }: RowText): number {
+  const needle = lower(query);
+  const title = lower(text(row.titleKey));
+  if (title.startsWith(needle)) return 0;
+  if (title.includes(needle)) return 1;
+  const described = [
+    ...(row.descriptionKey ? [text(row.descriptionKey)] : []),
+    ...("searchKeys" in row ? (row.searchKeys ?? []).map(text) : []),
+    ...("section" in row ? (row.searchNames ?? []) : []),
+  ];
+  return described.some((words) => lower(words).includes(needle)) ? 2 : Number.POSITIVE_INFINITY;
+}
+
+function rankRows(
+  query: string,
+  rows: ReadonlyArray<SearchRow>,
+  text: (key: AppTextKey) => string,
+  matchEnglish: boolean,
+): SearchRow[] {
+  const shownText: RowText = { text, lower: (value) => value.toLocaleLowerCase() };
   const score = (row: SearchRow) => {
-    const title = text(row.titleKey).toLocaleLowerCase();
-    if (title.startsWith(needle)) return 0;
-    if (title.includes(needle)) return 1;
-    const described = [
-      ...(row.descriptionKey ? [text(row.descriptionKey)] : []),
-      ...("section" in row ? [...(row.searchKeys ?? []).map(text), ...(row.searchNames ?? [])] : []),
-    ];
-    return described.some((words) => words.toLocaleLowerCase().includes(needle)) ? 2 : 3;
+    const shown = rowRank(query, row, shownText);
+    if (Number.isFinite(shown) || !matchEnglish) return shown;
+    return rowRank(query, row, ENGLISH_ROW_TEXT) + ENGLISH_RANK_OFFSET;
   };
   return rows
     .map((row) => ({ row, rank: score(row) }))
-    .filter((entry) => entry.rank < 3)
+    .filter((entry) => Number.isFinite(entry.rank))
     .sort((a, b) => a.rank - b.rank)
     .slice(0, SEARCH_LIMIT)
     .map((entry) => entry.row);
 }
 
-export function SettingsPage(props: { kind: SettingsKind }) {
+export function SettingsPage(props: { kind: SettingsKind; followUps: FollowUpSearch | undefined }) {
   const i18n = useI18n();
   const windowPage = useWindowPage();
   const settings = useSettings();
   const serverSettings = useServerSettings();
   const platform = usePlatform();
   const connectors = useConnectors();
-  const { activeServer } = useServers();
+  const { activeServer, servers } = useServers();
   const { signedInAccount } = useAuth();
   const [personalQuery, setPersonalQuery] = createSignal("");
   const query = () => (props.kind === "personal" ? personalQuery() : windowPage.serverSettingsQuery());
@@ -127,11 +165,20 @@ export function SettingsPage(props: { kind: SettingsKind }) {
     props.kind === "personal" ? setPersonalQuery(value) : windowPage.setServerSettingsQuery(value);
   onCleanup(() => windowPage.setServerSettingsQuery(""));
   const tabShown = (tab: SettingsTab) =>
-    settingsTabShown(tab, { platform: platform.appInfo()?.platform, chatWindow: platform.secondaryWindow });
+    settingsTabShown(tab, {
+      platform: platform.appInfo()?.platform,
+      chatWindow: platform.secondaryWindow,
+      proactivity: props.followUps !== undefined,
+    });
   const searchRows = (): SearchRow[] => {
     const server = activeServer();
     const personal = SEARCH_ROWS.filter(
-      (row) => tabShown(row.tab) && settingsRowShown(row, platform.appInfo()?.platform),
+      (row) =>
+        tabShown(row.tab) &&
+        (row.anchor !== "computerUse.browserProfileAccess.title" || !platform.secondaryWindow) &&
+        (row.anchor !== "followUps.primary" || props.followUps?.hasAssistance) &&
+        (row.anchor !== "settings.mobileConnect.route.title" || networkRouteSettingShown(servers())) &&
+        settingsRowShown(row, platform.appInfo()?.platform, platform.appInfo()?.meetEnabled),
     );
     if (!server) return personal;
     return [
@@ -155,7 +202,9 @@ export function SettingsPage(props: { kind: SettingsKind }) {
     ];
   };
   const results = () =>
-    props.kind === "personal" && query().trim() ? rankRows(query().trim(), searchRows(), (key) => i18n.t(key)) : null;
+    props.kind === "personal" && query().trim()
+      ? rankRows(query().trim(), searchRows(), (key) => i18n.t(key), i18n.locale() !== "en")
+      : null;
   const resultStatus = () => {
     const rows = results();
     if (!rows) return "";
@@ -182,7 +231,8 @@ export function SettingsPage(props: { kind: SettingsKind }) {
     }
     settings.openAppSettings(null, undefined);
     flush();
-    settings.openAppSettings(null, row.tab);
+    if (row.tab === "proactivity") props.followUps?.open(row.anchor);
+    else settings.openAppSettings(null, row.tab);
     flush();
     if (!content) return;
     for (const marked of content.querySelectorAll("[data-search-match]")) marked.removeAttribute("data-search-match");
@@ -195,9 +245,25 @@ export function SettingsPage(props: { kind: SettingsKind }) {
     const target = found?.closest(".settings-modal-card > *") ?? found;
     if (!(target instanceof HTMLElement)) return false;
     for (const marked of root.querySelectorAll("[data-search-match]")) marked.removeAttribute("data-search-match");
+    if (target.getAttribute("role") === "tab") {
+      target.scrollIntoView({ block: "nearest" });
+      requestAnimationFrame(() => target.focus({ preventScroll: true }));
+      return true;
+    }
+    for (
+      let details = target.closest("details");
+      details;
+      details = details.parentElement?.closest("details") ?? null
+    ) {
+      details.open = true;
+    }
     target.setAttribute("data-search-match", "");
     target.scrollIntoView({ block: "center" });
-    target.querySelector<HTMLElement>("button, input, select, [tabindex]")?.focus({ preventScroll: true });
+    const control =
+      target.tagName === "SUMMARY"
+        ? target
+        : target.querySelector<HTMLElement>("summary, button, input, select, [tabindex]");
+    control?.focus({ preventScroll: true });
     return true;
   };
 

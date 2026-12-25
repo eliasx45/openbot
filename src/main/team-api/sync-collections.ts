@@ -14,6 +14,7 @@ import {
   AGENT_NOTIFICATION_LEVELS_CAPABILITY,
   AGENT_NOTIFICATION_LEVELS_ROUTES,
 } from "@openbot/contracts/team-protocol/agent-notification-levels-v1";
+import { CHANNEL_THREADS_CAPABILITY } from "@openbot/contracts/team-protocol/channel-threads-v1";
 import { CHANNEL_ROUTES } from "@openbot/contracts/team-protocol/channels-v1";
 import { CRM_CAPABILITY, CRM_ROUTES } from "@openbot/contracts/team-protocol/crm-v1";
 import {
@@ -48,7 +49,7 @@ import type {
   TeamApiWorkflows,
 } from "./dependencies";
 import { visibleSnapshot } from "./route-agent-hidden";
-import { queueResponse } from "./route-agent-queue";
+import { channelRequestViewFor, queueResponse } from "./route-agent-queue";
 import { isReleasedRoutine } from "./route-agent-routines";
 import { visibleConversationReads } from "./route-agents";
 import { visiblePeerChannels, visiblePeerChannelsByIds } from "./route-channels";
@@ -182,11 +183,19 @@ export function teamSyncCollections(sources: TeamSyncSources): SyncHostCollectio
   const channelRows = (viewer: TeamSyncViewer, channelIds: readonly string[] | null) => {
     const channels = sources.channels();
     if (!channels || !viewer.capabilities.has(CHANNEL_CHATS_CAPABILITY)) return null;
+    const knowsThreads = viewer.capabilities.has(CHANNEL_THREADS_CAPABILITY);
     const sees = (id: string) => viewer.visibleChannelIds.has(id);
     const visible =
       channelIds === null
-        ? visiblePeerChannels(channels, viewer.member.id, sees)
-        : visiblePeerChannelsByIds(channels, viewer.member, viewer.channelHiddenAgentIds, channelIds, sees);
+        ? visiblePeerChannels(channels, viewer.member, viewer.channelHiddenAgentIds, knowsThreads, sees)
+        : visiblePeerChannelsByIds(
+            channels,
+            viewer.member,
+            viewer.channelHiddenAgentIds,
+            channelIds,
+            knowsThreads,
+            sees,
+          );
     return listRows(encodedList(encode(viewer, "GET", CHANNEL_ROUTES.list, visible), null));
   };
   const workflowRows = (viewer: TeamSyncViewer, summaries: readonly WorkflowSummary[]) =>
@@ -324,7 +333,12 @@ export function teamSyncCollections(sources: TeamSyncSources): SyncHostCollectio
       shared: true,
       read(viewer, agentId) {
         if (!visibleAgent(sources, viewer, agentId)) return null;
-        const snapshot = queueResponse(viewer.protocol, viewer.capabilities, sources.agents().listQueue(agentId));
+        const snapshot = queueResponse(
+          viewer.protocol,
+          viewer.capabilities,
+          sources.agents().listQueue(agentId),
+          channelRequestViewFor(sources.channels(), viewer.member, viewer.hiddenAgentIds),
+        );
         return snapshotRow(encode(viewer, "GET", TEAM_API_ROUTES.agent.queue(agentId), snapshot));
       },
     },

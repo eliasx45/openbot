@@ -16,6 +16,7 @@ import type {
 } from "@openbot/contracts/ipc";
 import type { AppTextKey, AppTranslate } from "@openbot/i18n";
 import { Button, Field, Input, Textarea } from "@openbot/ui";
+import { createHotkey } from "@tanstack/solid-hotkeys";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import {
   AVATAR_COLOR_CHOICES,
@@ -55,8 +56,16 @@ export interface FirstAgentSuggestion {
   animationOffset: number;
 }
 
+export type FirstAgentHost = { kind: "server"; name: string } | { kind: "thisComputer" } | { kind: "thisMac" };
+
+const HOST_LABEL_KEY = {
+  thisComputer: "agent.setup.runsOnThisComputer",
+  thisMac: "agent.setup.runsOnThisMac",
+} as const satisfies Record<Exclude<FirstAgentHost["kind"], "server">, AppTextKey>;
+
 export interface FirstAgentSetupProps {
   value: FirstAgentDraft;
+  host?: FirstAgentHost | undefined;
   suggestions: FirstAgentSuggestion[];
   mode?: "first" | "additional";
   submitting?: boolean;
@@ -216,6 +225,8 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
   const [canScrollSuggestionsBack, setCanScrollSuggestionsBack] = createSignal(false);
   const [canScrollSuggestionsForward, setCanScrollSuggestionsForward] = createSignal(false);
   const [draggingSuggestions, setDraggingSuggestions] = createSignal(false);
+  const hostLabel = (host: FirstAgentHost) =>
+    host.kind === "server" ? t("agent.setup.runsOn", { name: host.name }) : t(HOST_LABEL_KEY[host.kind]);
   const canSubmit = () =>
     Boolean(props.value.name.trim()) && !instructionsTooLong(props.value.purpose) && !props.submitting;
   const displayName = () => props.value.name.trim() || t("agent.setup.nameFallback");
@@ -259,15 +270,23 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
     suggestionMomentumFrame = requestAnimationFrame(move);
   }
 
+  createHotkey(
+    "Escape",
+    (event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      props.onCancel?.();
+    },
+    () => ({
+      enabled: props.mode === "additional" && !props.submitting && Boolean(props.onCancel),
+      preventDefault: false,
+      stopPropagation: false,
+    }),
+  );
+
   onSettled(() => {
     updateSuggestionFades();
     const observer = new ResizeObserver(updateSuggestionFades);
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (props.mode !== "additional" || props.submitting || !props.onCancel) return;
-      event.preventDefault();
-      props.onCancel();
-    };
     const list = suggestionList;
     const scrollOnWheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
@@ -284,11 +303,9 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
       observer.observe(list);
       list.addEventListener("wheel", scrollOnWheel, { passive: false });
     }
-    document.addEventListener("keydown", closeOnEscape);
     return () => {
       observer.disconnect();
       list?.removeEventListener("wheel", scrollOnWheel);
-      document.removeEventListener("keydown", closeOnEscape);
       stopSuggestionMomentum();
     };
   });
@@ -593,6 +610,7 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
               {t("agent.setup.create")}
             </Button>
           </div>
+          <Show when={props.host}>{(host) => <p class="first-agent-host">{hostLabel(host())}</p>}</Show>
         </form>
 
         <section class="first-agent-suggestions" aria-labelledby="first-agent-suggestions-title">

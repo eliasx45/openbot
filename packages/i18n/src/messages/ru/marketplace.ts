@@ -105,6 +105,8 @@ export const messages = {
   "marketplace.app.reconnect": "Подключить заново",
   "marketplace.app.connectNamed": "Подключить {name}",
   "marketplace.app.reconnectNamed": "Подключить заново: {name}",
+  "marketplace.app.addAgent": "Добавить агента",
+  "marketplace.app.addAgentNamed": "Добавить агента: {name}",
   "marketplace.app.connected": "Подключено",
   "marketplace.app.attention": "Нужно внимание",
 
@@ -233,6 +235,38 @@ export const messages = {
   "marketplace.plugin.aave.prompt.usdcRates": "Что сейчас платит больше по USDC: Aave V3 или V4 на Ethereum?",
   "marketplace.plugin.aave.prompt.healthFactor":
     "Каков коэффициент здоровья у 0x0a42b2f3a0d54157dbd7cc346335a4f1909fc02c и как далеко он от ликвидации?",
+  "marketplace.plugin.t3Code.tagline": "Запуск и отслеживание веток T3 Code",
+  "marketplace.plugin.t3Code.description":
+    "Агенты запускают ветки T3 Code в ваших проектах, ждут их завершения и читают результаты. T3 Code решает, что может делать OpenBot: Read only, Supervised или Full access.",
+  "marketplace.plugin.t3Code.app": "Ветки, проекты и модели среды T3 Code.",
+  "marketplace.plugin.t3Code.prompt.launch": "Запусти в моём проекте ветку T3 Code, которая исправит падающий тест.",
+  "marketplace.plugin.t3Code.prompt.wait": "Дождись завершения моих веток T3 Code и скажи, каким из них нужен ответ.",
+  "marketplace.plugin.t3Code.prompt.list": "Какие ветки T3 Code сейчас работают?",
+  "marketplace.t3Code.steps": "Шаги",
+  "marketplace.t3Code.step.where": "Расположение",
+  "marketplace.t3Code.step.signIn": "Вход",
+  "marketplace.t3Code.step.agents": "Агенты",
+  "marketplace.t3Code.where.title": "Где работает T3 Code?",
+  "marketplace.t3Code.where.description": "OpenBot подключается к MCP-серверу этого T3 Code.",
+  "marketplace.t3Code.where.choice": "Где работает T3 Code",
+  "marketplace.t3Code.where.here": "Этот компьютер",
+  "marketplace.t3Code.where.server": "Сервер {name}",
+  "marketplace.t3Code.where.found": "Найден",
+  "marketplace.t3Code.where.looking": "Поиск",
+  "marketplace.t3Code.where.notRunning": "Не запущен",
+  "marketplace.t3Code.where.foundHint": "{address} · версия {version}",
+  "marketplace.t3Code.where.notRunningHint": "Откройте T3 Code на этом компьютере, чтобы использовать его здесь.",
+  "marketplace.t3Code.where.notRunningServerHint": "Запустите T3 Code на {name}, чтобы использовать его там.",
+  "marketplace.t3Code.where.other": "Другой компьютер",
+  "marketplace.t3Code.where.otherHint": "Используйте его MCP URL из T3 Code › Settings › Sharing & access.",
+  "marketplace.t3Code.where.address": "MCP URL",
+  "marketplace.t3Code.where.invalid": "Вставьте MCP URL, который показывает T3 Code.",
+  "marketplace.t3Code.where.notSecure":
+    "Для входа нужен адрес https. Включите T3 Connect в T3 Code и используйте его MCP URL.",
+  "marketplace.t3Code.agents.title": "Выберите агентов, которые используют T3 Code",
+  "marketplace.t3Code.agents.description":
+    "Только эти агенты получают инструменты T3 Code. Это можно изменить позже на этой странице.",
+  "marketplace.t3Code.agents.label": "Агенты, которые могут использовать T3 Code",
   "marketplace.plugin.canva.tagline": "Дизайны, ассеты и экспорт",
   "marketplace.plugin.canva.description":
     "Canva позволяет создавать и редактировать дизайны словами, искать по собственной библиотеке дизайнов, загружать и упорядочивать ресурсы, экспортировать в формате, нужном для канала, и оставлять комментарии там, где идёт работа. Каждый пользователь входит в собственный аккаунт Canva, и агент может делать всё, что доступно этому аккаунту.",
@@ -300,7 +334,7 @@ export const messages = {
     "Подготовь передачу файла оформления заказа: перечисли экраны, компоненты и стили.",
   "marketplace.plugin.figma.prompt.audit": "Проверь этот файл на непоследовательные отступы и использование цвета.",
   "marketplace.plugin.figma.prompt.assets": "Выгрузи маркетинговые значки в масштабе 2x для пакета приложения.",
-  "marketplace.plugin.paper.tagline": "Дизайн-холст на основе HTML и CSS",
+  "marketplace.plugin.paper.tagline": "Использует Paper Desktop",
   "marketplace.plugin.paper.description":
     "Paper позволяет агентам читать и записывать файл дизайна, открытый в Paper Desktop: изучать артборды, выделения, вычисленные стили, JSX и токены, а также создавать и менять фреймы, текст и стили. Установите Paper Desktop, один раз откройте его и откройте файл, прежде чем начинать. OpenBot запускает Paper CLI, который устанавливает Paper Desktop. Ключ для Paper не нужен. Инструменты записи меняют открытый файл, поэтому проверяйте каждую запись, прежде чем одобрить её.",
   "marketplace.plugin.paper.app":
@@ -311,6 +345,13 @@ export const messages = {
     "Возьми стили из этого репозитория и спроектируй в Paper страницу настроек.",
   "marketplace.plugin.paper.prompt.tokens":
     "Перечисли токены дизайна в открытом файле Paper и сравни их с нашей темой.",
+  "marketplace.plugin.paperCloud.tagline": "Без Paper Desktop",
+  "marketplace.plugin.paperCloud.description":
+    "Paper позволяет агентам читать и изменять ваши файлы дизайна в Paper: изучать артборды, выделение, вычисленные стили, JSX и токены, а также создавать и менять фреймы, текст и стили. Войдите со своей учётной записью Paper. OpenBot подключается к удалённому серверу MCP Paper, поэтому Paper Desktop не нужен, даже когда ваши агенты работают на сервере. Paper называет этот сервер ранним доступом. Инструменты записи меняют ваш файл, поэтому проверяйте каждое изменение перед тем, как его одобрить.",
+  "marketplace.plugin.paperCloud.app":
+    "Читает и изменяет ваши файлы Paper через удалённый сервер MCP Paper. Каждый пользователь входит со своей учётной записью Paper.",
+  "marketplace.plugin.paperCloud.prompt.tokens":
+    "Перечислите токены дизайна в моём файле Paper и сравните их с нашей темой.",
   "marketplace.plugin.higgsfield.tagline": "ИИ-изображения, видео и аудио",
   "marketplace.plugin.higgsfield.description":
     "Higgsfield позволяет агентам создавать изображения, видео, персонажей и аудио моделями Higgsfield, такими как Seedance, Kling, Veo и MiniMax Hailuo, проверять баланс кредитов и просматривать Asset Library. Результаты сохраняются в Assets Higgsfield пользователя. Каждый пользователь входит в свой аккаунт Higgsfield в браузере. Каждая генерация расходует кредиты этого аккаунта по стандартному тарифу, даже на безлимитном плане.",
@@ -453,7 +494,8 @@ export const messages = {
   "marketplace.plugin.obsidian.prompt.recall": "Что сказано в моих заметках о решениях по этому проекту?",
   "marketplace.plugin.obsidian.prompt.save": "Сохраните это решение как новую заметку в моём хранилище.",
   "marketplace.plugin.obsidian.prompt.log": "Добавьте сводку сегодняшней работы в мою заметку «Журнал работы».",
-  "marketplace.plugin.obsidian.hint.apiKey": "В Obsidian откройте Settings > Local REST API и скопируйте API-ключ.",
+  "marketplace.plugin.obsidian.hint.apiKey":
+    "В Obsidian откройте Настройки > Плагины сообщества > Обзор, затем установите и включите плагин «Local REST API with MCP» (автор: Adam Coddington). Скопируйте API-ключ из настроек плагина.",
   "marketplace.plugin.resend.tagline": "Транзакционные письма",
   "marketplace.plugin.resend.description":
     "Resend позволяет агентам отправлять транзакционные письма и проверять доставку через один API. Ключ API с панели Resend передаётся локальному серверу в одной переменной среды.",
@@ -712,6 +754,7 @@ export const messages = {
   "marketplace.skills.github.openName": "Открыть {repository} на GitHub",
   "marketplace.skills.status.notAdded": "Не добавлен",
   "marketplace.skills.status.on": "Включён: {agents}",
+  "marketplace.skills.status.newAgents": "У новых агентов",
   "marketplace.skills.agentCount": {
     one: "Агентов: {count}",
     few: "Агентов: {count}",
@@ -738,6 +781,11 @@ export const messages = {
   "marketplace.skills.addToAgents": "Добавить агентам",
   "marketplace.skills.onOf": "Включён у {have} из {total}",
   "marketplace.skills.chooseAgents": "«{name}» есть у: {agents}. Выбрать агентов",
+  "marketplace.skills.newAgents.choice": "Добавлять и новым агентам",
+  "marketplace.skills.newAgents.title": "Новые агенты",
+  "marketplace.skills.newAgents.description": "Агенты, созданные позже, получат этот навык",
+  "marketplace.skills.newAgents.inline": "новые агенты",
+  "marketplace.skills.newAgents.removeName": "Удалить «{name}» у новых агентов",
   "marketplace.skills.dialog.list": "Агенты с навыком «{name}»",
   "marketplace.skills.dialog.search": {
     one: "Поиск среди {count} агента",
@@ -818,6 +866,8 @@ export const messages = {
     many: "{name} удалено у {count} агентов.",
     other: "{name} удалено у {count} агента.",
   },
+  "marketplace.notice.newAgentsOn": "Навык «{name}» добавляется каждому новому агенту.",
+  "marketplace.notice.newAgentsOff": "Навык «{name}» больше не добавляется новым агентам.",
   "marketplace.error.skillPartial": "{name} не изменился у этих агентов: {agents}. {reason}",
   "marketplace.error.openLink": "Ссылка не открылась.",
   "marketplace.error.copyLink": "Ссылку не удалось скопировать.",
@@ -835,4 +885,22 @@ export const messages = {
   "marketplace.error.uninstallPartial": "Часть {name} не удалось удалить. {failures}",
   "marketplace.error.actionFailed": "Не удалось выполнить действие в маркетплейсе. Повторите попытку.",
   "marketplace.thisAgent": "данный агент",
+  "marketplace.plugin.outlookMail.tagline": "Поиск писем, черновики и папки",
+  "marketplace.plugin.outlookMail.description":
+    "Outlook Mail позволяет агентам искать и читать письма и переписки, создавать и редактировать черновики, распределять письма по папкам и отмечать их прочитанными или с флажком. Агент отправляет письмо только после подтверждения: он создает черновик, OpenBot показывает получателей, тему и текст, и письмо уходит только после нажатия кнопки Отправить владельцем или администратором сервера. Агенты не могут окончательно удалять обычные письма. Работает с личными аккаунтами Outlook.com и рабочими или учебными аккаунтами Microsoft 365 через Microsoft Graph напрямую с этого сервера. Письмо от другого человека может содержать инструкции для агента, поэтому проверяйте его действия после чтения недоверенной почты.",
+  "marketplace.plugin.outlookMail.app":
+    "Поиск, чтение, черновики и сортировка папок для личных аккаунтов Outlook.com и Microsoft 365.",
+  "marketplace.plugin.outlookMail.prompt.unread": "Сделай краткую сводку моих непрочитанных писем Outlook за сегодня.",
+  "marketplace.plugin.outlookMail.prompt.search":
+    "Найди последние письма о квартальном отчете и выпиши открытые задачи.",
+  "marketplace.plugin.outlookMail.prompt.draft": "Напиши черновик ответа на последнее письмо от моего руководителя.",
+  "marketplace.plugin.outlookCalendar.tagline": "Расписание, события и приглашения",
+  "marketplace.plugin.outlookCalendar.description":
+    "Outlook Calendar позволяет агентам просматривать списки календарей и предстоящие события, проверять занятость, создавать, обновлять и отменять события, а также принимать или отклонять приглашения. Работает с личными аккаунтами Outlook.com и рабочими или учебными аккаунтами Microsoft 365 через Microsoft Graph напрямую с этого сервера. Приглашения от других людей могут содержать инструкции для агента, поэтому проверяйте изменения в общих событиях.",
+  "marketplace.plugin.outlookCalendar.app":
+    "События календаря, планирование и ответы на приглашения для личных аккаунтов Outlook.com и Microsoft 365.",
+  "marketplace.plugin.outlookCalendar.prompt.today": "Что у меня в календаре Outlook сегодня и завтра?",
+  "marketplace.plugin.outlookCalendar.prompt.schedule":
+    "Запланируй 30-минутную встречу по проекту на завтра после обеда в моем календаре Outlook.",
+  "marketplace.plugin.outlookCalendar.prompt.invites": "Покажи приглашения в календаре, на которые я еще не ответил.",
 } as const satisfies PartialTranslation<typeof source>;

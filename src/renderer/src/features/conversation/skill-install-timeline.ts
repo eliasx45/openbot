@@ -3,57 +3,39 @@ import { startsDay } from "./agent-message-timeline";
 
 type SkillMarker = Extract<ChatActionMarkerModel, { kind: "skill-lifecycle" }>;
 
-interface InstallRow {
-  message: AgentMessage;
-  marker: SkillMarker;
-}
-
 export function groupSkillInstallMarkers(
   messages: readonly AgentMessage[],
   firstUnreadMessageId?: string | null,
 ): AgentMessage[] {
   const rows: AgentMessage[] = [];
-  let group: InstallRow[] = [];
-  const closeGroup = () => {
-    const first = group[0];
-    const last = group.at(-1);
-    if (first && last) {
-      rows.push(
-        group.length === 1
-          ? first.message
-          : {
-              ...first.message,
-              actionMarker: {
-                ...first.marker,
-                timestamp: last.marker.timestamp,
-                installMessageIds: group.map((row) => row.message.id),
-              },
-            },
-      );
-    }
-    group = [];
-  };
-
-  for (const message of messages) {
+  let summary: { marker: SkillMarker; ids: string[] } | undefined;
+  for (const [index, message] of messages.entries()) {
+    const previous = messages[index - 1];
+    const prior = previous && installMarker(previous);
     const marker = installMarker(message);
-    if (!marker) {
-      closeGroup();
+    if (
+      !previous ||
+      !prior ||
+      !marker ||
+      prior.skillId !== marker.skillId ||
+      prior.revision !== marker.revision ||
+      firstUnreadMessageId === message.id ||
+      startsDay(previous, message)
+    ) {
       rows.push(message);
+      summary = undefined;
       continue;
     }
-    const previous = group.at(-1);
-    if (
-      previous &&
-      (previous.marker.skillId !== marker.skillId ||
-        previous.marker.revision !== marker.revision ||
-        message.id === firstUnreadMessageId ||
-        startsDay(previous.message, message))
-    ) {
-      closeGroup();
+
+    if (!summary) {
+      const ids = [previous.id];
+      const actionMarker = { ...prior, installMessageIds: ids };
+      summary = { marker: actionMarker, ids };
+      rows[rows.length - 1] = { ...previous, actionMarker };
     }
-    group.push({ message, marker });
+    summary.ids.push(message.id);
+    summary.marker.timestamp = marker.timestamp;
   }
-  closeGroup();
   return rows;
 }
 

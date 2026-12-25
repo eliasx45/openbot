@@ -179,9 +179,15 @@ function decodeAgent(
   const path = (candidate: unknown, field: string): string | null => {
     if (candidate === undefined || candidate === null) return null;
     if (!isString(candidate)) invalidField(key, field);
-    const normalized = candidate.replace(/\/+$/u, "");
+    const normalized = candidate.replaceAll("\\", "/").replace(/\/+$/u, "");
     if (!normalized.startsWith(prefix) || isUnsafeArchivePath(normalized)) invalidField(key, field);
     return normalized;
+  };
+  const skillPath = (candidate: unknown): string => {
+    const isFolderName = isString(candidate) && /^[^\\/]+[\\/]*$/u.test(candidate);
+    return (
+      path(isFolderName ? `${prefix}skills/${candidate}` : candidate, "skill path") ?? invalidField(key, "skill path")
+    );
   };
   const skills = value.skills === undefined ? [] : value.skills;
   if (!Array.isArray(skills) || skills.length > INPUT_LIMITS.agentSkills) invalidField(key, "skill list");
@@ -196,7 +202,7 @@ function decodeAgent(
     title,
     description,
     avatar: path(value.avatar, "avatar path"),
-    skills: skills.map((skill: unknown) => path(skill, "skill path") ?? invalidField(key, "skill path")),
+    skills: skills.map(skillPath),
     files: path(value.files, "files path"),
     routines: decodeRoutines(routines, name, warnings, now),
     memories: decodeMemories(memories, name, warnings, memoryLimit),

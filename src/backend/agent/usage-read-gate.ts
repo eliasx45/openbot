@@ -1,7 +1,9 @@
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { Effect, Semaphore } from "effect";
+import type { ModelAccountUsage } from "./account-usage";
 
 const USAGE_READ_INTERVAL_MS = 4 * 60_000;
+const USAGE_ASKED_READ_INTERVAL_MS = 60_000;
 const USAGE_RETRY_MS = 5 * 60_000;
 const USAGE_RETRY_MAX_MS = 60 * 60_000;
 // Fork (docs/fork/FEATURES.md "Usage accounts stay listed offline"): a read that failed because the network
@@ -24,14 +26,19 @@ export function isNetworkUsageFailure(error: unknown, depth = 0): boolean {
     if (typeof value === "string" && NETWORK_FAILURE.test(value)) return true;
   return isNetworkUsageFailure(error.cause, depth + 1);
 }
+const USAGE_SOON_RETRY_MS = 60_000;
+const USAGE_SOON_RETRY_MAX_MS = USAGE_READ_INTERVAL_MS;
 
 export class UsageReadGate {
   #nextReadAt = 0;
   #readAt = 0;
+  #observedAt = 0;
+  #askedAt = 0;
   #failures = 0;
   #failedAt = 0;
   #networkFailure = false;
   #generation = 0;
+  #failureGeneration = 0;
   readonly #lock = Semaphore.makeUnsafe(1);
 
   /** Fork: the last read failed, so a kept reading is the last known one, not a fresh one. */
@@ -48,19 +55,38 @@ export class UsageReadGate {
     return this.#readAt;
   }
 
+  get waitsAfterFailure(): boolean {
+    return this.#failures > 0 && Date.now() < this.#nextReadAt;
+  }
+
+  recordReading(): void {
+    this.#observedAt = Date.now();
+  }
+
+  hasRecentReading(): boolean {
+    const age = Date.now() - this.#observedAt;
+    return this.#observedAt > 0 && age >= 0 && age <= 10 * 60_000;
+  }
+
   run<A, E, R>(options: {
     read: Effect.Effect<A, E, R>;
     kept: () => A;
     stale?: (readAt: number) => boolean;
+    retriesSoon?: (error: E) => boolean;
+    startsNoWait?: (error: E) => boolean;
+    asked?: boolean;
   }): Effect.Effect<A, E, R> {
     return this.#lock.withPermit(
       Effect.suspend(() => {
         const due =
           Date.now() >= this.#nextReadAt ||
-          (this.#failures === 0 && options.stale?.(this.#readAt) === true) ||
-          this.#networkBack();
+          this.#networkBack() ||
+          (this.#failures === 0 &&
+            (options.stale?.(this.#readAt) === true || (options.asked === true && this.#askedReadIsDue())));
         if (!due) return Effect.succeed(options.kept());
+        if (options.asked) this.#askedAt = Date.now();
         const generation = this.#generation;
+        const failureGeneration = this.#failureGeneration;
         const startedAt = Date.now();
         return options.read.pipe(
           Effect.tap(() =>
@@ -68,17 +94,31 @@ export class UsageReadGate {
               if (generation === this.#generation) this.succeeded(startedAt);
             }),
           ),
-          Effect.tapError((error) => Effect.sync(() => this.#failed(generation, error))),
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if (options.startsNoWait?.(error)) {
+                if (this.#failures === 0) this.#nextReadAt = 0;
+                return;
+              }
+              this.#failed(generation, failureGeneration, options.retriesSoon?.(error) === true, error);
+            }),
+          ),
         );
       }),
     );
   }
 
-  unlessWaiting<A, E, R>(options: { read: Effect.Effect<A, E, R>; waiting: () => A }): Effect.Effect<A, E, R> {
+  unlessWaiting<A, E, R>(options: {
+    read: Effect.Effect<A, E, R>;
+    waiting: () => A;
+    retriesSoon?: (error: E) => boolean;
+    startsNoWait?: (error: E) => boolean;
+  }): Effect.Effect<A, E, R> {
     return Effect.suspend(() => {
       if (this.#failures > 0 && Date.now() < this.#nextReadAt && !this.#networkBack())
         return Effect.succeed(options.waiting());
       const generation = this.#generation;
+      const failureGeneration = this.#failureGeneration;
       return options.read.pipe(
         Effect.tap(() =>
           Effect.sync(() => {
@@ -88,7 +128,12 @@ export class UsageReadGate {
             lastReadWorkedAt = Date.now();
           }),
         ),
-        Effect.tapError((error) => Effect.sync(() => this.#failed(generation, error))),
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (options.startsNoWait?.(error)) return;
+            this.#failed(generation, failureGeneration, options.retriesSoon?.(error) === true, error);
+          }),
+        ),
       );
     });
   }
@@ -97,15 +142,28 @@ export class UsageReadGate {
     return this.#failures > 0 && this.#networkFailure && lastReadWorkedAt > this.#failedAt;
   }
 
-  #failed(generation: number, error?: unknown): void {
-    if (generation !== this.#generation) return;
+  endFailureWait(): void {
+    this.#failureGeneration += 1;
+    if (this.#failures === 0) return;
+    this.#failures = 0;
+    this.#nextReadAt = 0;
+  }
+
+  #askedReadIsDue(): boolean {
+    return Date.now() - Math.max(this.#observedAt, this.#askedAt) >= USAGE_ASKED_READ_INTERVAL_MS;
+  }
+
+  #failed(generation: number, failureGeneration: number, soon: boolean, error: unknown): void {
+    if (generation !== this.#generation || failureGeneration !== this.#failureGeneration) return;
     this.#failures += 1;
     this.#failedAt = Date.now();
     this.#networkFailure = isNetworkUsageFailure(error);
-    const [base, max] = this.#networkFailure
+    const [first, max] = this.#networkFailure
       ? [USAGE_NETWORK_RETRY_MS, USAGE_NETWORK_RETRY_MAX_MS]
-      : [USAGE_RETRY_MS, USAGE_RETRY_MAX_MS];
-    this.#nextReadAt = Date.now() + Math.min(base * 2 ** (this.#failures - 1), max);
+      : soon
+        ? [USAGE_SOON_RETRY_MS, USAGE_SOON_RETRY_MAX_MS]
+        : [USAGE_RETRY_MS, USAGE_RETRY_MAX_MS];
+    this.#nextReadAt = Date.now() + Math.min(first * 2 ** (this.#failures - 1), max);
   }
 
   succeeded(startedAt = Date.now()): void {
@@ -121,6 +179,38 @@ export class UsageReadGate {
     this.#failures = 0;
     this.#networkFailure = false;
     this.#readAt = 0;
+    this.#observedAt = 0;
+    this.#askedAt = 0;
     this.#nextReadAt = 0;
+  }
+}
+
+export class PacedUsageReads {
+  readonly #reads = new Map<string, { gate: UsageReadGate; usage: ModelAccountUsage }>();
+
+  run<E, R>(key: string, read: Effect.Effect<ModelAccountUsage, E, R>): Effect.Effect<ModelAccountUsage, E, R> {
+    return Effect.suspend(() => {
+      const paced = this.#reads.get(key) ?? { gate: new UsageReadGate(), usage: { limits: [] } };
+      this.#reads.set(key, paced);
+      return paced.gate.run({
+        read: read.pipe(
+          Effect.tap((usage) =>
+            Effect.sync(() => {
+              paced.usage = usage;
+            }),
+          ),
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              paced.usage = { limits: [] };
+            }),
+          ),
+        ),
+        kept: () => structuredClone(paced.usage),
+      });
+    });
+  }
+
+  forget(prefix: string): void {
+    for (const key of [...this.#reads.keys()]) if (key.startsWith(prefix)) this.#reads.delete(key);
   }
 }

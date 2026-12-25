@@ -65,7 +65,7 @@ async function seed(): Promise<Seeded> {
          ORDER BY created_at, ordinal, message_id`,
       )
       .all(agent.threadId)
-      .map((row) => decodeConversationMessageJson(String(row.message_json)));
+      .flatMap((row) => decodeConversationMessageJson(String(row.message_json)));
     const oldest = existing.find((message) => message.author === "user" && message.text.trim().length > 8);
     assert.ok(oldest, "The seeded chat has no user message.");
     const last = Date.parse(existing.at(-1)?.createdAt ?? new Date().toISOString());

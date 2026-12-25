@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { releasedDatabaseCases } from "./migration-harness";
+import { releasedDatabaseCases, schemaVersionsThatChange } from "./migration-harness";
 import { migration as pausedMigration } from "./migrations/0068-workflow-paused";
 import type * as Registry from "./migrations/registry";
 import { LATEST_SCHEMA_VERSION, migrateOpenBotDatabase, NewerDatabaseError } from "./openbot-database-schema";
@@ -13,7 +13,11 @@ afterEach(() => {
   vi.resetModules();
 });
 
-const SOURCES = Array.from({ length: 22 }, (_, index) => index + 46);
+const SOURCES = schemaVersionsThatChange({
+  tables: ["workflow_nodes", "workflow_triggers", "workflows"],
+  from: 46,
+  through: 67,
+});
 
 function databaseAt(version: number): DatabaseSync {
   const db = new DatabaseSync(":memory:");

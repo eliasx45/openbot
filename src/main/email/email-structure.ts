@@ -1,7 +1,8 @@
 import type { EmailAttachment, EmailInlinePart } from "@openbot/contracts/ipc";
 import { EMAIL_INLINE_PICTURE_TYPES, EMAIL_LIMITS } from "@openbot/contracts/ipc";
 import type { FetchMessageObject, MessageStructureObject } from "imapflow";
-import { decodePart, htmlToText } from "./email-text";
+import { htmlToText } from "../../backend/mail-text";
+import { decodePart } from "./email-text";
 
 export interface TextPart {
   key: string;

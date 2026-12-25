@@ -12,6 +12,7 @@ import { EMPTY_RAIL_LAYOUT, parseRailLayout, type RailLayout } from "@openbot/ui
 import { createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { z } from "zod";
 import { readPanelWidth } from "./components/panel-width-storage";
+import { createNarrowWindow, type NarrowPane } from "./features/window/narrow-window";
 import {
   CONVERSATION_MIN_WIDTH,
   LEFT_PANEL_CLOSED_STORAGE_KEY,
@@ -55,6 +56,7 @@ const RAIL_PINNED_BY_DEFAULT: ReadonlySet<PageRailPinnablePage> = new Set([
   "workflows",
   "usage",
   "library",
+  "game-studio",
   "crm",
   "email",
   "apps", // Fork (docs/fork/FEATURES.md #123)
@@ -138,10 +140,14 @@ const Layout = createSimpleContext({
       window.localStorage.getItem(LEFT_PANEL_CLOSED_STORAGE_KEY) === "true",
     );
     const leftPanelNarrow = createMemo(() => leftPanelCollapsed() || leftPanelAutoCompact());
+    const narrowWindow = createNarrowWindow();
+    const [narrowPane, setNarrowPane] = createSignal<NarrowPane>("conversation");
     // Fork (docs/fork/FEATURES.md, "Sidebar and side panel slides keep the chat still"): a sidebar that
     // slides closed keeps its full look (rows, folders, top bar) until it is out of sight, then turns compact.
     const [sidebarSliding, setSidebarSliding] = createSignal(false);
-    const leftPanelCompact = createMemo(() => (sidebarClosed() && !sidebarSliding()) || leftPanelNarrow());
+    const leftPanelCompact = createMemo(
+      () => !narrowWindow() && ((sidebarClosed() && !sidebarSliding()) || leftPanelNarrow()),
+    );
     /** Runs before the sidebar opens or closes (the layout is still the old one); true when it will slide. */
     let beforeSidebarToggle: ((closed: boolean) => boolean) | undefined;
     const serverRailVisible = createMemo(
@@ -201,19 +207,30 @@ const Layout = createSimpleContext({
       } catch {}
     }
 
-    function setRailPinned(page: PageRailPinnablePage, pinned: boolean): void {
-      const choices = { ...railPinChoices(), ...readRailPinChoices(), [page]: pinned };
+    function saveRailPins(choices: RailPinChoices): void {
       setRailPinChoices(choices);
       try {
         window.localStorage.setItem(RAIL_PINS_STORAGE_KEY, JSON.stringify(choices));
       } catch {}
     }
 
-    function railPinnedWithContent(pagesWithContent: readonly PageRailPinnablePage[]): readonly PageRailPinnablePage[] {
-      const pinned = railPinned();
-      const choices = railPinChoices();
-      const added = pagesWithContent.filter((page) => choices[page] !== false && !pinned.includes(page));
-      return added.length === 0 ? pinned : [...pinned, ...added];
+    function setRailPinned(page: PageRailPinnablePage, pinned: boolean): void {
+      saveRailPins({ ...railPinChoices(), ...readRailPinChoices(), [page]: pinned });
+    }
+
+    function setFirstRunPins(picked: Partial<Record<PageRailPinnablePage, boolean>>): void {
+      const choices: RailPinChoices = {
+        tasks: false,
+        library: false,
+        email: false,
+        ...railPinChoices(),
+        ...readRailPinChoices(),
+      };
+      for (const page of PAGE_RAIL_PINNABLE_PAGES) {
+        const pinned = picked[page];
+        if (pinned !== undefined) choices[page] = pinned;
+      }
+      saveRailPins(choices);
     }
 
     function setRailHidden(item: PageRailHideableItem, hidden: boolean): void {
@@ -264,6 +281,9 @@ const Layout = createSimpleContext({
       setLeftPanelWidth,
       leftPanelCompact,
       leftPanelNarrow,
+      narrowWindow,
+      narrowPane,
+      setNarrowPane,
       setSidebarCollapsed,
       sidebarClosed,
       setSidebarClosed,
@@ -282,8 +302,8 @@ const Layout = createSimpleContext({
       sidebarChatOrder,
       setSidebarChatOrder,
       railPinned,
-      railPinnedWithContent,
       setRailPinned,
+      setFirstRunPins,
       railHidden,
       setRailHidden,
       railLayout,

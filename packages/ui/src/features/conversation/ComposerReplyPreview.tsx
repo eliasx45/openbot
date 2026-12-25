@@ -16,9 +16,15 @@ export function ComposerReplyPreview(props: {
   return (
     <div class="composer-reply-preview">
       <div>
-        <span>{t(props.message.author === "you" ? "composer.reply.toYou" : "composer.reply.toAgent")}</span>
+        <span>
+          {props.message.meetSpeaker
+            ? t("chat.meet.quote", { name: props.message.meetSpeaker })
+            : t(props.message.author === "you" ? "composer.reply.toYou" : "composer.reply.toAgent")}
+        </span>
         <ReplyQuote
           body={props.message.body || t("composer.reply.attachment")}
+          agentText={props.message.author === "agent"}
+          cut={props.message.streaming}
           agents={props.agents}
           skills={props.skills}
           attachments={props.message.attachments}

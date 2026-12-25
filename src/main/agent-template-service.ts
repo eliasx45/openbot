@@ -23,6 +23,7 @@ import {
   isAgentTemplateCardPng,
   isAgentTemplateSnapshot,
   isReleasedRoutineSchedule,
+  type MarketplaceSkillDetail,
   type PublishAgentTemplateInput,
   type RoutineSchedule,
   toAgentTemplateSnapshot,
@@ -38,7 +39,7 @@ import type { CentralAuthOperationError } from "./central-auth-effects";
 import type { LocalSkillLibrary } from "./local-skill-library";
 import { MANAGED_SKILL_SLUGS } from "./managed-skill-service";
 import type { SkillMarketplaceFailure } from "./skill-marketplace-service";
-import { inspectSkillMarkdown, normalizedFiles } from "./skill-package";
+import { inspectSkillMarkdown, readSkillArchive, renameSkill } from "./skill-package";
 
 function snapshotProblemText(problem: AgentTemplateSnapshotProblem): string {
   switch (problem.kind) {
@@ -123,12 +124,13 @@ interface AgentTemplateSkills {
     skillId: string;
     versionId: string;
   }): Effect.Effect<unknown, SkillMarketplaceFailure>;
-  library(): Pick<LocalSkillLibrary, "list" | "create" | "revise" | "bundle" | "withdraw">;
+  library(): Pick<LocalSkillLibrary, "list" | "create" | "revise" | "bundle" | "withdraw" | "templateOrigin">;
   installLocal(input: {
     agentId: string;
     skillId: string;
     revision: number;
   }): Effect.Effect<unknown, SkillMarketplaceFailure>;
+  installForNewAgent?(agentId: string): Effect.Effect<void>;
 }
 
 interface OwnedTemplate {
@@ -148,7 +150,7 @@ export class AgentTemplateService {
   preview(agentId: string): Effect.Effect<AgentTemplatePreview, AgentTemplateFailure> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<AgentTemplatePreview, AgentTemplateFailure> {
       const agent = yield* templateSync(() => this.requireAgent(agentId));
-      const [owned, skills, avatarImage] = yield* Effect.all(
+      const [owned, skills] = yield* Effect.all(
         [
           this.owned(agentId).pipe(Effect.catch(() => Effect.succeed(null))),
           this.skills
@@ -158,7 +160,6 @@ export class AgentTemplateService {
               Effect.map((value) => ({ value, error: null })),
               Effect.catch((error) => Effect.succeed({ value: [], error: message(error.cause) })),
             ),
-          this.readAvatar(agentId).pipe(Effect.catch(() => Effect.succeed(null))),
         ],
         { concurrency: "unbounded" },
       );
@@ -166,8 +167,8 @@ export class AgentTemplateService {
       return {
         ...this.profile(agent, skills.value),
         agentId,
+        avatarColor: agent.avatarColor ?? null,
         avatarUrl: agent.avatarUrl,
-        avatarImage,
         updatedAt: agent.updatedAt,
         publication: owned ? this.publication(owned) : null,
         skillsError,
@@ -239,16 +240,61 @@ export class AgentTemplateService {
         });
       const library = yield* templateSync(() => this.skills.library());
       const localSkills = yield* library.list().pipe(toAgentTemplateFailure);
-      const existingSkills = new Map<string, { id: string; revision: number; sameText: boolean }>();
-      for (const skill of detail.skills) {
-        if (skill.kind !== "embedded") continue;
-        const { slug } = yield* templateSync(() => inspectSkillMarkdown(skill.markdown));
-        const current = localSkills.find((candidate) => candidate.slug === slug);
-        if (!current) continue;
-        const text = new TextDecoder().decode(
-          normalizedFiles(yield* library.bundle(current.id, current.version).pipe(toAgentTemplateFailure))["SKILL.md"],
+      const latestText = (skill: MarketplaceSkillDetail) =>
+        Effect.gen(function* () {
+          const bundle = yield* library.bundle(skill.id, skill.version).pipe(toAgentTemplateFailure);
+          const { files } = yield* templateSync(() => readSkillArchive(bundle, (name) => name === "SKILL.md"));
+          return new TextDecoder().decode(files["SKILL.md"]);
+        });
+      const originOf = (skill: MarketplaceSkillDetail) =>
+        library.templateOrigin(skill.id, skill.version).pipe(Effect.orElseSucceed(() => null));
+      const templateSlugs = new Set<string>();
+      for (const skill of detail.skills)
+        templateSlugs.add(
+          skill.kind === "embedded"
+            ? (yield* templateSync(() => inspectSkillMarkdown(skill.markdown))).slug
+            : skill.slug,
         );
-        existingSkills.set(slug, { id: current.id, revision: current.version, sameText: text === skill.markdown });
+      let origins: Map<string, string | null> | undefined;
+      const skills: AgentTemplateSkill[] = [];
+      const plans = new Map<
+        string,
+        { origin: string; existing?: { id: string; revision: number; sameText: boolean } }
+      >();
+      for (const skill of detail.skills) {
+        if (skill.kind !== "embedded") {
+          skills.push(skill);
+          continue;
+        }
+        let { name, markdown } = skill;
+        let slug = (yield* templateSync(() => inspectSkillMarkdown(markdown))).slug;
+        const origin = `${input.templateId}:${slug}`;
+        let current = localSkills.find((candidate) => candidate.slug === slug);
+        let sameText = current !== undefined && (yield* latestText(current)) === markdown;
+        if (current && !sameText && (yield* originOf(current)) !== origin) {
+          if (!origins) {
+            origins = new Map();
+            for (const local of localSkills) origins.set(local.slug, yield* originOf(local));
+          }
+          const known = origins;
+          const renamed = yield* templateSync(() =>
+            renameSkill(
+              [["SKILL.md", new TextEncoder().encode(markdown)]],
+              (candidate) => templateSlugs.has(candidate) || (known.has(candidate) && known.get(candidate) !== origin),
+              templateSlugs.size + localSkills.length + 2,
+            ),
+          );
+          ({ slug, name } = renamed);
+          markdown = new TextDecoder().decode(renamed.files[0]?.[1]);
+          templateSlugs.add(slug);
+          current = localSkills.find((candidate) => candidate.slug === slug);
+          sameText = current !== undefined && (yield* latestText(current)) === markdown;
+        }
+        skills.push({ kind: "embedded", slug, name, markdown });
+        plans.set(slug, {
+          origin,
+          ...(current ? { existing: { id: current.id, revision: current.version, sameText } } : {}),
+        });
       }
       let avatar: AvatarImageInput | null = null;
       if (detail.avatarUrl) {
@@ -273,14 +319,15 @@ export class AgentTemplateService {
       {
         const outcome = yield* Effect.result(
           Effect.gen({ self: this }, function* () {
-            for (const skill of detail.skills) {
+            for (const skill of skills) {
               if (skill.kind === "marketplace") {
                 yield* this.skills
                   .installVersion({ agentId: agent.id, skillId: skill.skillId, versionId: skill.versionId })
                   .pipe(toAgentTemplateFailure);
                 continue;
               }
-              const existing = existingSkills.get(inspectSkillMarkdown(skill.markdown).slug);
+              const plan = plans.get(skill.slug);
+              const existing = plan?.existing;
               if (existing?.sameText) {
                 yield* this.skills
                   .installLocal({ agentId: agent.id, skillId: existing.id, revision: existing.revision })
@@ -295,8 +342,8 @@ export class AgentTemplateService {
                 const revision = yield* Effect.gen(function* () {
                   const revision = yield* (
                     existing
-                      ? library.revise(agent.id, existing.id, existing.revision, folder)
-                      : library.create(agent.id, folder)
+                      ? library.revise(agent.id, existing.id, existing.revision, folder, plan?.origin)
+                      : library.create(agent.id, folder, plan?.origin)
                   ).pipe(toAgentTemplateFailure);
                   published.push({ id: revision.id, revision: revision.version });
                   return revision;
@@ -337,6 +384,7 @@ export class AgentTemplateService {
           return yield* new AgentTemplateFailure({ cause: error });
         }
       }
+      if (this.skills.installForNewAgent) yield* Effect.forkDetach(this.skills.installForNewAgent(agent.id));
       return { agent };
     });
   }

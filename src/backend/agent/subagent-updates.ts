@@ -79,11 +79,18 @@ interface SubagentTurn {
   ended: boolean;
 }
 
+interface SubagentAnswer {
+  text: boolean;
+  result: boolean;
+  resultCalls: Set<string>;
+}
+
 export interface SubagentState {
   turns: Map<string, SubagentTurn>;
   turnOf: Map<string, string>;
   aliases: Map<string, string>;
   streams: Map<string, Map<string, string>>;
+  answers: Map<string, SubagentAnswer>;
   /** Fork: the task list each subagent keeps with its own tools, under the subagent's id. */
   plans?: Map<string, ClaudePlanState>;
   /** Fork: the main agent's `SendMessage` calls that wait for their result, under the call's id. */
@@ -116,7 +123,7 @@ export function subagentModelFields(
 }
 
 export function newSubagentState(): SubagentState {
-  return { turns: new Map(), turnOf: new Map(), aliases: new Map(), streams: new Map() };
+  return { turns: new Map(), turnOf: new Map(), aliases: new Map(), streams: new Map(), answers: new Map() };
 }
 
 const CLAUDE_SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
@@ -136,6 +143,7 @@ export function subagentChange(state: SubagentState, turnId: string | undefined)
       state.turnOf.delete(subagent.id);
       state.streams.delete(subagent.id);
       state.guessedModels?.delete(subagent.id);
+      state.answers.delete(subagent.id);
     }
     for (const [alias, id] of state.aliases) if (!state.turnOf.has(id)) state.aliases.delete(alias);
   }
@@ -167,6 +175,7 @@ export function dropSubagent(state: SubagentState, id: string): SubagentChange |
   turn.subagents = turn.subagents.filter((subagent) => subagent.id !== id);
   state.turnOf.delete(id);
   state.streams.delete(id);
+  state.answers.delete(id);
   return subagentChange(state, turnId);
 }
 
@@ -586,7 +595,7 @@ function codexAgentName(agentPath: unknown): string | null {
   );
 }
 
-function codexSubagentStatus(status: unknown): Exclude<ConversationSubagentStatus, "running"> | null {
+export function codexSubagentStatus(status: unknown): Exclude<ConversationSubagentStatus, "running"> | null {
   if (status === "completed") return "completed";
   if (status === "errored" || status === "failed") return "failed";
   if (status === "shutdown" || status === "notFound" || status === "interrupted") return "stopped";

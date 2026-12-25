@@ -15,12 +15,43 @@ interface IndexedTransition extends RoutineRunMarkerTransition {
   marker: RoutineRunMarker;
 }
 
+function waitWakeIds(messages: readonly AgentMessage[]): ReadonlySet<string> {
+  const shownRuns = new Set<string>();
+  const wakes = new Set<string>();
+  for (const message of messages) {
+    const marker = routineRunMarker(message);
+    if (!marker) continue;
+    if (marker.card || message.itemType !== "routine") shownRuns.add(marker.runId);
+    else if (shownRuns.has(marker.runId)) wakes.add(message.id);
+  }
+  return wakes;
+}
+
+function mainChatWakeIds(messages: readonly AgentMessage[]): ReadonlySet<string> {
+  const wakes = new Set(waitWakeIds(messages));
+  const sent = new Set<string>();
+  for (const message of messages) {
+    const marker = routineRunMarker(message);
+    if (!marker || marker.card || message.itemType !== "routine") continue;
+    const delivery = JSON.stringify([marker.runId, message.body]);
+    if (sent.has(delivery)) wakes.add(message.id);
+    sent.add(delivery);
+  }
+  return wakes;
+}
+
+export function withoutWaitWakes(messages: readonly AgentMessage[]): AgentMessage[] {
+  const wakes = waitWakeIds(messages);
+  return messages.filter((message) => !wakes.has(message.id));
+}
+
 export function summarizeRoutineRunMessages(messages: readonly AgentMessage[]): AgentMessage[] {
   const transitionsByRun = new Map<string, IndexedTransition[]>();
+  const wakes = mainChatWakeIds(messages);
 
   messages.forEach((message, index) => {
     const marker = routineRunMarker(message);
-    if (!marker) return;
+    if (!marker || wakes.has(message.id)) return;
     const transitions = transitionsByRun.get(marker.runId) ?? [];
     transitions.push({ index, status: marker.status, timestamp: marker.timestamp, message, marker });
     transitionsByRun.set(marker.runId, transitions);
@@ -29,6 +60,7 @@ export function summarizeRoutineRunMessages(messages: readonly AgentMessage[]): 
   return messages.flatMap((message, index) => {
     const marker = routineRunMarker(message);
     if (!marker) return [message];
+    if (wakes.has(message.id)) return [];
     const transitions = transitionsByRun.get(marker.runId) ?? [];
     const latest = transitions.at(-1);
     if (!latest || transitions.length === 1) return [message];
@@ -56,64 +88,51 @@ function routineRunMarker(message: AgentMessage): RoutineRunMarker | null {
   return message.actionMarker?.kind === "routine-run" ? message.actionMarker : null;
 }
 
-interface CompletedRunRow {
-  message: AgentMessage;
-  marker: RoutineRunMarker;
+function collapsibleRun(row: AgentMessage): RoutineRunMarker | null {
+  const run = routineRunMarker(row);
+  if (!run || run.expanded || run.card || run.status !== "succeeded") return null;
+  return run;
 }
 
 export function groupRoutineRunMarkers(
   messages: readonly AgentMessage[],
   firstUnreadMessageId?: string | null,
 ): AgentMessage[] {
-  const rows: AgentMessage[] = [];
-  let group: CompletedRunRow[] = [];
-  const closeGroup = () => {
-    const first = group[0];
-    const last = group.at(-1);
-    if (first && last) {
-      rows.push(
-        group.length === 1
-          ? first.message
-          : {
-              ...first.message,
-              actionMarker: {
-                kind: "routine-run-group",
-                routineId: first.marker.routineId,
-                routineName: last.marker.routineName,
-                runs: group.map((row) => ({ id: row.message.id, marker: row.marker })),
-                timestamp: last.marker.timestamp,
-              },
-            },
-      );
-    }
-    group = [];
-  };
-
-  for (const message of messages) {
-    const marker = completedRunMarker(message);
-    if (!marker || marker.expanded) {
-      closeGroup();
-      rows.push(message);
+  const timeline: AgentMessage[] = [];
+  let index = 0;
+  while (index < messages.length) {
+    const row = messages[index++];
+    if (!row) continue;
+    const run = collapsibleRun(row);
+    if (!run) {
+      timeline.push(row);
       continue;
     }
-    const previous = group.at(-1);
-    if (
-      previous &&
-      (previous.marker.routineId !== marker.routineId ||
-        message.id === firstUnreadMessageId ||
-        startsDay(previous.message, message))
-    ) {
-      closeGroup();
+    const runs = [{ id: row.id, marker: run }];
+    let tail = row;
+    let latest = run;
+    for (let next = messages[index]; next && next.id !== firstUnreadMessageId; next = messages[index]) {
+      const match = collapsibleRun(next);
+      if (!match || match.routineId !== run.routineId || startsDay(tail, next)) break;
+      runs.push({ id: next.id, marker: match });
+      tail = next;
+      latest = match;
+      index++;
     }
-    group.push({ message, marker });
+    if (runs.length === 1) timeline.push(row);
+    else {
+      const { routineId, routineName, timestamp } = latest;
+      const actionMarker: RoutineRunGroupMarker = {
+        kind: "routine-run-group",
+        runs,
+        routineId,
+        routineName,
+        timestamp,
+      };
+      timeline.push({ ...row, actionMarker });
+    }
   }
-  closeGroup();
-  return rows;
-}
-
-function completedRunMarker(message: AgentMessage): RoutineRunMarker | null {
-  const marker = routineRunMarker(message);
-  return marker?.status === "succeeded" ? marker : null;
+  return timeline;
 }
 
 type RoutineRunGroupMarker = Extract<ChatActionMarkerModel, { kind: "routine-run-group" }>;
@@ -130,8 +149,9 @@ export function routineRunTurnMessages(
 ): Map<string, AgentMessage[]> {
   const runByTurn = new Map<string, string>();
   const sharedTurns = new Set<string>();
+  const wakes = mainChatWakeIds(stored);
   for (const message of stored) {
-    if (!message.turnId) continue;
+    if (!message.turnId || wakes.has(message.id)) continue;
     if (message.routine) {
       const runId = runByTurn.get(message.turnId);
       if (runId !== undefined && runId !== message.routine.runId) sharedTurns.add(message.turnId);

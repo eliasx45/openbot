@@ -18,6 +18,8 @@ export const messages = {
   "error.voice.transcriptionTimedOut": "La transcription vocale a expiré.",
   "error.voice.prepareRequired":
     "La transcription vocale locale est indisponible. Exécutez `bun run voice:prepare` et redémarrez OpenBot.",
+  "error.voice.runtimeLoadFailed":
+    "La transcription vocale locale n’a pas pu démarrer. Mettez à jour OpenBot, ou choisissez un modèle de dictée dans le cloud ou un serveur vocal dans Réglages → Voix.",
   "error.voice.transcriptionFailed": "OpenBot n’a pas pu transcrire cet enregistrement.",
   "error.voice.notUnderstood":
     "OpenBot n’a pas compris cet enregistrement. Parlez à nouveau ou vérifiez la langue et le modèle de reconnaissance vocale dans Réglages → Voix.",
@@ -40,7 +42,8 @@ export const messages = {
   "error.voice.speech.failed": "OpenBot n’a pas pu lire la réponse à voix haute.",
   "error.voice.speech.providerRefused": "{provider} a refusé de créer l’audio : {reason}",
   "error.voice.recordingNotKept": "OpenBot n’a pas pu conserver l’enregistrement vocal.",
-  "error.voice.live.timedOut": "La voix en direct Codex n’a pas démarré à temps. Réessayez.",
+  "error.voice.live.timedOut":
+    "La voix en direct Codex n’a pas démarré à temps. Vérifiez la connexion internet et réessayez, ou désactivez la voix en direct dans Réglages pour parler à la voix.",
   "error.voice.live.failed": "La voix en direct s’est arrêtée : {reason}",
   "error.voice.live.disconnected": "La voix en direct est déconnectée.",
   "error.voice.live.connectionLost": "La voix en direct a perdu la connexion. Réactivez le micro pour la relancer.",
@@ -68,4 +71,7 @@ export const messages = {
     "La voix en direct Gemini a perdu la connexion. Réactivez le micro pour la relancer.",
   "error.voice.server.modelUnsupported":
     "{host} ne peut pas transcrire avec {model}. Dans Réglages → Voix, choisissez un autre modèle de dictée pour le serveur vocal.",
+  "error.voice.server.speechModelUnsupported":
+    "{host} ne peut pas lire les réponses à voix haute avec {model}. Dans Réglages → Voix, choisissez un autre modèle de réponses vocales pour le serveur vocal.",
+  "error.voice.server.noModels": "{host} ne propose aucun modèle de dictée ou de réponses vocales. Vérifiez l’adresse.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,6 +17,7 @@ import {
 } from "../src/backend/mcp-oauth-provider";
 import { McpOAuthStore } from "../src/main/mcp-oauth-store";
 import type { SecretCipher } from "../src/main/provider-credential-store";
+import { writeProviderReport } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/mcp-oauth-store-e2e");
 const NOTION = "https://mcp.notion.com/mcp";
@@ -26,31 +27,32 @@ const REDIRECT_URL = "http://127.0.0.1:28417/mcp-auth";
 const UNREADABLE = sourceText("error.mcp.signInFileUnreadable");
 
 function cipher(key: string): SecretCipher {
-  const prefix = `${key}:`;
+  const marker = Buffer.from(`${key}:`);
   return {
-    encrypt: (value) => Buffer.from(`${prefix}${value}`, "utf8"),
-    decrypt: (value) => {
-      const text = value.toString("utf8");
-      if (!text.startsWith(prefix)) throw new Error("decrypt failed");
-      return text.slice(prefix.length);
+    encrypt(plain) {
+      return Buffer.concat([marker, Buffer.from(plain)]);
+    },
+    decrypt(bytes) {
+      const expected = bytes.subarray(0, marker.length);
+      if (!expected.equals(marker)) throw new Error("The test key does not match.");
+      return bytes.subarray(marker.length).toString("utf8");
     },
   };
 }
 
-function tokens(name: string): McpOAuthRecord {
-  return mcpOAuthRecordSchema.parse({
-    tokens: { access_token: `${name}-access`, token_type: "Bearer", refresh_token: `${name}-refresh` },
-  });
+function tokens(id: string) {
+  const grant = { token_type: "Bearer", refresh_token: `${id}-refresh`, access_token: `${id}-access` };
+  return mcpOAuthRecordSchema.parse({ tokens: grant });
 }
 
-function registration(name: string): McpOAuthRecord {
-  return mcpOAuthRecordSchema.parse({
-    client: { client_id: `${name}-client`, redirect_uris: [REDIRECT_URL] },
-  });
+function registration(id: string) {
+  const client = { redirect_uris: [REDIRECT_URL], client_id: `${id}-client` };
+  return mcpOAuthRecordSchema.parse({ client });
 }
 
-function encryptRecord(key: string, record: McpOAuthRecord): string {
-  return cipher(key).encrypt(JSON.stringify(record)).toString("base64");
+function encryptRecord(key: string, value: McpOAuthRecord) {
+  const encoded = cipher(key).encrypt(JSON.stringify(value));
+  return encoded.toString("base64");
 }
 
 const envelopeSchema = z.object({
@@ -59,25 +61,27 @@ const envelopeSchema = z.object({
 });
 
 async function servers(path: string) {
-  return envelopeSchema.parse(JSON.parse(await readFile(path, "utf8"))).servers;
+  const serialized = await readFile(path, { encoding: "utf8" });
+  const result = envelopeSchema.safeParse(JSON.parse(serialized));
+  assert.ok(result.success, "The file must contain version 1 credentials.");
+  return result.data.servers;
 }
 
 async function writeEnvelope(path: string, rows: Record<string, string>): Promise<void> {
-  await writeFile(path, `${JSON.stringify({ version: 1, servers: rows })}\n`);
+  const envelope = envelopeSchema.parse({ version: 1, servers: rows });
+  await writeFile(path, JSON.stringify(envelope), "utf8");
 }
 
-async function expectRows(path: string, expected: Record<string, string>): Promise<void> {
-  const actual = await servers(path);
-  assert.deepEqual(Object.keys(actual).sort(), Object.keys(expected).sort());
-  for (const [resource, encrypted] of Object.entries(expected)) assert.equal(actual[resource], encrypted);
+async function expectRows(path: string, expected: Record<string, string>) {
+  assert.deepEqual(await servers(path), expected);
 }
 
-async function expectUnreadable(operation: Effect.Effect<void, { readonly cause: unknown }>): Promise<void> {
-  await assert.rejects(runCauseEffect(operation), (error: unknown) => {
-    assert.ok(error instanceof Error);
-    assert.equal(error.message, UNREADABLE);
-    return true;
-  });
+function expectLocked(store: McpOAuthStore, server: string) {
+  assert.ok(store.read(server) === null, "The store returned a record it could not decrypt.");
+}
+
+async function expectUnreadable(operation: Effect.Effect<void, { readonly cause: unknown }>) {
+  await assert.rejects(runCauseEffect(operation), (error) => error instanceof Error && error.message === UNREADABLE);
 }
 
 async function startAuthorizationServer() {
@@ -176,70 +180,77 @@ const root = await mkdtemp(join(tmpdir(), "openbot-mcp-oauth-store-"));
 const auth = await startAuthorizationServer();
 
 try {
-  await rm(OUT, { recursive: true, force: true });
-  await mkdir(OUT, { recursive: true });
-
   const current = cipher("current");
-
-  const lockedPath = join(root, "locked.json");
-  const lockedRows = {
-    [NOTION]: encryptRecord("previous", tokens("notion")),
-    [VERCEL]: encryptRecord("previous", tokens("vercel")),
+  const reopen = async (path: string, unreadable = false) => {
+    const store = new McpOAuthStore(path, current);
+    const warning = await Effect.runPromise(store.load());
+    if (unreadable) assert.equal(warning?.message, UNREADABLE);
+    else assert.equal(warning, null);
+    return store;
   };
+  const old = (id: string) => encryptRecord("previous", tokens(id));
+  const lockedPath = join(root, "locked.json");
+  const lockedRows = { [NOTION]: old("notion"), [VERCEL]: old("vercel") };
   await writeEnvelope(lockedPath, lockedRows);
-  const locked = new McpOAuthStore(lockedPath, current);
-  assert.equal((await Effect.runPromise(locked.load()))?.message, UNREADABLE);
-  assert.equal(locked.read(NOTION), null);
-  await runCauseEffect(locked.write(NOTION, registration("notion")));
-  assert.equal(locked.read(NOTION)?.client?.client_id, "notion-client");
-  await expectRows(lockedPath, lockedRows);
+  const locked = await reopen(lockedPath, true);
+  expectLocked(locked, NOTION);
+  const app = registration("notion");
+  async function registerNotion() {
+    await runCauseEffect(locked.write(NOTION, app));
+    assert.equal(locked.read(NOTION)?.client?.client_id, "notion-client");
+    await expectRows(lockedPath, lockedRows);
+  }
+  await registerNotion();
   await runCauseEffect(locked.clear(NOTION));
   await expectRows(lockedPath, lockedRows);
-  const registrationKeepsRows = { ok: true, servers: Object.keys(lockedRows).sort() };
+  const registrationKeepsRows = { servers: Object.keys(lockedRows).sort(), ok: true };
 
-  await runCauseEffect(locked.write(NOTION, registration("notion")));
-  await runCauseEffect(locked.write(NOTION, { ...registration("notion"), ...tokens("notion-new") }));
-  assert.deepEqual(locked.read(NOTION)?.tokens, tokens("notion-new").tokens);
-  assert.equal(locked.read(VERCEL), null);
+  await registerNotion();
+  const replacement = tokens("notion-new");
+  await runCauseEffect(locked.write(NOTION, { ...app, ...replacement }));
   const recovered = await servers(lockedPath);
-  assert.equal(recovered[VERCEL], lockedRows[VERCEL]);
   assert.notEqual(recovered[NOTION], lockedRows[NOTION]);
-  const reread = new McpOAuthStore(lockedPath, current);
-  assert.equal(await Effect.runPromise(reread.load()), null);
-  assert.deepEqual(reread.read(NOTION)?.tokens, tokens("notion-new").tokens);
-  assert.equal(reread.read(NOTION)?.client?.client_id, "notion-client");
-  assert.equal(reread.read(VERCEL), null);
-  const completedSignInKeepsOthers = { ok: true, readable: [NOTION], unread: [VERCEL] };
+  assert.equal(recovered[VERCEL], lockedRows[VERCEL]);
+  const reread = await reopen(lockedPath);
+  for (const storage of [locked, reread]) {
+    expectLocked(storage, VERCEL);
+    assert.deepEqual(storage.read(NOTION)?.tokens, replacement.tokens);
+    assert.equal(storage.read(NOTION)?.client?.client_id, "notion-client");
+  }
+  const completedSignInKeepsOthers = { unread: [VERCEL], ok: true, readable: [NOTION] };
 
-  await runCauseEffect(reread.write(VERCEL, tokens("vercel-new")));
-  const both = new McpOAuthStore(lockedPath, current);
-  assert.equal(await Effect.runPromise(both.load()), null);
-  assert.deepEqual(both.read(NOTION)?.tokens, tokens("notion-new").tokens);
-  assert.deepEqual(both.read(VERCEL)?.tokens, tokens("vercel-new").tokens);
-  const secondSignInRecoversRest = { ok: true, readable: [NOTION, VERCEL].sort() };
+  const vercel = tokens("vercel-new");
+  await runCauseEffect(reread.write(VERCEL, vercel));
+  const both = await reopen(lockedPath);
+  const grants = new Map([
+    [NOTION, replacement],
+    [VERCEL, vercel],
+  ]);
+  for (const [site, expected] of grants) assert.deepEqual(both.read(site)?.tokens, expected.tokens);
+  const secondSignInRecoversRest = { readable: Array.from(grants.keys()).sort(), ok: true };
 
   const mixedPath = join(root, "mixed.json");
-  const stripeRow = encryptRecord("previous", tokens("stripe"));
-  await writeEnvelope(mixedPath, { [NOTION]: encryptRecord("current", tokens("notion")), [STRIPE]: stripeRow });
-  const mixed = new McpOAuthStore(mixedPath, current);
-  assert.equal(await Effect.runPromise(mixed.load()), null);
-  assert.deepEqual(mixed.read(NOTION)?.tokens, tokens("notion").tokens);
-  assert.equal(mixed.read(STRIPE), null);
+  const previous = old("stripe");
+  const retained = tokens("notion");
+  const rows = { [STRIPE]: previous, [NOTION]: encryptRecord("current", retained) };
+  await writeEnvelope(mixedPath, rows);
+  const mixed = await reopen(mixedPath);
+  expectLocked(mixed, STRIPE);
+  assert.deepEqual(mixed.read(NOTION)?.tokens, retained.tokens);
   await runCauseEffect(mixed.write(STRIPE, registration("stripe")));
-  assert.equal((await servers(mixedPath))[STRIPE], stripeRow);
-  await runCauseEffect(mixed.write(STRIPE, tokens("stripe-new")));
-  const mixedAfter = new McpOAuthStore(mixedPath, current);
-  assert.equal(await Effect.runPromise(mixedAfter.load()), null);
-  assert.deepEqual(mixedAfter.read(NOTION)?.tokens, tokens("notion").tokens);
-  assert.deepEqual(mixedAfter.read(STRIPE)?.tokens, tokens("stripe-new").tokens);
-  const partialDecrypt = { ok: true, kept: NOTION, recovered: STRIPE };
+  assert.equal((await servers(mixedPath))[STRIPE], previous);
+  const stripe = tokens("stripe-new");
+  await runCauseEffect(mixed.write(STRIPE, stripe));
+  const restored = await reopen(mixedPath);
+  assert.deepEqual(restored.read(STRIPE)?.tokens, stripe.tokens);
+  assert.deepEqual(restored.read(NOTION)?.tokens, retained.tokens);
+  const partialDecrypt = { kept: NOTION, recovered: STRIPE, ok: true };
 
   const corruptPath = join(root, "corrupt.json");
-  await writeFile(corruptPath, "{not-json");
-  const corrupt = new McpOAuthStore(corruptPath, current);
-  assert.equal((await Effect.runPromise(corrupt.load()))?.message, UNREADABLE);
-  await runCauseEffect(corrupt.write(NOTION, tokens("notion")));
-  assert.deepEqual(corrupt.read(NOTION)?.tokens, tokens("notion").tokens);
+  await writeFile(corruptPath, '{"version":');
+  const corrupt = await reopen(corruptPath, true);
+  await runCauseEffect(corrupt.write(NOTION, retained));
+  assert.deepEqual(corrupt.read(NOTION)?.tokens, retained.tokens);
   const corruptReplaced = { ok: true };
 
   let refusedFile: { ok: boolean; skipped?: string } = { ok: true, skipped: "running as root" };
@@ -259,40 +270,34 @@ try {
   const mcpUrl = `${auth.base}/mcp`;
   const resource = normalizeResource(mcpUrl);
   assert.ok(resource);
-  const connectPath = join(root, "connect.json");
-  const connectRows = {
-    [resource]: encryptRecord("previous", tokens("local")),
-    [VERCEL]: encryptRecord("previous", tokens("vercel")),
+  const retrySignIn = async (filename: string, peer: string, encrypted: string, unreadable: boolean) => {
+    const path = join(root, filename);
+    const original = { [resource]: old("local"), [peer]: encrypted };
+    await writeEnvelope(path, original);
+    const store = await reopen(path, unreadable);
+    const before = store.read(peer);
+    await connect(store, mcpUrl, "cancel");
+    await expectRows(path, original);
+    assert.deepEqual(store.read(peer), before);
+    assert.equal(store.read(resource)?.tokens, undefined);
+    await connect(store, mcpUrl, "sign-in");
+    const rows = await servers(path);
+    assert.equal(rows[peer], encrypted);
+    assert.notEqual(rows[resource], original[resource]);
+    const saved = await reopen(path);
+    assert.deepEqual(saved.read(peer), before);
+    const account = saved.read(resource);
+    assert.equal(account?.tokens?.access_token, "access-signed-in");
+    assert.equal(account?.client?.client_id, "registered");
+    assert.equal(account?.discovery?.authorizationServerUrl, auth.base);
+    return saved;
   };
-  await writeEnvelope(connectPath, connectRows);
-  const connectStore = new McpOAuthStore(connectPath, current);
-  assert.equal((await Effect.runPromise(connectStore.load()))?.message, UNREADABLE);
-  await connect(connectStore, mcpUrl, "cancel");
-  await expectRows(connectPath, connectRows);
-  await connect(connectStore, mcpUrl, "sign-in");
-  const afterConnect = new McpOAuthStore(connectPath, current);
-  assert.equal(await Effect.runPromise(afterConnect.load()), null);
-  assert.equal(afterConnect.read(resource)?.tokens?.access_token, "access-signed-in");
-  assert.equal(afterConnect.read(resource)?.client?.client_id, "registered");
-  assert.equal(afterConnect.read(resource)?.discovery?.authorizationServerUrl, auth.base);
-  assert.equal((await servers(connectPath))[VERCEL], connectRows[VERCEL]);
-  const connectRecovers = { ok: true, cancelKeptRows: 2, recovered: "local", kept: VERCEL };
 
-  const mixedConnectPath = join(root, "mixed-connect.json");
-  const mixedConnectRows = {
-    [NOTION]: encryptRecord("current", tokens("notion")),
-    [resource]: encryptRecord("previous", tokens("local")),
-  };
-  await writeEnvelope(mixedConnectPath, mixedConnectRows);
-  const mixedConnect = new McpOAuthStore(mixedConnectPath, current);
-  assert.equal(await Effect.runPromise(mixedConnect.load()), null);
-  await connect(mixedConnect, mcpUrl, "cancel");
-  await expectRows(mixedConnectPath, mixedConnectRows);
-  await connect(mixedConnect, mcpUrl, "sign-in");
-  const afterMixedConnect = new McpOAuthStore(mixedConnectPath, current);
-  assert.equal(await Effect.runPromise(afterMixedConnect.load()), null);
-  assert.deepEqual(afterMixedConnect.read(NOTION)?.tokens, tokens("notion").tokens);
-  assert.equal(afterMixedConnect.read(resource)?.tokens?.access_token, "access-signed-in");
+  await retrySignIn("connect.json", VERCEL, old("vercel"), true);
+  const connectRecovers = { ok: true, cancelKeptRows: 2, recovered: "local", kept: VERCEL };
+  const existing = tokens("notion");
+  const recoveredPair = await retrySignIn("mixed-connect.json", NOTION, encryptRecord("current", existing), false);
+  assert.deepEqual(recoveredPair.read(NOTION)?.tokens, existing.tokens);
   const mixedConnectRecovers = { ok: true, kept: NOTION, recovered: "local" };
 
   const work = mcpAccountUrl(mcpUrl, "work");
@@ -303,8 +308,7 @@ try {
   assert.equal(mcpOAuthAccountKey(mcpUrl), resource);
   assert.equal(new Set([resource, workKey, personalKey]).size, 3);
   const accountsPath = join(root, "accounts.json");
-  const accounts = new McpOAuthStore(accountsPath, current);
-  assert.equal(await Effect.runPromise(accounts.load()), null);
+  const accounts = await reopen(accountsPath);
   const sentBefore = auth.seen.length;
   await connect(accounts, mcpUrl, "sign-in", "plain");
   await connect(accounts, work, "sign-in", "work");
@@ -317,14 +321,12 @@ try {
   const thirdKey = mcpOAuthAccountKey(third);
   assert.ok(thirdKey);
   assert.equal(accounts.read(thirdKey)?.tokens, undefined);
-  const accountsRead = new McpOAuthStore(accountsPath, current);
-  assert.equal(await Effect.runPromise(accountsRead.load()), null);
+  const accountsRead = await reopen(accountsPath);
   assert.equal(accountsRead.read(resource)?.tokens?.access_token, "access-plain");
   assert.equal(accountsRead.read(workKey)?.tokens?.access_token, "access-work");
   assert.equal(accountsRead.read(personalKey)?.tokens?.access_token, "access-personal");
   await runCauseEffect(accountsRead.clear(workKey));
-  const afterRemove = new McpOAuthStore(accountsPath, current);
-  assert.equal(await Effect.runPromise(afterRemove.load()), null);
+  const afterRemove = await reopen(accountsPath);
   assert.equal(afterRemove.read(workKey), null);
   assert.equal(afterRemove.read(resource)?.tokens?.access_token, "access-plain");
   assert.equal(afterRemove.read(personalKey)?.tokens?.access_token, "access-personal");
@@ -349,7 +351,7 @@ try {
     mixedConnectRecovers,
     accountsSeparate,
   };
-  await writeFile(join(OUT, "report.json"), `${JSON.stringify({ ok: true, cases }, null, 2)}\n`);
+  await writeProviderReport(OUT, { ok: true, cases });
   process.stdout.write(`mcp-oauth-store-e2e: ${Object.keys(cases).length} cases passed\n`);
 } finally {
   await auth.close();

@@ -13,4 +13,6 @@ export const messages = {
   "error.app.finishLocalTest": "Beende den lokalen Test, bevor du den Bildschirm wechselst.",
   "error.app.windowBlockedBySecuritySoftware":
     "Sicherheitssoftware auf diesem Computer hat wahrscheinlich das OpenBot-Fenster gestoppt. Füge OpenBot.exe in deiner Sicherheitssoftware, zum Beispiel Kaspersky, als vertrauenswürdige Anwendung hinzu. Starte OpenBot dann erneut.",
+  "error.app.fileWindowUnavailable":
+    "OpenBot kann kein Dateifenster öffnen, weil dieser Linux-Desktop keine Bilder dafür laden kann. Installiere oder repariere bubblewrap und installiere ein Desktop-Portal mit Dateiauswahl, zum Beispiel xdg-desktop-portal-gtk. Starte OpenBot dann neu.",
 } as const satisfies PartialTranslation<typeof source>;

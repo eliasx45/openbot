@@ -68,7 +68,8 @@ function schemaVersion71File(): string {
   const path = join(directory, "openbot.db");
   const db = open(path);
   db.exec("PRAGMA journal_mode = WAL");
-  migrateOpenBotDatabase(db, { appliedAt: APPLIED_AT });
+  migrateOpenBotDatabase(db, { appliedAt: APPLIED_AT, throughVersion: 71 });
+  expect(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({ version: 71 });
   db.prepare(`INSERT INTO projection_agent_memories
     (memory_id, agent_id, text, normalized_text, origin, source_turn_id, created_at, updated_at, last_event_sequence)
     VALUES ('memory-1', 'chief', 'Bill Acme 界', 'bill acme 界', 'manual', NULL, '2026-01-01', '2026-01-01', 2)`).run();
@@ -79,7 +80,6 @@ function schemaVersion71File(): string {
 
 describe("planner schema", () => {
   it("is made after the numbered migrations of a new database, outside them", () => {
-    expect(LATEST_SCHEMA_VERSION).toBe(73);
     const db = open(":memory:");
     migrateOpenBotDatabase(db, { appliedAt: APPLIED_AT });
     expect(plannerTables(db)).toEqual([]);
@@ -101,9 +101,11 @@ describe("planner schema", () => {
     const before = db.prepare("SELECT * FROM projection_agent_memories ORDER BY memory_id").all();
     start(db);
     expect(plannerTables(db)).toEqual(PLANNER_TABLES);
-    expect(db.prepare("SELECT * FROM projection_agent_memories ORDER BY memory_id").all()).toEqual(before);
+    expect(db.prepare("SELECT * FROM projection_agent_memories ORDER BY memory_id").all()).toEqual(
+      before.map((row) => ({ ...row, archived_at: null, last_used_at: null })),
+    );
     expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get()).toEqual({
-      version: 73,
+      version: LATEST_SCHEMA_VERSION,
     });
     expectHealthy(db);
     const fresh = open(":memory:");

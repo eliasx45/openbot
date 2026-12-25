@@ -30,6 +30,8 @@ export const messages = {
   "error.workflow.sourceNotDone": "שלב קודם נכשל או נעצר בפעם האחרונה שרץ. הרץ קודם את השלב הזה שוב.",
   "error.workflow.checkInvalid": "הבדיקה של השלב הזה לא תקינה. יש לתקן אותה ולהריץ את השלב שוב.",
   "error.workflow.modelFailed": "המודל לא הצליח לענות. יש להריץ את השלב שוב.",
+  "error.workflow.modelNoAnswer": "המודל לא נתן תשובה שאפשר להשתמש בה. יש לבחור מודל אחר, או להריץ את השלב שוב.",
+  "error.workflow.modelStopped": "המודל נעצר לפני שענה. יש להריץ את השלב שוב, או לבחור מודל אחר.",
   "error.workflow.modelTimedOut":
     "המודל לא ענה בזמן. יש לבחור רמת מאמץ נמוכה יותר או מודל מהיר יותר לשלב הזה, ואז להריץ אותו שוב.",
   "error.workflow.modelToolUse":
@@ -38,6 +40,7 @@ export const messages = {
     "המודל של השלב הזה לא יכול לקרוא תמונות. בחר מודל שיכול, או הסר את חיבור התמונה.",
   "error.workflow.modelImageType": "שלב מודל יכול לקרוא רק תמונות PNG,‏ JPEG,‏ GIF ו-WebP. חבר תמונה מאחד הסוגים האלה.",
   "error.workflow.modelUnavailable": "המודל של השלב הזה לא זמין. יש לבחור מודל אחר לשלב הזה.",
+  "error.workflow.providerNoSteps": "{provider} לא יכול להריץ שלבים של תהליך עבודה. יש לבחור מודל של ספק אחר לשלב הזה.",
   "error.workflow.providerBusy": "הספק עמוס. יש להמתין כמה דקות ואז להריץ את השלב שוב.",
   "error.workflow.providerOffline": "ל-OpenBot אין גישה לספק. יש לבדוק את החיבור לאינטרנט ואז להריץ את השלב שוב.",
   "error.workflow.providerBilling":
@@ -63,6 +66,8 @@ export const messages = {
   "error.workflow.stepMissing": "השלב הזה כבר לא קיים.",
   "error.workflow.nodeMissing": "השלב הזה אינו בתהליך העבודה.",
   "error.workflow.runMissing": "ההרצה הזו כבר לא קיימת.",
+  "error.workflow.queuedMissing": "האירוע הממתין הזה כבר לא קיים.",
+  "error.workflow.githubItemBusy": "הרצה עבור הבעיה או בקשת המשיכה הזו עדיין פתוחה. האירוע הזה יתחיל כשההרצה תסתיים.",
   "error.workflow.notRetryable": "אפשר להריץ שוב רק שלב שנכשל או שנעצר.",
   "error.workflow.noDecision": "השלב הזה לא ממתין להחלטה.",
   "error.workflow.outputPlaceMissing": "יש לבחור מקום הודעות לפלט הזה.",
@@ -94,6 +99,8 @@ export const messages = {
   "error.workflow.githubRepositoryMissing": "יש לבחור מאגר לפלט הזה.",
   "error.workflow.githubItemMissing":
     "לפלט הזה אין issue או pull request. יש להפעיל את ההרצה מאירוע GitHub, או להזין את המספר בקלט שלו.",
+  "error.workflow.githubItemOtherRepository":
+    'אירוע ה-GitHub הגיע מ-{eventRepository}, אבל הפלט הזה מוגדר ל-{repository}. יש להגדיר את המאגר שלו ל"כמו בטריגר", או להזין את המספר בקלט שלו.',
   "error.workflow.githubPullRequestOnly": "הפעולה הזו פועלת רק על pull requests.",
   "error.workflow.githubTextMissing": "לפלט הזה אין טקסט לשליחה. יש לחבר שלב שכותב אותו.",
   "error.workflow.githubEventText":
@@ -126,6 +133,8 @@ export const messages = {
     "מודל Higgsfield זה דורש תוכנית Higgsfield. אפשר לבחור תוכנית ב-higgsfield.ai/pricing או לבחור מודל אחר.",
   "error.workflow.higgsfieldBlocked":
     "Higgsfield לא יצר את הקובץ כי בדיקת התוכן עצרה אותו. יש לשנות את ההנחיה או את תמונות הקלט ואז להריץ את השלב שוב.",
+  "error.workflow.higgsfieldFramesWithReferences":
+    "מודל Higgsfield זה לא יכול להשתמש בפריים התחלה או סיום יחד עם מדיית ייחוס. הסר את הפריימים או את ההפניות, ואז הרץ את השלב שוב.",
   "error.workflow.higgsfieldFailed": "Higgsfield לא הצליח ליצור את הקובץ: {reason}",
   "error.workflow.higgsfieldTimeout":
     "Higgsfield לא סיים את הקובץ בזמן. כדאי לבדוק את ההיסטוריה ב-higgsfield.ai לפני שמריצים את השלב שוב.",

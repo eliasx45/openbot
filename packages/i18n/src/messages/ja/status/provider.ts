@@ -13,6 +13,10 @@ export const messages = {
   "status.provider.retryUnreachableAgain": "{provider} がサーバーに接続できないため、再試行しています。",
   "status.provider.retryServerErrorAgain":
     "{provider} のサーバーが混雑しているか、エラーが発生しています。{provider} が再試行しています。",
+  "status.provider.retryNow": "{provider} を再試行しています…",
+  "status.provider.retryEmptyAnswer": "モデルが {provider} に空の応答を返しました。再試行 {attempt}/{maxAttempts}。",
+  "status.provider.retryEmptyAnswerAgain":
+    "モデルが {provider} に空の応答を返しました。{provider} が再試行しています。",
   "status.provider.modelRetryUnreachable":
     "{provider} がモデルプロバイダーに接続できません。再試行しています: {attempt} 回目。",
   "status.provider.modelRetryServerError":
@@ -46,6 +50,10 @@ export const messages = {
     "Claude は標準の速度で応答しました。Claude Code はこのターンで高速モードを使えませんでした。",
   "status.provider.claudeOwnApiKey":
     "Claude Code は Anthropic API キーを使うように設定されています。Anthropic は各リクエストを Claude プランではなく、キーの API クレジットに請求します。プランを使うには、Claude Code の設定または環境変数からキーを削除し、OpenBot を再起動してください。",
+  "status.provider.claudeCustomApiHost":
+    "Claude Code は、このアカウントのリクエストを Anthropic ではなく {host} に送っています。Claude Code の設定または環境変数でこのアドレスが指定されています。",
+  "status.provider.codexAccountShared":
+    "この {provider} アカウントは別の行（{account}）でも接続されているため、両方の行が同じプランの上限を使います。ここで別のアカウントを使うには、このアカウントの接続を切断し、ブラウザで chatgpt.com からサインアウトしてから、「もう一度サインイン」を選んでください。",
   "status.provider.accountRemovesAfterTurn":
     "実行中のターンが終わると、OpenBot はこのアカウントを削除します。その後、エージェントは他のアカウントを使います。",
 } as const satisfies PartialTranslation<typeof source>;

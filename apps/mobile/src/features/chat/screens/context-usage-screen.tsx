@@ -1,4 +1,4 @@
-import type { AgentContextCategory } from "@openbot/contracts/ipc";
+import { type AgentContextCategory, contextWindowAssumed } from "@openbot/contracts/ipc";
 import { useLocalSearchParams } from "expo-router";
 import { Typography } from "heroui-native";
 import { View } from "react-native";
@@ -98,7 +98,9 @@ export function ContextUsageScreen() {
       ? t("mobile.chat.context.autoAt", {
           percent: format.percent(usage.autoCompactAt, { maximumFractionDigits: 0 }),
         })
-      : t(usage.nativeManaged ? "mobile.chat.context.nativeAuto" : "mobile.chat.context.noAuto"),
+      : contextWindowAssumed(usage)
+        ? null
+        : t(usage.nativeManaged ? "mobile.chat.context.nativeAuto" : "mobile.chat.context.noAuto"),
     usage.lastCompaction
       ? t("mobile.chat.context.lastCompaction", {
           before: format.compact(usage.lastCompaction.beforeTokens),

@@ -13,6 +13,9 @@ export const messages = {
   "dashboard.card.chartUnavailable": "グラフを表示できません。",
   "dashboard.card.autoUpdate": "自動で更新されます",
   "dashboard.card.autoUpdateFailed": "前回の自動更新に失敗しました",
+  "dashboard.table.previous": "前のページ",
+  "dashboard.table.next": "次のページ",
+  "dashboard.table.range": "全{total}件中{first}～{last}件",
   "dashboard.stat.up": "上昇",
   "dashboard.stat.down": "下降",
   "dashboard.stat.flat": "変化なし",
@@ -116,10 +119,10 @@ export const messages = {
   "dashboard.doc.prompt.ask": "ダッシュボードのページ「{title}」(ページ ID {id})について: {request}",
   "dashboard.doc.prompt.comments":
     "ダッシュボードのページ「{title}」(ページ ID {id})を、次のコメントのとおりに変更してください:\n\n{comments}",
-  "dashboard.doc.prompt.comment": "この部分:\n\n{block}\n\nコメント: {comment}",
-  "dashboard.doc.prompt.commentQuote":
-    "この部分:\n\n{block}\n\nこのテキストについて:「{quote}」\n\nコメント: {comment}",
-  "dashboard.doc.prompt.choice": "この部分:\n\n{block}\n\n選択: {choice}(アクション {action})",
+  "dashboard.doc.prompt.part": "この部分:\n\n{block}\n\n{notes}",
+  "dashboard.doc.prompt.comment": "コメント: {comment}",
+  "dashboard.doc.prompt.commentQuote": "このテキストについて:「{quote}」\n\nコメント: {comment}",
+  "dashboard.doc.prompt.choice": "選択: {choice}(アクション {action})",
   "dashboard.doc.prompt.notes":
     "ダッシュボードのページ「{title}」(ページ ID {id})で、次の選択とコメントのとおりに作業してください。その後、結果がわかるようにページを書き直してください:\n\n{notes}",
   "dashboard.doc.prompt.request": "ページ全体について: {request}",

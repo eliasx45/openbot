@@ -20,6 +20,7 @@ import { useChatPinToggle } from "@/features/agents/components/use-chat-pin-togg
 import { agentOpenHref, useAgentOpenThread } from "@/features/agents/components/use-waiting-thread";
 import { agentPreviewLine } from "@/features/agents/model/agent-preview";
 import { useWaitingChannel, waitingChannelHref } from "@/features/channels/components/use-waiting-channel";
+import { usePrimaryAgentId } from "@/features/servers/model/use-primary-agent";
 import {
   agentListWaitReason,
   useAgentListUnreadCount,
@@ -31,6 +32,7 @@ import { type MobileAgent, useMobileWorkspaceSelector } from "@/features/workspa
 import { agentActivityMood, type MobileAgentActivity } from "@/features/workspace/model/agent-activity";
 import { canToggleChatPin } from "@/features/workspace/model/agent-pins";
 import { isAndroid, longPressDelay } from "@/shared/lib/platform";
+import { fitTallScript } from "@/shared/lib/tall-script";
 import { useText } from "@/shared/lib/text";
 import { lineDirectionStyle } from "@/shared/lib/text-direction";
 import { typeScale } from "@/shared/lib/type-scale";
@@ -119,6 +121,7 @@ const AgentRowBody = memo(function AgentRowBody({
   const { t } = useText();
   const background = useChatRowBackground(agent.id);
   const folderPinned = useChatFolderPinMark(agent.serverId, "agent", agent.id);
+  const primary = usePrimaryAgentId(agent.serverId) === agent.id;
   const agentChatPreview = useAgentChatPreview(agent);
   const activity = useAgentRowActivity(agent.id);
   const waitingChannel = useWaitingChannel(activity, agent.serverId);
@@ -148,7 +151,6 @@ const AgentRowBody = memo(function AgentRowBody({
       size={CHAT_ROW_AVATAR_SIZE}
       animateIdle={false}
       paused={dormant}
-      rings
       thinkingDots={false}
       activityMood={mood}
     />
@@ -173,11 +175,11 @@ const AgentRowBody = memo(function AgentRowBody({
   const row = (
     <ChatLinkPressable
       chatId={waitingChannel?.id ?? openThreadTaskId ?? agent.id}
-      accessibilityLabel={
-        folderPinned
-          ? `${agentListStateLabel(t, openLabel, waitReason, unreadTotal, unreadInThreads)}, ${t("mobile.agent.pin.pinnedInFolder")}`
-          : agentListStateLabel(t, openLabel, waitReason, unreadTotal, unreadInThreads)
-      }
+      accessibilityLabel={[
+        agentListStateLabel(t, openLabel, waitReason, unreadTotal, unreadInThreads),
+        ...(folderPinned ? [t("mobile.agent.pin.pinnedInFolder")] : []),
+        ...(primary ? [t("followUps.primary")] : []),
+      ].join(", ")}
       accessibilityRole="button"
       accessibilityActions={[{ name: "pin", label: t("mobile.agent.pin.pinNamed", { name: agent.name }) }]}
       onAccessibilityAction={(event) => {
@@ -206,12 +208,13 @@ const AgentRowBody = memo(function AgentRowBody({
               name={agent.name}
               title={agent.title.trim()}
               folderPinned={folderPinned}
+              primary={primary}
               trailing={waitReason ? <AgentWaitChip reason={waitReason} /> : <ChatRowTime label={agent.updatedLabel} />}
             />
             <Typography.Paragraph
               className="text-text-secondary"
               numberOfLines={1}
-              style={[typeScale.chatDetail, lineDirectionStyle(previewLine)]}
+              style={[fitTallScript(typeScale.chatDetail, previewLine), lineDirectionStyle(previewLine)]}
             >
               {previewLine}
             </Typography.Paragraph>

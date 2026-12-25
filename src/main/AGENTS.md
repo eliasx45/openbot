@@ -82,7 +82,8 @@ Keep `index.ts` as the dispatcher and lifecycle module. Do not move these respon
 | `main-window-state.ts` | Reading, resolving and debounce-writing saved window position |
 | `teardown-registry.ts` | Shutdown sequence |
 | `development-remote-bootstrap.ts` | Dev-only `OPENBOT_DEV_REMOTE_ROLE` account and connection |
-| `session-configuration.ts` | Renderer CSP, bundle protocol, permissions, attachment/avatar/logo protocols |
+| `session-configuration.ts` | Renderer CSP, bundle protocol, permissions, attachment/avatar/logo protocols. `reserveServiceProtocols` registers each scheme of `SERVICE_PROTOCOLS` before the early page load: a page cannot reach a protocol that is registered after the page commits |
+| `renderer-entry-hold.ts` | Lets the main page load while services start. It holds the entry script until the IPC handlers are registered, so no page code runs earlier |
 | `renderer-forwarders.ts` | Service events sent to the renderer |
 | `ipc/*-handlers.ts` | IPC endpoints by domain |
 | `start.ts` | The entry: loads `index.ts` and reports a damaged installation. It imports no installed package except `electron` |

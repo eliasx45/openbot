@@ -4,16 +4,21 @@ import { createSignal } from "solid-js";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import { MOCK_HOSTED_SERVER_CATALOG } from "../src/preview/mock-hosted-servers";
 
-function PricingStory(props: { details: BillingDetailsDraft; offerLicense?: boolean }) {
+function PricingStory(props: { details: BillingDetailsDraft; offerLicense?: boolean; offerCreateLocal?: boolean }) {
   const [details, setDetails] = createSignal(props.details);
   return (
     <HostedPricingPage
       overlay
       plans={MOCK_HOSTED_SERVER_CATALOG.plans}
+      customServer={{}}
       currency="eur"
       offerLicense={props.offerLicense ?? true}
       used={3}
       thisComputer
+      offerCreateLocal={props.offerCreateLocal}
+      initialOrder={
+        props.offerCreateLocal ? { server: null, license: null, interval: "month", currency: "eur" } : undefined
+      }
       busy={false}
       error={null}
       billingDetails={details()}
@@ -23,6 +28,7 @@ function PricingStory(props: { details: BillingDetailsDraft; offerLicense?: bool
       onOpenPrivacy={() => undefined}
       onOpenTerms={() => undefined}
       onContactUs={() => undefined}
+      onCreateLocal={props.offerCreateLocal ? () => undefined : undefined}
     />
   );
 }
@@ -53,4 +59,8 @@ export const UnitedKingdom: Story = {
 
 export const OutsideEu: Story = {
   render: () => <PricingStory details={{ country: "US", vatId: "" }} />,
+};
+
+export const OfferCreateLocal: Story = {
+  render: () => <PricingStory details={{ country: "DE", vatId: "" }} offerCreateLocal />,
 };

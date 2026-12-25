@@ -2,9 +2,13 @@ import { useProviders } from "../../providers";
 import { useAgents } from "../agents/agents-context";
 import { useCustomProviders } from "../custom-providers/custom-providers-context";
 import { useProviderDetection } from "../custom-providers/provider-detection-context";
+import { serverSupportsCapability } from "../servers/server-capabilities";
+import { useServers } from "../servers/servers-context";
 import type { HostProviderSettings } from "../settings/ProviderSettingsSection";
 import { providerKeyApi } from "../settings/provider-key-api";
 import type { SetupProviderProps } from "./SetupProviderPicker";
+
+const localProviderKeyApi = { ...providerKeyApi, readsClaudeKey: true };
 
 export function useSetupProviderProps(local: () => boolean = () => true): SetupProviderProps {
   const { agentStatus } = useAgents();
@@ -47,13 +51,16 @@ export function useSetupProviderProps(local: () => boolean = () => true): SetupP
       return guides() ? providers.connectProvider : undefined;
     },
     get providerKeys() {
-      return downloads() ? providerKeyApi : undefined;
+      return downloads() ? localProviderKeyApi : undefined;
     },
     get connection() {
       return local() ? providers.connection : undefined;
     },
     get onRefreshProviders() {
       return guides() ? providers.refreshAgentProviders : undefined;
+    },
+    get onRecheckProviders() {
+      return local() ? providers.refreshAgentProviders : undefined;
     },
     get customProviders() {
       return local() ? endpoints.customProviders() : undefined;
@@ -79,6 +86,8 @@ export function useSetupProviderProps(local: () => boolean = () => true): SetupP
 export function useHostProviderSettings(): () => HostProviderSettings | undefined {
   const { agentStatus } = useAgents();
   const providers = useProviders();
+  const { servers } = useServers();
+  const adminServer = () => servers().find((server) => server.id === providers.providerAdminServerId());
   const downloads = () => providers.providerRuntimeDownloadsAvailable();
   const settings: HostProviderSettings = {
     get agentStatus() {
@@ -104,6 +113,9 @@ export function useHostProviderSettings(): () => HostProviderSettings | undefine
     },
     onAddCustomProvider: (value) => providers.hostCustomProviders.saveCustomProvider(value),
     onDeleteCustomProvider: (id) => providers.hostCustomProviders.deleteCustomProvider(id),
+    get customProviderModelSettings() {
+      return serverSupportsCapability(adminServer(), "custom-provider-model-settings-v1");
+    },
     get providerKeys() {
       return downloads() ? providers.providerKeys() : undefined;
     },

@@ -16,6 +16,7 @@ export const messages = {
   "error.auth.hostCredentialUnavailable":
     "A credencial do computador anfitrião remoto está indisponível. Registre o computador anfitrião de novo.",
   "error.auth.codeNotVerified": "Não foi possível verificar o código de login.",
+  "error.auth.earlierCodeExpired": "Este código expirou. Use o código do e-mail mais recente.",
   "error.auth.serviceError": "O serviço de conta retornou um erro.",
   "error.auth.serviceUnreachable":
     "O OpenBot não conseguiu acessar o serviço de contas. Verifique sua conexão e tente novamente.",
@@ -27,6 +28,8 @@ export const messages = {
   "error.auth.codeNotSent": "O OpenBot não conseguiu enviar o código de login.",
   "error.auth.emailUndeliverable":
     "O e-mail para este endereço foi devolvido. Verifique o endereço ou use outro e-mail.",
+  "error.auth.hostedServerSessionProtected":
+    "Não é possível desconectar a sessão deste servidor. Para excluir o servidor, abra Faturamento.",
   "error.auth.deliveryTimeout":
     "O OpenBot não conseguiu confirmar a entrega a tempo. O código ainda pode chegar; verifique a entrega antes de enviar de novo.",
   "error.auth.deliveryInterrupted":

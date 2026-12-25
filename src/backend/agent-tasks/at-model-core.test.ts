@@ -1,4 +1,3 @@
-import { afterEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +20,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { Effect, Scope } from "effect";
+import { afterEach, describe, expect, test } from "vitest";
 import { ConversationRuntime } from "../agent/conversation-runtime";
 import { DrainScheduler, type DrainSchedulerOptions } from "../agent/drain-scheduler";
 import { MailboxSync } from "../agent/mailbox-sync";
@@ -29,6 +29,7 @@ import { ProviderRuntime } from "../agent/provider-runtime";
 import { resolveTaskModelOverride } from "../agent/resolve-task-model";
 import type { OpenBotToolResponse } from "../agent/routine-tools";
 import { effectiveAgentForThread } from "../agent/thread-model-override";
+import { ThreadModels } from "../agent/thread-models";
 import type { AgentClient } from "../agent-client";
 import type { AgentStore } from "../agent-store";
 import { AgentThreadStore, ensureAgentThreadModelColumns } from "../agent-threads/agent-thread-store";
@@ -45,7 +46,7 @@ const tempRoots: string[] = [];
 afterEach(() => {
   while (tempRoots.length > 0) {
     const dir = tempRoots.pop();
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 4 });
   }
 });
 
@@ -310,6 +311,20 @@ describe("start_task cross-provider validation and persistence", () => {
       ],
     };
     const tasks = new AgentTasks({
+      models: new ThreadModels({
+        database: db,
+        hooks: {
+          agent: (id) => (id === parent.id ? parent : undefined),
+          allowed: () => true,
+          offered: () => true,
+          held: () => false,
+          mayTryRefused: () => false,
+          ready: () => true,
+          account: (_agent, choice) => choice,
+          effort: (_choice, wanted) => wanted,
+          changed: () => {},
+        },
+      }),
       store: threadStore,
       mailbox,
       conversation,
@@ -319,6 +334,10 @@ describe("start_task cross-provider validation and persistence", () => {
         defaultTaskLimit: () => 4,
         hold: () => null,
         queued: () => {},
+        messagedTask: () => {},
+        backgroundWork: () => false,
+        waitsForUser: () => false,
+        activeRoutineIds: () => new Set(),
         reportShown: () => Effect.void,
         turnActive: () => false,
         archived: () => Effect.void,
@@ -331,7 +350,15 @@ describe("start_task cross-provider validation and persistence", () => {
             agentModels: ({ provider }) => MODELS.filter((m) => m.provider === provider),
             providerAccounts: (provider) => accounts[provider],
             providerStatuses: () => statuses,
-            customEndpoints: () => [{ id: "custom-gw", name: "Custom GW", provider: "opencode", loading: false }],
+            customEndpoints: () => [
+              {
+                id: "custom-gw",
+                name: "Custom GW",
+                provider: "opencode",
+                loading: false,
+                modelIds: ["custom-gw/deepseek-r1"],
+              },
+            ],
           }),
       },
     });
@@ -359,7 +386,13 @@ describe("start_task cross-provider validation and persistence", () => {
               accountId: ACCOUNT_CODEX_WORK,
             },
           },
-          { agentId: parent.id, inExecutionThread: false, requesterIds: [] },
+          {
+            agentId: parent.id,
+            inExecutionThread: false,
+            laneTaskId: null,
+            requestedModel: () => null,
+            requesterIds: [],
+          },
         ),
       );
       expect(response?.success).toBe(true);
@@ -384,7 +417,7 @@ describe("start_task cross-provider validation and persistence", () => {
       expect(isAgentTask(task)).toBe(true);
       expect(task).toMatchObject({
         provider: "codex",
-        model: "gpt-5.3-codex",
+        modelOverride: "gpt-5.3-codex",
         reasoningEffort: "xhigh",
         providerAccountId: ACCOUNT_CODEX_WORK,
       });
@@ -407,7 +440,13 @@ describe("start_task cross-provider validation and persistence", () => {
             tool: START_TASK_TOOL,
             arguments: { title: "Plain task", brief: "Do normal work." },
           },
-          { agentId: parent.id, inExecutionThread: false, requesterIds: [] },
+          {
+            agentId: parent.id,
+            inExecutionThread: false,
+            laneTaskId: null,
+            requestedModel: () => null,
+            requesterIds: [],
+          },
         ),
       );
       expect(response?.success).toBe(true);
@@ -438,7 +477,13 @@ describe("start_task cross-provider validation and persistence", () => {
             tool: START_TASK_TOOL,
             arguments: { title: "Bad provider", brief: "Hello", provider: "nonexistent-provider" },
           },
-          { agentId: parent.id, inExecutionThread: false, requesterIds: [] },
+          {
+            agentId: parent.id,
+            inExecutionThread: false,
+            laneTaskId: null,
+            requestedModel: () => null,
+            requesterIds: [],
+          },
         ),
       );
       expect(unknown?.success).toBe(false);
@@ -454,7 +499,13 @@ describe("start_task cross-provider validation and persistence", () => {
             tool: START_TASK_TOOL,
             arguments: { title: "Signed out Claude", brief: "Hello", provider: "claude" },
           },
-          { agentId: parent.id, inExecutionThread: false, requesterIds: [] },
+          {
+            agentId: parent.id,
+            inExecutionThread: false,
+            laneTaskId: null,
+            requestedModel: () => null,
+            requesterIds: [],
+          },
         ),
       );
       expect(unavailable?.success).toBe(false);
@@ -470,7 +521,13 @@ describe("start_task cross-provider validation and persistence", () => {
             tool: START_TASK_TOOL,
             arguments: { title: "Bad account", brief: "Hello", provider: "codex", accountId: "missing-acct" },
           },
-          { agentId: parent.id, inExecutionThread: false, requesterIds: [] },
+          {
+            agentId: parent.id,
+            inExecutionThread: false,
+            laneTaskId: null,
+            requestedModel: () => null,
+            requesterIds: [],
+          },
         ),
       );
       expect(badAccount?.success).toBe(false);
@@ -486,7 +543,13 @@ describe("start_task cross-provider validation and persistence", () => {
             tool: START_TASK_TOOL,
             arguments: { title: "Model only", brief: "Hello", model: "gpt-5.3-codex" },
           },
-          { agentId: parent.id, inExecutionThread: false, requesterIds: [] },
+          {
+            agentId: parent.id,
+            inExecutionThread: false,
+            laneTaskId: null,
+            requestedModel: () => null,
+            requesterIds: [],
+          },
         ),
       );
       expect(unambiguous?.success).toBe(true);
@@ -505,7 +568,13 @@ describe("start_task cross-provider validation and persistence", () => {
             tool: START_TASK_TOOL,
             arguments: { title: "Custom gw", brief: "Hello", provider: "custom-gw" },
           },
-          { agentId: parent.id, inExecutionThread: false, requesterIds: [] },
+          {
+            agentId: parent.id,
+            inExecutionThread: false,
+            laneTaskId: null,
+            requestedModel: () => null,
+            requesterIds: [],
+          },
         ),
       );
       expect(custom?.success).toBe(true);
@@ -563,6 +632,7 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
     const store = fake<AgentStore>({
       database: db,
       sharedRoot: join(root, "shared"),
+      providerOf: () => parent.provider,
       get: (id: string) => (id === parent.id ? parent : undefined),
       getOrCreate: () => Effect.succeed(parent),
       list: () => [parent],
@@ -581,9 +651,15 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
       database: db,
       mailbox,
       conversation,
-      routines: fake<DrainSchedulerOptions["routines"]>({ reconcileDelivery: () => false, stateChanged: () => {} }),
+      routines: fake<DrainSchedulerOptions["routines"]>({ reconcileDeliveries: () => false, stateChanged: () => {} }),
       scope: () => scope,
-      hooks: { emit: () => {}, emitError: () => {}, queueHold: () => null, threadRequestsChanged: () => {} },
+      hooks: {
+        emit: () => {},
+        emitError: () => {},
+        queueHold: () => null,
+        channelRequests: () => [],
+        threadRequestsChanged: () => {},
+      },
     });
 
     const codexTask = threadStore.create({
@@ -599,6 +675,20 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
     conversation.registerTaskThread(parent.id, codexTask.threadId);
 
     const tasks = new AgentTasks({
+      models: new ThreadModels({
+        database: db,
+        hooks: {
+          agent: (id) => (id === parent.id ? parent : undefined),
+          allowed: () => true,
+          offered: () => true,
+          held: () => false,
+          mayTryRefused: () => false,
+          ready: () => true,
+          account: (_agent, choice) => choice,
+          effort: (_choice, wanted) => wanted,
+          changed: () => {},
+        },
+      }),
       store: threadStore,
       mailbox,
       conversation,
@@ -608,6 +698,10 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
         defaultTaskLimit: () => 4,
         hold: () => null,
         queued: () => {},
+        messagedTask: () => {},
+        backgroundWork: () => false,
+        waitsForUser: () => false,
+        activeRoutineIds: () => new Set(),
         reportShown: () => Effect.void,
         turnActive: () => false,
         archived: () => Effect.void,
@@ -629,6 +723,10 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
     let turnSeq = 0;
 
     const providers = {
+      startsOwnProcess: () => false,
+      agentProcessHoldsRetiredMcpServers: () => false,
+      signInRecheckPending: () => false,
+      isBlocked: () => false,
       isReady: () => true,
       isReplacingCli: () => false,
       agentClientCurrent: () => true,
@@ -653,6 +751,11 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
     };
 
     const threads = {
+      refusedFilesNote: () => null,
+      withThreadFolders: (agent: AgentSummary) => agent,
+      codexNetworkAccess: () => false,
+      turnOffCodexNetwork: () => {},
+      adoptCompactedSession: () => Effect.succeed(false),
       applyPendingRuntimeRefresh: () => Effect.void,
       holdRuntimeRefresh: () => () => {},
       ensureThread: (agent: AgentSummary, client: AgentClient, executionThreadId?: string) => {
@@ -697,10 +800,19 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
       profileSave: fake<DrainSchedulerOptions["profileSave"]>({ mayDrain: () => true }),
       compaction: fake<DrainSchedulerOptions["compaction"]>({
         heldThreads: () => [],
+        preparedReady: () => false,
+        mayDrain: () => true,
         expectInput: () => {},
         reserve: () => false,
       }),
-      routines: fake<DrainSchedulerOptions["routines"]>({ mayDrain: () => true, linkedRunForDelivery: () => null }),
+      routines: fake<DrainSchedulerOptions["routines"]>({
+        mayDrain: () => true,
+        linkedRunForDelivery: () => null,
+        forgottenWaits: () => [],
+        endedRunOfWake: () => null,
+        fromScheduledRun: () => false,
+        sourceThreadId: () => null,
+      }),
       threads: fake<DrainSchedulerOptions["threads"]>(threads),
       memory: fake<DrainSchedulerOptions["memory"]>({
         turnLimit: () => 8,
@@ -716,6 +828,9 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
         failed: () => {},
         notOffered: () => {},
         passesOver: () => false,
+        movedUpTo: () => false,
+        failureKey: () => null,
+        atLimit: () => false,
         announceHeld: () => Effect.void,
       }),
       planContinuation: fake<DrainSchedulerOptions["planContinuation"]>({ claim: () => null, cancel: () => {} }),
@@ -738,10 +853,31 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
         requeueChannelDelivery: () => Effect.succeed(false),
         mayFailOver: () => false,
         followUsageLimit: () => false,
-        followPendingRuntime: () => false,
+        apiReference: () => Effect.succeed(null),
+        prepareGame: () => {},
+        runsSubagents: () => false,
+        hasMeetingTranscript: () => false,
+        appChrome: () => false,
+        senderRole: () => null,
+        personAnswers: () => [],
+        dropClosedTeammateQuestion: () => false,
+        chatGuidance: () => null,
+        reminderText: () => null,
+        reminderFailed: () => {},
+        blockedBackups: () => null,
+        runAgent: (agent, taskId) =>
+          effectiveAgentForThread(agent, taskId === null ? null : tasks.threadOverride(taskId)),
+        runStarted: () => {},
+        runFailsOver: () => false,
+        forgetRequeuedProviderExit: () => {},
+        startEnded: () => {},
+        continuationsSettled: () => Effect.void,
+        routineRunOpen: () => false,
+        startRequestedChannelContext: () => Effect.void,
+        newChatBeforeQueued: () => false,
         pendingRuntimeWaits: () => false,
         settleStaleTaskTurns: () => {},
-        turnEnded: () => false,
+        turnEndState: () => null,
         turnRunning: () => true,
         staleTurnSettlement: () => null,
         orphanedDeliveryRecovery: () => null,
@@ -847,6 +983,7 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
     const store = fake<AgentStore>({
       database: db,
       sharedRoot: join(root, "shared"),
+      providerOf: () => parent.provider,
       get: (id: string) => (id === parent.id ? parent : undefined),
       getOrCreate: () => Effect.succeed(parent),
       list: () => [parent],
@@ -870,7 +1007,7 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
       database: db,
       mailbox,
       conversation,
-      routines: fake<DrainSchedulerOptions["routines"]>({ reconcileDelivery: () => false, stateChanged: () => {} }),
+      routines: fake<DrainSchedulerOptions["routines"]>({ reconcileDeliveries: () => false, stateChanged: () => {} }),
       scope: () => scope,
       hooks: {
         emit: () => {
@@ -880,6 +1017,7 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
         },
         emitError: () => {},
         queueHold: () => null,
+        channelRequests: () => [],
         threadRequestsChanged: () => {},
       },
     });
@@ -897,6 +1035,20 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
     conversation.registerTaskThread(parent.id, codexTask.threadId);
 
     const tasks = new AgentTasks({
+      models: new ThreadModels({
+        database: db,
+        hooks: {
+          agent: (id) => (id === parent.id ? parent : undefined),
+          allowed: () => true,
+          offered: () => true,
+          held: () => false,
+          mayTryRefused: () => false,
+          ready: () => true,
+          account: (_agent, choice) => choice,
+          effort: (_choice, wanted) => wanted,
+          changed: () => {},
+        },
+      }),
       store: threadStore,
       mailbox,
       conversation,
@@ -906,6 +1058,10 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
         defaultTaskLimit: () => 4,
         hold: () => null,
         queued: () => {},
+        messagedTask: () => {},
+        backgroundWork: () => false,
+        waitsForUser: () => false,
+        activeRoutineIds: () => new Set(),
         reportShown: () => Effect.void,
         turnActive: () => false,
         archived: () => Effect.void,
@@ -920,6 +1076,10 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
     let turnStartAttempts = 0;
 
     const providers = {
+      startsOwnProcess: () => false,
+      agentProcessHoldsRetiredMcpServers: () => false,
+      signInRecheckPending: () => false,
+      isBlocked: () => false,
       isReady: () => true,
       isReplacingCli: () => false,
       agentClientCurrent: () => true,
@@ -937,6 +1097,11 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
     };
 
     const threads = {
+      refusedFilesNote: () => null,
+      withThreadFolders: (agent: AgentSummary) => agent,
+      codexNetworkAccess: () => false,
+      turnOffCodexNetwork: () => {},
+      adoptCompactedSession: () => Effect.succeed(false),
       applyPendingRuntimeRefresh: () => Effect.void,
       holdRuntimeRefresh: () => () => {},
       ensureThread: (_agent: AgentSummary, _client: AgentClient, executionThreadId?: string) =>
@@ -967,10 +1132,19 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
       profileSave: fake<DrainSchedulerOptions["profileSave"]>({ mayDrain: () => true }),
       compaction: fake<DrainSchedulerOptions["compaction"]>({
         heldThreads: () => [],
+        preparedReady: () => false,
+        mayDrain: () => true,
         expectInput: () => {},
         reserve: () => false,
       }),
-      routines: fake<DrainSchedulerOptions["routines"]>({ mayDrain: () => true, linkedRunForDelivery: () => null }),
+      routines: fake<DrainSchedulerOptions["routines"]>({
+        mayDrain: () => true,
+        linkedRunForDelivery: () => null,
+        forgottenWaits: () => [],
+        endedRunOfWake: () => null,
+        fromScheduledRun: () => false,
+        sourceThreadId: () => null,
+      }),
       threads: fake<DrainSchedulerOptions["threads"]>(threads),
       memory: fake<DrainSchedulerOptions["memory"]>({
         turnLimit: () => 8,
@@ -991,6 +1165,9 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
         failed: () => {},
         notOffered: () => {},
         passesOver: () => false,
+        movedUpTo: () => false,
+        failureKey: () => null,
+        atLimit: () => false,
         announceHeld: () => Effect.void,
       }),
       planContinuation: fake<DrainSchedulerOptions["planContinuation"]>({ claim: () => null, cancel: () => {} }),
@@ -1010,10 +1187,31 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
         requeueChannelDelivery: () => Effect.succeed(false),
         mayFailOver: () => false,
         followUsageLimit: () => false,
-        followPendingRuntime: () => false,
+        apiReference: () => Effect.succeed(null),
+        prepareGame: () => {},
+        runsSubagents: () => false,
+        hasMeetingTranscript: () => false,
+        appChrome: () => false,
+        senderRole: () => null,
+        personAnswers: () => [],
+        dropClosedTeammateQuestion: () => false,
+        chatGuidance: () => null,
+        reminderText: () => null,
+        reminderFailed: () => {},
+        blockedBackups: () => null,
+        runAgent: (agent, taskId) =>
+          effectiveAgentForThread(agent, taskId === null ? null : tasks.threadOverride(taskId)),
+        runStarted: () => {},
+        runFailsOver: () => false,
+        forgetRequeuedProviderExit: () => {},
+        startEnded: () => {},
+        continuationsSettled: () => Effect.void,
+        routineRunOpen: () => false,
+        startRequestedChannelContext: () => Effect.void,
+        newChatBeforeQueued: () => false,
         pendingRuntimeWaits: () => false,
         settleStaleTaskTurns: () => {},
-        turnEnded: () => false,
+        turnEndState: () => null,
         turnRunning: () => true,
         staleTurnSettlement: () => null,
         orphanedDeliveryRecovery: () => null,
@@ -1047,6 +1245,7 @@ describe("effectiveAgentForThread and DrainScheduler cross-provider routing", ()
 
       scheduler.scheduleDrain(parent.id);
       await failedObserved;
+      await runCauseEffect(Effect.all(scheduler.pendingTasks(), { discard: true }));
 
       const finalDelivery = mailbox.getDelivery(taskDeliveryId)?.delivery;
       expect(finalDelivery?.status).toBe("failed");

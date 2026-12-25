@@ -18,9 +18,6 @@ export const messages = {
   "webClient.login.wait": "しばらく待ってから、別のコードをリクエストしてください。",
   "webClient.login.accountInvalid": "アカウントの応答が無効です。",
   "webClient.login.responseInvalid": "サインインの応答が無効です。",
-  "webClient.pane.navigation": "ワークスペースのナビゲーション",
-  "webClient.pane.chat": "チャット",
-  "webClient.pane.workspace": "ワークスペース",
   "webClient.phoneApp.title": "OpenBot アプリを使う",
   "webClient.phoneApp.description":
     "スマートフォンでは、OpenBot はアプリで最も快適に使えます。同じメールアドレスでサインインしてください。",
@@ -46,6 +43,11 @@ export const messages = {
   "webClient.otherTab.title": "{name} は別のタブで開かれています",
   "webClient.otherTab.description": "OpenBot は一度に 1 つのタブでのみサーバーを使用できます。",
   "webClient.otherTab.useHere": "ここで使用",
+  "webClient.identityChanged.title": "{name} の ID が新しくなりました",
+  "webClient.identityChanged.description":
+    "このブラウザーは {name} の別の ID を保存しています。オーナーがサーバーを設定し直したときは通常の動作です。新しい ID を信頼する前にオーナーに確認してください。",
+  "webClient.identityChanged.code": "新しい ID のコード: {code}",
+  "webClient.identityChanged.trust": "新しい ID を信頼",
   "webClient.agent.modelsFailed": "サーバーのモデルを読み込めませんでした。",
   "webClient.agent.refreshFailed":
     "エージェントは作成されましたが、ワークスペースを更新できませんでした。再試行する前に再読み込みしてください。",
@@ -57,6 +59,8 @@ export const messages = {
     "このサーバーでは音声認識が設定されていません。オーナーまたは管理者が、サーバーの設定 → エージェント → 音声認識 でモデルを選べます。",
   "webClient.voice.notUnderstood":
     "OpenBot はこの録音を聞き取れませんでした。もう一度話してください。何度も起きる場合は、このサーバーのオーナーまたは管理者が、サーバーの設定 → エージェント → 音声認識 で別のモデルを選べます。",
+  "webClient.voice.liveTimedOut":
+    "Codex ライブ音声が時間内に開始しませんでした。インターネット接続を確認してもう一度お試しください。",
   "webClient.settings.preferences.title": "環境設定",
   "webClient.settings.preferences.description": "このブラウザーでの OpenBot の言語とサウンドを選びます。",
   "webClient.error.checkConversation": "もう一度送信する前に会話を確認してください。",

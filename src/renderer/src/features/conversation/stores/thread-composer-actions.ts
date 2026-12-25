@@ -4,7 +4,7 @@ import {
   serializeAttachmentReference,
 } from "@openbot/contracts/attachment-references";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import type { AttachmentImportFile, DraftAttachment } from "@openbot/contracts/ipc";
+import type { DraftAttachment } from "@openbot/contracts/ipc";
 import {
   type ComposerPasteResult,
   type ComposerSelection,
@@ -15,28 +15,40 @@ import { DRAFT_THREAD_ID } from "@openbot/ui/features/conversation/threads/threa
 import { currentText } from "@openbot/ui/text";
 import { actionToast } from "../../../action-toast";
 import { EMPTY_DRAFT } from "../composer-draft";
-import { threadDraftKey } from "../conversation-keys";
-import { conversationRuntime } from "../conversation-runtime";
-import type { ComposerDraft, ConversationProps, ConversationThreads } from "../conversation-types";
-import { importPastedFiles, type PastePreview, pastePreviewTracker } from "./composer-actions";
+import { composerDraftKey, threadDraftKey } from "../conversation-keys";
+import { conversationRuntime, discardDraft } from "../conversation-runtime";
+import type { ComposerDraft, ConversationProps, ConversationTarget, ConversationThreads } from "../conversation-types";
+import type { AttachmentUploadStore } from "./attachment-upload-store";
+import { AttachmentLimitError, importPastedFiles, type PastePreview, pastePreviewTracker } from "./composer-actions";
 import { currentConversationTarget } from "./composer-store";
 
 const { t, errorMessage } = currentText();
 
 type Drafts = Record<string, ComposerDraft>;
 
+export interface ThreadImport {
+  key: string;
+  ended: Promise<void>;
+  end: () => void;
+}
+
 export interface ThreadComposerActionsDeps {
   props: ConversationProps;
+  draftThreads: (key: string | undefined) => ConversationThreads | undefined;
+  imports: Map<string, ThreadImport>;
+  sendingDrafts: Set<string>;
   threadDrafts: () => Drafts;
   setThreadDrafts: (update: (current: Drafts) => Drafts) => void;
   pastePreviews: () => readonly PastePreview[];
   setPastePreviews: (update: (current: readonly PastePreview[]) => readonly PastePreview[]) => void;
   draftLocked?: ((key: string) => boolean) | undefined;
   keepsAttachment?: ((id: string) => boolean) | undefined;
+  uploadFailed?: ((key: string) => boolean) | undefined;
+  refuseUpload: AttachmentUploadStore["refuse"];
 }
 
 export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
-  const imports = new Map<string, { key: string; ended: Promise<void>; end: () => void }>();
+  const { imports, sendingDrafts } = deps;
 
   function trackImport(requestId: string, key: string): void {
     let end = () => {};
@@ -50,7 +62,6 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     const entry = imports.get(requestId);
     imports.delete(requestId);
     entry?.end();
-    if (entry) deps.setPastePreviews((list) => list.filter((preview) => preview.id !== requestId));
     return entry?.key;
   }
 
@@ -62,6 +73,18 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     }
   }
 
+  async function afterUploads(key: string | undefined, run: () => Promise<boolean>): Promise<boolean> {
+    if (!key) return run();
+    if (sendingDrafts.has(key)) return false;
+    sendingDrafts.add(key);
+    try {
+      await importsEnded(key);
+      return !deps.uploadFailed?.(key) && (await run());
+    } finally {
+      sendingDrafts.delete(key);
+    }
+  }
+
   function openDraftKey(): string | undefined {
     const target = currentConversationTarget(deps.props);
     const open = deps.props.threads?.open;
@@ -70,7 +93,8 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
 
   function sideDraftKey(id: string): string | undefined {
     const target = currentConversationTarget(deps.props);
-    return target ? threadDraftKey(target, id) : undefined;
+    if (!target) return undefined;
+    return deps.props.channel ? composerDraftKey({ ...target, agentId: id }) : threadDraftKey(target, id);
   }
 
   function draft(key: string): ComposerDraft {
@@ -91,7 +115,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
   function discard(attachments: readonly DraftAttachment[], serverId: string): void {
     for (const attachment of attachments)
       if (!deps.keepsAttachment?.(attachment.id))
-        void conversationRuntime(deps.props).agent.discardDraftAttachment(attachment.id, serverId);
+        discardDraft(conversationRuntime(deps.props).agent, attachment.id, serverId);
   }
 
   let refusedInTask = false;
@@ -139,20 +163,15 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     discard(unreferenced, serverId);
   }
 
-  function claimImport(requestId: string, serverId: string, files: AttachmentImportFile[]): boolean {
-    const key = openDraftKey();
-    if (!key) return false;
-    if (!deps.props.threads?.acceptsFiles) {
+  function claimImport(requestId: string, serverId: string, key = openDraftKey()): string | undefined {
+    if (!key) return;
+    if (!deps.draftThreads(key)?.acceptsFiles) {
       refuseFiles();
-      return false;
+      return;
     }
-    if (currentConversationTarget(deps.props)?.serverId !== serverId) return false;
+    if (currentConversationTarget(deps.props)?.serverId !== serverId) return;
     trackImport(requestId, key);
-    const previews = files.flatMap(({ name, preview }) =>
-      preview ? [{ id: requestId, draftKey: key, name, preview }] : [],
-    );
-    if (previews.length) deps.setPastePreviews((list) => [...list, ...previews]);
-    return true;
+    return key;
   }
 
   function addFiles(
@@ -165,8 +184,12 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     const available = Math.max(0, INPUT_LIMITS.attachments - draft(key).attachments.length);
     const accepted = imported.slice(0, available);
     discard(imported.slice(available), serverId);
-    if (imported.length > accepted.length)
-      actionToast.error(t("composer.error.attachmentLimit", { limit: INPUT_LIMITS.attachments }));
+    if (imported.length > accepted.length) {
+      const target = currentConversationTarget(deps.props);
+      const exceeded = t("composer.error.attachmentLimit", { limit: INPUT_LIMITS.attachments });
+      if (target) deps.refuseUpload(target, imported.slice(available), exceeded, key);
+      else actionToast.error(exceeded);
+    }
     if (!accepted.length) return;
     const references = accepted
       .map((attachment) => serializeAttachmentReference(attachment.name, attachment.id))
@@ -205,7 +228,7 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     if (!key || !target) return;
     const fallback = (before: string) =>
       text === undefined ? undefined : insertText(key, text, { before, selection });
-    if (!deps.props.threads?.acceptsFiles) {
+    if (!deps.draftThreads(key)?.acceptsFiles) {
       if (text !== undefined) return fallback(draft(key).text);
       refuseFiles();
       return;
@@ -224,7 +247,9 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
       );
       return addFiles(key, target.serverId, imported, { before, selection }) ?? fallback(before);
     } catch (error) {
-      actionToast.error(errorMessage(error, t("composer.error.keepAttachments")));
+      if (error instanceof AttachmentLimitError && text === undefined)
+        deps.refuseUpload(target, error.files, error.message, key);
+      else actionToast.error(errorMessage(error, t("composer.error.keepAttachments")));
       return fallback(before);
     } finally {
       previews.stop();
@@ -246,8 +271,17 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     key = openDraftKey(),
   ): Promise<boolean> {
     const target = currentConversationTarget(deps.props);
-    const acceptsReplies = deps.props.threads?.acceptsReplies === true;
-    await importsEnded(key);
+    const acceptsReplies = deps.draftThreads(key)?.acceptsReplies === true;
+    return afterUploads(key, () => sendDraft(threads, typed, key, target, acceptsReplies));
+  }
+
+  async function sendDraft(
+    threads: Pick<ConversationThreads, "onSend">,
+    typed: string,
+    key: string | undefined,
+    target: ConversationTarget | undefined,
+    acceptsReplies: boolean,
+  ): Promise<boolean> {
     const images = key ? rowImages(key) : [];
     const typedText = key ? draft(key).text.trim() : typed;
     const text = typedText || images.map((image) => serializeAttachmentReference(image.name, image.id)).join(" ");
@@ -278,6 +312,29 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     return sent;
   }
 
+  async function sendCardFile(taskId: string, body: string, file: File): Promise<boolean> {
+    const target = currentConversationTarget(deps.props);
+    const threads = deps.props.threads;
+    const sendTo = threads?.side.thread(taskId)?.onSend;
+    if (!target || !threads?.acceptsFiles || !sendTo) return false;
+    const attachments = await importPastedFiles(
+      [file],
+      () => 0,
+      (data) => conversationRuntime(deps.props).agent.importAttachmentData(data, target.serverId),
+    ).catch(() => []);
+    if (attachments.length === 0) return false;
+    if (
+      await sendTo(
+        body,
+        attachments.map((attachment) => attachment.id),
+        null,
+      )
+    )
+      return true;
+    discard(attachments, target.serverId);
+    return false;
+  }
+
   return {
     openDraftKey,
     sideDraftKey,
@@ -289,9 +346,10 @@ export function createThreadComposerActions(deps: ThreadComposerActionsDeps) {
     pasteFiles,
     claimImport,
     releaseImport,
-    importsEnded,
+    afterUploads,
     setText,
     setReply,
     send,
+    sendCardFile,
   };
 }

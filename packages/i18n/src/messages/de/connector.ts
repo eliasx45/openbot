@@ -4,7 +4,7 @@ import type { messages as source } from "../en/connector";
 export const messages = {
   "connector.github.title": "GitHub",
   "connector.github.description":
-    "Alle Agenten auf diesem Computer können deine GitHub-Repositories, Issues und Pull Requests sowie gh und git verwenden.",
+    "Agenten auf diesem Computer können deine GitHub-Repositories, Issues und Pull Requests sowie gh und git verwenden.",
   "connector.github.connect": "GitHub verbinden",
   "connector.github.pendingTitle": "Gib diesen Code auf GitHub ein",
   "connector.github.pendingDescription":
@@ -18,6 +18,8 @@ export const messages = {
   "connector.github.repositoriesTitle": "Repositories",
   "connector.github.repositoriesDescription":
     "Agenten können nur Repositories verwenden, in denen die OpenBot GitHub App installiert ist.",
+  "connector.github.agentsNote":
+    "Gilt für die GitHub-Werkzeuge, gh und git. Ein Agent kann trotzdem eine GitHub-Anmeldung finden, die auf seinem Computer gespeichert ist.",
   "connector.github.chooseRepositories": "Repositories auswählen",
   "connector.github.repositoriesLoading": "Repositories werden von GitHub gelesen",
   "connector.github.repositoriesFailed": "OpenBot konnte die Repositories von GitHub nicht lesen.",
@@ -53,8 +55,8 @@ export const messages = {
   "connector.github.failedTitle": "GitHub wurde nicht verbunden",
   "connector.github.cancelConnecting": "GitHub-Verbindung abbrechen",
   "connector.github.connectedSummary": {
-    one: "{count} Repository · alle Agenten auf diesem Computer",
-    other: "{count} Repositories · alle Agenten auf diesem Computer",
+    one: "{count} Repository",
+    other: "{count} Repositories",
   },
   "connector.github.done": "Fertig",
   "connector.github.later": "Später",
@@ -66,16 +68,25 @@ export const messages = {
     "Danach öffnet sich GitHub. Dort kannst du den Zugriff von OpenBot widerrufen.",
   "connector.github.disconnectEffectKept": "Chats, Dateien und Agentenspeicher bleiben auf diesem Computer erhalten.",
   "connector.github.descriptionHost":
-    "Alle Agenten auf {host} können deine GitHub-Repositories, Issues und Pull Requests sowie gh und git verwenden.",
-  "connector.github.connectedSummaryHost": {
-    one: "{count} Repository · alle Agenten auf {host}",
-    other: "{count} Repositories · alle Agenten auf {host}",
-  },
+    "Agenten auf {host} können deine GitHub-Repositories, Issues und Pull Requests sowie gh und git verwenden.",
   "connector.github.disconnectConfirmDescriptionHost":
     "Beim Trennen wird die Anmeldung von @{login} von {host} entfernt.",
   "connector.github.disconnectEffectKeptHost": "Chats, Dateien und Agentenspeicher bleiben auf {host} erhalten.",
   "connector.github.keepConnected": "Verbunden lassen",
   "connector.github.close": "Schließen",
+  "connector.github.accountsTitle": "Konten",
+  "connector.github.accountsDescription":
+    "Agenten nutzen das Konto, das auf das jeweilige Repository zugreifen kann. Das erste Konto ist der Standard.",
+  "connector.github.addAccount": "Konto hinzufügen",
+  "connector.github.addAccountHint":
+    "GitHub wurde in deinem Browser geöffnet. Melde dich dort mit dem neuen Konto an und gib dann den Code ein.",
+  "connector.github.removeAccount": "Entfernen",
+  "connector.github.removeAccountLabel": "@{login} entfernen",
+  "connector.github.removeAccountConfirmTitle": "@{login} entfernen?",
+  "connector.github.removeAccountConfirmDescription":
+    "Agenten verlieren die Repositorys, die nur @{login} erreichen kann. Die anderen GitHub-Konten bleiben verbunden.",
+  "connector.github.disconnectAllDescription": "Trennen entfernt alle GitHub-Konten von diesem Computer.",
+  "connector.github.disconnectAllDescriptionHost": "Trennen entfernt alle GitHub-Konten von {host}.",
   "connector.dangerZone": "Gefahrenbereich",
   "connector.statusUnknown": "Unbekannt",
   "connector.readFailed": "OpenBot konnte den Status dieser Verbindung nicht lesen.",
@@ -91,6 +102,10 @@ export const messages = {
     other: "{count} Arbeitsbereiche benötigen Aufmerksamkeit",
   },
   "connector.slack.attentionDescription": "Der Status unten zeigt, was zu tun ist.",
+  "connector.slack.noAgentTitle": {
+    one: "{count} Arbeitsbereich ohne Agent",
+    other: "{count} Arbeitsbereiche ohne Agent",
+  },
   "connector.slack.connect": "Slack verbinden",
   "connector.slack.addAgent": "Agenten hinzufügen",
   "connector.slack.actionFailed": "Slack hat die Änderung nicht angenommen",
@@ -126,6 +141,8 @@ export const messages = {
   "connector.slack.connectStepReturn": "Dieser Dialog wird fortgesetzt, sobald Slack fertig ist",
   "connector.slack.connectInSlack": "In Slack verbinden",
   "connector.slack.connectWaiting": "Warten auf Slack. Schließe die Installation in deinem Browser ab.",
+  "connector.slack.connectFailed":
+    "Die Verbindung mit Slack wurde nicht abgeschlossen. Wähle unten die Schaltfläche, um es erneut zu versuchen.",
   "connector.slack.agentStepTitle": "Slack Orchestrator hinzufügen",
   "connector.slack.agentStepDescription":
     "Dieser neue Agent beantwortet alles, was Personen in {workspace} an @OpenBot senden.",
@@ -171,6 +188,10 @@ export const messages = {
     other: "{count} Discord-Server benötigen Aufmerksamkeit",
   },
   "connector.discord.attentionDescription": "Der Status unten zeigt, was zu tun ist.",
+  "connector.discord.noAgentTitle": {
+    one: "{count} Discord-Server ohne Agent",
+    other: "{count} Discord-Server ohne Agent",
+  },
   "connector.discord.connect": "Discord verbinden",
   "connector.discord.addAgent": "Agenten hinzufügen",
   "connector.discord.actionFailed": "Discord hat die Änderung nicht angenommen",
@@ -205,6 +226,14 @@ export const messages = {
   "connector.discord.connectStepReturn": "Dieser Dialog wird fortgesetzt, sobald Discord fertig ist",
   "connector.discord.connectInDiscord": "In Discord verbinden",
   "connector.discord.connectWaiting": "Warten auf Discord. Schließe die Autorisierung in deinem Browser ab.",
+  "connector.discord.connectFailed":
+    "Die Verbindung mit Discord wurde nicht abgeschlossen. Wähle unten die Schaltfläche, um es erneut zu versuchen.",
+  "connector.messaging.pasteLinkLabel": "Link von der Browserseite",
+  "connector.messaging.pasteLinkHint":
+    "Hat sich OpenBot nicht aus dem Browser geöffnet? Wähle auf dieser Seite „OpenBot öffnen“, dann „Link kopieren“, und füge den Link hier ein.",
+  "connector.messaging.pasteLinkFinish": "Verbindung abschließen",
+  "connector.messaging.pasteLinkFailed":
+    "Dieser Link hat nicht funktioniert. Kopiere den Link erneut von der Browserseite oder schließe dieses Fenster und verbinde neu.",
   "connector.discord.agentStepTitle": "Discord Orchestrator hinzufügen",
   "connector.discord.agentStepDescription":
     "Dieser neue Agent beantwortet alles, was Personen in {workspace} an @OpenBot senden.",
@@ -271,6 +300,10 @@ export const messages = {
     other: "{count} Chats erfordern Aufmerksamkeit",
   },
   "connector.telegram.attentionDescription": "Der Status unten zeigt, was zu tun ist.",
+  "connector.telegram.noAgentTitle": {
+    one: "{count} Chat ohne Agent",
+    other: "{count} Chats ohne Agent",
+  },
   "connector.telegram.connect": "Telegram verbinden",
   "connector.telegram.addAgent": "Agenten hinzufügen",
   "connector.telegram.actionFailed": "Telegram hat die Änderung nicht akzeptiert",
@@ -313,10 +346,16 @@ export const messages = {
   "connector.telegram.connectTitle": "Telegram-Chat verknüpfen",
   "connector.telegram.connectDescription":
     "Füge den OpenBot-Bot zu einer Gruppe hinzu oder öffne einen direkten Chat mit ihm. Ein Bot bedient all deine Chats.",
-  "connector.telegram.connectStepBrowser": "Telegram wird in deinem Browser geöffnet",
+  "connector.telegram.connectStepBrowser": "Dein Browser öffnet den Telegram-Link",
   "connector.telegram.connectStepPick": "Wähle die Gruppe aus oder tippe im direkten Chat auf „Starten“",
   "connector.telegram.connectStepReturn": "Dieser Dialog geht weiter, sobald der Chat verknüpft ist",
   "connector.telegram.connectWaiting": "Warten auf Telegram. Wähle den Chat in Telegram aus.",
+  "connector.telegram.qrLabel": "QR-Code des Telegram-Links",
+  "connector.telegram.linkScan":
+    "Telegram hat sich nicht geöffnet? Scanne diesen Code mit der Telegram-App auf deinem Handy.",
+  "connector.telegram.copyLink": "Link kopieren",
+  "connector.telegram.openAgain": "Erneut öffnen",
+  "connector.telegram.linkExpired": "Der Link ist abgelaufen. Wähle unten eine Schaltfläche für einen neuen Link.",
   "connector.telegram.agentStepTitle": "Telegram-Orchestrator hinzufügen",
   "connector.telegram.agentStepDescription":
     "Dieser neue Agent beantwortet die Nachrichten für OpenBot in {chat} und in jedem Chat, den du später verknüpfst.",
@@ -344,6 +383,7 @@ export const messages = {
     "Verknüpfe eine WhatsApp-Nummer mit diesem Server. Der WhatsApp-Orchestrator fragt den passenden Agenten und antwortet.",
   "connector.whatsapp.statusConnected": "Verbunden",
   "connector.whatsapp.statusAttention": "Handlungsbedarf",
+  "connector.whatsapp.statusReconnecting": "Verbindet neu",
   "connector.whatsapp.summaryConnected": {
     one: "{count} Nummer · WhatsApp-Orchestrator antwortet",
     other: "{count} Nummern · WhatsApp-Orchestrator antwortet",
@@ -352,11 +392,16 @@ export const messages = {
     one: "{count} Nummer · Noch kein Agent antwortet",
     other: "{count} Nummern · Noch kein Agent antwortet",
   },
+  "connector.whatsapp.summaryReconnecting": "OpenBot verbindet sich neu mit WhatsApp",
   "connector.whatsapp.attentionTitle": {
     one: "{count} Nummer erfordert Aufmerksamkeit",
     other: "{count} Nummern erfordern Aufmerksamkeit",
   },
   "connector.whatsapp.attentionDescription": "Der Status unten zeigt, was zu tun ist.",
+  "connector.whatsapp.noAgentTitle": {
+    one: "{count} Nummer ohne Agent",
+    other: "{count} Nummern ohne Agent",
+  },
   "connector.whatsapp.connect": "WhatsApp verknüpfen",
   "connector.whatsapp.addAgent": "Agenten hinzufügen",
   "connector.whatsapp.actionFailed": "WhatsApp hat die Änderung nicht akzeptiert",
@@ -372,6 +417,8 @@ export const messages = {
     "WhatsApp hat diesen Server aus den verknüpften Geräten entfernt. Verknüpfe die Nummer erneut.",
   "connector.whatsapp.helpError":
     "OpenBot kann WhatsApp unter dieser Nummer nicht erreichen. Verbinde sie erneut oder trenne die Nummer.",
+  "connector.whatsapp.helpReconnecting":
+    "OpenBot hat die Verbindung zu WhatsApp verloren und verbindet sich selbst neu. Beiträge von Agenten warten einige Minuten darauf.",
   "connector.whatsapp.helpKeysUnreadable":
     "OpenBot kann die gespeicherten Schlüssel dieser Nummer nicht lesen. Verknüpfe die Nummer erneut.",
   "connector.whatsapp.retryAt": "WhatsApp hat OpenBot gebeten zu warten. Neuer Versuch um {time}.",
@@ -385,6 +432,8 @@ export const messages = {
     "Alle Nummern werden getrennt. Niemand erreicht deine Agenten dann noch über WhatsApp.",
   "connector.whatsapp.disconnectAllSummaryOrchestrator":
     "Alle Nummern werden getrennt. Der WhatsApp-Orchestrator und seine Unterhaltungen werden aus OpenBot gelöscht.",
+  "connector.whatsapp.disconnectAllSummaryKept":
+    "Alle Nummern werden getrennt. Die Unterhaltungen und der WhatsApp-Orchestrator bleiben in OpenBot. Du kannst den Agenten löschen, wenn du ihn nicht mehr brauchst.",
   "connector.whatsapp.rowAction": "{action}: {name}",
   "connector.whatsapp.ownNumber": "Private Nummer",
   "connector.whatsapp.ownNumberDescription":
@@ -395,6 +444,10 @@ export const messages = {
   "connector.whatsapp.statusReactions": "Status-Reaktionen",
   "connector.whatsapp.statusReactionsDescription":
     "OpenBot reagiert mit 👀, wenn eine Nachricht ankommt, und mit ✅, wenn die Antwort fertig ist. Schalte sie aus, um keine Reaktionen zu senden.",
+  "connector.whatsapp.privateGroupFailures": "Fehlermeldungen aus Gruppen privat senden",
+  "connector.whatsapp.privateGroupFailuresDescription":
+    "OpenBot sendet die Meldung mit Gruppenname und Uhrzeit an „Nachricht an dich selbst“. Die Gruppe erhält weder die Meldung noch eine ❌-Reaktion.",
+  "connector.whatsapp.failureLanguage": "Sprache der Meldung",
   "connector.whatsapp.orchestratorTitle": "WhatsApp-Orchestrator",
   "connector.whatsapp.orchestratorDescription":
     "Dieser Agent empfängt die Nachrichten für OpenBot von all deinen verknüpften Nummern. Kurze beantwortet er selbst, andere Aufgaben gibt er an den passenden Agenten weiter und antwortet in WhatsApp.",
@@ -444,6 +497,8 @@ export const messages = {
     "WhatsApp hat die Verknüpfung abgelehnt. Warte ein paar Minuten und versuche es dann erneut.",
   "connector.whatsapp.failedBusy": "Eine andere Verknüpfung läuft. Warte, bis sie endet, und versuche es dann erneut.",
   "connector.whatsapp.failedUnavailable": "OpenBot kann WhatsApp nicht erreichen. Prüfe die Internetverbindung.",
+  "connector.whatsapp.failedDeclined":
+    "WhatsApp hat die Verbindung von OpenBot nicht angenommen. Warte ein paar Minuten und versuche es dann erneut.",
   "connector.whatsapp.tryAgain": "Wiederholen",
   "connector.whatsapp.agentStepTitle": "WhatsApp-Orchestrator hinzufügen",
   "connector.whatsapp.agentStepDescription":
@@ -461,6 +516,8 @@ export const messages = {
     "OpenBot meldet sich unter {number} von WhatsApp ab. War OpenBot aus, entferne das Gerät auch in WhatsApp > Verknüpfte Geräte.",
   "connector.whatsapp.disconnectEffect": "Personen können deine Agenten nicht mehr über {number} erreichen.",
   "connector.whatsapp.removeEffectKept": "Die Unterhaltungen und der WhatsApp-Orchestrator bleiben in OpenBot.",
+  "connector.whatsapp.removeEffectKeptLast":
+    "Die Unterhaltungen und der WhatsApp-Orchestrator bleiben in OpenBot. Du kannst den Agenten löschen, wenn du ihn nicht mehr brauchst.",
   "connector.whatsapp.removeEffectDeleted":
     "Das ist die letzte Nummer, daher werden der WhatsApp-Orchestrator und seine Unterhaltungen aus OpenBot gelöscht.",
   "connector.whatsapp.keep": "Verknüpft lassen",
@@ -503,11 +560,13 @@ export const messages = {
   "connector.whatsapp.groupAdded": "Hinzugefügt",
   "connector.whatsapp.requestsTitle": "Anfragen für {number}",
   "connector.whatsapp.requestsDescription":
-    "Diese Personen haben an die Nummer geschrieben und einen Code bekommen. Genehmige eine Person nur, wenn sie dir denselben Code gegeben hat.",
+    "Diese Personen haben an die Nummer geschrieben und einen Code bekommen. Genehmige eine Person nur, wenn sie dir denselben Code gegeben hat. Wenn du eine Anfrage ablehnst, kann die Person erneut schreiben und bekommt einen neuen Code.",
   "connector.whatsapp.requestsEmpty": "Keine Anfragen.",
   "connector.whatsapp.requestDetail": "Code {code} · {number}",
   "connector.whatsapp.approve": "Genehmigen",
   "connector.whatsapp.deny": "Ablehnen",
+  "connector.whatsapp.deniedToast": "Anfrage von {name} abgelehnt",
+  "connector.whatsapp.deniedToastDetail": "Wenn diese Person erneut schreibt, erscheint hier eine neue Anfrage.",
   "connector.onePassword.title": "1Password",
   "connector.onePassword.description":
     "Teile einen eigenen 1Password-Tresor über ein Dienstkonto mit OpenBot. So können sich Agenten im OpenBot-Browser auf Websites anmelden.",

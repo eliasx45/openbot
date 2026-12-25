@@ -1,7 +1,8 @@
 import type { AgentModelId } from "./ipc-agent-identity";
 import type { AgentInstructionFileName } from "./ipc-agent-instructions";
-import type { AccountUsageLimit, AgentAuthState } from "./ipc-agent-status";
+import type { AccountUsageGroup, AccountUsageLimit, AgentAuthState } from "./ipc-agent-status";
 import type { ExternalDestination } from "./ipc-app-auth";
+import { decodedModelId } from "./model-id-encoding";
 import { isOneOf, isString } from "./runtime-values";
 
 export const AGENT_PROVIDERS = [
@@ -71,8 +72,9 @@ export interface AgentProviderDescriptor {
   readonly authKind: AgentAuthState["kind"];
   readonly pickerOrder: number;
   readonly localCodeSignIn: "device" | "paste" | null;
-  readonly windowsCodeSignIn?: "paste" | "link";
+  readonly windowsCodeSignIn?: "link";
   readonly accountSignIn?: "key";
+  readonly keyAccountsHavePlan?: true;
   readonly accountApiKeySignIn?: true;
   readonly accountCodeSignIn?: "device" | "paste";
   readonly signInPageEnd: "callback" | "page";
@@ -122,7 +124,7 @@ const AGENT_PROVIDER_DESCRIPTOR_TABLE = {
     onboardingDescription: "Included with OpenBot",
     signInMessage: "Connect Claude to continue.",
     installGuideLink: "claude-install",
-    defaultModel: "claude-haiku-5-5",
+    defaultModel: "claude-sonnet-5-6",
     legacyModelPrefix: "claude-",
     authKind: "claude",
     pickerOrder: 0,
@@ -177,6 +179,8 @@ const AGENT_PROVIDER_DESCRIPTOR_TABLE = {
     authKind: "opencode",
     pickerOrder: 3,
     localCodeSignIn: null,
+    accountSignIn: "key",
+    keyAccountsHavePlan: true,
     signInPageEnd: "callback",
     skillFolders: [".opencode/skills", ".agents/skills", ".claude/skills"],
     homeSkills: "native",
@@ -200,7 +204,6 @@ const AGENT_PROVIDER_DESCRIPTOR_TABLE = {
     authKind: "antigravity",
     pickerOrder: 4,
     localCodeSignIn: "paste",
-    windowsCodeSignIn: "paste",
     accountApiKeySignIn: true,
     signInPageEnd: "callback",
     skillFolders: [".gemini/skills", ".agents/skills"],
@@ -359,7 +362,8 @@ const AGENT_PROVIDER_DESCRIPTOR_TABLE = {
     displayName: "Pi",
     cliName: "Pi CLI",
     onboardingDescription: "Included with OpenBot",
-    signInMessage: "Use /login in Pi on the host computer. Close Pi when sign-in is complete.",
+    signInMessage:
+      "Pi has no model yet. Open Providers (Server settings > Providers on a server), open “Custom provider”, click “Add” and set “Runs on” to Pi. On a server, an owner or admin does this in the desktop or web app. You can also use /login in Pi on the host computer. Close Pi when sign-in is complete.",
     installGuideLink: null,
     defaultModel: "",
     legacyModelPrefix: null,
@@ -379,9 +383,9 @@ const AGENT_PROVIDER_DESCRIPTOR_TABLE = {
   },
   muse: {
     id: "muse",
-    displayName: "Muse",
-    cliName: "Muse CLI",
-    onboardingDescription: "Included with OpenBot",
+    displayName: "Muse Code",
+    cliName: "Muse Code CLI",
+    onboardingDescription: "Muse Code plan or Meta API key",
     signInMessage: "Sign in to Muse on the host computer to continue.",
     installGuideLink: null,
     defaultModel: "",
@@ -521,6 +525,12 @@ export const AGENT_PROVIDER_DESCRIPTORS: readonly AgentProviderDescriptor[] = AG
   (provider) => AGENT_PROVIDER_DESCRIPTOR_TABLE[provider],
 );
 
+const SPEND_REPORTING_PROVIDERS = ["mistral", "deepseek", "openrouter"] as const satisfies readonly AgentProviderId[];
+
+export function showsAccountUsage(provider: AgentProviderId): boolean {
+  return agentProviderDescriptor(provider).reportsUsage || isOneOf(SPEND_REPORTING_PROVIDERS, provider);
+}
+
 export function agentProviderDescriptor(provider: AgentProviderId): AgentProviderDescriptor {
   return AGENT_PROVIDER_DESCRIPTOR_TABLE[provider];
 }
@@ -625,6 +635,12 @@ export function poolsProviderAccounts(provider: AgentProviderRef): boolean {
   return !isOneOf(UNPOOLED_ACCOUNT_PROVIDERS, provider);
 }
 
+export const TOOLLESS_REFUSED_PROVIDERS = ["muse"] as const satisfies readonly AgentProviderId[];
+
+export function providerRunsToolless(provider: AgentProviderRef): boolean {
+  return !isOneOf(TOOLLESS_REFUSED_PROVIDERS, provider);
+}
+
 export const KEY_ONLY_PROVIDERS = ["inception", "deepseek", "openrouter"] as const satisfies readonly AgentProviderId[];
 export type KeyOnlyProviderId = (typeof KEY_ONLY_PROVIDERS)[number];
 
@@ -651,6 +667,14 @@ export function browserAddressPasteSupported(provider: AgentProviderId, platform
   return provider === "antigravity" && platform !== "win32";
 }
 
+export function codeSignInFromAddressPaste(provider: AgentProviderId, platform: string): boolean {
+  return provider === "antigravity" && platform === "darwin";
+}
+
+export function browserSignInOnThisComputer(provider: AgentProviderId, platform: string): boolean {
+  return provider !== "antigravity" || platform !== "win32";
+}
+
 export const CUSTOM_AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 const AGENT_IDS_RESERVED_AT_RELEASE = ["codex", "claude", "grok", "opencode", "antigravity", "acp", "custom"] as const;
@@ -670,6 +694,34 @@ export function customAgentIdOfModel(model: string): string | null {
   if (slash <= 0) return null;
   const id = model.slice(0, slash);
   return isCustomAgentId(id) ? id : null;
+}
+
+const CUSTOM_AGENT_SKILL_FOLDERS: Readonly<Partial<Record<string, readonly [string, ...string[]]>>> = {
+  omp: [".agents/skills", ".agent/skills", ".claude/skills", ".codex/skills", ".opencode/skills", ".omp/skills"],
+};
+
+export function customAgentCommandName(command: string): string {
+  const base =
+    command
+      .split(/[\\/]/u)
+      .filter((part) => part.length > 0)
+      .at(-1) ?? "";
+  return base
+    .replace(/^[A-Za-z]:/u, "")
+    .toLowerCase()
+    .replace(/\.(?:exe|cmd|bat)$/u, "");
+}
+
+export function agentSkillFolders(
+  agent: { readonly provider: AgentProviderId; readonly model: string },
+  customAgents: readonly { readonly id: string; readonly command: string }[],
+): readonly [string, ...string[]] {
+  const agentId = agent.provider === "acp" ? customAgentIdOfModel(agent.model) : null;
+  const command = agentId === null ? undefined : customAgents.find((config) => config.id === agentId)?.command;
+  return (
+    (command === undefined ? undefined : CUSTOM_AGENT_SKILL_FOLDERS[customAgentCommandName(command)]) ??
+    agentProviderDescriptor(agent.provider).skillFolders
+  );
 }
 
 export const INSTALLER_PROVIDERS = ["hermes"] as const satisfies readonly AgentProviderId[];
@@ -700,12 +752,14 @@ export function isFreeOpencodeModelName(name: string): boolean {
 
 const FREE_TIER_MODEL_IDS = new Set(["opencode/big-pickle"]);
 
-export const OPENCODE_DEFAULT_FREE_MODEL: AgentModelId = "opencode/beam-free";
+export const OPENCODE_DEFAULT_FREE_MODEL: AgentModelId = "opencode/deepseek-v4.1-flash-free";
 
 export const OPENCODE_RECOMMENDED_FREE_MODELS: readonly AgentModelId[] = [
   OPENCODE_DEFAULT_FREE_MODEL,
+  "opencode/hy4-flash-free",
+  "opencode/muse-ember-1.1-free",
+  "opencode/mimo-v2.6-flash-free",
   "opencode/big-pickle",
-  "opencode/glm-5.3-flash-free",
 ];
 
 export function isFreeOpencodeModel(id: string, name: string): boolean {
@@ -714,18 +768,25 @@ export function isFreeOpencodeModel(id: string, name: string): boolean {
 
 export function accountUsageCoversModel(provider: AgentProviderId, model: string | null | undefined): boolean {
   if (provider === "opencode") return Boolean(model?.toLowerCase().startsWith("opencode-go/"));
-  if (provider === "antigravity") return !/^(?:claude|gpt)/iu.test(model ?? "");
+  if (provider === "antigravity") return !/^(?:claude|gpt)/iu.test(decodedModelId(model ?? ""));
   return true;
 }
 
-export function accountUsageHasReading(limit: Pick<AccountUsageLimit, "primary" | "secondary" | "groups">): boolean {
-  return Boolean(limit.primary || limit.secondary || limit.groups?.some((group) => group.primary || group.secondary));
+export function accountUsageHasReading(
+  limit: Pick<AccountUsageLimit, "primary" | "secondary" | "groups" | "money">,
+): boolean {
+  return Boolean(
+    limit.primary ||
+      limit.secondary ||
+      limit.money?.length ||
+      limit.groups?.some((group) => group.primary || group.secondary),
+  );
 }
 
 export function usageQuotaForModel(
   limit: AccountUsageLimit,
   model: string | null | undefined,
-): Pick<AccountUsageLimit, "primary" | "secondary"> | undefined {
+): AccountUsageLimit | AccountUsageGroup | undefined {
   return model && limit.groups?.some((group) => group.models.length > 0)
     ? usageGroupForModel(limit.groups, model)
     : limit;
@@ -735,7 +796,7 @@ export function usageGroupForModel<Group extends { models: readonly string[] }>(
   groups: readonly Group[],
   model: string,
 ): Group | undefined {
-  const id = new Set(modelWords(model));
+  const id = new Set(modelWords(decodedModelId(model)));
   let best: { group: Group; length: number } | undefined;
   for (const group of groups)
     for (const listed of group.models) {

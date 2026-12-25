@@ -1,4 +1,5 @@
 import type { AgentMessage } from "../../data";
+import { answersAbovePlacedFiles } from "./file-rows";
 
 function branchable(message: AgentMessage): boolean {
   return (
@@ -17,6 +18,7 @@ export function branchPointIds(
   const ids = new Set<string>();
   let candidate: AgentMessage | undefined;
   let streamingAfter = false;
+  const placedFiles = answersAbovePlacedFiles(messages);
   const otherTurn = (message: AgentMessage) =>
     candidate?.turnId !== undefined && message.turnId !== undefined && candidate.turnId !== message.turnId;
   for (const message of messages) {
@@ -25,7 +27,7 @@ export function branchPointIds(
       candidate = undefined;
       streamingAfter = false;
     }
-    if (message.author === "you") continue;
+    if (message.author === "you" || placedFiles.has(message.id)) continue;
     if (branchable(message)) {
       candidate = message;
       streamingAfter = false;

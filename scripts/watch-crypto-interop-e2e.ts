@@ -131,7 +131,6 @@ async function main() {
   check("software key restores to the same public key", sealedOut.restoredPublicKey === publicKey);
 
   const opened = await openWatchRequest(host.privateKey, hostId, ticketId, sealed);
-  check("TS opens a Swift-sealed request", true);
   check("request id matches", opened.id === sealedOut.id);
   check("request ts matches", opened.ts === ts);
   check("response key matches", opened.responseKey === sealedOut.responseKey);

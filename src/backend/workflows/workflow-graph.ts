@@ -1,8 +1,18 @@
-import { WORKFLOW_RUNTIME_FIELDS, type WorkflowFieldValue, type WorkflowNode } from "@openbot/contracts/ipc";
+import {
+  WORKFLOW_RUNTIME_FIELDS,
+  WORKFLOW_STEP_NAME_FIELD,
+  type WorkflowFieldValue,
+  type WorkflowNode,
+} from "@openbot/contracts/ipc";
 
 export function nodeTimezone(node: WorkflowNode): string | null {
   const timezone = node.fields.timezone;
   return typeof timezone === "string" && timezone.length > 0 ? timezone : null;
+}
+
+export function stepNameOf(node: Pick<WorkflowNode, "fields">): string {
+  const name = node.fields[WORKFLOW_STEP_NAME_FIELD];
+  return typeof name === "string" ? name.trim() : "";
 }
 
 export function runtimeFields(node: WorkflowNode): Record<string, WorkflowFieldValue> {

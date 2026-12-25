@@ -5,7 +5,8 @@ export const messages = {
   "agentSettings.session.title": "プロバイダーの設定",
   "agentSettings.session.readFailed": "プロバイダーの設定を読み取れませんでした。",
   "agentSettings.session.pending": "保存した変更は次のターンの前に適用されます。",
-  "agentSettings.session.unavailable": "保存された値 {value} は利用できません。別の値を選択するか、リセットしてください。",
+  "agentSettings.session.unavailable":
+    "保存された値 {value} は利用できません。別の値を選択するか、リセットしてください。",
   "agentSettings.session.effective": "現在のプロバイダーの値: {value}",
   "agentSettings.session.reset": "設定をリセット",
   "agentSettings.session.resetNamed": "{name} をリセット",
@@ -18,12 +19,8 @@ export const messages = {
   "agentSettings.permissions.title": "権限",
   "agentSettings.folders.title": "フォルダー",
   "agentSettings.folders.valueNone": "未追加",
-  "agentSettings.folders.valueCount": {
-    "other": "{count} 件追加済み",
-  },
-  "agentSettings.folders.valueMissing": {
-    "other": "{count} 件が見つかりません",
-  },
+  "agentSettings.folders.valueCount": { other: "{count} 件追加済み" },
+  "agentSettings.folders.valueMissing": { other: "{count} 件が見つかりません" },
   "agentSettings.folders.valueAll": "すべてのファイル",
   "agentSettings.folders.valueDrop": "ドロップして追加",
   "agentSettings.folders.add": "フォルダーを追加…",
@@ -36,7 +33,8 @@ export const messages = {
   "agentSettings.folders.notFound": "{path} に見つかりません",
   "agentSettings.folders.locate": "場所を指定…",
   "agentSettings.folders.remove": "{folder} を削除",
-  "agentSettings.folders.wideAccess": "{access} では、{agent} はすべてのファイルを変更できます。これらのフォルダーは {workspace} で適用されます。",
+  "agentSettings.folders.wideAccess":
+    "{access} では、{agent} はすべてのファイルを変更できます。これらのフォルダーは {workspace} で適用されます。",
   "agentSettings.folders.changeAccess": "変更",
   "agentSettings.folders.toastAdded": "{agent} が {folder} 内のファイルを変更できるようになりました",
   "agentSettings.folders.toastRemoved": "{agent} は {folder} 内のファイルを変更できなくなりました",
@@ -45,20 +43,18 @@ export const messages = {
   "agentSettings.folders.inWorkspace": "{folder} はワークスペース内にあるため、{agent} はすでに変更できます",
   "agentSettings.folders.inShared": "{folder} は共有フォルダー内にあるため、{agent} はすでに変更できます",
   "agentSettings.folders.inFolder": "{folder} は追加済みの {parent} 内にあります",
-  "agentSettings.folders.protected": "{folder} は追加できません。OpenBot のデータか他のエージェントのファイルが含まれています",
+  "agentSettings.folders.protected":
+    "{folder} は追加できません。OpenBot のデータか他のエージェントのファイルが含まれています",
+  "agentSettings.folders.wholeDrive": "{folder} はドライブ全体です。その中のフォルダを追加してください",
   "agentSettings.folders.missing": "{folder} はこのコンピューター上のフォルダーではありません",
-  "agentSettings.folders.limit": {
-    "other": "追加できるフォルダーは最大 {count} 個です",
-  },
+  "agentSettings.folders.limit": { other: "追加できるフォルダーは最大 {count} 個です" },
   "agentSettings.folders.browse.places": "移動",
   "agentSettings.folders.browse.path": "フォルダのパス",
   "agentSettings.folders.browse.home": "ホームフォルダ",
   "agentSettings.folders.browse.parent": "上へ: {folder}",
   "agentSettings.folders.browse.failed": "このフォルダを開けませんでした。",
   "agentSettings.folders.browse.empty": "このフォルダにはフォルダがありません。",
-  "agentSettings.folders.browse.truncated": {
-    "other": "最初の {count} 個のフォルダだけを表示しています。",
-  },
+  "agentSettings.folders.browse.truncated": { other: "最初の {count} 個のフォルダだけを表示しています。" },
   "agentSettings.folders.browse.add": "追加",
   "agentSettings.folders.browse.exclude": "除外",
   "agentSettings.folders.browse.locate": "使用",
@@ -74,19 +70,24 @@ export const messages = {
   "agentSettings.folders.excludeOutside": "{folder} は {agent} が変更できるフォルダ内にありません",
   "agentSettings.folders.excludeRoot": "{folder} は除外できません。その中のフォルダを除外してください",
   "agentSettings.folders.excludeLimit": {
-    "one": "除外できるフォルダは最大 {count} 個です",
-    "other": "除外できるフォルダは最大 {count} 個です",
+    one: "除外できるフォルダは最大 {count} 個です",
+    other: "除外できるフォルダは最大 {count} 個です",
   },
   "agentSettings.advanced.title": "詳細設定",
   "agentSettings.backupModels.title": "バックアップモデル",
   "agentSettings.backupModels.valueAsk": "先に確認",
   "agentSettings.backupModels.valueAutomatic": "自動",
-  "agentSettings.backupModels.valueCount": {
-    "other": "{mode} · {count}",
-  },
-  "agentSettings.backupModels.intro": "{name} が書き始める前に {model} が使用量の上限に達した場合、{name} はどのモデルを使うかを確認します。",
-  "agentSettings.backupModels.introAutomatic": "{model} が使用量の上限に達した場合、{name} は順番の中で最初に使えるモデルに切り替えます。切り替えるのは使用量の上限に達したときだけで、ネットワークやプロバイダーのエラーでは切り替えません。",
+  "agentSettings.backupModels.valueCount": { other: "{mode} · {count}" },
+  "agentSettings.backupModels.intro":
+    "{name} が書き始める前に {model} が使用量の上限に達した場合、{name} はどのモデルを使うかを確認します。",
+  "agentSettings.backupModels.introAutomatic":
+    "{model} が使用量または支出の上限に達した場合、{name} は順番の中で最初に使えるモデルに切り替えます。{model} がプロバイダーのエラーで失敗した場合も切り替えることがあります。",
+  "agentSettings.backupModels.introLowUsage":
+    "{model} の使用量の上限までの残りが {percent} 以下になると、{name} は次のメッセージを順番の中で最初に使えるモデルで始めます。リセット後は {model} に戻ります。{model} がプロバイダーのエラーで失敗した場合も切り替えることがあります。",
   "agentSettings.backupModels.ask": "切り替える前に確認",
+  "agentSettings.backupModels.switchAt": "切り替える時点",
+  "agentSettings.backupModels.switchAtLimit": "上限に達した時",
+  "agentSettings.backupModels.switchAtPercent": "残り {percent}",
   "agentSettings.backupModels.order": "順番",
   "agentSettings.backupModels.listLabel": "バックアップモデル（順番）",
   "agentSettings.backupModels.position": "バックアップモデル {position}",
@@ -100,7 +101,8 @@ export const messages = {
   "agentSettings.backupModels.workspaceOnly": "ワークスペースのみでは使用できません · スキップ",
   "agentSettings.backupModels.withAccount": "{model} · {account}",
   "agentSettings.backupModels.withProvider": "{model} · {provider}",
-  "agentSettings.backupModels.note": "作業の開始後に利用上限で {name} が止まると、{name} は順序の中で最初に使えるモデルで同じ作業を続けます。上限が解除されると {model} に戻ります。",
+  "agentSettings.backupModels.note":
+    "作業の開始後に利用上限で {name} が止まると、{name} は順序の中で最初に使えるモデルで同じ作業を続けます。上限が解除されると {model} に戻ります。",
   "agentSettings.groups.brain": "頭脳",
   "agentSettings.groups.knows": "知識",
   "agentSettings.groups.does": "実行",
@@ -119,6 +121,7 @@ export const messages = {
   "agentSettings.voice.list.distinct": "エージェントごとに別の声にする",
   "agentSettings.voice.list.noMatch": "一致するエージェントはありません。",
   "agentSettings.voice.list.saveFailed": "エージェントの声を保存できませんでした。もう一度お試しください。",
+
   "agentSettings.name": "名前",
   "agentSettings.nameLabel": "エージェント名",
   "agentSettings.agentTitle": "肩書き",
@@ -131,8 +134,10 @@ export const messages = {
   "agentSettings.instructions": "指示",
   "agentSettings.instructionsLabel": "エージェントへの指示",
   "agentSettings.instructionsEdit": "指示を編集",
-  "agentSettings.instructionsChangedWhileEditing": "編集中にエージェントが指示を変更しました。もう一度保存すると、エージェントの版を置き換えます。",
+  "agentSettings.instructionsChangedWhileEditing":
+    "編集中にエージェントが指示を変更しました。もう一度保存すると、エージェントの版を置き換えます。",
   "agentSettings.instructionsPlaceholder": "このエージェントが常に守るルール",
+
   "agentSettings.avatar.edit": "エージェントのアバターを編集",
   "agentSettings.avatar.editor": "アバターエディター",
   "agentSettings.avatar.attachFiles": "ファイルを添付",
@@ -158,6 +163,7 @@ export const messages = {
   "agentSettings.avatar.hueColor": "アバターの色: {hue}",
   "agentSettings.avatar.saveFailed": "エージェントのアバターを保存できませんでした。",
   "agentSettings.avatar.processFailed": "エージェントのアバターを処理できませんでした。",
+
   "agentSettings.runtime.model": "エージェントのモデル",
   "agentSettings.runtime.modelUnavailable": "エージェント CLI が接続されると、モデルを選択できます。",
   "agentSettings.runtime.access": "アクセス",
@@ -166,9 +172,12 @@ export const messages = {
   "agentSettings.runtime.busyMessageLabel": "エージェントの作業中に送るメッセージ",
   "agentSettings.runtime.workingDirectory": "作業ディレクトリ",
   "agentSettings.runtime.notAvailable": "まだ利用できません",
-  "agentSettings.runtime.fullAccessNote": "エージェントは、ワークスペースと共有フォルダーからコンピューターへのフルアクセスで実行されます。",
-  "agentSettings.runtime.askNote": "OpenBot のツールを使う前、サイトを公開する前、およびプロバイダーが承認を求めたときに確認します。",
+  "agentSettings.runtime.fullAccessNote":
+    "エージェントは、ワークスペースと共有フォルダーからコンピューターへのフルアクセスで実行されます。",
+  "agentSettings.runtime.askNote":
+    "OpenBot のツールを使う前、サイトを公開する前、およびプロバイダーが承認を求めたときに確認します。",
   "agentSettings.runtime.fullNote": "あなたへの質問を除き、確認せずに操作します。",
+
   "agentSettings.access.workspace": "ワークスペースのみ",
   "agentSettings.access.ask": "事前に確認",
   "agentSettings.access.full": "フルアクセス",
@@ -178,80 +187,117 @@ export const messages = {
   "agentSettings.busyMessage.hostDefaultSteer": "ホストの既定 (方向を修正)",
   "agentSettings.busyMessage.queue": "キュー",
   "agentSettings.busyMessage.steer": "方向を修正",
-  "agentSettings.busyMessage.steerUnsupported": "{provider} は実行中のターンの方向を修正できません。作業中に送ったメッセージはキューで待ちます。",
+  "agentSettings.busyMessage.steerUnsupported":
+    "{provider} は実行中のターンの方向を修正できません。作業中に送ったメッセージはキューで待ちます。",
+
   "agentSettings.notificationLevel.title": "自分への通知",
   "agentSettings.notificationLevel.server": "サーバーの既定 ({level})",
-  "agentSettings.notificationLevel.note": "この設定はあなただけに適用され、すべてのデバイスで有効です。サーバーがミュート中か「なし」の場合、このエージェントも通知しません。",
+  "agentSettings.notificationLevel.note": "この設定はあなただけに適用され、すべてのデバイスで有効です。",
+
   "agentSettings.newChat.title": "新しいチャット",
-  "agentSettings.newChat.description": "エージェントは新しく始めますが、必要なときはこのチャットを検索できます。設定はそのままです。",
+  "agentSettings.newChat.description":
+    "エージェントはメインチャットで新しく始めますが、必要なときは以前のメッセージを検索できます。サイドスレッドと設定はそのままです。",
   "agentSettings.newChat.button": "開始",
   "agentSettings.newChat.confirmTitle": "{name} と新しいチャットを始めますか？",
-  "agentSettings.newChat.confirmDescription": "エージェントは新しく始めますが、必要なときはこのチャットを検索できます。メッセージは区切り線の上に表示されたままです。指示、モデル、ツール、メモリー、ワークスペース、ブラウザーは変わりません。",
+  "agentSettings.newChat.confirmDescription":
+    "エージェントはメインチャットで新しく始めますが、必要なときは以前のメッセージを検索できます。メッセージは区切り線の上に表示されたままです。サイドスレッド、指示、モデル、ツール、メモリー、ワークスペース、ブラウザーは変わりません。",
   "agentSettings.newChat.confirm": "新しいチャットを開始",
   "agentSettings.newChat.failed": "新しいチャットを始められませんでした。",
-  "agentSettings.newChat.busy": "エージェントが作業中です。新しいチャットを始めるには、終わるまで待つか、停止してください。",
+  "agentSettings.newChat.busy":
+    "エージェントが作業中です。新しいチャットを始めるには、終わるまで待つか、停止してください。",
   "agentSettings.deleteHistory.title": "履歴を削除",
-  "agentSettings.deleteHistory.description": "このチャットのメッセージを削除し、エージェントも忘れます。設定は残ります。",
+  "agentSettings.deleteHistory.description":
+    "このチャットのメッセージを削除し、エージェントも忘れます。設定は残ります。",
   "agentSettings.deleteHistory.button": "削除",
   "agentSettings.deleteHistory.confirmTitle": "{name} とのチャット履歴を削除しますか？",
-  "agentSettings.deleteHistory.confirmDescription": "このチャットのすべてのメッセージとファイルをOpenBotから削除し、エージェントも忘れます。元に戻せません。サイドスレッド、指示、モデル、ツール、メモリー、ワークスペース、ブラウザーは変わりません。",
+  "agentSettings.deleteHistory.confirmDescription":
+    "このチャットのすべてのメッセージとファイルをOpenBotから削除し、エージェントも忘れます。元に戻せません。サイドスレッド、指示、モデル、ツール、メモリー、ワークスペース、ブラウザーは変わりません。",
   "agentSettings.deleteHistory.confirm": "履歴を削除",
   "agentSettings.deleteHistory.failed": "履歴を削除できませんでした。",
   "agentSettings.deleteAgent.title": "エージェントを削除",
-  "agentSettings.deleteAgent.description": "エージェントとそのチャット、メモリー、ルーティン、ワークスペースが OpenBot から削除されます。",
+  "agentSettings.deleteAgent.description":
+    "エージェントとそのチャット、メモリー、ルーティン、ワークスペースが OpenBot から削除されます。",
   "agentSettings.deleteAgent.button": "削除",
+
   "agentSettings.fullAccess.title": "このエージェントにフルアクセスを許可しますか？",
   "agentSettings.fullAccess.askTitle": "このエージェントにワークスペースの外での作業を許可しますか？",
-  "agentSettings.fullAccess.description": "エージェントは、あなたのユーザーアカウントがアクセスできるすべてのファイルの読み取り、変更、削除、任意のコマンドの実行、ネットワークの使用ができるようになります。指示の誤解や悪意のある Web ページ 1 つで、個人のファイルに影響が及ぶ可能性があります。",
-  "agentSettings.fullAccess.noApproval": "エージェントは、事前に確認せずにコマンドを実行し、ファイルを変更し、ツールを使い、サイトを公開します。",
+  "agentSettings.fullAccess.description":
+    "エージェントは、あなたのユーザーアカウントがアクセスできるすべてのファイルの読み取り、変更、削除、任意のコマンドの実行、ネットワークの使用ができるようになります。指示の誤解や悪意のある Web ページ 1 つで、個人のファイルに影響が及ぶ可能性があります。",
+  "agentSettings.fullAccess.noApproval":
+    "エージェントは、事前に確認せずにコマンドを実行し、ファイルを変更し、ツールを使い、サイトを公開します。",
   "agentSettings.fullAccess.confirm": "フルアクセスを許可",
   "agentSettings.fullAccess.askConfirm": "事前に確認を使用",
+
   "agentSettings.links.usage": "使用状況",
   "agentSettings.links.apps": "アプリ",
-  "agentSettings.links.appsScope": "すべてのエージェント",
+  "agentSettings.links.appsCount": { other: "{count} 個中 {used} 個のアプリ" },
   "agentSettings.links.memories": "メモリー",
-  "agentSettings.links.memoriesCount": {
-    "other": "{count} 件保存済み",
-  },
+  "agentSettings.links.memoriesCount": { other: "{count} 件保存済み" },
   "agentSettings.links.skills": "スキル",
-  "agentSettings.links.skillsCount": {
-    "other": "{count} 個割り当て済み",
-  },
+  "agentSettings.links.skillsCount": { other: "{count} 個割り当て済み" },
   "agentSettings.links.tables": "テーブル",
-  "agentSettings.links.tablesCount": {
-    "other": "{count} 個のテーブル",
-  },
+  "agentSettings.links.tablesCount": { other: "{count} 個のテーブル" },
   "agentSettings.links.files": "ファイル",
   "agentSettings.links.routines": "ルーティン",
-  "agentSettings.links.routinesCount": {
-    "other": "{count} 件設定済み",
-  },
+  "agentSettings.links.routinesCount": { other: "{count} 件設定済み" },
   "agentSettings.checkIn.label": "自分から確認する",
   "agentSettings.checkIn.routineName": "定期確認",
   "agentSettings.checkIn.failed": "定期確認を変更できませんでした。もう一度お試しください。",
-  "agentSettings.runtime.workspaceNote": "「ワークスペースのみ」は、書き込みをこのエージェントのワークスペース、共有フォルダー、一時フォルダーに制限します。読み取りとネットワークは引き続き使用できます。",
-  "agentSettings.runtime.workspaceEnforcedCommand": "外部に書き込む必要があるコマンドは、先に確認します。",
-  "agentSettings.runtime.workspaceEnforcedClaude": "外部のファイル編集は、先に確認します。コマンドは外部に書き込めません。",
-  "agentSettings.runtime.workspaceUnlimited": "Computer Use と OpenBot ブラウザーは制限されません。Computer Use は下でオフにできます。",
+  "agentSettings.runtime.workspaceNote":
+    "「ワークスペースのみ」は、書き込みをこのエージェントのワークスペース、共有フォルダー、一時フォルダーに制限します。読み取りとネットワークは引き続き使用できます。",
+  "agentSettings.runtime.workspaceNoteClaude":
+    "「ワークスペースのみ」は、書き込みをこのエージェントのワークスペース、共有フォルダー、一時フォルダーに制限します。読み取りは引き続き使用できますが、コマンドは ssh やデータベースなどで他のコンピューターに直接接続できません。これらの接続には「フルアクセス」を選んでください。",
+  "agentSettings.runtime.workspaceEnforcedCommand":
+    "外部に書き込む必要があるコマンドや、Mac で GPU を使うコマンドは、先に確認します。許可すると、そのコマンドだけがサンドボックスの外で実行されます。",
+  "agentSettings.runtime.workspaceEnforcedClaude":
+    "外部のファイル編集は、先に確認します。コマンドは外部に書き込めません。",
+  "agentSettings.runtime.workspaceUnlimited":
+    "Computer Use と OpenBot ブラウザーは制限されません。Computer Use は下でオフにできます。",
   "agentSettings.computerUse.title": "Computer Use",
   "agentSettings.computerUse.description": "このエージェントにこのコンピューターのアプリの操作を許可します",
   "agentSettings.automation.title": "ローカルスクリプト",
-  "agentSettings.automation.description": "ホスト上のスクリプトが、メッセージの送信、ルーティンの実行、質問への回答、承認の許可や拒否を行えるようにします",
+  "agentSettings.automation.description":
+    "ホスト上のスクリプトが、メッセージの送信、ルーティンの実行、質問への回答、承認の許可や拒否を行えるようにします",
   "agentSettings.agentNewChat.title": "エージェントが新しいチャットを開始",
-  "agentSettings.agentNewChat.description": "チャットが長くなったときに、エージェントが新しいチャットを開始できます。開始前にメモを保存します。",
+  "agentSettings.agentNewChat.description":
+    "チャットが長くなったときに、エージェントが新しいチャットを開始できます。開始前にメモを保存します。 他のエージェントも、このエージェントの新しいチャットを開始できます。",
   "agentSettings.quickAcknowledgement.title": "長いタスクの前に計画を表示",
   "agentSettings.quickAcknowledgement.description": "長いタスクの前に、エージェントが計画を表示します。",
+  "agentSettings.emailSendWithoutAsking.title": "確認せずにメールを送信",
+  "agentSettings.emailSendWithoutAsking.description":
+    "エージェントは確認カードなしでアカウントからメールを送信します。送信した各メールはチャットに表示されます。",
+  "agentSettings.emailSendWithoutAsking.failed": "メール設定を変更できませんでした。もう一度お試しください。",
   "agentSettings.builtinMemory.title": "OpenBot のメモリー",
-  "agentSettings.builtinMemory.description": "エージェントが自分のメモリーを保存して読み込みます。Mem0 などのメモリーアプリだけを使うにはオフにします。保存済みのメモリーは残ります。",
+  "agentSettings.builtinMemory.description":
+    "エージェントが自分のメモリーを保存して読み込みます。Mem0 などのメモリーアプリだけを使うにはオフにします。保存済みのメモリーは残ります。",
   "agentSettings.memorySource.title": "メモリー",
   "agentSettings.memorySource.openbot": "OpenBot",
   "agentSettings.memorySource.off": "オフ",
   "agentSettings.memorySource.account": "{name} アカウント",
+  "agentSettings.memorySource.server": "{name} サーバー",
   "agentSettings.memorySource.signedIn": "サインイン済み",
+  "agentSettings.memorySource.connected": "接続済み",
   "agentSettings.memorySource.signIn": "サインイン",
   "agentSettings.memorySource.signingIn": "サインイン中",
+  "agentSettings.memorySource.connect": "接続",
+  "agentSettings.memorySource.connecting": "接続中",
+  "agentSettings.memorySource.cloud": "クラウド",
+  "agentSettings.memorySource.localServer": "ローカルサーバー",
   "agentSettings.memorySource.signInTitle": "{agent} 用に {name} にサインイン",
-  "agentSettings.memorySource.signInDescription": "{agent} は {name} アカウントにメモリーを保存し、そこから検索します。エージェントごとに個別にサインインします。OpenBot が保存したメモリーは残ります。",
+  "agentSettings.memorySource.signInDescription":
+    "{agent} は {name} アカウントにメモリーを保存し、そこから検索します。エージェントごとに個別にサインインします。OpenBot が保存したメモリーは残ります。",
+  "agentSettings.memorySource.localTitle": "{agent} に {name} を接続",
+  "agentSettings.memorySource.localDescription":
+    "{agent} はあなたの {name} サーバーにメモリーを保存し、そこから検索します。OpenBot が保存したメモリーは残ります。",
+  "agentSettings.memorySource.serverAddress": "サーバーアドレス",
+  "agentSettings.memorySource.apiKey": "API キー（任意）",
+  "agentSettings.memorySource.apiKeyPlaceholder": "不要な場合は空欄",
+  "agentSettings.memorySource.apiKeySavedPlaceholder": "保存済み — 維持するには空欄",
+  "agentSettings.memorySource.removeApiKey": "保存済みの API キーを削除",
+  "agentSettings.memorySource.bank": "メモリーバンク（任意）",
+  "agentSettings.memorySource.bankPlaceholder": "このエージェントの既定",
+  "agentSettings.memorySource.urlInvalid": "http:// または https:// で始まるサーバーアドレスを入力してください。",
+  "agentSettings.memorySource.bankInvalid": "メモリーバンク名はもっと短く入力してください。",
   "agentSettings.memorySource.readFailed": "メモリー設定を読み込めませんでした。",
   "agentSettings.browserProfile.label": "ブラウザープロファイル",
   "agentSettings.browserProfile.shared": "共有",
@@ -259,8 +305,11 @@ export const messages = {
   "agentSettings.browserProfile.missing": "削除されたプロファイル",
   "agentSettings.browserProfile.new": "新しいプロファイル",
   "agentSettings.browserProfile.manageTitle": "ブラウザープロファイル",
-  "agentSettings.browserProfile.manageDescription": "各プロファイルは専用のサインインと Cookie を保持します。変更すると、エージェントの開いているタブが閉じます。",
+  "agentSettings.browserProfile.manageDescription":
+    "各プロファイルは専用のサインインと Cookie を保持します。変更すると、エージェントの開いているタブが閉じます。",
   "agentSettings.browserProfile.manage": "管理",
-  "agentSettings.browserProfile.movedNote": "サイトへのサインインは古いプロファイルに残ります。エージェントはこれらのサイトに再度サインインする必要があります。",
-  "agentSettings.runtime.workspaceEnforcedProcess": "{provider} のプロセス全体がサンドボックス内で実行されるため、外部への書き込みは失敗します。macOS でのみ利用できます。",
+  "agentSettings.browserProfile.movedNote":
+    "サイトへのサインインは古いプロファイルに残ります。エージェントはこれらのサイトに再度サインインする必要があります。",
+  "agentSettings.runtime.workspaceEnforcedProcess":
+    "{provider} のプロセス全体がサンドボックス内で実行されるため、外部への書き込みは失敗します。macOS でのみ利用できます。",
 } as const satisfies PartialTranslation<typeof source>;

@@ -86,6 +86,8 @@ MOVE_REPORT=/var/lib/openbot-move-report
 STOPPED_PROGRAMS=/run/openbot-move-stopped-programs
 STOP_SECONDS=30
 SAFE_NAME='^\.?[A-Za-z0-9_@+][A-Za-z0-9._@+-]*$'
+UNIT_NAME='^[A-Za-z0-9_][A-Za-z0-9:_.@-]*\.(service|timer|socket|path)$'
+USER_UNITS=""
 
 fail() {
   echo "$*" >&2
@@ -290,6 +292,48 @@ user_programs() {
   done
 }
 
+user_systemctl() {
+  runuser -u "$SERVICE_USER" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$SERVICE_USER")" systemctl --user "$@"
+}
+
+user_manager() {
+  echo "user@$(id -u "$SERVICE_USER").service"
+}
+
+lingers() {
+  [ -e "/var/lib/systemd/linger/$SERVICE_USER" ]
+}
+
+home_user_units() {
+  local listed unit active sub path
+  listed=$(user_systemctl list-units --type=service,timer,socket,path --state=active,activating,reloading \
+    --no-legend --plain) || return 1
+  while read -r unit _ active sub _; do
+    [[ $unit =~ $UNIT_NAME ]] || continue
+    [ "$active" != activating ] || [ "$sub" = auto-restart ] || continue
+    path=$(user_systemctl show --property=FragmentPath --value -- "$unit" 2>/dev/null) || continue
+    if [[ $path == "$USER_HOME"/* ]]; then echo "$unit"; fi
+  done <<<"$listed"
+}
+
+start_user_units() {
+  USER_STARTED=0 USER_FAILED=0
+  local units=$1 unit
+  [ -n "$units" ] || return 0
+  if ! systemctl start "$(user_manager)"; then
+    USER_FAILED=$(grep -c . <<<"$units")
+    return 0
+  fi
+  while read -r unit; do
+    [[ $unit =~ $UNIT_NAME ]] || continue
+    if user_systemctl start -- "$unit"; then
+      USER_STARTED=$((USER_STARTED + 1))
+    else
+      USER_FAILED=$((USER_FAILED + 1))
+    fi
+  done <<<"$units"
+}
+
 on_boat() {
   [ -e /var/lib/ascii-lazy ] || [ -d /opt/ascii ]
 }
@@ -303,6 +347,19 @@ stop_programs() {
       systemctl stop "$service"
     fi
   done
+  service=$(user_manager)
+  if systemctl is-active --quiet "$service"; then
+    if lingers; then
+      USER_UNITS=$(home_user_units) ||
+        fail "The systemd units of $SERVICE_USER could not be listed. OpenBot stays stopped. Nothing was archived."
+    fi
+    sed '/^$/d; s/^/user_unit=/' <<<"$USER_UNITS" >>"$STOPPED_PROGRAMS"
+    echo "service=$service" >>"$STOPPED_PROGRAMS"
+    echo "Stopping the systemd manager of $SERVICE_USER and its $(grep -c . <<<"$USER_UNITS" || true) units from the home." >&2
+    systemctl stop "$service"
+  elif [ -e "$STOPPED_PROGRAMS" ] && grep -qxF "service=$service" "$STOPPED_PROGRAMS"; then
+    USER_UNITS=$(sed -n 's/^user_unit=//p' "$STOPPED_PROGRAMS" | grep -E "$UNIT_NAME" | sort -u || true)
+  fi
   mapfile -t pids < <(user_programs)
   if [ "${#pids[@]}" -gt 0 ]; then
     echo programs >>"$STOPPED_PROGRAMS"
@@ -733,6 +790,8 @@ export_data() {
     printf '%s\n' "$notes" | sed '/^$/d; s/^/skipped=/'
     sed '/^$/d; s/^/tmp=/' <<<"$tmp_paths"
     printf 'crontab=%s\n' "$(cat "$MOVED_CRONTAB" 2>/dev/null | crontab_sum)"
+    if lingers; then echo linger=1; fi
+    sed '/^$/d; s/^/user_unit=/' <<<"$USER_UNITS"
   } >"$MANIFEST"
   chmod 0600 "$MANIFEST"
   printf 'members=%s\n' "$(tar --create --file /dev/null --verbose --numeric-owner --acls --xattrs --one-file-system \
@@ -741,7 +800,7 @@ export_data() {
 
   local created=0
   if [ "$archive" = - ]; then
-    tar --create --file - --numeric-owner --acls --xattrs --one-file-system --anchored --directory / \
+    tar --create --file - --blocking-factor=512 --numeric-owner --acls --xattrs --one-file-system --anchored --directory / \
       "${excluded[@]}" "./${MANIFEST#/}" "./${USER_HOME#/}" "./${KEYRING_HOME#/}" "${members[@]}" >&3 || created=$?
     exec 3>&-
   else
@@ -987,7 +1046,13 @@ import_data() {
     [ ! -e "$folder" ] && [ ! -L "$folder" ] || fail "$folder is on this machine already. Nothing was restored."
   done
 
-  manifest=$(tar --extract --file "$archive" --to-stdout --occurrence=1 "./${MANIFEST#/}") || fail "The archive has no manifest."
+  local -a extract=(tar --extract)
+  if [ "$(od -An -tx1 -N4 "$archive" | tr -d '[:space:]')" = 28b52ffd ]; then
+    command -v zstd >/dev/null || fail_on_machine "This machine has no zstd. Run leaseweb-bootstrap.sh again."
+    extract+=(--zstd)
+  fi
+  manifest=$("${extract[@]}" --file "$archive" --to-stdout --occurrence=1 "./${MANIFEST#/}") ||
+    fail "The archive has no manifest."
   version=$(sed -n 's/^version=//p' <<<"$manifest")
   sums=$(sed -n 's/^sha256=//p' <<<"$manifest")
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ -n "$sums" ] || fail "The manifest has no version or no checksum."
@@ -1036,7 +1101,7 @@ import_data() {
     install -d -o "$SERVICE_USER" -g "$group" -m 0755 "$folder"
     members+=("./${folder#/}")
   done
-  extracted=$(runuser -u "$SERVICE_USER" -- tar --extract --verbose --file - --no-same-owner --same-permissions --acls \
+  extracted=$(runuser -u "$SERVICE_USER" -- "${extract[@]}" --verbose --file - --no-same-owner --same-permissions --acls \
     --xattrs --xattrs-include='user.*' --directory / "${members[@]}" <"$archive" |
     awk '!/^\.\/(var\/)?tmp\// { count++ } END { print count + 0 }') ||
     fail "The archive was not restored. Run \"$0 discard $(hostname)\", then run the import again."
@@ -1060,6 +1125,8 @@ import_data() {
     echo "report_tmp=$(grep -c . <<<"$tmp_paths" || true) $tmp_listed $tmp_present"
     line=$(sed -n 's/^crontab=//p' <<<"$manifest" | grep -E '^([0-9a-f]{64}|none)$' || true)
     if [ -n "$line" ]; then echo "report_crontab=$line"; fi
+    grep -x linger=1 <<<"$manifest" || true
+    sed -n 's/^user_unit=//p' <<<"$manifest" | grep -E "$UNIT_NAME" | sed 's/^/user_unit=/' || true
   } >"$IMPORT_STATE"
   echo "Restored the server of OpenBot $version. This machine has OpenBot $installed, and it does not run."
   echo "Next: when the row of the server names this machine and the sandbox is stopped, run: $0 start"
@@ -1106,8 +1173,11 @@ start() {
     fail "This machine has no complete import that waits for its start."
   openbot_is_off || fail "OpenBot is enabled or runs on this machine."
   database_is_unchanged || fail "The database is not the file that the import checked. Do not start OpenBot."
-  local report
+  local report linger units
   report=$(sed -n 's/^report_//p' "$IMPORT_STATE")
+  linger=$(grep -x linger=1 "$IMPORT_STATE" || true)
+  units=$(sed -n 's/^user_unit=//p' "$IMPORT_STATE" | grep -E "$UNIT_NAME" || true)
+  sync
   rm -f "$IMPORT_STATE"
   systemctl enable --now openbot.service
   echo "OpenBot $(installed_version) is enabled and started. The host is online when its first sign-in ends."
@@ -1115,22 +1185,42 @@ start() {
   if [ "$((REBOOT_STARTED + REBOOT_FAILED))" -gt 0 ]; then
     echo "Started $REBOOT_STARTED @reboot jobs of the crontab of $SERVICE_USER. $REBOOT_FAILED did not start."
   fi
+  USER_STARTED=0 USER_FAILED=0
+  if [ -n "$linger" ]; then
+    if loginctl enable-linger "$SERVICE_USER"; then
+      start_user_units "$units"
+    else
+      USER_FAILED=$(grep -c . <<<"$units" || true)
+      [ "$USER_FAILED" -gt 0 ] || USER_FAILED=1
+    fi
+    echo "Started $USER_STARTED systemd units of $SERVICE_USER from the home. $USER_FAILED did not start."
+  fi
   {
     echo "finished=$(date +%s)"
     printf '%s\n' "$report" | sed '/^crontab=/d; /^$/d'
     printf 'crontab=%s %s\n' "$(sed -n 's/^crontab=//p' <<<"$report")" \
       "$(crontab -u "$SERVICE_USER" -l 2>/dev/null | crontab_sum)"
     echo "reboot_jobs=$REBOOT_STARTED $REBOOT_FAILED"
+    if [ -n "$linger" ]; then echo "user_units=$USER_STARTED $USER_FAILED"; fi
   } >"$MOVE_REPORT"
 }
 
 resume() {
   [ "$#" -eq 0 ] || fail "usage: $0 resume"
   [ -e "$STOPPED_PROGRAMS" ] || return 0
-  local service
+  local service units
   while read -r service; do
     systemctl start "$service" || echo "$service did not start again." >&2
   done < <(sed -n 's/^service=\(cron\|atd\)$/\1/p' "$STOPPED_PROGRAMS" | sort -u)
+  if grep -qxF "service=$(user_manager)" "$STOPPED_PROGRAMS"; then
+    units=$(sed -n 's/^user_unit=//p' "$STOPPED_PROGRAMS" | grep -E "$UNIT_NAME" | sort -u || true)
+    if [ -z "$units" ]; then
+      systemctl start "$(user_manager)" || echo "The systemd manager of $SERVICE_USER did not start again." >&2
+    else
+      start_user_units "$units"
+      echo "Started $USER_STARTED systemd units of $SERVICE_USER from the home again. $USER_FAILED did not start."
+    fi
+  fi
   if grep -qx programs "$STOPPED_PROGRAMS"; then
     run_reboot_jobs
     echo "Started $REBOOT_STARTED @reboot jobs of the crontab of $SERVICE_USER again. $REBOOT_FAILED did not start."

@@ -1,13 +1,18 @@
+import type { FileChipPeek } from "./FilePagePeek";
+
+const REVEAL_FRAME_SLACK_MS = 4;
+
 import { fileReferenceName } from "@openbot/brand/file-reference";
 import { attachmentMimeTypeForName, playableMediaKind } from "@openbot/contracts/attachment-files";
 import { removeAttachmentReferences } from "@openbot/contracts/attachment-references";
 import { fileQuoteId } from "@openbot/contracts/chat-tag-references";
-import { chatTermFenceId, chatTermFencePrefix } from "@openbot/contracts/chat-terms";
+
 import type { AttachmentSummary, InstalledSkill, MessageReaction } from "@openbot/contracts/ipc";
 import { canPreviewAttachment, MESSAGE_REACTIONS, MORE_MESSAGE_REACTIONS } from "@openbot/contracts/ipc";
 import { markdownImageName } from "@openbot/contracts/markdown-preview-text";
 import { parseSelectionInstruction } from "@openbot/contracts/selection-instruction";
 import {
+  Activity,
   AudioLines,
   type BubbleVariant,
   Button,
@@ -18,16 +23,20 @@ import {
   DropdownMenu,
   Hash,
   Info,
+  LabelTooltip,
+  LabelTooltipTrigger,
+  List,
   ListChecks,
   ListTodo,
   LoaderCircle,
   Pin,
   PinOff,
   Trash2,
+  TriangleAlert,
   Wallpaper,
 } from "@openbot/ui";
 import { prefersReducedMotion } from "@openbot/ui/utils";
-import { Dynamic, type JSX } from "@solidjs/web";
+import type { JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
@@ -40,7 +49,7 @@ import {
   Switch,
   untrack,
 } from "solid-js";
-import type { AgentMessage, AgentProfile } from "../../data";
+import type { AgentMessage, AgentProfile, AgentStepsFacts } from "../../data";
 import { useText } from "../../text";
 import {
   AttachmentCards,
@@ -48,9 +57,6 @@ import {
   type AttachmentMediaSource,
   thumbnailLimitFor,
 } from "./AttachmentCards";
-import { CodeBlock } from "./CodeBlock";
-import { CodePreview } from "./CodePreview";
-import { ComparisonTable } from "./ComparisonTable";
 import {
   BranchIcon,
   CheckIcon,
@@ -61,9 +67,7 @@ import {
   ReplyIcon,
   StopIcon,
 } from "./ConversationIcons";
-import { useCodePreviewKind } from "./chat-chart-view";
-import { DataTable, type MessageContentBlock, messageContentBlocks, reuseUnchangedBlocks } from "./DataTable";
-import type { FileChipPeek } from "./FilePagePeek";
+
 import { messageFileReferences, visibleFileName } from "./FileReference";
 import { ImageGeneration } from "./ImageGeneration";
 import {
@@ -75,55 +79,21 @@ import {
 } from "./ImageLightbox";
 import { IMAGE_LOAD_RETRY_DELAYS_MS } from "./image-load-retry";
 import {
-  MarkdownInlineText,
   MarkdownMessageText,
   type MessageImageFile,
+  type MessagePages,
   messageImageFiles,
 } from "./MarkdownMessageText";
 import { MessageBlockBoundary } from "./MessageBlockBoundary";
-import { messageFence } from "./message-fences";
+
 import { emptyEndedAnswerLabel } from "./new-message-tally";
+import { bindParagraphSelection, messageParagraphRange } from "./paragraph-selection";
 import { ReplyQuote } from "./ReplyQuote";
 import { ResultWave } from "./ResultWave";
+import { useDuration } from "./RunGroup";
 import { type MediaStep, mediaTransition } from "./result-waves";
-import { createStagedBlocks, estimateBlock, partInView } from "./staged-blocks";
-import {
-  nextStreamingReveal,
-  type StreamingRevealChunk,
-  StreamingRevealContext,
-  sameStreamingTailOffsets,
-  streamingTrailReach,
-} from "./streamingReveal";
-import { createChatTerms } from "./TermChip";
+import { nextStreamingReveal, type StreamingRevealChunk, StreamingRevealContext } from "./streamingReveal";
 import { VideoGeneration } from "./VideoGeneration";
-
-const CONTENT_BLOCK_CACHE_LIMIT = 16;
-const contentBlockCache = new Map<string, MessageContentBlock[]>();
-
-function sharedContentBlocks(body: string, streaming: boolean): MessageContentBlock[] {
-  const key = `${streaming ? "1" : "0"}${body}`;
-  const cached = contentBlockCache.get(key);
-  if (cached) {
-    contentBlockCache.delete(key);
-    contentBlockCache.set(key, cached);
-    return cached;
-  }
-  const blocks = messageContentBlocks(body, streaming);
-  contentBlockCache.set(key, blocks);
-  for (const oldest of contentBlockCache.keys()) {
-    if (contentBlockCache.size <= CONTENT_BLOCK_CACHE_LIMIT) break;
-    contentBlockCache.delete(oldest);
-  }
-  return blocks;
-}
-
-const REVEAL_FRAME_SLACK_MS = 4;
-
-function contentBlockRaw(block: MessageContentBlock): string | undefined {
-  if (block.type === "code") return block.code;
-  if (block.type === "text") return block.text;
-  return undefined;
-}
 
 const LONG_MESSAGE_CHARACTERS = 20_000;
 /**
@@ -359,30 +329,6 @@ function createStreamingBody(message: () => AgentMessage, animate?: boolean) {
   return { animateTail, body, revealing, trail };
 }
 
-function textBlockTailOffsets(body: string, blocks: readonly MessageContentBlock[], reach: number) {
-  let cursor = 0;
-  return blocks.map((block) => {
-    if (block.type !== "text") return undefined;
-    const start = body.indexOf(block.text, cursor);
-    if (start < 0) return undefined;
-    cursor = start + block.text.length;
-    const after = body.length - cursor;
-    return after < reach ? after : undefined;
-  });
-}
-
-const comparisonTableContent = (block: MessageContentBlock) => (block.type === "comparison-table" ? block : undefined);
-const dataTableContent = (block: MessageContentBlock) => (block.type === "table" ? block : undefined);
-const codeContent = (block: MessageContentBlock) => (block.type === "code" ? block : undefined);
-/**
- * Fork #166: a ```term block is a chip's definition and never shows; while the reply streams, neither does the
- * opening of a fence that may still become one.
- */
-const hiddenTermBlock = (block: MessageContentBlock, streaming: boolean) =>
-  block.type === "code" &&
-  (chatTermFenceId(block.language) !== null ||
-    (streaming && block.code === "" && !block.filename && chatTermFencePrefix(block.language)));
-const textContent = (block: MessageContentBlock) => (block.type === "text" ? block : undefined);
 const imageFileKeys = (files: readonly MessageImageFile[]) =>
   files.map((file) => `${file.kind}:${file.path}`).join("\n");
 
@@ -404,6 +350,7 @@ export function MessageBody(props: {
   animate?: boolean | undefined;
   /** Fork (perf-streaming): the reply just arrived whole in the open chat: build a long one over a few frames. */
   stageMount?: boolean | undefined;
+  arriving?: boolean | undefined;
   message: AgentMessage;
   referencedMessage?: AgentMessage | undefined;
   referencedAuthorName?: string | undefined;
@@ -413,9 +360,10 @@ export function MessageBody(props: {
   skills?: InstalledSkill[] | undefined;
   onSelectAgent: (agentId: string) => void;
   onOpenLink: (url: string) => void;
+  mailLinks?: boolean | undefined;
   onPreview: (attachment: AttachmentSummary) => void;
   onAttachmentAction: (attachment: AttachmentSummary, action: "open" | "reveal" | "download") => void;
-  onOpenSharedFile?: ((path: string, asWritten?: string) => void) | undefined;
+  onOpenSharedFile?: ((path: string, asWritten?: string, cutPath?: string) => void) | undefined;
   onOpenWorkspaceFile?: ((path: string, asWritten?: string) => void) | undefined;
   onOpenQuote?: ((messageId: string, text: string) => void) | undefined;
   /** Fork (docs/fork/FEATURES.md #128): quote a file of this message, as a reply to the message. */
@@ -436,9 +384,9 @@ export function MessageBody(props: {
   showFull?: boolean | undefined;
   open?: boolean | undefined;
   remoteContent?: boolean | undefined;
+  pages?: MessagePages | undefined;
 }) {
   const { t } = useText();
-  const codePreviewKind = useCodePreviewKind();
   const streamingBody = createStreamingBody(
     () => props.message,
     untrack(() => props.animate),
@@ -474,7 +422,11 @@ export function MessageBody(props: {
   const fullText = () =>
     props.message.author === "agent" ? streamedBody() : (selectionInstruction()?.instruction ?? props.message.body);
   const longMessage = createMemo(
-    () => props.message.streaming !== true && !streamingBody.revealing() && fullText().length > LONG_MESSAGE_CHARACTERS,
+    () =>
+      props.message.streaming !== true &&
+      !streamingBody.revealing() &&
+      !props.pages?.ids.size &&
+      fullText().length > LONG_MESSAGE_CHARACTERS,
   );
   const watchedStreaming = untrack(() => props.message.streaming === true || streamingBody.revealing());
   const [expanded, setExpanded] = createSignal(() => {
@@ -483,8 +435,12 @@ export function MessageBody(props: {
       expandedLongMessages.has(props.message.id) || (watchedStreaming && fullText().length <= HUGE_MESSAGE_CHARACTERS)
     );
   });
+  const [arriving, setArriving] = createSignal(
+    untrack(() => props.arriving === true && props.message.author === "agent"),
+  );
   const toggleExpanded = () => {
     const next = !expanded();
+    if (!next) setArriving(false);
     if (next) keepExpanded(props.message.id);
     else expandedLongMessages.delete(props.message.id);
     setExpanded(next);
@@ -559,10 +515,7 @@ export function MessageBody(props: {
           .filter((attachment) => !referencedIds.has(attachment.id))
           .map((attachment) => attachment.name),
       );
-      const texts = messageContentBlocks(props.message.body, false).flatMap((block) =>
-        block.type === "text" ? [block.text] : [],
-      );
-      return messageImageFiles(texts).filter((file) => !attached.has(fileReferenceName(file.path)));
+      return messageImageFiles(props.message.body).filter((file) => !attached.has(fileReferenceName(file.path)));
     },
     { equals: (previous, next) => imageFileKeys(previous) === imageFileKeys(next) },
   );
@@ -702,51 +655,9 @@ export function MessageBody(props: {
       }
     },
   );
-  const contentBlocks = createMemo<MessageContentBlock[]>((previous) => {
-    const folded = longMessage() && !expanded() && props.showFull !== true;
-    const text = folded ? messagePreview(fullText()) : fullText();
-    return reuseUnchangedBlocks(
-      previous ?? [],
-      props.message.author !== "agent"
-        ? [{ type: "text", text }]
-        : // The preview stays out of the shared cache, which holds the full body.
-          folded
-          ? messageContentBlocks(text, false)
-          : sharedContentBlocks(text, streamingBody.revealing()),
-    );
-  });
-  let stagedRest: HTMLElement | undefined;
-  const stagedBlocks = createStagedBlocks(contentBlocks, {
-    enabled: stageRequested,
-    estimate: estimateBlock,
-    viewHeight: () => window.innerHeight,
-    // The chat slides a reply that arrived whole in from below (chat-bottom-slide.ts), so its first frame does not
-    // show it; with reduced motion it shows at once, so that frame builds what fills the view.
-    firstViews: prefersReducedMotion() ? 1 : 0,
-    restInView: () => partInView(stagedRest),
-    onDone: () => setStagingDone(true),
-  });
-  const shownBlocks = createMemo(() => {
-    const all = contentBlocks();
-    const count = stagedBlocks.count();
-    return count >= all.length ? all : all.slice(0, count);
-  });
-  const textTailAfter = createMemo(
-    () =>
-      streamingBody.animateTail()
-        ? textBlockTailOffsets(streamedBody(), contentBlocks(), streamingTrailReach(streamingBody.trail()))
-        : [],
-    { equals: sameStreamingTailOffsets },
-  );
-  // Fork #166: term chips in any block of the reply find their definitions anywhere in it.
-  const chatTerms = createChatTerms(fullText, () => !streamingBody.revealing());
-  const lastTextBlockIndex = createMemo(() => {
-    const blocks = contentBlocks();
-    for (let index = blocks.length - 1; index >= 0; index -= 1) {
-      if (blocks[index]?.type === "text") return index;
-    }
-    return -1;
-  });
+  const cut = () => longMessage() && !expanded() && props.showFull !== true;
+  const shownText = createMemo(() => (cut() ? messagePreview(fullText()) : fullText()));
+  const streamingTailAfter = () => (streamingBody.animateTail() ? 0 : undefined);
   let messageContentResize: HTMLDivElement | undefined;
   let mediaBefore: HTMLDivElement | undefined;
   let messageContent: HTMLDivElement | undefined;
@@ -812,36 +723,6 @@ export function MessageBody(props: {
     ) ??
     mediaBefore?.querySelector<HTMLElement>(`[data-attachment-id="${CSS.escape(attachment.id)}"]`) ??
     undefined;
-  // Fork (perf-streaming): a table cell of plain words and numbers renders as its text, as the Markdown path
-  // would, without a lexer, a terms context and the rich-text scan per cell (two 17-row tables took ~15 ms).
-  const renderMarkdownInline = (body: string) =>
-    isPlainInlineText(body) ? (
-      body
-    ) : (
-      <MarkdownInlineText
-        body={body}
-        agents={props.agents}
-        skills={props.skills}
-        attachments={props.message.attachments}
-        citations={props.message.citations}
-        onSelectAgent={props.onSelectAgent}
-        onOpenLink={props.onOpenLink}
-        onOpenAttachment={openAttachment}
-        onOpenImage={openMarkdownImage}
-        onOpenSharedFile={props.onOpenSharedFile}
-        onOpenWorkspaceFile={props.onOpenWorkspaceFile}
-        onOpenQuote={props.onOpenQuote}
-        onOpenTag={props.onOpenTag}
-        checkFileChip={fileChipCheck()}
-        previewFileChip={props.previewFileChip}
-        remoteContent={props.remoteContent}
-        terms={chatTerms}
-      />
-    );
-
-  // Fork (docs/fork/FEATURES.md #128, #129): quote a file or picture of an agent's message as an
-  // attached-file quote: the agent reads "From the attached file `name`", the sent chip opens it.
-  // A second click on the same file within a second adds no second chip.
   let lastQuote = { id: "", at: 0 };
   const quoteAttachment = () =>
     props.onQuote && props.message.streaming !== true && props.message.author !== "you"
@@ -878,6 +759,7 @@ export function MessageBody(props: {
                 aspectRatio="square"
                 attachment={attachment()}
                 copyUrl={props.imageCopies?.copyUrl(attachment())}
+                loadOriginal={props.imageCopies?.loadOriginal}
                 loading={!attachment().previewUrl}
                 onPreview={openAttachment}
                 onDownload={props.onDownload}
@@ -943,6 +825,8 @@ export function MessageBody(props: {
             <ReplyQuote
               id={referenceTextId}
               body={referenced().body || t("chat.message.attachment")}
+              agentText={referenced().author === "agent"}
+              cut={referenced().streaming}
               agents={props.agents}
               skills={props.skills}
               attachments={referenced().attachments}
@@ -964,114 +848,41 @@ export function MessageBody(props: {
         <div class="message-content-blocks" ref={(element) => (messageContent = element)}>
           <StreamingRevealContext value={streamingBody.trail}>
             <Show when={props.message.author === "agent" ? streamedBody() : props.message.body}>
-              <For each={shownBlocks()} keyed={false}>
-                {(block, index) => {
-                  const blockStreaming = createMemo(
-                    () => streamingBody.revealing() && index === contentBlocks().length - 1,
-                  );
-                  return (
-                    <MessageBlockBoundary raw={contentBlockRaw(block())}>
-                      <Switch>
-                        <Match when={hiddenTermBlock(block(), blockStreaming())}>{null}</Match>
-                        <Match when={comparisonTableContent(block())}>
-                          {(table) => (
-                            // Fork: the id lets the selection actions open for text selected in the cells.
-                            <ComparisonTable
-                              table={table()}
-                              renderCell={renderMarkdownInline}
-                              selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
-                            />
-                          )}
-                        </Match>
-                        <Match when={dataTableContent(block())}>
-                          {(table) => (
-                            <DataTable
-                              table={table()}
-                              renderCell={renderMarkdownInline}
-                              selectionMessageId={props.message.streaming !== true ? props.message.id : undefined}
-                            />
-                          )}
-                        </Match>
-                        <Match when={codeContent(block())}>
-                          {(code) => (
-                            <div
-                              data-selection-message-id={
-                                props.message.streaming !== true ? props.message.id : undefined
-                              }
-                            >
-                              <Show
-                                when={messageFence(code().language)}
-                                fallback={
-                                  <Show
-                                    when={codePreviewKind(code().language)}
-                                    fallback={<CodeBlock block={code()} streaming={blockStreaming()} />}
-                                  >
-                                    {(preview) => (
-                                      <CodePreview
-                                        block={code()}
-                                        kind={preview()}
-                                        streaming={blockStreaming()}
-                                        onOpenLink={props.onOpenLink}
-                                        remoteContent={props.remoteContent}
-                                      />
-                                    )}
-                                  </Show>
-                                }
-                              >
-                                {/* Fork #151: a registered fence (the planner's item cards) shows as its component. */}
-                                {(fence) => (
-                                  <Dynamic component={fence()} code={code().code} streaming={blockStreaming()} />
-                                )}
-                              </Show>
-                            </div>
-                          )}
-                        </Match>
-                        <Match when={textContent(block())}>
-                          {(text) => (
-                            <div
-                              class={`message-copy message-markdown${streamingBody.animateTail() ? " t-stream" : ""}`}
-                              data-selection-message-id={
-                                props.message.streaming !== true ? props.message.id : undefined
-                              }
-                            >
-                              <MarkdownMessageText
-                                body={text().text}
-                                agents={props.agents}
-                                skills={props.skills}
-                                attachments={props.message.attachments}
-                                citations={props.message.citations}
-                                onSelectAgent={props.onSelectAgent}
-                                onOpenLink={props.onOpenLink}
-                                onOpenAttachment={openAttachment}
-                                onOpenImage={openMarkdownImage}
-                                onOpenSharedFile={props.onOpenSharedFile}
-                                onOpenWorkspaceFile={props.onOpenWorkspaceFile}
-                                onOpenQuote={props.onOpenQuote}
-                                onOpenTag={props.onOpenTag}
-                                checkFileChip={fileChipCheck()}
-                                previewFileChip={props.previewFileChip}
-                                showCitationFooter={index === lastTextBlockIndex()}
-                                streaming={blockStreaming()}
-                                streamingTailAfter={textTailAfter()[index]}
-                                remoteContent={props.remoteContent}
-                                terms={chatTerms}
-                              />
-                            </div>
-                          )}
-                        </Match>
-                      </Switch>
-                    </MessageBlockBoundary>
-                  );
-                }}
-              </For>
-              <Show when={stagedBlocks.restHeight() > 0}>
-                <div
-                  ref={(element) => (stagedRest = element)}
-                  class="message-staged-rest"
-                  aria-hidden="true"
-                  style={{ height: `${stagedBlocks.restHeight()}px` }}
-                />
-              </Show>
+              <div
+                class={`message-copy message-markdown${streamingBody.animateTail() ? " t-stream" : ""}`}
+                data-selection-message-id={props.message.streaming !== true ? props.message.id : undefined}
+                ref={(element) => bindParagraphSelection(element, messageParagraphRange)}
+              >
+                <MessageBlockBoundary raw={shownText()}>
+                  <MarkdownMessageText
+                    body={shownText()}
+                    stageMount={stageRequested}
+                    onStaged={() => setStagingDone(true)}
+                    checkFileChip={fileChipCheck()}
+                    previewFileChip={props.previewFileChip}
+                    agentReply={props.message.author === "agent"}
+                    cut={cut()}
+                    agents={props.agents}
+                    skills={props.skills}
+                    attachments={props.message.attachments}
+                    citations={props.message.citations}
+                    onSelectAgent={props.onSelectAgent}
+                    onOpenLink={props.onOpenLink}
+                    mailLinks={props.mailLinks}
+                    onOpenAttachment={openAttachment}
+                    onOpenImage={openMarkdownImage}
+                    onOpenSharedFile={props.onOpenSharedFile}
+                    onOpenWorkspaceFile={props.onOpenWorkspaceFile}
+                    onOpenQuote={props.onOpenQuote}
+                    onOpenTag={props.onOpenTag}
+                    pages={props.pages}
+                    streaming={streamingBody.revealing()}
+                    arriving={arriving()}
+                    streamingTailAfter={streamingTailAfter()}
+                    remoteContent={props.remoteContent}
+                  />
+                </MessageBlockBoundary>
+              </div>
               <Show when={longMessage() && props.showFull !== true}>
                 <Button
                   variant="ghost"
@@ -1277,6 +1088,7 @@ export function MessageActions(props: {
             variant="ghost"
             type="button"
             class="message-action-button"
+            data-copied={props.copied ? "" : undefined}
             aria-label={props.copied ? t("common.copied") : t("common.copy")}
             onClick={() => onCopy()()}
           >
@@ -1408,6 +1220,71 @@ export function MessageActions(props: {
   );
 }
 
+export interface MessageStepsMenu {
+  open?: boolean | undefined;
+  onToggle?: (() => void) | undefined;
+  onOpenTrace?: (() => void) | undefined;
+  facts?: AgentStepsFacts | undefined;
+}
+
+export function MessageStepsMenuItems(props: { steps: MessageStepsMenu }) {
+  const { t } = useText();
+  const duration = useDuration();
+  const facts = () => {
+    const facts = props.steps.facts;
+    if (!facts) return undefined;
+    const time = duration(Math.round(facts.durationMs / 1_000) * 1_000);
+    return facts.failed > 0 ? `${t("chat.steps.failed", { count: facts.failed })} · ${time}` : time;
+  };
+  return (
+    <>
+      <Show when={props.steps.onToggle}>
+        {(onToggle) => (
+          <ContextMenu.Item onSelect={onToggle()}>
+            <List aria-hidden="true" />
+            <span>{props.steps.open ? t("chat.steps.hide") : t("chat.steps.show")}</span>
+            <Show when={!props.steps.onOpenTrace && facts()}>
+              {(facts) => <span class="ui-menu-trailing">{facts()}</span>}
+            </Show>
+          </ContextMenu.Item>
+        )}
+      </Show>
+      <Show when={props.steps.onOpenTrace}>
+        {(onOpenTrace) => (
+          <ContextMenu.Item onSelectAfterClose={onOpenTrace()}>
+            <Activity aria-hidden="true" />
+            <span>{t("chat.trace.title")}</span>
+            <Show when={facts()}>{(facts) => <span class="ui-menu-trailing">{facts()}</span>}</Show>
+          </ContextMenu.Item>
+        )}
+      </Show>
+    </>
+  );
+}
+
+export function MessageFailedSteps(props: { steps: MessageStepsMenu | undefined }) {
+  const { t } = useText();
+  const failed = () => (props.steps?.facts?.closesTurn ? props.steps.facts.failed : 0);
+  const label = () => t("chat.steps.failed", { count: failed() });
+  return (
+    <Show when={failed() > 0}>
+      <LabelTooltip content={label()}>
+        <LabelTooltipTrigger
+          as={Button}
+          variant="ghost"
+          type="button"
+          class="message-action-button message-failed-steps"
+          aria-label={label()}
+          aria-haspopup={props.steps?.onOpenTrace ? "dialog" : undefined}
+          onClick={() => (props.steps?.onOpenTrace ?? props.steps?.onToggle)?.()}
+        >
+          <TriangleAlert aria-hidden="true" />
+        </LabelTooltipTrigger>
+      </LabelTooltip>
+    </Show>
+  );
+}
+
 export interface MessageMenuItemsProps {
   message: AgentMessage;
   reactions?: boolean;
@@ -1423,6 +1300,7 @@ export interface MessageMenuItemsProps {
   onUseAsBackdrop?: (() => void) | undefined;
   /** Fork (docs/fork/FEATURES.md #150): Make task, and pick the message as the next `/task`'s context. */
   makeTask?: { onMake: () => void; selected: boolean; onToggleSelected: () => void } | undefined;
+  steps?: MessageStepsMenu | undefined;
   onDelete?: (() => void) | undefined;
 }
 
@@ -1533,6 +1411,14 @@ export function MessageMenuItems(props: MessageMenuItemsProps) {
                 {makeTask().selected ? t("app.plannerTask.unselectForTask") : t("app.plannerTask.selectForTask")}
               </span>
             </ContextMenu.Item>
+          </>
+        )}
+      </Show>
+      <Show when={props.steps}>
+        {(steps) => (
+          <>
+            <ContextMenu.Separator />
+            <MessageStepsMenuItems steps={steps()} />
           </>
         )}
       </Show>

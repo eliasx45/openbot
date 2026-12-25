@@ -41,12 +41,15 @@ export const pushNotificationsNative: PushNotificationsNative | null = {
   },
   takeUnopened: () => takeUnopened(appGroupFile(UNOPENED_FILE)),
   removeKeys() {
-    for (const name of [KEYS_FILE, UNREADABLE_TEXT_FILE, UNOPENED_FILE, TAKEN_UNOPENED_FILE, BADGE_FILE]) {
-      const file = appGroupFile(name);
-      if (file?.exists) file.delete();
+    try {
+      for (const name of [KEYS_FILE, UNREADABLE_TEXT_FILE, UNOPENED_FILE, TAKEN_UNOPENED_FILE, BADGE_FILE]) {
+        const file = appGroupFile(name);
+        if (file?.exists) file.delete();
+      }
+    } finally {
+      clearPushNotificationInbox();
+      void Notifications.setBadgeCountAsync(0).catch(() => undefined);
     }
-    clearPushNotificationInbox();
-    void Notifications.setBadgeCountAsync(0).catch(() => undefined);
   },
   async setBadge(count) {
     const file = appGroupFile(BADGE_FILE);

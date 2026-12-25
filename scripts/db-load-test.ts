@@ -738,9 +738,12 @@ function buildOperations(
   const memories = new modules.AgentMemoryStore(database, () => 512);
   const routines = new modules.AgentRoutineStore(database);
   const reads = new modules.ConversationReadStore(database);
-  const tables = new modules.AgentTables({ sharedRoot: join(work, "shared"), supervisor });
-
   const agents = database.listAgents();
+  const tables = new modules.AgentTables({
+    sharedRoot: join(work, "shared"),
+    supervisor,
+    agentExists: (id) => agents.some((candidate) => candidate.id === id),
+  });
   const agent = agents[0];
   if (!agent?.threadId) throw new Error("The seed has no agent.");
   const mainThread = agent.threadId;
@@ -848,7 +851,7 @@ function buildOperations(
       area: "chat",
       name: "chat.recoveryMessages",
       description: "Restart recovery read of the main chat (readConversationRecoveryMessages)",
-      run: () => database.readConversationRecoveryMessages(agent.id, mainThread, null),
+      run: () => database.readConversationRecoveryMessages(agent.id, mainThread),
     },
     {
       area: "chat",

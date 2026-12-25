@@ -13,6 +13,8 @@ REQUESTS=/run/openbot
 STATE=/run/openbot-update.state
 UNIT_DIRECTORY=/etc/systemd/system
 MEMORY_GUARD_CONFIG=/etc/systemd/oomd.conf.d/50-openbot.conf
+TMP_MOUNT_UNIT=/usr/lib/systemd/system/tmp.mount
+TMP_MOUNT_FROM_FSTAB=/run/systemd/generator/tmp.mount
 REQUEST_UNITS=(openbot-update-request.path openbot-update-request.service)
 UNITS=(openbot.service openbot-update.service openbot-update.timer openbot-update-apply.service "${REQUEST_UNITS[@]}")
 BOAT_USER=user
@@ -22,6 +24,12 @@ START_LOOP_STATUS=78
 SAFE_MODE_MARKER=$REQUESTS/server-safe-mode
 STAGE_STAMP=/run/openbot-update.staged
 STAGE_INTERVAL_MINUTES=360
+ANSWERED_INSTALL_REQUEST_MINUTES=5
+PACKAGE_REPAIR_STAMP=/run/openbot-package-repair.failed
+PACKAGE_REPAIR_INTERVAL_MINUTES=60
+PACKAGE_REPAIR_LOCK_SECONDS=10
+APT_LOCK_SECONDS=600
+APT_LOCKS=(/var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock)
 RELEASE_FILES=(packages.txt optional-packages.txt openbot-hosted.apparmor openbot-boat-pre-stop "${HOSTED_FILES[@]}" "${UNITS[@]}")
 
 fail() {
@@ -70,7 +78,7 @@ newer() {
 }
 
 installed_package() {
-  dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null | grep -qx installed
+  dpkg-query -W -f='${db:Status-Status}\n' "$1" 2>/dev/null | grep -qx installed
 }
 
 available_package() {
@@ -80,7 +88,7 @@ available_package() {
 }
 
 apt_install() {
-  apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends --no-remove "$@"
+  apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_SECONDS" install -y --no-install-recommends --no-remove "$@"
 }
 
 install_packages() {
@@ -93,7 +101,7 @@ install_packages() {
   done <"$1"
   [ "${#missing[@]}" -eq 0 ] && return 0
   dpkg --configure -a
-  apt-get -o DPkg::Lock::Timeout=600 -o Acquire::AllowReleaseInfoChange::Label=true update
+  apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_SECONDS" -o Acquire::AllowReleaseInfoChange::Label=true update
   for package in "${missing[@]}"; do
     if available_package "$package"; then
       available+=("$package")
@@ -122,6 +130,47 @@ install_optional_packages() {
   install_packages "$1" optional
 }
 
+installable_package_missing() {
+  local package
+  while read -r package; do
+    [[ -z $package || $package == \#* ]] && continue
+    if installed_package "$package" || installed_package "${package%t64}"; then continue; fi
+    if available_package "$package" || available_package "${package%t64}"; then return 0; fi
+  done <"$1"
+  return 1
+}
+
+apt_busy() {
+  local lock inode
+  for lock in "${APT_LOCKS[@]}"; do
+    inode=$(stat -c %i "$lock" 2>/dev/null) || continue
+    if grep -q ":$inode " /proc/locks; then return 0; fi
+  done
+  return 1
+}
+
+repair_packages() {
+  local list=$1/packages.txt APT_LOCK_SECONDS=$PACKAGE_REPAIR_LOCK_SECONDS
+  if restoring; then return 0; fi
+  [ -f "$list" ] && installable_package_missing "$list" || return 0
+  if [ -n "$(find "$PACKAGE_REPAIR_STAMP" -mmin "-$PACKAGE_REPAIR_INTERVAL_MINUTES" 2>/dev/null)" ]; then
+    echo "The last install of the missing packages failed. OpenBot tries again after $PACKAGE_REPAIR_INTERVAL_MINUTES minutes." >&2
+    return 1
+  fi
+  if apt_busy; then
+    echo "Another package install runs. OpenBot installs its missing packages at a later start." >&2
+    return 0
+  fi
+  echo "A package that OpenBot needs is missing. Installing it again."
+  touch "$PACKAGE_REPAIR_STAMP"
+  install_packages "$list"
+  if installable_package_missing "$list"; then
+    if apt_busy; then rm -f "$PACKAGE_REPAIR_STAMP"; fi
+    return 1
+  fi
+  rm -f "$PACKAGE_REPAIR_STAMP"
+}
+
 unpack() {
   chmod 0700 "$1"
   (cd "$(dirname "$1")" && "./$(basename "$1")" --appimage-extract >/dev/null)
@@ -137,6 +186,7 @@ prepare_release() {
 copy_release() {
   rm -rf "$2"
   cp -a --no-preserve=ownership "$1" "$2"
+  sync -f "$2"
 }
 
 repair_release_modes() {
@@ -147,18 +197,29 @@ repair_release_modes() {
 
 swap_in() {
   : >"$INSTALL/.applying"
+  sync -f "$INSTALL"
   copy_release "$INSTALL/staged" "$INSTALL/app"
 }
 
+discard_staged() {
+  if [ -e "$INSTALL/staged.ready" ]; then
+    rm -f "$INSTALL/staged.ready"
+    sync -f "$INSTALL"
+  fi
+  rm -rf "$INSTALL/staged"
+}
+
 finish_swap() {
+  sync -f "$INSTALL" /etc
   rm -f "$INSTALL/.applying"
-  rm -rf "$INSTALL/staged" "$INSTALL/staged.ready"
+  discard_staged
 }
 
 stage_release() {
   rm -f "$INSTALL/staged.ready"
   copy_release "$1" "$INSTALL/staged"
   version_of "$INSTALL/staged" >"$INSTALL/staged.ready"
+  sync -f "$INSTALL"
 }
 
 recover() {
@@ -179,11 +240,21 @@ stage_due() {
   [ -z "$(find "$STAGE_STAMP" -mmin "-$STAGE_INTERVAL_MINUTES" 2>/dev/null)" ]
 }
 
+repair_request_watcher() {
+  [ -e "$UNIT_DIRECTORY/openbot-update-request.path" ] || return 0
+  systemctl is-failed --quiet openbot-update-request.path || return 0
+  echo "The update request watcher failed. Starting it again."
+  find "$REQUESTS" -maxdepth 1 -name update-install -mmin "+$ANSWERED_INSTALL_REQUEST_MINUTES" -delete 2>/dev/null
+  systemctl reset-failed "${REQUEST_UNITS[@]}" 2>/dev/null || true
+  systemctl start --no-block openbot-update-request.path
+}
+
 check() {
   local staged=0 stopped=0 safe_mode=0
   if [ -x "$INSTALL/hosted/openbot-hosted-keyring" ]; then
     "$INSTALL/hosted/openbot-hosted-keyring" backup || echo "The copy of the keyring is not refreshed." >&2
   fi
+  repair_request_watcher || echo "The update request watcher is not started again." >&2
   if start_loop_stopped || safe_mode_running; then stopped=1; fi
   if [ "$stopped" -eq 1 ] || stage_due; then
     set +e
@@ -210,6 +281,7 @@ check() {
     systemctl start --no-block openbot.service
   fi
   install_memory_guard "$INSTALL/app/resources/hosting" || echo "The memory guard is not installed." >&2
+  keep_tmp_on_disk || echo "The next boot still puts /tmp in the memory." >&2
   return "$staged"
 }
 
@@ -258,10 +330,17 @@ install_hosted_file() {
   mv -f "$INSTALL/hosted/.$file.new" "$INSTALL/hosted/$file"
 }
 
+valid_service_user() {
+  case "$1" in
+    ""|[!_[:alpha:]]*|*[!_[:alnum:]-]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
 install_hosting() {
   local source=$1 user file unit changed=0
   user=$(<"$INSTALL/hosted/service-user")
-  [[ $user =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || fail "The service user is not valid."
+  valid_service_user "$user" || fail "The service user is not valid."
   for file in "${HOSTED_FILES[@]}"; do
     install_hosted_file "$source" "$file"
   done
@@ -317,6 +396,13 @@ install_memory_guard() {
   systemctl reload dbus.service 2>/dev/null || true
   systemctl enable --quiet systemd-oomd.service
   systemctl restart systemd-oomd.service
+}
+
+keep_tmp_on_disk() {
+  if self_hosted || [ -d "$RESTORE" ] || [ ! -f "$TMP_MOUNT_UNIT" ]; then return 0; fi
+  if [ -e "$TMP_MOUNT_FROM_FSTAB" ] || [ -e "$UNIT_DIRECTORY/tmp.mount" ]; then return 0; fi
+  systemctl mask --quiet tmp.mount || return 1
+  echo "The next boot puts /tmp on the disk."
 }
 
 install_pre_stop() {
@@ -381,7 +467,7 @@ stage() {
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "The release manifest has no valid version."
   [ "$path" = "OpenBot-$version-$architecture.AppImage" ] || fail "The release manifest names another file."
   [[ $sha512 =~ ^[A-Za-z0-9+/]{86}==$ ]] || fail "The release manifest has no valid SHA-512."
-  if [ "$(staged_version)" != "$version" ]; then rm -rf "$INSTALL/staged" "$INSTALL/staged.ready"; fi
+  if [ "$(staged_version)" != "$version" ]; then discard_staged; fi
   current=$(version_of "$INSTALL/app")
   [ -n "$current" ] || fail "The installed version is not known."
   newer "$version" "$current" || return 0
@@ -416,7 +502,7 @@ apply() {
   fi
   current=$(version_of "$INSTALL/app")
   if [ ! -e "$INSTALL/.applying" ] && [ -d "$INSTALL/app" ] && ! newer "$staged" "$current"; then
-    rm -rf "$INSTALL/staged" "$INSTALL/staged.ready"
+    discard_staged
     return 0
   fi
   swap_in
@@ -450,6 +536,7 @@ install_missing_hosted_files() {
 
 trigger() {
   local source=$INSTALL/app/resources/hosting unit changed=0
+  local -x HOME=/root
   repair_release_modes || echo "The modes of the release are not repaired." >&2
   install_missing_hosted_files "$source" || echo "The server files of the release are not installed." >&2
   for unit in "${REQUEST_UNITS[@]}"; do
@@ -468,6 +555,7 @@ trigger() {
   if command -v apparmor_parser >/dev/null && [ -d /sys/kernel/security/apparmor ]; then
     allow_sandbox_capabilities || echo "The AppArmor rule for the Claude sandbox is not installed." >&2
   fi
+  (repair_packages "$source") || echo "The missing packages that OpenBot needs are not installed." >&2
   [ -e "$UNIT_DIRECTORY/openbot-update-request.path" ] || return 0
   systemctl is-active --quiet openbot-update-request.path ||
     systemctl start --no-block openbot-update-request.path

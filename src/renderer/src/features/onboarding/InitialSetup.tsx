@@ -30,6 +30,8 @@ interface InitialSetupProps extends SetupProviderProps {
   onPreviewInvite: (input: JoinServerInput) => Promise<InvitePreview>;
   onJoinRemote: (input: JoinServerInput, provider: AgentProviderId) => Promise<void>;
   onLogout?: () => Promise<void>;
+  onRestartWhenIdle?: () => Promise<void>;
+  onBack?: (() => void) | undefined;
   onClose?: () => void;
 }
 
@@ -44,7 +46,9 @@ const TEXT_MARKER = "\u0000";
 export function InitialSetup(props: InitialSetupProps) {
   const { t, errorMessage } = useText();
   const initialInviteUrl = untrack(() => props.inviteUrl?.trim() ?? "");
-  const [route, setRoute] = createSignal<SetupRoute | null>(untrack(() => (initialInviteUrl ? "remote" : null)));
+  const [route, setRoute] = createSignal<SetupRoute | null>(
+    untrack(() => (initialInviteUrl || props.onBack ? "remote" : null)),
+  );
   const savedState = untrack(() => props.state);
   const savedEndpointModel = createMemo(() =>
     savedCustomModel(savedState.preferredProvider, savedState.preferredModel, props.customProviders),
@@ -78,6 +82,17 @@ export function InitialSetup(props: InitialSetupProps) {
   onSettled(() => {
     if (initialInviteUrl) void previewRemote(initialInviteUrl);
   });
+
+  const joining = () => saving() && invitePreview() !== null;
+
+  function goBack(): void {
+    if (props.onBack) {
+      props.onBack();
+      return;
+    }
+    providers.clearErrors();
+    setRoute(null);
+  }
 
   function chooseRoute(nextRoute: SetupRoute): void {
     providers.clearErrors();
@@ -177,10 +192,8 @@ export function InitialSetup(props: InitialSetupProps) {
                   type="button"
                   class="initial-setup-back"
                   aria-label={t("onboarding.setup.back")}
-                  onClick={() => {
-                    providers.clearErrors();
-                    setRoute(null);
-                  }}
+                  disabled={props.onBack !== undefined && joining()}
+                  onClick={goBack}
                 >
                   <ChevronLeft />
                 </Button>
@@ -255,7 +268,7 @@ export function InitialSetup(props: InitialSetupProps) {
                 menuMount={dialogElement()}
               />
 
-              <ComputerUseSetup variant="compact" />
+              <ComputerUseSetup variant="compact" onRestartWhenIdle={props.onRestartWhenIdle} />
             </div>
           </Show>
 

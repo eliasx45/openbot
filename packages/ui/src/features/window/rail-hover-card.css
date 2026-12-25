@@ -4,7 +4,7 @@
   animation: ui-menu-in var(--ui-submenu-duration) var(--ui-submenu-ease) both;
 }
 
-.window-rail-card:not([data-expanded]) {
+:is([data-popper-positioner][inert] > .window-rail-card, .window-rail-card[data-menu-closing]):not([data-expanded]) {
   animation: ui-menu-out var(--ui-submenu-duration) var(--ui-submenu-ease) both;
 }
 

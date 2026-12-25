@@ -1,19 +1,21 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { access, lstat, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, lstat, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
-import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { parse as parseYaml } from "yaml";
 import { isMissingFileError } from "../src/backend/file-errors";
+import { verifyPackagedLibraries } from "./packaged-archive";
 
 const logger = createOpenBotLogger("verify-windows-package");
 
 const FUSE_DISABLED = 48;
 const FUSE_ENABLED = 49;
+const MICROSOFT_LIBRARY_SIGNERS = ["Microsoft Windows", "Microsoft Corporation"];
 
 const launchStepLimitMs = 5 * 60_000;
 
@@ -36,6 +38,7 @@ const voiceRuntimeFiles = [
   "no-arena.cfg",
   "silero_vad_v5.onnx",
 ];
+const databaseHostPath = resolve(resourcesPath, "app.asar.unpacked/out/main/agent-database-host.js");
 const voiceHostPath = resolve(resourcesPath, "app.asar.unpacked/out/main/voice-transcription-host.js");
 const speechHostPath = resolve(resourcesPath, "app.asar.unpacked/out/main/voice-speech-host.js");
 const processLauncherHostPath = resolve(resourcesPath, "app.asar.unpacked/out/main/process-launcher-host.js");
@@ -56,6 +59,7 @@ await Promise.all([
   access(resolve(resourcesPath, "app.asar")),
   access(resolve(resourcesPath, "licenses/Electron-LICENSE")),
   access(resolve(resourcesPath, "licenses/LICENSES.chromium.html")),
+  access(resolve(resourcesPath, "licenses/THIRD-PARTY-LICENSES.txt")),
   access(resolve(resourcesPath, "licenses/sherpa-onnx-LICENSE")),
   access(resolve(resourcesPath, "licenses/onnxruntime-LICENSE")),
   access(resolve(resourcesPath, "licenses/NVIDIA-Parakeet-TDT-0.6B-v3-LICENSE")),
@@ -101,6 +105,7 @@ await Promise.all(["darwin", "linux"].map((name) => assertAbsent(resolve(resourc
 await Promise.all(["codex", "claude", "grok"].map((name) => assertAbsent(resolve(resourcesPath, name))));
 await assertAbsent(resolve(resourcesPath, "cloudflared"));
 await assertAbsent(resolve(resourcesPath, "app.asar.unpacked/node_modules/@anthropic-ai/claude-agent-sdk-win32-x64"));
+await verifyPackagedLibraries(resolve(resourcesPath, "app.asar"));
 
 if (
   [
@@ -113,6 +118,7 @@ if (
     "voice/qwen3-asr-0.6b-int8-2026-03-25",
     "voice/sense-voice-small-int8-2024-07-17",
     "voice/zipformer-thai-2024-06-20",
+    "voice/lomasub-open-int8",
     "voice/supertonic-3-int8",
   ].some((path) => existsSync(resolve(resourcesPath, path))) ||
   ["encoder.int8.onnx", "turbo-encoder.int8.onnx", "vocoder.int8.onnx"].some((name) =>
@@ -125,6 +131,11 @@ if (
 const packageJson = JSON.parse(await readFile("package.json", "utf8"));
 if (!isDynamicRecord(packageJson)) throw new Error("package.json is not a JSON object.");
 if (!isString(packageJson.version)) throw new Error("package.json version is missing.");
+
+const databaseHost = await readFile(databaseHostPath, "utf8");
+if (/from "(?!node:|effect["/])/.test(databaseHost)) {
+  throw new Error("The database host must import nothing but node: builtins and effect.");
+}
 
 const executable = await readFile(executablePath);
 if (executable.toString("ascii", 0, 2) !== "MZ") throw new Error("The executable has no MZ header.");
@@ -176,11 +187,17 @@ if (requireSignature) {
     throw new Error("app-update.yml must name exactly one publisher.");
   }
   const publisherName = publisherNames[0];
-  for (const path of [...ownExecutables, resolve(resourcesPath, "cua-driver/win32/x64/cua-driver.exe")]) {
-    verifyAuthenticode(path, "Valid", publisherName);
-  }
+  const signatureProblems = [
+    ...[...ownExecutables, resolve(resourcesPath, "cua-driver/win32/x64/cua-driver.exe")].map((path) =>
+      signatureProblem(path, [publisherName]),
+    ),
+    ...(await nativeLibraries(appPath)).map((path) =>
+      signatureProblem(path, [publisherName, ...MICROSOFT_LIBRARY_SIGNERS]),
+    ),
+  ].filter(isString);
+  if (signatureProblems.length > 0) throw new Error(signatureProblems.join("\n"));
 } else {
-  for (const path of ownExecutables) verifyAuthenticode(path, "NotSigned");
+  for (const path of ownExecutables) verifyUnsigned(path);
 }
 
 const fuses = await getCurrentFuseWire(executablePath);
@@ -222,6 +239,16 @@ async function assertAbsent(path: string): Promise<void> {
   throw new Error(`Provider runtime must not be packaged: ${path}`);
 }
 
+async function nativeLibraries(root: string): Promise<string[]> {
+  const libraries = (await readdir(root, { recursive: true }))
+    .filter((path) => /\.(dll|node)$/i.test(path))
+    .map((path) => resolve(root, path));
+  for (const name of ["ffmpeg.dll", "vk_swiftshader.dll"]) {
+    if (!libraries.includes(resolve(root, name))) throw new Error(`The package has no ${name}.`);
+  }
+  return libraries;
+}
+
 function powerShellLiteral(value: string): string {
   return value.replaceAll("'", "''");
 }
@@ -235,7 +262,17 @@ function runWindowsPowerShell(command: string): string {
   }).trim();
 }
 
-function verifyAuthenticode(path: string, expectedStatus: "NotSigned" | "Valid", publisherName?: string): void {
+function signatureProblem(path: string, signers: readonly string[]): string | undefined {
+  const signature = readAuthenticode(path);
+  if (signature.Status !== "Valid") {
+    return `Unexpected signature status for ${path}: ${String(signature.Status)} (expected Valid)`;
+  }
+  const subject = String(signature.Subject);
+  if (signers.some((signer) => subject.startsWith(`CN=${signer},`))) return undefined;
+  return `Unexpected signer for ${path}: ${subject} (expected ${signers.map((signer) => `CN=${signer}`).join(" or ")})`;
+}
+
+function readAuthenticode(path: string): DynamicRecord {
   const signature = JSON.parse(
     runWindowsPowerShell(
       "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " +
@@ -244,13 +281,13 @@ function verifyAuthenticode(path: string, expectedStatus: "NotSigned" | "Valid",
     ),
   );
   if (!isDynamicRecord(signature)) throw new Error(`Signature metadata is invalid for ${path}.`);
-  if (signature.Status !== expectedStatus) {
-    throw new Error(
-      `Unexpected signature status for ${path}: ${String(signature.Status)} (expected ${expectedStatus})`,
-    );
-  }
-  if (publisherName !== undefined && !String(signature.Subject).startsWith(`CN=${publisherName},`)) {
-    throw new Error(`Unexpected signer for ${path}: ${String(signature.Subject)} (expected CN=${publisherName})`);
+  return signature;
+}
+
+function verifyUnsigned(path: string): void {
+  const signature = readAuthenticode(path);
+  if (signature.Status !== "NotSigned") {
+    throw new Error(`Unexpected signature status for ${path}: ${String(signature.Status)} (expected NotSigned)`);
   }
 }
 

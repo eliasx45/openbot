@@ -86,10 +86,15 @@ change processors, routes and welcome routes there, then deploy that Worker. Wit
 binding, as in local development, every credits model is unavailable. `bun run test:credit-media`
 checks the service against a fake gateway.
 
-When the server wallet does not have enough credits for a model with a welcome route, the hold uses
-the welcome credits of the server owner (`credit_holds.via_server_id`). The host does not send the
-member who asked, so each active member can use them. A user who is not an active member gets
-`credits_spend_member`.
+Each request uses one balance. The service tries the server balance first. If it is too low,
+a model with a welcome route can use the owner's welcome credits. The host does not send the
+member who asked, so each active member can use these credits.
+
+For media and Google Apps, the server can also use the original owner's paid credits if the owner
+has only one active membership and is the only active member of that server. A server that changed
+owners cannot use paid personal credits. The service checks the host database before each new hold. It never uses the cached server list to approve a payment.
+An owner charge keeps the server ID in `credit_holds.via_server_id`. Retries use the original
+hold. No transfer occurs.
 
 The optional Worker variable `VIES_REQUESTER_VAT_ID` is the seller's EU VAT ID (for example
 `PL1234567890`). With it, the EU VIES check of a buyer's VAT ID returns a consultation number, which the
@@ -212,6 +217,30 @@ article uses. `content-art/manifest.json` records a hash of the inputs of each
 image. The build compares those hashes with the articles and fails when an image
 is missing, out of date, or belongs to no article.
 
+## Static social cards
+
+Some pages use a card that a designer made in Figma and exported as a PNG. The files are in
+`public/social/` and `src/lib/social-cards.ts` says which page uses which file.
+
+| Page | File |
+| --- | --- |
+| `/news/<slug>`, `/providers/<slug>` | `social/news/<slug>.png`, `social/providers/<slug>.png` (1200×630) |
+| `/cla` | `social/cla.png` (1600×900) |
+| `/credits` | `social/credits.png` (1600×900) |
+| An agent page with no card of its own | `social/marketplace-agent.png` (1600×900) |
+| A skill page with no card of its own | `social/marketplace-skill.png` (1600×900) |
+| `/plugins/<slug>` with an official logo | `social/plugins/<slug>.png` (1200×630) |
+| Any other `/plugins/<slug>` | `social/plugins/marketplace-bg-NN.png` (1200×630) |
+
+An article of `news` or `providers` that has no file in `ARTICLE_SOCIAL_CARDS` keeps its drawn card
+from `content-art/`. To add a plugin logo card, add the PNG and the slug in
+`PLUGIN_LOGO_CARD_SLUGS`. A plugin with no logo card gets card `hash(slug) % 40 + 1`, where the hash
+is 32-bit FNV-1a, so a plugin always has the same card. The share card of a published agent is not
+here: the desktop app draws it (see [Agent templates](../../docs/architecture/agents.md#agent-templates)).
+
+`bun apps/auth-api/scripts/site-social-cards-e2e.ts` checks that each page head points at a file
+that exists, with the size and the type that the head states.
+
 ## Home page beam
 
 The home page beam is a SolidJS port of
@@ -264,12 +293,19 @@ EMAIL_REPLY_TO=hello@openbot.run
 EMAIL_LICENSE_REPLY_TO=licenses@openbot.run
 ```
 
-Sign-in codes, invitations and welcome emails go from `EMAIL_FROM`, the `no_reply@openbot.run`
+Sign-in codes, invitations, welcome emails and custom server notices go from `EMAIL_FROM`, the `no_reply@openbot.run`
 mailbox, with `EMAIL_REPLY_TO` in `Reply-To`, so a reply goes to the team's inbox. An empty
 `EMAIL_REPLY_TO` uses `EMAIL_FROM` and adds no `Reply-To`. `EMAIL_SMTP_PASSWORD` is the password of
 the `EMAIL_SMTP_USERNAME` account (the SES SMTP password). The CI deploy reads it from the `EMAIL_SMTP_PASSWORD` secret of the
 `cloudflare-production` GitHub Environment, not from `.env.production`: when the mailbox changes,
 change both, at the time of the merge.
+
+The first successful claim for a paid custom server queues a notice in
+`custom_server_ready_emails`. Each minute the Worker checks that the owner can access the
+registered server before it sends the notice. The table stores the server ID, owner ID, times,
+number of attempts and status. An `accepted` status means the mail service accepted the message.
+An `unknown` status means the service might have accepted it. Do not retry an uncertain send.
+If the Worker cannot check the suppression list, it leaves the notice pending until the next check.
 
 License emails (the first payment, a failed renewal payment, and the end of a license) go from
 `EMAIL_LICENSE_FROM`. The SMTP account must be allowed to send as that address: on Private Email,
@@ -304,9 +340,22 @@ before.
 - A permanent bounce suppresses the address for 30 days. A spam report suppresses it with no end.
   `mail_suppressions` keeps an HMAC of the address (key from `SITE_REPORT_HASH_SECRET`), not the
   address.
-- Sign-in and invitations refuse a suppressed address with `422 email_undeliverable`. A mistyped
+- Sign-in and invitations refuse a suppressed address with `422 email_undeliverable`. Exception:
+  for sign-in, an address that has an account and only a bounce gets 1 code in one UTC day, also on
+  the day of the bounce, so the owner can sign in after a block by the receiving mail service. The
+  count uses its own `mail_recipient_days` row (`<hash>.bounce-retry`). After that code, sign-in gets
+  `429 rate_limited` until midnight UTC. A new bounce keeps the suppression. A mistyped
   domain gets `400 invalid_email` with a `suggestion`. An address gets at most 10 sign-in codes in
-  one UTC day (`mail_recipient_days`).
+  one UTC day (`mail_recipient_days`). An address with no account gets 2 a day and 3 in 7 days.
+- With `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` set, a refused code (`429`) also has
+  `error.humanCheckToken`, a signed value that expires after 1 hour. The desktop app opens
+  `/human-check#t=<token>` in its own window. The web client and the browser extension show
+  `/human-check?embed=true#t=<token>` in a frame in the sign-in form; the frame page posts
+  `{ type: "openbot-human-check", step, height }` to its parent. That page shows Cloudflare Turnstile and posts the answer to
+  `POST /v1/auth/human-check`, which allows one more code (`mail_recipient_days.human_checks`, at
+  most 3 a day). After a passed check, the clients ask for the code again. Without the secrets, the
+  429 has no token. Local development uses the Turnstile
+  test keys.
 - The cron at minute 5 counts the events of the last 24 hours. With 50 sends or more, it posts to
   `HOSTED_POOL_ALERT_WEBHOOK_URL` at 2.4% bounces (near), 3% (warning) and 5% (critical), and at
   0.1% and 0.3% spam reports. It repeats a warning after 6 hours, and posts again when the rate goes
@@ -366,7 +415,7 @@ before remote changes. Test deployments do not send account analytics.
 PKCS #1 key; convert it with `openssl pkcs8 -topk8 -nocrypt -in <key>.pem`. With the key, the
 Worker gives the desktop installation tokens, so GitHub shows `openbotgit[bot]` as the author of an
 agent's work. The key also lets `POST /v1/feedback` open an approved bug report or feature idea from the app as
-an issue in `openbot-hub/openbot`, for any signed-in account, three times a minute (`FEEDBACK_RATE_LIMITER`) and 10 times a UTC day (`feedback_daily_counts` in D1). The Worker does not store or log the text. With `sameAs`, the report is a comment on that open app issue. Before the card, `POST /v1/feedback/similar` finds open app issues with a similar title, three times a minute for each account (the same limiter, with its own key); the title is in the body, so request logs do not keep it. Each report ends with a hidden owner mark
+an issue in `openbot-hub/openbot`, for any signed-in account, three times a minute (`FEEDBACK_RATE_LIMITER`) and 10 times a UTC day (`feedback_daily_counts` in D1). The Worker does not store or log the text. Each report opens a new issue, and [Xardas](../../docs/feedback.md#duplicates) finds the duplicates. With `sameAs`, the text is a comment on that open issue, only for the account that sent it. `POST /v1/feedback/similar` always gives an empty list, so an older app that still asks for similar issues opens a new one. Each report ends with a hidden owner mark
 (`feedback-owner.ts`): a random value and an HMAC of it and the account ID, with a key that HKDF derives
 from the app key. `POST /v1/feedback/withdraw` takes `{ number }` and, for the account whose mark ends
 the text, deletes its comments on that issue or moves its issue to `FEEDBACK_WITHDRAWN_REPOSITORY`, a
@@ -503,6 +552,11 @@ to `LANDING`. The more specific Cloudflare routes serve static files directly. T
 route takes precedence over `/app*`. A query string on `/app` stays in the browser. The browser
 continues to use the same origin for its session cookie and `/api/browser/*` requests.
 
+Cloudflare applies the one-year cache rule in `_headers` to each path under `/app-assets/assets/`, also
+to a 404. During a deployment, a location can serve the new page before its new files. Thus
+`apps/web/worker.ts` answers each request that has no file with a 404 and `no-store`, so a browser
+does not keep the failure. Requests for files that exist do not run this Worker.
+
 The production account build uses `@openbot/i18n/source-english` for API messages. It excludes
 the browser translation loader from the server router. The landing site and browser app keep
 the translated catalogs. The combined development server keeps its normal language settings.
@@ -524,6 +578,11 @@ password. Use it to check the signed-out screen. Use the local development serve
 CI checks the files in each commit since the last deployment of each Worker. It includes reverted
 changes so that a late job cannot publish them again. If the deployment is older than the 64 commits
 in the checkout, CI publishes that Worker. It skips newer deployments.
+A change of a file in `packages/`, `patches/` or `vendor/` publishes all Workers. The exception is
+the source that the account, objects, email relay and site router Workers never load. The list is in
+`scripts/cloudflare-api-packages.ts`. The account build and `scripts/cloudflare-objects-e2e.ts` fail
+when one of these Workers starts to load a file on the list.
+
 The first deployment needs the existing account Worker. CI publishes the
 site first, then the static app, then the account Worker with its new site binding. Keep the
 site and app routes in place when you roll back an individual deployment. To roll back the first
@@ -536,6 +595,12 @@ checks the tag of the active version. It skips the upload when a single version 
 and the tag matches the bundle, configuration, migrations and secrets. If the tag is missing or the
 check fails, the script deploys the objects Worker. In both cases, the account Worker binds to it.
 
+An update of the objects Worker can close live connections. Keep desktop IPC and unrelated
+messages out of its bundle. The account services that it uses import the color check from
+`@openbot/contracts/avatar-color` and the English billing and remote errors from
+`@openbot/i18n/source-account`. Run `bun scripts/cloudflare-objects-e2e.ts` to check the bundle
+and deployment decisions locally.
+
 The service applies limits per email, per IP, per challenge, and per resend.
 
 Before a site or browser app deployment, CI runs `scripts/keep-previous-assets.ts`. It keeps
@@ -543,13 +608,39 @@ previous code files for 24 hours so an open tab can still load them. Each deploy
 own list at `/asset-history.json` or `/app-assets/asset-history.json`. If a file is missing,
 the browser can reload the page to get the new code.
 
+### Hold a Worker after a rollback
+
+CI cannot see that you rolled back a Worker. Without a hold, the next push to `main` can deploy the
+bad code again. The GitHub repository variable `CLOUDFLARE_DEPLOY_HOLD` stops this. Its value is a
+list of Worker names with a space or a comma between them. With no variable, or an empty one, CI
+deploys as usual.
+
+1. Set the hold: `gh variable set CLOUDFLARE_DEPLOY_HOLD --body "openbot-auth-api"`.
+2. Wait until the `Deploy Cloudflare production` job that runs now is complete. It does not read the new value.
+3. Roll back the Worker.
+4. Make sure that the next deploy job shows the warning `Cloudflare deploy hold`.
+5. When the fix is ready, clear the hold: `gh variable delete CLOUDFLARE_DEPLOY_HOLD`. Then merge the
+   fix. That push deploys all changes since the version that you rolled back to. If the fix is already
+   on `main`, the next push deploys it.
+
+| Name in the variable | CI skips |
+| --- | --- |
+| `openbot-auth-api`, `openbot-auth-api-objects`, `openbot-email-relay` or `openbot-site-router` | All four Workers and the D1 migrations. They share one build and one set of migrations |
+| `openbot-landing` | The public site |
+| `openbot-web` | The browser app |
+
+The public site and the browser app call the account Worker. If new pages need a method that the
+older account Worker does not have, hold all three: `openbot-auth-api openbot-landing openbot-web`. An
+unknown name stops the deploy job with an error, and CI deploys nothing. The hold applies only to CI:
+`bun run api:deploy` and `wrangler deploy` do not read it.
+
 ## Hosted sites
 
 `/v1/sites` takes two optional headers: `OpenBot-Host-Id` and `OpenBot-Host-Token`, the machine token
 of a registered server. With them, a request sees only that server's sites, and a new site counts
 against the server's limit: a `server_site_limits` row, else its plan's limit, else the account's shared
-pool (3 sites for each license user, else 1), within an account cap of 300. A wrong token gets 401
-`host_unauthorized`. Without them, a new site goes into the account's unlinked bucket of one site;
+pool (3 sites for each license user, else 3), within an account cap of 300. A wrong token gets 401
+`host_unauthorized`. Without them, a new site goes into the account's unlinked bucket of 3 sites;
 `GET /v1/sites?scope=unlinked` lists only that bucket. `GET /v1/sites` returns `{ sites, limit, used }`, plus an optional `limitReason`: `shared` for a
 server in the shared pool, `account` when the account cap is full.
 
@@ -558,7 +649,7 @@ server in the shared pool, `account` when the account cap is full.
 The production Worker runs once each 5 minutes. Each run delivers pending remote
 authorization events and cleans up hosted sites. Both are retry paths: a request
 schedules its own first attempt, so a run only repeats what failed. The midnight UTC run also deletes
-expired or consumed email challenges, expired or revoked sessions, expired or
+email challenges one day after they expire, expired or revoked sessions, expired or
 consumed team authentication tickets, and expired rate-limit records. A successful
 retention run logs only aggregate deletion counts.
 
@@ -650,7 +741,10 @@ nothing.
 `POST /v2/remote/hosts/:hostId/notification` forwards a sealed iPhone notification in the same way.
 It has its own key in `LIVE_ACTIVITY_RATE_LIMITER`, and it sends nothing for a device session that
 has ended (`RemoteControlPlane.sessionOpen`), because the host does not learn about the end. The
-alert has "OpenBot" as its only text and `mutable-content`; the app opens the sealed bytes.
+alert has "OpenBot" as its title and `mutable-content`; the app opens the sealed bytes. When the host
+sends `fallbackBody` (a string of at most `NOTIFICATION_FALLBACK_BODY_LIMIT` characters) and the
+payload stays within 4,096 bytes, the alert also has it as its body, so a notification that the phone
+cannot open does not show an empty card.
 
 `POST /v2/remote/hosts/:hostId/widget-push` takes `{ machineToken, token, environment }` and sends an
 empty Apple Watch widget push: `{"aps":{"content-changed":true}}`, with `apns-push-type: widgets` and
@@ -674,6 +768,11 @@ account keeps at most 5. `DELETE /v2/remote/watch/sessions/:watchSessionId` revo
 `POST /v2/remote/watch/ticket` takes the watch token and a signed `{ hostId, ts, proof }`, checks the
 membership on the host, and gives an ES256 ticket with `aud: "openbot-watch"` from the remote ticket
 key. `WATCH_TICKET_RATE_LIMITER` limits each watch session to 30 tickets a minute.
+
+`EXTENSION_TICKET_RATE_LIMITER` limits `POST /v2/remote/sessions/:sessionId/ticket` to 10 tickets a
+minute for each remote session, only when the `Origin` is a browser extension. Two browsers with the
+same session replace each other on Signal and each one asks for a new ticket at once. The 429 makes
+one of them wait. A limiter failure does not refuse a ticket.
 
 The relay is off until `APNS_PRIVATE_KEY` (the `.p8` key text) and `APNS_KEY_ID` are set. Create
 the key in Apple Developer > Keys with the Apple Push Notifications service, then add both to the

@@ -6,6 +6,7 @@ import {
   type BrowserDockGlass,
   type BrowserDockPresentation,
   LOCAL_SERVER_ID,
+  type LocalBrowserSecretResponse,
 } from "@openbot/contracts/ipc";
 import { BrowserDock } from "@openbot/ui/features/browser/BrowserDock";
 import { clamp } from "@openbot/ui/utils";
@@ -45,6 +46,19 @@ export function BrowserDockSurface() {
         () => true,
         () => false,
       );
+  }
+
+  async function respondSecret(input: LocalBrowserSecretResponse): Promise<void> {
+    const respond = () => browserDockPort().agent.respondToBrowserSecret(input, LOCAL_SERVER_ID);
+    if (input.decision !== "submit") return respond();
+    const { requestId } = input;
+    await send({ type: "secret-answer", requestId, state: "sent" });
+    try {
+      await respond();
+    } catch (error) {
+      perform({ type: "secret-answer", requestId, state: "failed" });
+      throw error;
+    }
   }
 
   function portals(): HTMLElement[] {
@@ -140,6 +154,7 @@ export function BrowserDockSurface() {
             working={dock().working}
             deliveries={dock().deliveries}
             hold={dock().hold}
+            queueWait={dock().queueWait}
             editingDeliveryId={dock().editingDeliveryId}
             canSteer={dock().canSteer}
             island={dock().island}
@@ -158,7 +173,7 @@ export function BrowserDockSurface() {
             onReorder={(deliveryIds) => perform({ type: "reorder", deliveryIds })}
             onHandoff={dock().canHandoff ? () => perform({ type: "handoff" }) : undefined}
             vault={{ server: null }}
-            onRespondSecret={(input) => browserDockPort().agent.respondToBrowserSecret(input, LOCAL_SERVER_ID)}
+            onRespondSecret={respondSecret}
             onAnswerPrompt={(requestId, answers) => send({ type: "answer-prompt", requestId, answers })}
             onRespondApproval={(requestId, decision) => send({ type: "respond-approval", requestId, decision })}
             onDismissReply={(id) => perform({ type: "dismiss-reply", id })}

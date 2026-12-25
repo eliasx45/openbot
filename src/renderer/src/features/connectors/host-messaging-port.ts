@@ -4,6 +4,8 @@ import type { MessagingApi } from "./messaging-connector";
 
 export type HostMessagingApi = Pick<
   MessagingDesktopApi,
+  | "onInstallFinished"
+  | "hostStatusMessages"
   | "hostOverview"
   | "hostConnect"
   | "hostDisconnect"
@@ -18,6 +20,7 @@ export type HostMessagingApi = Pick<
 export function hostMessagingApi(
   serverId: () => string | undefined,
   host: () => HostMessagingApi = () => window.openbot.messaging,
+  finishInstall?: MessagingApi["finishInstall"],
 ): MessagingApi {
   const call = <T>(method: (api: HostMessagingApi, serverId: string) => Promise<T>) => {
     const id = serverId();
@@ -25,7 +28,14 @@ export function hostMessagingApi(
     return method(host(), id);
   };
   return {
+    statusMessages: (input) => call((api, id) => api.hostStatusMessages(input, id)),
     overview: (platform) => call((api, id) => api.hostOverview({ platform }, id)),
+    onInstallFinished: (platform, listener) => {
+      const id = serverId();
+      return host().onInstallFinished((finished) => {
+        if (finished.serverId === id && finished.platform === platform) listener(finished.accepted);
+      });
+    },
     connect: (target) =>
       call((api, id) =>
         api.hostConnect({ platform: target.platform, place: target.platform === "telegram" ? target.place : null }, id),
@@ -45,5 +55,6 @@ export function hostMessagingApi(
     discordRoles: (workspaceId) => call((api, id) => api.hostListDiscordRoles({ workspaceId }, id)),
     setDiscordAccess: (workspaceId, allowedRoles) =>
       call((api, id) => api.hostSetDiscordAccess({ workspaceId, allowedRoles }, id)),
+    finishInstall,
   };
 }

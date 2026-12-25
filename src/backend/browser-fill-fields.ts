@@ -1,91 +1,135 @@
 import { Effect, Schema } from "effect";
-import { type BrowserOperationError, browserFailure, browserSync } from "./browser-effects";
+import type { SendCommand } from "./browser-cdp-values";
+import { numberValue, recordValue, stringValue } from "./browser-cdp-values";
+import { type BrowserOperationError, browserFailure } from "./browser-effects";
 
 export const BROWSER_FILL_FIELDS_MAX_FIELDS = 16;
-export const BROWSER_FILL_FIELDS_MAX_TEXT_BYTES = 16 * 1024;
-export const BROWSER_FILL_FIELDS_MAX_TIMEOUT_MS = 30_000;
+export const BROWSER_FILL_FIELDS_MAX_TEXT_BYTES = 16_384;
+export const BROWSER_FILL_FIELDS_MAX_TIMEOUT_MS = 30 * 1_000;
 
-export type BrowserFillFieldsReason =
-  | "invalid_target"
-  | "stale_snapshot"
-  | "target_changed"
-  | "document_changed"
-  | "policy_changed"
-  | "deadline"
-  | "input_failed"
-  | "snapshot_failed"
-  | "tab_closed";
+export interface BrowserFieldInput {
+  ref: string;
+  text: string;
+}
+
+const rejection = Schema.Literals([
+  "deadline",
+  "policy_changed",
+  "stale_snapshot",
+  "document_changed",
+  "invalid_target",
+  "target_changed",
+]);
 
 export class BrowserFillFieldsFailure extends Schema.TaggedError<BrowserFillFieldsFailure>()(
   "BrowserFillFieldsFailure",
-  {
-    reason: Schema.Literals([
-      "invalid_target",
-      "stale_snapshot",
-      "target_changed",
-      "document_changed",
-      "policy_changed",
-      "deadline",
-    ]),
-  },
+  { reason: rejection },
 ) {}
 
+export type BrowserFillFieldsReason = typeof rejection.Type | "tab_closed" | "input_failed" | "snapshot_failed";
+
+export function fillFieldsFailure(reason: typeof rejection.Type) {
+  const refusal = new BrowserFillFieldsFailure({ reason });
+  return browserFailure(refusal);
+}
+
 export interface BrowserFillFieldsProgress {
-  confirmed: number[];
+  stopped: boolean;
   failedIndex: number | null;
   uncertainIndex: number | null;
-  stopped: boolean;
+  confirmed: number[];
 }
 
 export interface BrowserPreparedField {
-  verify(): Effect.Effect<void, BrowserOperationError>;
-  replace(onDispatch: () => void): Effect.Effect<void, BrowserOperationError>;
+  verify: () => Effect.Effect<void, BrowserOperationError>;
+  replace: () => Effect.Effect<void, BrowserOperationError>;
 }
 
-export function fillFieldsFailure(reason: BrowserFillFieldsFailure["reason"]): BrowserOperationError {
-  return browserFailure(new BrowserFillFieldsFailure({ reason }));
+export function requireFillTime(progress: BrowserFillFieldsProgress, deadline: number) {
+  return Effect.suspend(() =>
+    !progress.stopped && Date.now() < deadline ? Effect.void : Effect.fail(fillFieldsFailure("deadline")),
+  );
 }
 
 export const fillPreparedFields = Effect.fn("BrowserFillFields.fillPrepared")(function* (
-  prepared: readonly BrowserPreparedField[],
+  fields: readonly BrowserPreparedField[],
   progress: BrowserFillFieldsProgress,
   deadline: number,
-  checkPolicy: () => void,
+  policy: Effect.Effect<void, BrowserOperationError>,
 ) {
-  for (const [index, field] of prepared.entries()) {
-    progress.failedIndex = index;
-    if (progress.stopped || Date.now() >= deadline) return yield* fillFieldsFailure("deadline");
-    yield* browserSync(checkPolicy);
-    yield* field.verify();
-    yield* field.replace(() => {
-      progress.uncertainIndex = index;
+  const write = (field: BrowserPreparedField, index: number) =>
+    Effect.gen(function* () {
+      progress.failedIndex = index;
+      yield* requireFillTime(progress, deadline);
+      yield* policy;
+      yield* field.verify();
+      yield* field.replace();
+      progress.uncertainIndex = null;
+      progress.confirmed.push(index);
     });
-    progress.confirmed.push(index);
-    progress.uncertainIndex = null;
-  }
+  yield* Effect.forEach(fields, write, { discard: true, concurrency: 1 });
   progress.failedIndex = null;
 });
 
-export const FILL_FIELD_STATE_FUNCTION = String.raw`function(expected, origin, select, text, requireActive) {
-  if (!this.isConnected || this.ownerDocument !== document || window !== window.top || location.origin !== origin) return null;
-  if (this.localName !== 'textarea' && (this.localName !== 'input' || !['text', 'search', 'tel', 'url', 'email'].includes(this.type))) return null;
-  if (this.isContentEditable || this.readOnly || this.disabled || this.matches(':disabled') || this.getAttribute('aria-disabled') === 'true') return null;
-  const autocomplete = (this.getAttribute('autocomplete') || this.form?.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
-  if (autocomplete.some(value => value.includes('password') || value === 'one-time-code' || value.startsWith('cc-'))) return null;
-  if (this.getClientRects().length === 0) return null;
-  for (let element = this; element; element = element.parentElement || element.getRootNode()?.host) {
+export const fillDocumentId = Effect.fn("BrowserFillFields.document")(function* (send: SendCommand) {
+  const root = (yield* send("DOM.getDocument", { depth: 0 })).root;
+  const id = numberValue(recordValue(root)?.backendNodeId);
+  if (!id) return yield* fillFieldsFailure("document_changed");
+  return id;
+});
+
+const FILL_FIELD_STATE_FUNCTION = String.raw`function(previous, site, selectAll, written, needsFocus) {
+  const field = this;
+  if (top !== window || site !== location.origin) return null;
+  if (field.ownerDocument !== document || !field.isConnected) return null;
+  const tag = field.localName;
+  const input = tag === 'input' && /^(text|search|tel|url|email)$/.test(field.type);
+  if (!(input || tag === 'textarea')) return null;
+  if (field.matches(':disabled,[aria-disabled="true"]') || field.disabled || field.readOnly || field.isContentEditable) return null;
+  const attr = name => field.getAttribute(name);
+  const ownHint = attr('autocomplete');
+  const formHint = field.form?.getAttribute('autocomplete');
+  const hints = (ownHint || formHint || '').toLowerCase().split(/\s+/);
+  if (hints.some(hint => /password|^one-time-code$|^cc-/.test(hint))) return null;
+  if (!field.getClientRects().length) return null;
+  let element = field;
+  while (element) {
     const style = getComputedStyle(element);
     if (Element.prototype.hasAttribute.call(element, 'hidden') || Element.prototype.hasAttribute.call(element, 'inert') || element.getAttribute('aria-hidden') === 'true' || style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || style.contentVisibility === 'hidden' || style.opacity === '0') return null;
+    element = element.parentElement ?? element.getRootNode()?.host;
   }
-  const fingerprint = JSON.stringify([this.localName, this.type || '', this.getAttribute('autocomplete'), this.form?.getAttribute('autocomplete'), this.getAttribute('id'), this.getAttribute('name'), this.getAttribute('aria-label'), this.getAttribute('placeholder'), this.getAttribute('maxlength'), this.getAttribute('pattern')]);
-  const state = JSON.stringify([fingerprint, this.value]);
-  if (expected !== null && (text === null ? state !== expected : fingerprint !== JSON.parse(expected)[0])) return null;
-  if (select || requireActive) {
-    let active = document.activeElement;
-    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    if (active !== this) return null;
-    if (select) this.select();
+  const attributes = ['id','name','aria-label','placeholder','maxlength','pattern'].map(attr);
+  const identity = JSON.stringify([tag, field.type || '', ownHint, formHint, ...attributes]);
+  const value = field.value;
+  if (previous !== null) {
+    const [priorIdentity, priorValue] = JSON.parse(previous);
+    if (priorIdentity !== identity || (written === null && priorValue !== value)) return null;
   }
-  if (text !== null && this.value !== text) return null;
-  return state;
+  if (written !== null && value !== written) return null;
+  if (needsFocus || selectAll) {
+    let root = document;
+    while (root.activeElement?.shadowRoot?.activeElement) root = root.activeElement.shadowRoot;
+    if (root.activeElement !== field) return null;
+    if (selectAll) field.select();
+  }
+  return JSON.stringify([identity, value]);
 }`;
+
+export const inspectFillField = Effect.fn("BrowserFillFields.inspect")(function* (
+  send: SendCommand,
+  objectId: string,
+  origin: string,
+  expected: string | null,
+  options: { select?: boolean; active?: boolean; written?: string } = {},
+) {
+  const args = [expected, origin, options.select === true, options.written ?? null, options.active === true];
+  const response = yield* send("Runtime.callFunctionOn", {
+    functionDeclaration: FILL_FIELD_STATE_FUNCTION,
+    objectId,
+    returnByValue: true,
+    arguments: args.map((value) => ({ value })),
+  });
+  const fingerprint = stringValue(recordValue(response.result)?.value);
+  if (!fingerprint || response.exceptionDetails) return yield* fillFieldsFailure("target_changed");
+  return fingerprint;
+});

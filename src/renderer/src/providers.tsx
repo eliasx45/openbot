@@ -1,4 +1,5 @@
 import {
+  browserSignInOnThisComputer,
   isKeyOnlyProvider,
   type ManagedProviderId,
   pasteCodeSignInSupported,
@@ -18,6 +19,7 @@ import {
 import { CLAUDE_API_KEY_CAPABILITY } from "@openbot/contracts/team-protocol/claude-api-key-v1";
 import { CODEX_API_KEY_CAPABILITY } from "@openbot/contracts/team-protocol/codex-api-key-v1";
 import { CUSTOM_PROVIDER_EDIT_CAPABILITY } from "@openbot/contracts/team-protocol/custom-provider-edit-v1";
+import { CUSTOM_PROVIDER_UNREADABLE_CAPABILITY } from "@openbot/contracts/team-protocol/custom-provider-unreadable-v1";
 import { LIVE_VOICE_ACCOUNT_CAPABILITY } from "@openbot/contracts/team-protocol/live-voice-account-v1";
 import { PROVIDER_ACCOUNT_CODE_CAPABILITY } from "@openbot/contracts/team-protocol/provider-account-code-v1";
 import {
@@ -31,19 +33,24 @@ import {
   providerAccountRelay,
 } from "@openbot/contracts/team-protocol/provider-account-relays";
 import { PROVIDER_ACCOUNTS_CAPABILITY } from "@openbot/contracts/team-protocol/provider-accounts-v1";
+import { PROVIDER_DOWNLOAD_CAPABILITY } from "@openbot/contracts/team-protocol/provider-download-v1";
 import { peerProviderAccountLimit } from "@openbot/contracts/team-protocol/provider-many-accounts-v2";
-import { PROVIDER_SIGN_OUT_CAPABILITY } from "@openbot/contracts/team-protocol/provider-sign-out-v1";
+import {
+  PROVIDER_SIGN_OUT_CAPABILITY,
+  PROVIDER_SIGN_OUT_KEEPS_ACCOUNTS_CAPABILITY,
+} from "@openbot/contracts/team-protocol/provider-sign-out-v1";
 import { PROVIDER_USAGE_RESET_CAPABILITY } from "@openbot/contracts/team-protocol/provider-usage-reset-v1";
 import { PROVIDER_USE_CAPABILITY } from "@openbot/contracts/team-protocol/provider-use-v1";
 import { classifyFailure } from "@openbot/telemetry";
 import { toast } from "@openbot/ui";
 import type { ProviderAccountActions } from "@openbot/ui/components/provider-accounts";
 import { currentText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, flush, onSettled, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, onCleanup, onSettled, untrack } from "solid-js";
 import { type DesktopAnalyticsProperties, desktopAnalytics } from "./analytics";
 import { appPort } from "./app-port";
 import { useAgents } from "./features/agents/agents-context";
 import { conversationPort } from "./features/conversation/conversation-port";
+import { dismissCodexMissingNotices } from "./features/conversation/live-voice-fallback";
 import { hostCustomAgentsApi } from "./features/custom-agents/custom-agents-port";
 import { createCustomAgentsStore } from "./features/custom-agents/stores/custom-agents-store";
 import { useCustomProviders } from "./features/custom-providers/custom-providers-context";
@@ -68,6 +75,7 @@ const Providers = createSimpleContext({
     const { activeServer } = useServers();
     const { appInfo } = usePlatform();
     const [refreshingProviders, setRefreshingProviders] = createSignal(false);
+    onCleanup(dismissCodexMissingNotices);
     function systemCliVersion(provider: AgentProviderId, runtime: ProviderRuntimeStatus): string | null {
       const row = agentStatus().providers?.find((candidate) => candidate.id === provider);
       return row && providerCliSource(row, runtime) === "system" && !row.cliIncomplete ? row.version : null;
@@ -84,6 +92,7 @@ const Providers = createSimpleContext({
         isLocalServer: () => activeServer()?.kind === "local",
         managesRuntimes: () => activeServer()?.kind === "local" || providerAdminServerId() !== undefined,
         hostConnection: () => hostConnection(activeServer()),
+        hostProviders: () => (providerAdminServerId() ? agentStatus().providers : undefined),
       },
     );
     const hostReadsClaudeKey = createMemo(() => serverSupportsCapability(activeServer(), CLAUDE_API_KEY_CAPABILITY));
@@ -132,10 +141,13 @@ const Providers = createSimpleContext({
     const hostEditsCustomProviders = createMemo(() =>
       serverSupportsCapability(activeServer(), CUSTOM_PROVIDER_EDIT_CAPABILITY),
     );
+    const hostListsUnreadableProviders = createMemo(() =>
+      serverSupportsCapability(activeServer(), CUSTOM_PROVIDER_UNREADABLE_CAPABILITY),
+    );
     createEffect(
       () => {
         const serverId = providerAdminServerId();
-        return serverId ? `${serverId}:${hostEditsCustomProviders()}` : undefined;
+        return serverId ? `${serverId}:${hostEditsCustomProviders()}:${hostListsUnreadableProviders()}` : undefined;
       },
       (key) => {
         if (key) void hostCustomProviders.refreshCustomProviders().catch(() => undefined);
@@ -180,6 +192,7 @@ const Providers = createSimpleContext({
     }
 
     function connectProvider(provider: AgentProviderId): Promise<void> {
+      if (!browserSignInOnThisComputer(provider, appInfo()?.platform ?? "")) return connection.connect(provider);
       return startBrowserSignIn(provider, () => providersPort().connectProvider(provider));
     }
 
@@ -265,6 +278,14 @@ const Providers = createSimpleContext({
       }
     }
 
+    async function recheckMissingProviders(): Promise<void> {
+      const server = activeServer();
+      if (server?.kind !== "local") return;
+      if (refreshingProviders() || agentStatus().phase === "starting" || agentStatus().phase === "restarting") return;
+      const status = await providersPort().recheckMissingProviders();
+      if (activeServer()?.id === server.id) flush(() => applyAgentStatus(status));
+    }
+
     const providerUseServerId = createMemo(() => remoteAdminServer(activeServer(), PROVIDER_USE_CAPABILITY)?.id);
     const [hostProviderUse, setHostProviderUse] = createSignal<{ serverId: string; off: AgentProviderId[] }>();
     let providerUseVersion = 0;
@@ -299,14 +320,28 @@ const Providers = createSimpleContext({
       if (activeServer()?.id === server.id) flush(() => applyAgentStatus(status));
     }
 
+    const providerDownloadServerId = createMemo(
+      () => remoteAdminServer(activeServer(), PROVIDER_DOWNLOAD_CAPABILITY)?.id,
+    );
     async function measureProviderDownload(provider: AgentProviderId): Promise<ProviderRuntimeDownload> {
-      if (activeServer()?.kind !== "local" || !isManagedRuntimeProvider(provider)) return { bytes: 0, versions: 0 };
+      const server = activeServer();
+      if (!server || !isManagedRuntimeProvider(provider)) return { bytes: 0, versions: 0 };
+      if (server.kind !== "local")
+        return server.id === providerDownloadServerId()
+          ? await providersPort().providerAdmin.measureDownload(provider, server.id)
+          : { bytes: 0, versions: 0 };
       return await providersPort().providerRuntimes.measureDownload(provider);
     }
 
     async function removeProviderDownload(provider: AgentProviderId): Promise<void> {
       const server = activeServer();
-      if (server?.kind !== "local" || !isManagedRuntimeProvider(provider)) return;
+      if (!server || !isManagedRuntimeProvider(provider)) return;
+      if (server.kind !== "local") {
+        if (server.id !== providerDownloadServerId()) return;
+        await providersPort().providerAdmin.removeDownload(provider, server.id);
+        if (activeServer()?.id === server.id) runtimes.refreshProviderRuntimes();
+        return;
+      }
       const snapshot = await providersPort().providerRuntimes.removeDownload(provider);
       if (activeServer()?.id === server.id) flush(() => runtimes.applyProviderRuntimeSnapshot(snapshot));
     }
@@ -362,7 +397,13 @@ const Providers = createSimpleContext({
               }
             : {}),
           ...(signOutServerId() === hostServerId
-            ? { signOut: (provider: AgentProviderId) => changed(providerAdmin().signOut(provider, hostServerId)) }
+            ? {
+                signOut: (provider: AgentProviderId) => changed(providerAdmin().signOut(provider, hostServerId)),
+                signOutKeepsAccounts: serverSupportsCapability(
+                  activeServer(),
+                  PROVIDER_SIGN_OUT_KEEPS_ACCOUNTS_CAPABILITY,
+                ),
+              }
             : {}),
           ...(accountPoolServerId() === hostServerId
             ? {
@@ -412,11 +453,12 @@ const Providers = createSimpleContext({
       };
       return {
         connect: async (provider, accountId) => {
+          if (!browserSignInOnThisComputer(provider, appInfo()?.platform ?? ""))
+            return connection.connectAccountWithCode(provider, accountId);
           await providersPort().connectProviderAccount({ provider, accountId });
         },
         connectWithCode: async (provider, accountId) => connection.connectAccountWithCode(provider, accountId),
         pasteCodeSignIn: pasteCodeSignInSupported(appInfo()?.platform ?? ""),
-        windowsCodeSignIn: appInfo()?.platform === "win32",
         connectKey: (provider, accountId, key) =>
           apply(providersPort().connectProviderAccountKey({ provider, accountId, key })),
         apiKeyAccounts: true,
@@ -441,6 +483,7 @@ const Providers = createSimpleContext({
         poolStrategy: true,
         setLiveVoiceAccount: (accountId) => apply(providersPort().setLiveVoiceAccount({ accountId })),
         local: true,
+        signOutKeepsAccounts: true,
       };
     });
 
@@ -620,6 +663,7 @@ const Providers = createSimpleContext({
       ...runtimes,
       providerAdminServerId,
       providerUseServerId,
+      providerDownloadServerId,
       hostOffProviders,
       refreshHostProviderUse,
       providerKeys,
@@ -634,6 +678,7 @@ const Providers = createSimpleContext({
       connection,
       openProviderInstallGuide,
       refreshAgentProviders,
+      recheckMissingProviders,
       setProviderOn,
       measureProviderDownload,
       removeProviderDownload,

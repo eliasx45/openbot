@@ -18,10 +18,10 @@ import {
   Play,
   RadialProgress,
   RefreshCw,
-  Square,
+  Stop,
   TextQuote,
 } from "@openbot/ui";
-import { createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { useText } from "../../text";
 import { attachmentReferenceTone } from "./AttachmentReference";
 import { watchChildButtons } from "./bubble-holds";
@@ -146,17 +146,17 @@ export function AttachmentCards(props: {
 
   return (
     <div class="message-attachments">
-      <For each={props.attachments}>
+      <For each={props.attachments} keyed={(attachment) => attachment.id}>
         {(attachment) => {
-          const shownName = visibleFileName(attachment.name);
+          const previews = () => canPreviewAttachment(attachment());
           createEffect(
             () => {
               const source = props.mediaSource;
-              if (!source || attachment.previewUrl || attachment.previewKind !== "image") return;
-              if (attachment.size <= thumbnailLimitFor(source, attachment)) return source;
+              if (!source || attachment().previewUrl || attachment().previewKind !== "image") return;
+              if (attachment().size <= thumbnailLimitFor(source, attachment())) return source;
             },
             (source) => {
-              if (source) void source.load(attachment);
+              if (source) void source.load(untrack(attachment));
             },
           );
           const [gripSide, setGripSide] = createSignal<"left" | "right">("right");
@@ -164,21 +164,21 @@ export function AttachmentCards(props: {
           onSettled(() => (card ? watchChildButtons(card) : undefined));
           const videoMenu = (): VideoStageMenu => {
             const actions = [
-              { label: t("common.download"), onSelect: () => props.onAction(attachment, "download") },
-              { label: t("attachment.openFile"), onSelect: () => props.onAction(attachment, "open") },
+              { label: t("common.download"), onSelect: () => props.onAction(attachment(), "download") },
+              { label: t("attachment.openFile"), onSelect: () => props.onAction(attachment(), "open") },
               // Fork (docs/fork/FEATURES.md #140): select the file in Finder without opening its app.
-              { label: t("attachment.openInFinder"), onSelect: () => props.onAction(attachment, "reveal") },
+              { label: t("attachment.openInFinder"), onSelect: () => props.onAction(attachment(), "reveal") },
             ];
-            if (props.onQuote) actions.push({ label: t("chat.selection.quote"), onSelect: () => quote(attachment) });
-            if (canPreviewAttachment(attachment) && card) {
+            if (props.onQuote) actions.push({ label: t("chat.selection.quote"), onSelect: () => quote(attachment()) });
+            if (canPreviewAttachment(attachment()) && card) {
               const origin = card;
               actions.unshift({
                 label: t("chat.preview.preview"),
-                onSelect: () => props.onPreview(attachment, origin),
+                onSelect: () => props.onPreview(attachment(), origin),
               });
             }
             return {
-              details: [shownName, status(attachment)],
+              details: [visibleFileName(attachment().name), status(attachment())],
               actions,
             };
           };
@@ -191,8 +191,8 @@ export function AttachmentCards(props: {
                   variant="ghost"
                   type="button"
                   class="attachment-open-button attachment-quote-button"
-                  aria-label={`${t("chat.selection.quote")} ${shownName}`}
-                  onClick={() => quote(attachment)}
+                  aria-label={`${t("chat.selection.quote")} ${visibleFileName(attachment().name)}`}
+                  onClick={() => quote(attachment())}
                 >
                   <TextQuote />
                 </LabelTooltipTrigger>
@@ -201,40 +201,40 @@ export function AttachmentCards(props: {
           );
           const player = () => (
             <MediaFilePreview
-              kind={mediaKind(attachment)}
-              src={imageUrl(attachment)}
-              name={shownName}
+              kind={mediaKind(attachment())}
+              src={imageUrl(attachment())}
+              name={visibleFileName(attachment().name)}
               class="attachment-media-player"
-              preload={mediaPreload(attachment)}
-              autoplay={playRequested().has(attachment.id)}
-              attachmentId={attachment.id}
-              loading={loadingMedia().has(attachment.id)}
-              onLoad={() => void loadMedia(attachment)}
-              onPlay={() => started(attachment)}
-              onError={() => markUnplayable(attachment)}
+              preload={mediaPreload(attachment())}
+              autoplay={playRequested().has(attachment().id)}
+              attachmentId={attachment().id}
+              loading={loadingMedia().has(attachment().id)}
+              onLoad={() => void loadMedia(attachment())}
+              onPlay={() => started(attachment())}
+              onError={() => markUnplayable(attachment())}
               menu={videoMenu()}
-              onDownload={() => props.onAction(attachment, "download")}
+              onDownload={() => props.onAction(attachment(), "download")}
             />
           );
           return (
             <div
               ref={card}
               class="message-attachment"
-              data-media={mediaKind(attachment) ?? undefined}
-              data-player={showsVideo(attachment) ? "video" : undefined}
-              data-status={isMissing(attachment) ? "missing" : undefined}
-              data-download={download(attachment)?.phase}
+              data-media={mediaKind(attachment()) ?? undefined}
+              data-player={showsVideo(attachment()) ? "video" : undefined}
+              data-status={isMissing(attachment()) ? "missing" : undefined}
+              data-download={download(attachment())?.phase}
               onPointerEnter={(event) => {
                 // A tile of the grid fills its column, so its grip stays on the right, in the gap.
-                if (mediaKind(attachment) === "video" && !showsVideo(attachment))
+                if (mediaKind(attachment()) === "video" && !showsVideo(attachment()))
                   setGripSide(videoCardFreeSide(event.currentTarget));
               }}
             >
-              <Show when={showsVideo(attachment)}>
+              <Show when={showsVideo(attachment())}>
                 {player()}
                 <div class="attachment-video-caption">
-                  <span title={shownName}>{shownName}</span>
-                  <small>{status(attachment)}</small>
+                  <span title={visibleFileName(attachment().name)}>{visibleFileName(attachment().name)}</span>
+                  <small>{status(attachment())}</small>
                   {quoteButton()}
                 </div>
               </Show>
@@ -242,22 +242,26 @@ export function AttachmentCards(props: {
                 variant="ghost"
                 type="button"
                 class="attachment-preview-button"
-                disabled={isMissing(attachment) || !canPreviewAttachment(attachment)}
-                aria-label={t("attachment.preview", { name: shownName })}
-                data-attachment-id={attachment.id}
+                disabled={isMissing(attachment()) || (!previews() && downloading(attachment()) !== undefined)}
+                aria-label={t(previews() ? "attachment.preview" : "attachment.open", {
+                  name: visibleFileName(attachment().name),
+                })}
+                data-attachment-id={attachment().id}
                 data-cuelume-tap="open"
-                onClick={(event) => props.onPreview(attachment, event.currentTarget)}
+                onClick={(event) =>
+                  previews() ? props.onPreview(attachment(), event.currentTarget) : props.onAction(attachment(), "open")
+                }
               >
                 <Show
-                  when={attachment.previewKind === "image" && imageUrl(attachment) && !isMissing(attachment)}
+                  when={attachment().previewKind === "image" && imageUrl(attachment()) && !isMissing(attachment())}
                   fallback={
                     <span
                       class="attachment-file-visual"
-                      data-file-tone={attachmentReferenceTone(attachment.name)}
+                      data-file-tone={attachmentReferenceTone(visibleFileName(attachment().name))}
                       aria-hidden="true"
                     >
-                      <Show when={mediaKind(attachment)} fallback={<FileText />}>
-                        <Show when={mediaKind(attachment) === "audio"} fallback={<Film />}>
+                      <Show when={mediaKind(attachment())} fallback={<FileText />}>
+                        <Show when={mediaKind(attachment()) === "audio"} fallback={<Film />}>
                           <AudioLines />
                         </Show>
                       </Show>
@@ -266,37 +270,37 @@ export function AttachmentCards(props: {
                 >
                   <span
                     class="attachment-file-visual attachment-file-image"
-                    data-file-tone={attachmentReferenceTone(attachment.name)}
+                    data-file-tone={attachmentReferenceTone(visibleFileName(attachment().name))}
                   >
                     <img
-                      src={imageUrl(attachment) ?? ""}
+                      src={imageUrl(attachment()) ?? ""}
                       alt=""
                       loading="lazy"
                       decoding="async"
                       onError={() => {
-                        if (attachment.previewUrl) markMissing(attachment);
+                        if (attachment().previewUrl) markMissing(attachment());
                       }}
                     />
                   </span>
                 </Show>
                 <span class="attachment-file-copy">
-                  <strong title={shownName}>
-                    <FileNameText name={shownName} />
+                  <strong title={visibleFileName(attachment().name)}>
+                    <FileNameText name={visibleFileName(attachment().name)} />
                   </strong>
-                  <small>{status(attachment)}</small>
+                  <small>{status(attachment())}</small>
                 </span>
               </Button>
-              <Show when={!isMissing(attachment)}>
+              <Show when={!isMissing(attachment())}>
                 {quoteButton()}
-                <Show when={canLoadMedia(attachment) && mediaKind(attachment) === "audio"}>
+                <Show when={canLoadMedia(attachment()) && mediaKind(attachment()) === "audio"}>
                   <Button
                     variant="ghost"
                     type="button"
                     class="attachment-open-button"
-                    aria-label={t("attachment.loadMedia", { name: shownName })}
-                    disabled={loadingMedia().has(attachment.id)}
-                    aria-busy={loadingMedia().has(attachment.id) ? "true" : undefined}
-                    onClick={() => void loadMedia(attachment)}
+                    aria-label={t("attachment.loadMedia", { name: visibleFileName(attachment().name) })}
+                    disabled={loadingMedia().has(attachment().id)}
+                    aria-busy={loadingMedia().has(attachment().id) ? "true" : undefined}
+                    onClick={() => void loadMedia(attachment())}
                   >
                     <Play />
                   </Button>
@@ -307,49 +311,49 @@ export function AttachmentCards(props: {
                       variant="ghost"
                       type="button"
                       class="attachment-open-button"
-                      aria-label={t("attachment.download", { name: shownName })}
-                      onClick={() => props.onAction(attachment, "download")}
+                      aria-label={t("attachment.download", { name: visibleFileName(attachment().name) })}
+                      onClick={() => props.onAction(attachment(), "download")}
                     >
                       <Download />
                     </Button>
                   }
                 >
-                  <Match when={!props.downloads?.stop && downloading(attachment)}>
+                  <Match when={!props.downloads?.stop && downloading(attachment())}>
                     {(state) => (
                       <span class="attachment-download-progress">
                         <RadialProgress
                           class="attachment-download-ring"
                           value={percent(state())}
-                          aria-label={t("attachment.download", { name: attachment.name })}
+                          aria-label={t("attachment.download", { name: visibleFileName(attachment().name) })}
                         />
                       </span>
                     )}
                   </Match>
-                  <Match when={downloading(attachment)}>
+                  <Match when={downloading(attachment())}>
                     {(state) => (
                       <Button
                         variant="ghost"
                         type="button"
                         class="attachment-open-button attachment-download-stop"
                         aria-label={t("attachment.stopDownload", {
-                          name: shownName,
+                          name: visibleFileName(attachment().name),
                           percent: String(percent(state())),
                         })}
-                        onClick={() => props.downloads?.stop?.(attachment)}
+                        onClick={() => props.downloads?.stop?.(attachment())}
                       >
                         <RadialProgress class="attachment-download-ring" value={percent(state())} aria-hidden="true">
-                          <Square />
+                          <Stop />
                         </RadialProgress>
                       </Button>
                     )}
                   </Match>
-                  <Match when={download(attachment)?.phase === "failed"}>
+                  <Match when={download(attachment())?.phase === "failed"}>
                     <Button
                       variant="ghost"
                       type="button"
                       class="attachment-open-button"
-                      aria-label={t("attachment.retryDownload", { name: shownName })}
-                      onClick={() => props.downloads?.retry(attachment)}
+                      aria-label={t("attachment.retryDownload", { name: visibleFileName(attachment().name) })}
+                      onClick={() => props.downloads?.retry(attachment())}
                     >
                       <RefreshCw />
                     </Button>
@@ -361,9 +365,9 @@ export function AttachmentCards(props: {
                     variant="ghost"
                     type="button"
                     class="attachment-open-button"
-                    aria-label={t("attachment.open", { name: shownName })}
-                    disabled={downloading(attachment) !== undefined}
-                    onClick={() => props.onAction(attachment, "open")}
+                    aria-label={t("attachment.open", { name: visibleFileName(attachment().name) })}
+                    disabled={downloading(attachment()) !== undefined}
+                    onClick={() => props.onAction(attachment(), "open")}
                   >
                     <ExternalLink />
                   </LabelTooltipTrigger>
@@ -374,22 +378,22 @@ export function AttachmentCards(props: {
                     variant="ghost"
                     type="button"
                     class="attachment-open-button"
-                    aria-label={t("attachment.openInFinderNamed", { name: shownName })}
-                    disabled={downloading(attachment) !== undefined}
-                    onClick={() => props.onAction(attachment, "reveal")}
+                    aria-label={t("attachment.openInFinderNamed", { name: visibleFileName(attachment().name) })}
+                    disabled={downloading(attachment()) !== undefined}
+                    onClick={() => props.onAction(attachment(), "reveal")}
                   >
                     <FolderOpen />
                   </LabelTooltipTrigger>
                 </LabelTooltip>
               </Show>
-              <Show when={showsPlayer(attachment) && !showsVideo(attachment)}>{player()}</Show>
+              <Show when={showsPlayer(attachment()) && !showsVideo(attachment())}>{player()}</Show>
               {/* Fork: drag the edge to size every video card (Elias, 8 Nov 2026). In a grid of players it
                   sets the tile width, so the number of tiles in a row; one player already fills the column. */}
               <Show
                 when={
-                  mediaKind(attachment) === "video" &&
-                  !isMissing(attachment) &&
-                  (!showsVideo(attachment) || videoTiles() > 1)
+                  mediaKind(attachment()) === "video" &&
+                  !isMissing(attachment()) &&
+                  (!showsVideo(attachment()) || videoTiles() > 1)
                 }
               >
                 <span

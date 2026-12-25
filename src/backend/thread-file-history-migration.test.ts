@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { schemaVersionsThatChange } from "./migration-harness";
 import { LATEST_SCHEMA_VERSION, migrateOpenBotDatabase, NewerDatabaseError } from "./openbot-database-schema";
 
 const databases: DatabaseSync[] = [];
@@ -78,21 +79,20 @@ const HISTORY_OBJECTS = [
 ];
 
 describe("thread file history migration", () => {
-  it.each(Array.from({ length: VERSION - 8 }, (_, index) => index + 8))(
-    "preserves every row and the schema from released schema %i",
-    (version) => {
-      const db = databaseAt(version);
-      seed(db, version);
-      if (version < VERSION - 1) migrateUpTo(db, VERSION - 1);
-      const before = contents(db);
-      const schemaBefore = schema(db);
-      migrateToHistoryTable(db);
-      expect(contents(db)).toEqual({ ...before, thread_file_history: [] });
-      expect(schema(db)).toEqual(schemaBefore);
-      expect(historyObjects(db)).toEqual(HISTORY_OBJECTS);
-      expectHealthy(db);
-    },
-  );
+  it.each(
+    schemaVersionsThatChange({ tables: ["projection_agent_memories", "projection_threads"], from: 8, through: 77 }),
+  )("preserves every row and the schema from released schema %i", (version) => {
+    const db = databaseAt(version);
+    seed(db, version);
+    if (version < VERSION - 1) migrateUpTo(db, VERSION - 1);
+    const before = contents(db);
+    const schemaBefore = schema(db);
+    migrateToHistoryTable(db);
+    expect(contents(db)).toEqual({ ...before, thread_file_history: [] });
+    expect(schema(db)).toEqual(schemaBefore);
+    expect(historyObjects(db)).toEqual(HISTORY_OBJECTS);
+    expectHealthy(db);
+  });
 
   it("rolls back the table and the marker after a late failure, then retries", () => {
     const db = databaseAt(VERSION - 1);

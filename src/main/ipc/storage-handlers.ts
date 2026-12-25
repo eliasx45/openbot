@@ -2,6 +2,7 @@ import {
   assertStorageUsageScope,
   decodeChannelStorageUsage,
   decodeDashboardPageList,
+  decodeDashboardRefreshResult,
   decodeDashboardSnapshot,
   decodeLibraryFoldersSnapshot,
   decodeMachineMetrics,
@@ -12,6 +13,7 @@ import {
   parseDashboardAction,
   parseDashboardPageAction,
   parseDashboardPageRead,
+  parseDashboardRefreshRequest,
   parseDeleteStoredFileInput,
   parseGetStorageUsageInput,
   parseLibraryFolderAction,
@@ -25,7 +27,11 @@ import {
   DASHBOARD_PAGES_CAPABILITY,
   DASHBOARD_PAGES_ROUTES,
 } from "@openbot/contracts/team-protocol/dashboard-pages-v1";
-import { DASHBOARD_CAPABILITY, DASHBOARD_ROUTES } from "@openbot/contracts/team-protocol/dashboard-v1";
+import {
+  DASHBOARD_CAPABILITY,
+  DASHBOARD_REFRESH_CAPABILITY,
+  DASHBOARD_ROUTES,
+} from "@openbot/contracts/team-protocol/dashboard-v1";
 import {
   LIBRARY_FOLDERS_CAPABILITY,
   LIBRARY_FOLDERS_ROUTES,
@@ -45,11 +51,12 @@ import {
 } from "@openbot/contracts/team-protocol/storage-user-files-v1";
 import { STORAGE_ROUTES } from "@openbot/contracts/team-protocol/storage-v1";
 import { sourceText } from "@openbot/i18n/source";
-import type { Effect } from "effect";
+import { Effect } from "effect";
 import { runCauseEffect } from "../../backend/effect-boundary";
 import type { StorageAgent, StorageUsageService } from "../../backend/storage-usage";
 import type { DashboardPagesService } from "../dashboard-pages-service";
 import type { DashboardService } from "../dashboard-service";
+import type { GameEngine } from "../game-engine";
 import type { LibraryFoldersService } from "../library-folders-service";
 import type { MachineAlertMonitor } from "../machine-alerts";
 import type { ProviderRuntimeManager } from "../provider-runtime-manager";
@@ -75,10 +82,11 @@ interface StorageRemoteServers extends Pick<OpenAttachmentDependencies["remoteSe
 export interface StorageIpcDependencies extends Omit<OpenAttachmentDependencies, "remoteServers"> {
   storage: Pick<StorageUsageService, "usage" | "deleteFile" | "clear" | "disk">;
   libraryFolders: Pick<LibraryFoldersService, "snapshot" | "change" | "removeFiles">;
-  dashboard: Pick<DashboardService, "snapshot" | "change">;
+  dashboard: Pick<DashboardService, "snapshot" | "change" | "refresh">;
   dashboardPages: Pick<DashboardPagesService, "list" | "read" | "change">;
   machine: Pick<MachineAlertMonitor, "metrics">;
   providerRuntimes: Pick<ProviderRuntimeManager, "removableRuntimes" | "removeRemovableRuntimes">;
+  gameEngine: Pick<GameEngine, "size" | "remove"> | undefined;
   remoteServers: StorageRemoteServers;
   agents: () => StorageAgent[];
   openPath: (path: string) => Promise<string>;
@@ -103,6 +111,7 @@ export function storageIpcHandlers({
   dashboardPages,
   machine,
   providerRuntimes,
+  gameEngine,
   mailbox,
   remoteServers,
   getMainWindow,
@@ -242,6 +251,19 @@ export function storageIpcHandlers({
           );
         },
       }),
+      refreshDashboardCard: scopedHandler(parseDashboardRefreshRequest, {
+        local: ({ cardId }) => runCauseEffect(dashboard.refresh(cardId)),
+        remote: ({ cardId }, serverId) => {
+          if (!remoteServers.supportsCapability(serverId, DASHBOARD_REFRESH_CAPABILITY))
+            throw new Error(sourceText("error.team.dashboardUnsupported"));
+          return runCauseEffect(
+            remoteServers.request(serverId, DASHBOARD_ROUTES.refresh, decodeDashboardRefreshResult, {
+              method: "POST",
+              body: { cardId },
+            }),
+          );
+        },
+      }),
       listDashboardPages: scopedQueryHandler({
         local: () => dashboardPages.list(),
         remote: (serverId) => {
@@ -287,6 +309,8 @@ export function storageIpcHandlers({
       }),
       getRemovableRuntimes: handler(() => runCauseEffect(providerRuntimes.removableRuntimes())),
       removeRemovableRuntimes: handler(() => runCauseEffect(providerRuntimes.removeRemovableRuntimes())),
+      getGameEngineBytes: handler(() => runCauseEffect(gameEngine?.size() ?? Effect.succeed(0))),
+      removeGameEngine: handler(() => runCauseEffect(gameEngine?.remove() ?? Effect.succeed(0))),
     },
   };
 }

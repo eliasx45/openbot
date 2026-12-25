@@ -3,8 +3,8 @@
     "name": "OpenBot",
     "slug": "openbot",
     "platforms": ["ios", "android"],
-    "version": "1.4.17",
-    "orientation": "portrait",
+    "version": "1.4.19",
+    "orientation": "default",
     "icon": "./assets/icons/app-icon.png",
     "scheme": "openbot",
     "userInterfaceStyle": "automatic",
@@ -38,6 +38,7 @@
         "monochromeImage": "./assets/icons/android-adaptive-eyes.png"
       },
       "predictiveBackGestureEnabled": false,
+      "intentFilters": [{ "action": "ASSIST", "category": ["DEFAULT"] }],
       "permissions": ["android.permission.CAMERA"],
       "blockedPermissions": [
         "android.permission.READ_MEDIA_IMAGES",
@@ -341,6 +342,38 @@
                 "targetCellHeight": 2,
                 "resizeMode": "both",
                 "previewImage": "./assets/widgets/routines.png"
+              }
+            },
+            {
+              "name": "OpenBotCustomWidget",
+              "displayName": "Custom widget",
+              "description": "Show a widget that an agent made for you. Ask an agent in a chat to make one.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge", "systemExtraLargePortrait"],
+                "initialLayout": "./src/features/widgets/custom-widget-layout.ios.tsx",
+                "configuration": {
+                  "title": "Widget",
+                  "description": "Choose the widget to show.",
+                  "parameters": {
+                    "widget": {
+                      "title": "Widget",
+                      "type": "enum",
+                      "dynamic": true,
+                      "values": [{ "name": "Newest widget", "value": "newest" }],
+                      "default": "newest"
+                    }
+                  }
+                }
+              },
+              "android": {
+                "minWidth": 130,
+                "minHeight": 110,
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/features/widgets/custom-widget-layout.android.tsx",
+                "previewImage": "./assets/widgets/custom-widget.png",
+                "configurable": true
               }
             },
             {

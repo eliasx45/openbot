@@ -296,7 +296,8 @@
 
 .voice-pill-talk-slot {
   display: grid;
-  flex: 0 0 auto;
+  min-width: 0;
+  flex: 0 1 auto;
   grid-template-columns: 100%;
   align-items: center;
   justify-items: center;
@@ -352,34 +353,53 @@
   scale: calc(1 - var(--voice-pill-push-share) * 0.2);
 }
 
+.voice-pill-talk {
+  & svg {
+    flex: none;
+  }
+
+  &[aria-pressed="true"] .voice-pill-waveform {
+    color: inherit;
+  }
+}
+
+.voice-pill-talk-hint {
+  font-size: var(--openbot-text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .voice-pill .voice-pill-talk {
+  --talk-transition: var(--openbot-duration-fast) var(--openbot-ease-out);
   min-width: 0;
   justify-self: stretch;
   justify-content: center;
   overflow: hidden;
   padding-inline: 0;
   opacity: clamp(0, var(--voice-pill-push, 0) * 2.5 - 0.25, 1);
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: none;
   border-radius: var(--openbot-radius-pill);
+  color: var(--openbot-text-secondary);
   background: color-mix(in srgb, var(--openbot-text-primary) 6%, transparent);
   box-shadow: none;
-  color: var(--openbot-text-secondary);
-  touch-action: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-  transition-property: background-color, color, box-shadow;
-  transition-duration: var(--openbot-duration-fast);
-  transition-timing-function: var(--openbot-ease-out);
-}
+  transition:
+    background-color var(--talk-transition),
+    color var(--talk-transition),
+    box-shadow var(--talk-transition);
 
-.voice-pill .voice-pill-talk:is(:hover, :focus-visible):not(:disabled) {
-  background: color-mix(in srgb, var(--openbot-text-primary) 10%, transparent);
-  color: var(--openbot-text-primary);
-}
+  &:is(:hover, :focus-visible):not(:disabled) {
+    background: color-mix(in srgb, var(--openbot-text-primary) 10%, transparent);
+    color: var(--openbot-text-primary);
+  }
 
-.voice-pill .voice-pill-talk[aria-pressed="true"]:not(:disabled) {
-  background: var(--openbot-accent);
-  box-shadow: 0 0 0 4px var(--openbot-accent-soft);
-  color: var(--openbot-text-on-accent);
+  &[aria-pressed="true"]:not(:disabled) {
+    background: var(--openbot-accent);
+    color: var(--openbot-text-on-accent);
+    box-shadow: 0 0 0 4px var(--openbot-accent-soft);
+  }
 }
 
 .voice-pill-talk-face {
@@ -409,21 +429,14 @@
   visibility: hidden;
 }
 
-.voice-pill-talk svg {
-  width: var(--openbot-icon-md);
-  height: var(--openbot-icon-md);
-  flex: 0 0 auto;
+.voice-pill-talk svg,
+.voice-pill-mode svg {
+  inline-size: var(--voice-icon, var(--openbot-icon-md));
+  block-size: var(--voice-icon, var(--openbot-icon-md));
 }
 
-.voice-pill-talk[aria-pressed="true"] .voice-pill-waveform {
-  color: inherit;
-}
-
-.voice-pill-talk-hint {
-  overflow: hidden;
-  font-size: var(--openbot-text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.voice-pill-mode svg {
+  --voice-icon: var(--openbot-icon-sm);
 }
 
 .voice-pill-talk-key {
@@ -455,26 +468,26 @@
   scale: calc(1 - var(--voice-pill-push-share) * 0.4);
 }
 
-.voice-pill-modes.ui-sliding-tabs {
-  flex: 0 0 auto;
-  border-radius: var(--openbot-radius-pill);
-}
+.voice-pill-modes {
+  &.ui-sliding-tabs {
+    flex: none;
+  }
 
-.voice-pill-modes .ui-sliding-tabs-pill,
-.voice-pill-modes .voice-pill-mode {
-  border-radius: var(--openbot-radius-pill);
-}
+  &.ui-sliding-tabs,
+  & :is(.ui-sliding-tabs-pill, .voice-pill-mode) {
+    border-radius: var(--openbot-radius-pill);
+  }
 
-.voice-pill-modes .voice-pill-mode {
-  width: var(--openbot-control-sm);
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-}
+  & .voice-pill-mode-hint {
+    display: flex;
+  }
 
-.voice-pill-mode svg {
-  width: var(--openbot-icon-sm);
-  height: var(--openbot-icon-sm);
+  & .voice-pill-mode {
+    padding: 0;
+    display: inline-grid;
+    inline-size: var(--openbot-control-sm);
+    place-items: center;
+  }
 }
 
 .voice-pill-error {
@@ -570,4 +583,10 @@
   padding-inline: 0;
   border-radius: var(--openbot-radius-pill);
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .voice-pill-dock {
+    padding-inline: var(--openbot-space-2);
+  }
 }

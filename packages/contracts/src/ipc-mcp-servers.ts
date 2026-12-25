@@ -77,7 +77,7 @@ export interface TestMcpServerInput {
   config: McpServerConfig;
 }
 
-export const MCP_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
+export const MCP_SIGN_IN_TIMEOUT_MS = 10 * 60 * 1000;
 
 export interface CancelMcpSignInInput {
   url: string;
@@ -159,6 +159,12 @@ export function mcpConfigErrors(config: McpServerConfig): McpConfigErrors {
 export function isMcpHeaderName(key: string): boolean {
   const name = key.trim();
   return !name || /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name);
+}
+
+const MCP_CREDENTIAL_HEADER = /auth|key|token|secret/i;
+
+export function hasMcpCredentialHeader(config: Pick<McpServerConfig, "headers">): boolean {
+  return config.headers.some(({ key, value }) => MCP_CREDENTIAL_HEADER.test(key) && value.trim().length > 0);
 }
 
 export function mcpConfigIsValid(config: McpServerConfig): boolean {

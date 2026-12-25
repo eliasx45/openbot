@@ -22,7 +22,7 @@ import { channelMemoriesPort } from "../conversation/memories-port";
 import { desktopEventRoutinesApi } from "../conversation/routine-webhooks-api";
 import { channelRoutinesPort, eventRoutinesPort } from "../conversation/routines-port";
 import { ChannelEditor } from "./ChannelEditor";
-import { channelWaitMessageId, stoppedChannelTasks } from "./channel-conversation-rows";
+import { channelWaitMessageId, stoppedChannelTasks, withRootHandoffs } from "./channel-conversation-rows";
 import { localChannelFolderCalls, remoteChannelFolderCalls } from "./channel-folders-port";
 import { useChannels } from "./channels-context";
 
@@ -40,6 +40,14 @@ function useOpenChannel(channelId: string) {
   const channels = useChannels();
   return () => {
     const page = channels.state.page;
+    return page?.channel.id === channelId ? page : null;
+  };
+}
+
+function useChannelSettings(channelId: string) {
+  const channels = useChannels();
+  return () => {
+    const page = channels.settingsPage();
     return page?.channel.id === channelId ? page : null;
   };
 }
@@ -98,6 +106,37 @@ function useWaitText(channelId: string) {
         sentence: t("channel.conversation.waitWork", { name }),
         reason: t("channel.conversation.waitReasonWork"),
       };
+    if (wait.reason === "queue-held") {
+      if (wait.hold === "agent-busy" || wait.hold === "task-limit")
+        return {
+          name,
+          sentence: t("channel.conversation.waitWork", { name }),
+          reason: t("channel.conversation.waitReasonWork"),
+        };
+      if (wait.hold === "agent-restarting")
+        return {
+          name,
+          sentence: t("channel.conversation.waitRestart", { name }),
+          reason: t("channel.conversation.waitReasonRestart"),
+        };
+      if (wait.hold === "server-busy")
+        return {
+          name,
+          sentence: t("channel.conversation.waitServerBusy", { name }),
+          reason: t("channel.conversation.waitReasonServerBusy"),
+        };
+      if (wait.hold === "one-turn")
+        return {
+          name,
+          sentence: t("channel.conversation.waitOneTurn", { name }),
+          reason: t("channel.conversation.waitReasonOneTurn"),
+        };
+      return {
+        name,
+        sentence: t("channel.conversation.waitStart", { name }),
+        reason: t("channel.conversation.waitReasonStart"),
+      };
+    }
     return wait.channelId === channelId
       ? {
           name,
@@ -156,10 +195,19 @@ export function ChannelErrorNotice() {
   );
 }
 
-export function ChannelHeaderTitle(props: { channelId: string; onOpenSettings: () => void; settingsLocked?: boolean }) {
+export function ChannelHeaderTitle(props: {
+  settingsLocked?: boolean;
+  channelId: string;
+  onOpenSettings: () => void;
+  onOpenChat?: (() => void) | undefined;
+  selected?: boolean | undefined;
+}) {
   const channels = useChannels();
   const { t } = useText();
-  const page = useOpenChannel(props.channelId);
+  const open = useOpenChannel(props.channelId);
+  const page = () => (open() ? channels.settingsPage() : null);
+  const tab = () => (props.selected === undefined ? undefined : "");
+  const selected = () => (props.selected ? "" : undefined);
   return (
     <Show when={page()}>
       {(current) => {
@@ -181,16 +229,18 @@ export function ChannelHeaderTitle(props: { channelId: string; onOpenSettings: (
         );
         return (
           <Show
-            when={!props.settingsLocked}
+            when={!props.settingsLocked || !!props.onOpenChat}
             fallback={<div class="conversation-title channel-title no-drag">{content()}</div>}
           >
             <Button
               variant="ghost"
               size="sm"
               class="conversation-title channel-title no-drag"
-              aria-label={t("channel.settings.title")}
-              onClick={props.onOpenSettings}
-              disabled={current().channel.archived}
+              data-tab={tab()}
+              data-selected={selected()}
+              aria-label={props.onOpenChat ? t("conversation.header.mainChat") : t("channel.settings.title")}
+              onClick={() => (props.onOpenChat ?? props.onOpenSettings)()}
+              disabled={current().channel.archived && !props.onOpenChat}
             >
               {content()}
             </Button>
@@ -203,7 +253,8 @@ export function ChannelHeaderTitle(props: { channelId: string; onOpenSettings: (
 
 export function ChannelEmptyState(props: { channelId: string }) {
   const channels = useChannels();
-  const page = useOpenChannel(props.channelId);
+  const open = useOpenChannel(props.channelId);
+  const page = () => (open() ? channels.settingsPage() : null);
   return (
     <Show when={page()}>
       {(current) => (
@@ -249,6 +300,10 @@ export function ChannelAboveComposer(props: { channelId: string; limitWaits: Lim
       taskId,
       recipientAgentId: null,
     });
+  const scheduled = (current: ChannelPage) =>
+    channels.taskRetrySupported() && !current.channel.archived
+      ? current.tasks.filter((task) => task.state === "waiting" && task.retry?.at != null)
+      : [];
   const onCancel = () => (channels.taskCancelSupported() ? cancelTask : undefined);
   const waitText = useWaitText(props.channelId);
   const limitWaitText = useLimitWaitText();
@@ -281,10 +336,21 @@ export function ChannelAboveComposer(props: { channelId: string; limitWaits: Lim
           </For>
           <ChannelStoppedTasks
             tasks={stoppedChannelTasks(current())}
+            pending={channels.state.pending}
+            agents={channels.agents()}
+            scheduled={scheduled(current())}
+            activity={withRootHandoffs(
+              current(),
+              current().tasks.filter((task) => task.retry || task.error),
+            ).reverse()}
+            onRetry={(taskId, revision, type) =>
+              channels.command({ type, taskId, revision, channelId: props.channelId, operationId: crypto.randomUUID() })
+            }
             members={current().channel.members}
             name={name}
             onResume={resumeTask}
             onCancel={onCancel()}
+            assignmentLimit={channels.assignmentLimitSettings(current().channel)}
           />
         </>
       )}
@@ -358,7 +424,7 @@ export function ChannelSettingsPane(
   createEffect(panelWidth, (width) => {
     props.onWidthChange(width);
   });
-  const page = useOpenChannel(props.channelId);
+  const page = useChannelSettings(props.channelId);
   createEffect(
     () => page()?.channel.archived === true,
     (archived) => {

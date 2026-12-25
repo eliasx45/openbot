@@ -9,6 +9,7 @@ import { Alert, AlertContent, AlertDescription } from "@openbot/ui";
 import {
   type RoleAgent,
   type RoleChannel,
+  type RoleFolders,
   type ServerRolePage,
   ServerRolesPanel,
 } from "@openbot/ui/features/servers/ServerRoles";
@@ -24,6 +25,7 @@ export interface ServerAgentAccessOptions {
   calls?: HostAgentAccessCalls;
   listAgents: () => Promise<readonly RoleAgent[]>;
   listChannels?: () => Promise<readonly RoleChannel[]>;
+  folders?: () => RoleFolders | undefined;
 }
 
 interface RolesState {
@@ -32,6 +34,7 @@ interface RolesState {
   channels: readonly RoleChannel[];
   loadError: string | null;
   page: ServerRolePage;
+  narrow: boolean;
 }
 
 export interface ServerRolesSection {
@@ -67,6 +70,7 @@ export function createServerRolesSection(host: ServerSettingsSectionHost, visibl
     channels: [],
     loadError: null,
     page: { kind: "list" },
+    narrow: false,
   });
   let generation = 0;
 
@@ -179,17 +183,23 @@ export function createServerRolesSection(host: ServerSettingsSectionHost, visibl
                   role.channels = channels;
                 })
               }
+              folders={props.agentAccess?.folders?.()}
               page={state.page}
               disabled={Boolean(busy())}
               menuMount={host.menuMount()}
               onPage={setPage}
+              onNarrow={(narrow) =>
+                setState((draft) => {
+                  draft.narrow = narrow;
+                })
+              }
               onCreate={() => {
                 const id = crypto.randomUUID();
                 save(
                   (change) => {
                     change.roles.push({ id, name: t("server.roles.newRole"), agents: {}, memberIds: [] });
                   },
-                  () => setPage({ kind: "role", roleId: id }),
+                  () => setPage({ kind: "role", roleId: id, rename: true }),
                 );
               }}
               onRename={(roleId, name) =>
@@ -227,6 +237,7 @@ export function createServerRolesSection(host: ServerSettingsSectionHost, visibl
     Panel,
     crumb() {
       const page = state.page;
+      if (!state.narrow) return null;
       const back = () => setPage({ kind: "list" });
       if (page.kind === "everyone") return { title: t("server.roles.everyone"), back };
       if (page.kind !== "role") return null;
@@ -249,6 +260,7 @@ export function createServerRolesSection(host: ServerSettingsSectionHost, visibl
         draft.channels = [];
         draft.loadError = null;
         draft.page = { kind: "list" };
+        draft.narrow = false;
       });
     },
   };

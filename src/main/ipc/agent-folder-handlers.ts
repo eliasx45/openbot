@@ -68,7 +68,11 @@ export function agentFolderIpcHandlers({
         const agent = folders.requireAgent(agentId);
         const picked = await pickFolder(getMainWindow(), {
           title: translate("dialog.chooseAgentFolder", { agent: agent.name }),
-          properties: ["openDirectory", "createDirectory"],
+          properties: [
+            "openDirectory",
+            "createDirectory",
+            ...(agent.provider === "acp" ? (["showHiddenFiles"] as const) : []),
+          ],
           ...(replace === undefined ? {} : { defaultPath: join(replace, "..") }),
         });
         if (picked === undefined) return { outcome: "cancelled", list: await folders.list(agentId) };

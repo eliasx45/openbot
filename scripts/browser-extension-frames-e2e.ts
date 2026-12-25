@@ -2,9 +2,17 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { ClientBrowserCommand } from "@openbot/contracts/team-protocol/client-browser-v1";
+import { Effect } from "effect";
 import { chromium, type Worker } from "playwright-core";
+import {
+  type ClientBrowser,
+  ClientBrowserFailed,
+  runClientBrowserTool,
+  withClientTabs,
+} from "../src/backend/agent/client-browser-tools";
 
 const NAME = "browser-extension-frames-e2e";
 const OUT = resolve(import.meta.dirname, `../.openbot-build/${NAME}`);
@@ -20,12 +28,20 @@ writeFileSync(
   `import { installExecutor, runCommand } from ${JSON.stringify(EXECUTOR)};
 installExecutor();
 const asks = [];
+let whileAsked = async () => undefined;
 Object.assign(globalThis, {
   asks,
+  moveWhileAsked: (tabId, url) => {
+    whileAsked = async () => {
+      whileAsked = async () => undefined;
+      await chrome.tabs.update(Number(tabId), { url });
+      while ((await chrome.tabs.get(Number(tabId))).url !== url) await new Promise((done) => setTimeout(done, 25));
+    };
+  },
   run: (command) =>
     runCommand(command, {
       groupId: null,
-      allow: async (kind, url, detail) => { asks.push({ kind, url, detail, action: command.kind }); },
+      allow: async (kind, url, detail) => { asks.push({ kind, url, detail, action: command.kind }); await whileAsked(); },
       addToGroup: async () => undefined,
       watchDownloads: async (_url, _allowed, action) => ({ value: await action(), downloads: [] }),
       labels: { working: "Frames test", takeOver: "Take over", userControl: "You control this page", done: "Done" },
@@ -68,6 +84,29 @@ const top = Bun.serve({
 <iframe src="${framedOrigin}/report" style="width:600px;height:240px;border:4px solid #888"></iframe>
 <iframe title="Text editor area" srcdoc="${editor}" style="width:600px;height:120px"></iframe>`),
 });
+const madePage = `<title>Made ${run}</title><p>Made report ${run}</p><button type="button" onclick="document.body.dataset.clicked='yes'">Approve</button>`;
+const OPENS: Record<string, string> = {
+  written: "const made = window.open(''); made.document.write(page); made.document.close();",
+  filled: "window.open('').document.body.innerHTML = page;",
+  blob: "window.open(URL.createObjectURL(new Blob([page], { type: 'text/html' })));",
+  detached: "window.open(URL.createObjectURL(new Blob([page], { type: 'text/html' })), '_blank', 'noopener');",
+};
+const opener = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: (request) => {
+    const how = new URL(request.url).pathname.slice(1);
+    if (how === "sandboxed")
+      return html(
+        `<iframe sandbox="allow-scripts allow-popups" srcdoc="<button onclick=&quot;window.open('')&quot;>Open</button>"></iframe>`,
+      );
+    return html(
+      `<title>App</title><button>Open</button><script>const page = ${JSON.stringify(madePage)};
+document.querySelector("button").onclick = () => { ${OPENS[how] ?? ""} };</script>`,
+    );
+  },
+});
+const openerOrigin = `http://127.0.0.1:${opener.port}`;
 const topUrl = `http://127.0.0.1:${top.port}/`;
 
 const profile = resolve(tmpdir(), `${NAME}-${run}`);
@@ -94,6 +133,10 @@ interface Report {
   comment?: string;
   commentPress?: string;
   inner?: string;
+  terminal?: string;
+  script?: string;
+  multiline?: string;
+  made?: Record<string, string>;
   asks?: Ask[];
   passed: boolean;
 }
@@ -193,11 +236,123 @@ try {
   );
   const innerFrame = reportFrame.childFrames()[0];
   assert.equal(await innerFrame?.evaluate(() => document.body.innerText.trim()), "Inner text");
+
+  for (const frame of [page.mainFrame(), reportFrame]) {
+    await frame.addScriptTag({ path: fileURLToPath(import.meta.resolve("@xterm/xterm")) });
+    await frame.addScriptTag({
+      content: `
+        const terminal = new Terminal({ rows: 2, cols: 20 });
+        terminal.open(document.body.appendChild(document.createElement("div")));
+        terminal.textarea.setAttribute("aria-label", "Terminal " + location.hostname);
+        document.body.dataset.received = "";
+        terminal.onData(text => document.body.dataset.received += text);
+        terminal.textarea.addEventListener("focus", () => document.body.dataset.focused = "yes");
+      `,
+    });
+  }
+  const terminalSnapshot = await command({ kind: "snapshot", tabId });
+  const terminalRef = /\[(e\d+)\] textarea "Terminal localhost"/.exec(terminalSnapshot)?.[1];
+  assert.ok(terminalRef, "The snapshot lists the terminal in the cross-origin frame.");
+  const terminal = { kind: "type", tabId, target: { ref: terminalRef }, submit: true } as const;
+  for (const text of ["alpha\nbeta", "alpha\r\nbeta", "alpha\r", "\n"]) {
+    await assert.rejects(command({ ...terminal, text }), /terminal.*submit: true/i);
+  }
+  assert.equal(await reportFrame.evaluate(() => document.body.dataset.focused), undefined);
+  assert.equal(await reportFrame.evaluate(() => document.body.dataset.received), "");
+
+  const browser: ClientBrowser = {
+    tabs: () => [{ chrome: "test", tabs: [{ id: tabId, url: topUrl, title: "Test", active: true }], commands: [] }],
+    dropped: () => false,
+    call: (_member, _chrome, _agent, action) =>
+      Effect.tryPromise({
+        try: async () => ({ text: await command(action), tab: null, image: null }),
+        catch: (error) => new ClientBrowserFailed({ code: "failed", message: String(error) }),
+      }),
+  };
+  const listed = withClientTabs({ success: true, contentItems: [] }, browser, ["member"]);
+  const sharedId = /chrome:[a-f0-9]+:test:\d+/.exec(JSON.stringify(listed.contentItems))?.[0];
+  assert.ok(sharedId);
+  const script = await Effect.runPromise(
+    runClientBrowserTool(browser, ["member"], { id: "agent", name: "Test" }, "run_script", {
+      tabId: sharedId,
+      script: 'await type(".xterm-helper-textarea", "alpha\\nbeta"); await press("Enter");',
+      finalSnapshot: false,
+    }),
+  );
+  report.script = JSON.stringify(script.contentItems);
+  assert.equal(script.success, false);
+  assert.match(report.script, /terminal.*submit: true/i);
+  assert.equal(await page.evaluate(() => document.body.dataset.focused), undefined);
+  assert.equal(await page.evaluate(() => document.body.dataset.received), "");
+
+  await page.locator(".xterm-helper-textarea").focus();
+  for (const css of [".xterm-rows", "h1"]) {
+    await assert.rejects(command({ ...terminal, target: { css }, text: "alpha\nbeta" }), /terminal.*submit: true/i);
+  }
+  assert.equal(await page.evaluate(() => document.body.dataset.received), "");
+
+  await command({ ...terminal, text: "alpha" });
+  await assert.rejects(command({ ...terminal, target: { css: "h1" }, text: "alpha\nbeta" }), /terminal.*submit: true/i);
+  report.terminal = await reportFrame.evaluate(() => document.body.dataset.received ?? "");
+  assert.equal(report.terminal, "alpha\r");
+  await page.locator(".xterm").evaluate((root) => (root.appendChild(document.createElement("textarea")).id = "notes"));
+  await command({ kind: "type", tabId, target: { css: "#notes" }, text: "alpha\nbeta", submit: false });
+  report.multiline = await page.locator("#notes").inputValue();
+  assert.equal(report.multiline, "alpha\nbeta");
+
+  const made: Record<string, string> = {};
+  report.made = made;
+  const openMade = async (how: string) => {
+    const app = await context.newPage();
+    await app.goto(`${openerOrigin}/${how}`);
+    const button = how === "sandboxed" ? app.frameLocator("iframe").locator("button") : app.locator("button");
+    const [popup] = await Promise.all([context.waitForEvent("page"), button.click()]);
+    const id = await worker.evaluate<unknown>("chrome.tabs.query({}).then((tabs) => String(tabs.at(-1)?.id))");
+    assert.ok(isString(id));
+    return { popup, id };
+  };
+  const refused = (value: ClientBrowserCommand) =>
+    command(value).then(
+      () => "",
+      (error: unknown) => String(error),
+    );
+  for (const how of Object.keys(OPENS)) {
+    const { popup, id } = await openMade(how);
+    const before = (await asks()).length;
+    made[how] = await command({ kind: "snapshot", tabId: id });
+    assert.match(made[how], new RegExp(`Made report ${run}`), `The agent reads a ${how} page.`);
+    const clicked = await command({ kind: "click", tabId: id, target: { text: "Approve" } });
+    assert.doesNotMatch(clicked, /The tab is now at/, `A click in a ${how} page does not report a move.`);
+    assert.equal(await popup.evaluate(() => document.body.dataset.clicked), "yes", `The click reached a ${how} page.`);
+    assert.match(
+      await refused({ kind: "navigate", tabId: id, direction: "reload" }),
+      /a reload can erase it/,
+      `A reload does not erase a ${how} page.`,
+    );
+    const approvals = (await asks()).slice(before);
+    assert.ok(approvals.length >= 2, `A ${how} page asks for approval.`);
+    assert.ok(
+      approvals.every((ask) => ask.kind === "site" && ask.url === openerOrigin),
+      `Each approval for a ${how} page names the site that made it.`,
+    );
+    if (how === "written") {
+      await worker.evaluate(`globalThis.moveWhileAsked(${JSON.stringify(id)}, ${JSON.stringify(topUrl)})`);
+      made.moved = await refused({ kind: "snapshot", tabId: id });
+      assert.match(made.moved, /went to another page while the person was asked/, "An approval holds for one site.");
+      assert.match(await command({ kind: "snapshot", tabId: id }), /Outer page/, "The agent goes on in the web page.");
+    } else await command({ kind: "close_tab", tabId: id });
+  }
+  const { id: opaque } = await openMade("sandboxed");
+  const asksBefore = (await asks()).length;
+  made.sandboxed = await refused({ kind: "snapshot", tabId: opaque });
+  assert.match(made.sandboxed, /Agents can use only web pages/, "A page of a sandboxed frame has no site.");
+  assert.equal((await asks()).length, asksBefore, "A page with no site asks for nothing.");
   report.passed = true;
 } finally {
   writeFileSync(resolve(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   await context.close();
   framed.stop(true);
+  opener.stop(true);
   top.stop(true);
   rmSync(profile, { recursive: true, force: true });
 }

@@ -6,6 +6,7 @@ import { createScopeGuard } from "../../scope-lifetime";
 import { createSimpleContext } from "../../simple-context";
 import { useConversationController } from "../conversation/conversation-controller-context";
 import { serverSupportsCapability } from "../servers/server-capabilities";
+import { serverSweepShown } from "../servers/server-sweep";
 import { useServerSwitch } from "../servers/server-switch";
 import { useServers } from "../servers/servers-context";
 import { useWindowPage } from "../window/window-page-context";
@@ -20,14 +21,14 @@ const BrowserTabs = createSimpleContext({
     const { browserVisibilitySuspended: switchHidesBrowser } = useServerSwitch();
     const windowPage = useWindowPage();
     const { browserWindowOpen } = useConversationController();
-    const browserVisibilitySuspended = () => switchHidesBrowser() || windowPage.conversationCovered();
+    const browserVisibilitySuspended = () =>
+      switchHidesBrowser() || serverSweepShown() || windowPage.conversationCovered();
     const browserTabsHidden = () => switchHidesBrowser() || (windowPage.conversationCovered() && !browserWindowOpen());
     const scopeIsCurrent = createScopeGuard();
 
     const [browserTabs, setBrowserTabs] = createSignal<BrowserTab[]>([]);
     const [activeBrowserTabId, setActiveBrowserTabId] = createSignal<string | null>(null);
     const [browserControlState, setBrowserControlState] = createSignal<BrowserControlState>({ sessions: [] });
-    const [noticedBrowserTabIds, setNoticedBrowserTabIds] = createSignal<ReadonlySet<string> | null>(null);
     const browserTabActivationOperations = new Map<string, Promise<void>>();
     let browserChangeRevision = 0;
 
@@ -48,17 +49,10 @@ const BrowserTabs = createSimpleContext({
     function beginBrowserLoad(): (state: BrowserDisplayState) => void {
       const requestedAtRevision = browserChangeRevision;
       return (state) => {
-        if (!noticedBrowserTabIds()) setNoticedBrowserTabIds(new Set(state.tabs.map((tab) => tab.id)));
         if (browserChangeRevision !== requestedAtRevision) return;
         setBrowserTabs(state.tabs);
         setActiveBrowserTabId(activeTabAfterLoad(state));
       };
-    }
-
-    function noticeBrowserTabs(tabIds: readonly string[]): void {
-      const noticed = noticedBrowserTabIds();
-      if (!noticed || tabIds.every((tabId) => noticed.has(tabId))) return;
-      setNoticedBrowserTabIds(new Set([...noticed, ...tabIds]));
     }
 
     function applyBrowserChange(tabs: BrowserTab[], activeTabId: string | null): void {
@@ -119,8 +113,6 @@ const BrowserTabs = createSimpleContext({
       browserVisibilitySuspended,
       browserControlState,
       setBrowserControlState,
-      noticedBrowserTabIds,
-      noticeBrowserTabs,
       supportsBrowser,
       loadDisplayState,
       loadControlState,

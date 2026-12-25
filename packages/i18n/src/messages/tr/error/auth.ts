@@ -15,6 +15,7 @@ export const messages = {
   "error.auth.hostCredentialUnavailable":
     "Uzak ana makine kimlik bilgisi kullanılamıyor. Ana makineyi yeniden kaydedin.",
   "error.auth.codeNotVerified": "Oturum açma kodu doğrulanamadı.",
+  "error.auth.earlierCodeExpired": "Bu kodun süresi doldu. En yeni e-postanızdaki kodu kullanın.",
   "error.auth.serviceError": "Hesap hizmeti bir hata döndürdü.",
   "error.auth.serviceUnreachable":
     "OpenBot hesap hizmetine ulaşamadı. Bağlantınızı kontrol edin, ardından tekrar deneyin.",
@@ -26,6 +27,8 @@ export const messages = {
   "error.auth.codeNotSent": "OpenBot oturum açma kodunu gönderemedi.",
   "error.auth.emailUndeliverable":
     "Bu adrese gönderilen e-posta geri döndü. Adresi kontrol edin veya başka bir e-posta kullanın.",
+  "error.auth.hostedServerSessionProtected":
+    "Bu sunucunun oturumunun bağlantısı kesilemez. Sunucuyu silmek için Faturalama’yı açın.",
   "error.auth.deliveryTimeout":
     "OpenBot teslimatı zamanında doğrulayamadı. Kod yine de gelebilir; yeniden göndermeden önce teslimatı kontrol edin.",
   "error.auth.deliveryInterrupted":

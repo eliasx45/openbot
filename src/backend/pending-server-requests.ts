@@ -24,6 +24,7 @@ export class PendingServerRequests {
     detachAfterMs?: number,
     answerBeforeMs?: number,
     subagent = false,
+    timedOut?: AbortSignal,
   ) {
     const id = randomUUID();
     return yield* Effect.callback<unknown, ProviderClientOperationError>((resume) => {
@@ -50,6 +51,7 @@ export class PendingServerRequests {
           ...(detachAfterMs === undefined ? {} : { detachAfterMs }),
           ...(answerBeforeMs === undefined ? {} : { answerBeforeMs }),
           ...(subagent ? { subagent: true as const } : {}),
+          ...(timedOut === undefined ? {} : { timedOut }),
         });
       } catch (cause) {
         resume(Effect.fail(new ProviderClientOperationError({ cause })));

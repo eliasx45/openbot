@@ -1,6 +1,6 @@
 import { X_AGENT_LISTING_ID } from "@openbot/contracts/browser-extension-x";
 import type { AgentApproval, AgentTask, BrowserTakeoverRequest } from "@openbot/contracts/ipc";
-import { isAgentTaskOpen, taskApproval } from "@openbot/team-client/agent-tasks";
+import { isAgentTaskListed, isAgentTaskOpen, taskApproval } from "@openbot/team-client/agent-tasks";
 import type { AgentProfile } from "@openbot/ui/data";
 import type { SidebarApproval, SidebarAttention } from "@openbot/ui/features/sidebar/sidebar-agent-states";
 import type { SidebarAgentState } from "@openbot/ui/features/sidebar/sidebar-types";
@@ -152,7 +152,7 @@ function unreadSideThread(
 function newestSideThread(tasks: AgentTasks, agent: AgentThread, waits: ThreadWaits): AgentTask | undefined {
   if (!opensNewestThread(agent) || mainThreadWaits(agent, waits)) return undefined;
   return (tasks.snapshot(agent.id)?.tasks ?? [])
-    .filter(isAgentTaskOpen)
+    .filter((task) => isAgentTaskOpen(task) && isAgentTaskListed(task))
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
 }
 
@@ -170,31 +170,41 @@ export function sideThreadToOpen(
   );
 }
 
-export function createNewestThreadLoading(input: {
+export function createMissingThreadListLoading(input: {
   tasks: () => AgentTasks | undefined;
-  agents: () => readonly AgentThread[];
+  agentIds: () => readonly string[];
 }): void {
   const requested = new Set<string>();
   createEffect(
     () => {
       const tasks = input.tasks();
-      if (!tasks?.available()) return "";
-      return input
-        .agents()
-        .filter((agent) => opensNewestThread(agent) && !tasks.snapshot(agent.id))
-        .map((agent) => agent.id)
-        .join("\n");
+      if (!tasks?.available()) return;
+      return { tasks, ids: input.agentIds().filter((agentId) => !tasks.snapshot(agentId)) };
     },
-    (ids) => {
-      const tasks = input.tasks();
-      if (!ids || !tasks) return;
-      for (const agentId of ids.split("\n")) {
+    (pending) => {
+      if (!pending) return;
+      const { tasks, ids } = pending;
+      for (const agentId of ids) {
         if (requested.has(agentId)) continue;
         requested.add(agentId);
         void tasks.loadTasks(agentId).finally(() => requested.delete(agentId));
       }
     },
   );
+}
+
+export function createNewestThreadLoading(input: {
+  tasks: () => AgentTasks | undefined;
+  agents: () => readonly AgentThread[];
+}): void {
+  createMissingThreadListLoading({
+    tasks: input.tasks,
+    agentIds: () =>
+      input
+        .agents()
+        .filter(opensNewestThread)
+        .map((agent) => agent.id),
+  });
 }
 
 export function createSideThreadWaitLoading(input: {
@@ -206,9 +216,10 @@ export function createSideThreadWaitLoading(input: {
   createEffect(
     () => {
       const tasks = input.tasks();
-      if (!tasks?.available()) return "";
-      const mainThreads = new Map(input.agents().map((agent) => [agent.id, agent.threadId]));
+      if (!tasks?.available()) return;
       const { prompts, takeovers, approvals } = input.waits();
+      if (!prompts.length && !takeovers.length && !approvals.length) return;
+      const mainThreads = new Map(input.agents().map((agent) => [agent.id, agent.threadId]));
       const unlisted = new Set<string>();
       for (const request of [...prompts, ...takeovers, ...approvals]) {
         const mainThread = mainThreads.get(request.agentId);
@@ -216,13 +227,14 @@ export function createSideThreadWaitLoading(input: {
         const listed = tasks.snapshot(request.agentId)?.tasks.some((task) => task.threadId === request.threadId);
         if (!listed) unlisted.add(`${request.agentId}\u0000${request.threadId}`);
       }
-      return [...unlisted].sort().join("\n");
+      return { tasks, unlisted };
     },
-    (pairs) => {
-      const tasks = input.tasks();
-      if (!pairs || !tasks) return;
+    (pending) => {
+      for (const pair of requested) if (!pending?.unlisted.has(pair)) requested.delete(pair);
+      if (!pending) return;
+      const { tasks, unlisted } = pending;
       const pairsByAgent = new Map<string, string[]>();
-      for (const pair of pairs.split("\n")) {
+      for (const pair of unlisted) {
         if (requested.has(pair)) continue;
         requested.add(pair);
         const agentId = pair.slice(0, pair.indexOf("\u0000"));

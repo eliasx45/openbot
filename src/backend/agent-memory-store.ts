@@ -5,6 +5,7 @@ import {
   type AgentMemorySelection,
   type AgentMemorySelectionChange,
   type AgentMemorySelectionState,
+  type ArchivedAgentMemory,
   DEFAULT_AGENT_MEMORY_LIMIT,
   type MemoryEntry,
 } from "@openbot/contracts/ipc";
@@ -13,7 +14,15 @@ import { sourceText } from "@openbot/i18n/source";
 import { Schema } from "effect";
 import { initializeAgentMemorySelection } from "./agent-memory-selection";
 import { databaseRow, databaseRows, requiredNumberColumn, requiredStringColumn } from "./database/database-rows";
-import { MemoryStore, type MemoryTables, memorySitesForHost, type SaveMemoryInput } from "./memory-store";
+import { cachedStatement } from "./database/statement-cache";
+import {
+  MemoryStore,
+  type MemoryTables,
+  memoryFromRow,
+  memorySitesForHost,
+  normalizeMemoryText,
+  type SaveMemoryInput,
+} from "./memory-store";
 import type { OpenBotDatabase } from "./openbot-database";
 
 const UNSPACED_SCRIPT =
@@ -29,7 +38,7 @@ function unindexedTermMatcher(term: string): { term: string; pattern: RegExp } {
 export class AgentMemorySelectionError extends Schema.TaggedError<AgentMemorySelectionError>()(
   "AgentMemorySelectionError",
   {
-    code: Schema.Literals(["budget", "conflict", "user-controlled", "query", "missing"]),
+    code: Schema.Literals(["budget", "conflict", "user-controlled", "query", "missing", "full"]),
     message: Schema.String,
   },
 ) {}
@@ -44,10 +53,11 @@ export interface SaveAutomaticMemoryInput {
   site?: string;
 }
 
-export interface RetrievedAgentMemory extends AgentMemory {
+interface RetrievedAgentMemory extends AgentMemory {
   inclusion: AgentMemorySelection["inclusion"];
   userControlled: boolean;
   revision: number;
+  archived?: true;
 }
 
 export interface AgentMemorySearchResult {
@@ -59,7 +69,34 @@ export interface AgentMemoryListPage extends AgentMemorySearchResult {
   nextCursor: string | null;
 }
 
+function selectionFromRow(row: DynamicRecord): AgentMemorySelection {
+  const inclusion = requiredStringColumn(row, "inclusion");
+  if (inclusion !== "essential" && inclusion !== "searchable") throw new Error("Invalid memory inclusion.");
+  return {
+    memoryId: requiredStringColumn(row, "memory_id"),
+    inclusion,
+    userControlled: requiredNumberColumn(row, "user_controlled") === 1,
+    revision: requiredNumberColumn(row, "revision"),
+  };
+}
+
+const SELECTION_COLUMNS_SQL = `COALESCE(s.inclusion, 'searchable') AS inclusion,
+  COALESCE(s.user_controlled, 0) AS user_controlled, COALESCE(s.revision, 0) AS revision`;
+
+const RETRIEVED_MEMORY_SQL = `SELECT m.memory_id, m.text, m.origin, m.source_turn_id, m.created_at, m.updated_at, m.site,
+  m.archived_at, ${SELECTION_COLUMNS_SQL}
+  FROM projection_agent_memories m LEFT JOIN agent_memory_selections s USING(memory_id)
+  WHERE m.agent_id = ?`;
+
+function retrievedMemory(agentId: string, row: DynamicRecord | null): RetrievedAgentMemory {
+  if (!row) throw new AgentMemorySelectionError({ code: "missing", message: sourceText("error.backend.memoryGone") });
+  const { inclusion, userControlled, revision } = selectionFromRow(row);
+  return { ...memoryFromRow(row), agentId, inclusion, userControlled, revision };
+}
+
 const SITE_MEMORY_LIMIT = 5;
+const USE_MARK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const LAST_USED_SQL = "max(m.updated_at, COALESCE(m.last_used_at, m.updated_at))";
 
 function agentMemoryTables(limit: () => number): MemoryTables {
   return {
@@ -70,6 +107,7 @@ function agentMemoryTables(limit: () => number): MemoryTables {
     limit,
     limitMessage: (current) => sourceText("error.backend.agentMemoryLimit", { limit: current }),
     siteColumn: true,
+    archiveColumn: true,
   };
 }
 
@@ -87,8 +125,8 @@ export class AgentMemoryStore extends MemoryStore {
     return memory && { ...memory, agentId };
   }
 
-  override createManual(agentId: string, text: string): AgentMemory {
-    return { ...super.createManual(agentId, text), agentId };
+  override createManual(agentId: string, text: string, site?: string): AgentMemory {
+    return { ...super.createManual(agentId, text, site), agentId };
   }
 
   override duplicate(sourceAgentId: string, targetAgentId: string): AgentMemory[] {
@@ -104,8 +142,171 @@ export class AgentMemoryStore extends MemoryStore {
             .run(selection.inclusion, Number(selection.userControlled), memory.id);
       }
       this.#assertBudget(targetAgentId);
+      for (const archived of this.listArchived(sourceAgentId)) {
+        const selection = this.getSelection(sourceAgentId, archived.id);
+        const copy = super.save(targetAgentId, {
+          text: archived.text,
+          origin: archived.origin,
+          sourceTurnId: null,
+          uncapped: true,
+          site: archived.site ?? null,
+        });
+        if (selection)
+          this.database.connection
+            .prepare("UPDATE agent_memory_selections SET inclusion = ?, user_controlled = ? WHERE memory_id = ?")
+            .run(selection.inclusion, Number(selection.userControlled), copy.id);
+        this.#setArchived(targetAgentId, copy.id, archived.archivedAt);
+      }
       return copied.map((memory) => ({ ...memory, agentId: targetAgentId }));
     });
+  }
+
+  listArchived(agentId: string): ArchivedAgentMemory[] {
+    return databaseRows(
+      cachedStatement(
+        this.database.connection,
+        `SELECT memory_id, text, origin, source_turn_id, created_at, updated_at, site, archived_at
+           FROM projection_agent_memories
+           WHERE agent_id = ? AND archived_at IS NOT NULL
+           ORDER BY archived_at DESC, memory_id`,
+      ).all(agentId),
+    ).map((row) => ({ ...memoryFromRow(row), agentId, archivedAt: requiredStringColumn(row, "archived_at") }));
+  }
+
+  createArchived(agentId: string, text: string): MemoryEntry | null {
+    return this.withMemoryTransaction(() => {
+      if (this.findByNormalizedText(agentId, normalizeMemoryText(text.trim()))) return null;
+      const memory = super.save(agentId, { text, origin: "manual", sourceTurnId: null, uncapped: true });
+      this.#setArchived(agentId, memory.id, new Date().toISOString());
+      return memory;
+    });
+  }
+
+  isArchived(agentId: string, memoryId: string): boolean {
+    const row = databaseRow(
+      cachedStatement(
+        this.database.connection,
+        "SELECT archived_at FROM projection_agent_memories WHERE agent_id = ? AND memory_id = ?",
+      ).get(agentId, memoryId),
+    );
+    return typeof row?.archived_at === "string";
+  }
+
+  archive(agentId: string, memoryId: string): boolean {
+    return this.withMemoryTransaction(() => {
+      if (!this.get(agentId, memoryId) || this.isArchived(agentId, memoryId)) return false;
+      this.#setArchived(agentId, memoryId, new Date().toISOString());
+      return true;
+    });
+  }
+
+  restore(agentId: string, memoryId: string, keep: ReadonlySet<string> = new Set()): "restored" | "missing" | "full" {
+    return this.withMemoryTransaction(() => {
+      if (!this.isArchived(agentId, memoryId)) return "missing";
+      if (!this.#makeRoom(agentId, new Set([...keep, memoryId]))) return "full";
+      this.#setActive(agentId, memoryId);
+      return "restored";
+    });
+  }
+
+  archiveCandidateCount(agentId: string): number {
+    return this.#archiveCandidates(agentId).length;
+  }
+
+  markUsed(agentId: string, memoryIds: readonly string[]): void {
+    if (memoryIds.length === 0) return;
+    const now = new Date();
+    const statement = cachedStatement(
+      this.database.connection,
+      `UPDATE projection_agent_memories SET last_used_at = ?
+         WHERE agent_id = ? AND memory_id = ? AND (last_used_at IS NULL OR last_used_at < ?)`,
+    );
+    const stale = new Date(now.getTime() - USE_MARK_INTERVAL_MS).toISOString();
+    for (const memoryId of new Set(memoryIds)) statement.run(now.toISOString(), agentId, memoryId, stale);
+  }
+
+  #archiveCandidates(agentId: string): string[] {
+    return databaseRows(
+      cachedStatement(
+        this.database.connection,
+        `SELECT m.memory_id FROM projection_agent_memories m JOIN agent_memory_selections s USING(memory_id)
+           WHERE m.agent_id = ? AND m.archived_at IS NULL AND m.origin = 'automatic'
+             AND s.inclusion = 'searchable' AND s.user_controlled = 0
+           ORDER BY ${LAST_USED_SQL}, m.memory_id`,
+      ).all(agentId),
+    ).map((row) => requiredStringColumn(row, "memory_id"));
+  }
+
+  #makeRoom(agentId: string, keep: ReadonlySet<string>): boolean {
+    const excess = this.count(agentId) - this.limit() + 1;
+    if (excess <= 0) return true;
+    const victims = this.#archiveCandidates(agentId)
+      .filter((memoryId) => !keep.has(memoryId))
+      .slice(0, excess);
+    if (victims.length < excess) return false;
+    const archivedAt = new Date().toISOString();
+    for (const memoryId of victims) this.#setArchived(agentId, memoryId, archivedAt);
+    return true;
+  }
+
+  #setArchived(agentId: string, memoryId: string, archivedAt: string): void {
+    this.database.dispatch(
+      `agent-memory:archive:${randomUUID()}`,
+      [
+        {
+          aggregateType: "agent-memory",
+          aggregateId: memoryId,
+          eventType: "agent-memory.archived",
+          payload: { agentId, memoryId, archivedAt },
+        },
+      ],
+      (db, sequences) => {
+        cachedStatement(
+          db,
+          `UPDATE projection_agent_memories SET archived_at = ?, last_event_sequence = ?
+             WHERE agent_id = ? AND memory_id = ?`,
+        ).run(archivedAt, sequences[0] ?? 0, agentId, memoryId);
+        cachedStatement(db, "UPDATE agent_memory_selections SET revision = revision + 1 WHERE memory_id = ?").run(
+          memoryId,
+        );
+        return null;
+      },
+    );
+  }
+
+  #setActive(agentId: string, memoryId: string, enforceBudget = true): void {
+    const restoredAt = new Date().toISOString();
+    this.database.dispatch(
+      `agent-memory:restore:${randomUUID()}`,
+      [
+        {
+          aggregateType: "agent-memory",
+          aggregateId: memoryId,
+          eventType: "agent-memory.restored",
+          payload: { agentId, memoryId, restoredAt },
+        },
+      ],
+      (db, sequences) => {
+        cachedStatement(
+          db,
+          `UPDATE projection_agent_memories SET archived_at = NULL, last_used_at = ?, last_event_sequence = ?
+             WHERE agent_id = ? AND memory_id = ?`,
+        ).run(restoredAt, sequences[0] ?? 0, agentId, memoryId);
+        return null;
+      },
+    );
+    if (enforceBudget && this.selectionState(agentId).usedBytes > AGENT_MEMORY_CONTEXT_BUDGET_BYTES)
+      this.database.connection
+        .prepare(
+          `UPDATE agent_memory_selections SET inclusion = 'searchable', user_controlled = 0, revision = revision + 1
+           WHERE memory_id = ?`,
+        )
+        .run(memoryId);
+    else
+      cachedStatement(
+        this.database.connection,
+        "UPDATE agent_memory_selections SET revision = revision + 1 WHERE memory_id = ?",
+      ).run(memoryId);
   }
 
   override updateManual(agentId: string, memoryId: string, text: string): AgentMemory {
@@ -131,11 +332,12 @@ export class AgentMemoryStore extends MemoryStore {
           `SELECT m.memory_id FROM projection_agent_memories m
        LEFT JOIN agent_memory_selections s ON s.memory_id = m.memory_id
        WHERE m.agent_id = ? AND m.site IN (${sites.map(() => "?").join(", ")})
-         AND COALESCE(s.inclusion, 'searchable') <> 'essential'
+         AND m.archived_at IS NULL AND COALESCE(s.inclusion, 'searchable') <> 'essential'
        ORDER BY m.updated_at DESC, m.memory_id LIMIT ?`,
         )
         .all(agentId, ...sites, limit),
     ).map((row) => requiredStringColumn(row, "memory_id"));
+    this.markUsed(agentId, ids);
     return ids.flatMap((id) => this.get(agentId, id) ?? []);
   }
 
@@ -157,11 +359,12 @@ export class AgentMemoryStore extends MemoryStore {
     return databaseRows(
       this.database.connection
         .prepare(
-          `SELECT s.memory_id, s.inclusion, s.user_controlled, s.revision FROM agent_memory_selections s
-       JOIN projection_agent_memories m ON m.memory_id = s.memory_id WHERE m.agent_id = ? ORDER BY s.memory_id`,
+          `SELECT m.memory_id, ${SELECTION_COLUMNS_SQL} FROM projection_agent_memories m
+       LEFT JOIN agent_memory_selections s USING(memory_id)
+       WHERE m.agent_id = ? AND m.archived_at IS NULL ORDER BY m.memory_id`,
         )
         .all(agentId),
-    ).map(decodeSelection);
+    ).map(selectionFromRow);
   }
 
   /**
@@ -170,14 +373,13 @@ export class AgentMemoryStore extends MemoryStore {
    */
   getSelection(agentId: string, memoryId: string): AgentMemorySelection | null {
     const row = databaseRow(
-      this.database.connection
-        .prepare(
-          `SELECT s.memory_id, s.inclusion, s.user_controlled, s.revision FROM agent_memory_selections s
-       JOIN projection_agent_memories m ON m.memory_id = s.memory_id WHERE s.memory_id = ? AND m.agent_id = ?`,
-        )
-        .get(memoryId, agentId),
+      cachedStatement(
+        this.database.connection,
+        `SELECT m.memory_id, ${SELECTION_COLUMNS_SQL} FROM projection_agent_memories m
+       LEFT JOIN agent_memory_selections s USING(memory_id) WHERE m.memory_id = ? AND m.agent_id = ?`,
+      ).get(memoryId, agentId),
     );
-    return row ? decodeSelection(row) : null;
+    return row ? selectionFromRow(row) : null;
   }
 
   selectionState(agentId: string): AgentMemorySelectionState {
@@ -197,6 +399,7 @@ export class AgentMemoryStore extends MemoryStore {
     changes: readonly AgentMemorySelectionChange[],
     actor: "user" | "agent",
   ): AgentMemorySelectionState {
+    this.restoreMissingSelections(agentId);
     return this.withMemoryTransaction(() => {
       const ids = new Set<string>();
       if (changes.length > 25)
@@ -207,7 +410,12 @@ export class AgentMemoryStore extends MemoryStore {
       const updates: AgentMemorySelection[] = [];
       for (const change of changes) {
         const current = this.getSelection(agentId, change.memoryId);
-        if (!current || current.revision !== change.expectedRevision || ids.has(change.memoryId)) {
+        if (
+          !current ||
+          this.isArchived(agentId, change.memoryId) ||
+          current.revision !== change.expectedRevision ||
+          ids.has(change.memoryId)
+        ) {
           throw new AgentMemorySelectionError({
             code: "conflict",
             message: sourceText("error.backend.memorySelectionConflict"),
@@ -254,9 +462,37 @@ export class AgentMemoryStore extends MemoryStore {
     });
   }
 
+  restoreMissingSelections(agentId: string): void {
+    const missing = `SELECT m.memory_id FROM projection_agent_memories m
+       LEFT JOIN agent_memory_selections s USING(memory_id) WHERE m.agent_id = ? AND s.memory_id IS NULL`;
+    if (!cachedStatement(this.database.connection, missing).get(agentId)) return;
+    this.withMemoryTransaction(() => {
+      this.database.connection.exec("REINDEX agent_memory_selections");
+      this.database.connection.prepare(`INSERT INTO agent_memory_selections(memory_id) ${missing}`).run(agentId);
+    });
+  }
+
   initializeSelection(agentId: string): void {
     this.withMemoryTransaction(() => {
       initializeAgentMemorySelection(this.database.connection, agentId);
+      this.#assertBudget(agentId);
+    });
+  }
+
+  restoreSelection(agentId: string, selections: readonly Omit<AgentMemorySelection, "revision">[]): void {
+    this.withMemoryTransaction(() => {
+      const restore = this.database.connection.prepare(
+        `INSERT INTO agent_memory_selections(memory_id, inclusion, user_controlled) VALUES (?, ?, ?)
+         ON CONFLICT(memory_id) DO UPDATE SET inclusion = excluded.inclusion,
+           user_controlled = excluded.user_controlled, revision = revision + 1`,
+      );
+      for (const selection of selections)
+        restore.run(selection.memoryId, selection.inclusion, Number(selection.userControlled));
+      initializeAgentMemorySelection(
+        this.database.connection,
+        agentId,
+        new Set(selections.map((selection) => selection.memoryId)),
+      );
       this.#assertBudget(agentId);
     });
   }
@@ -276,38 +512,20 @@ export class AgentMemoryStore extends MemoryStore {
         }),
       ),
     ].join(" OR ");
-    const indexed = databaseRows(
-      this.database.connection
-        .prepare(
-          `SELECT m.memory_id FROM agent_memory_search JOIN projection_agent_memories m ON m.rowid = agent_memory_search.rowid
-       WHERE agent_memory_search MATCH ? AND m.agent_id = ?
-       ORDER BY bm25(agent_memory_search), m.updated_at DESC, m.memory_id LIMIT ?`,
-        )
-        .all(expression, agentId, limit + 1),
-    ).map((row) => requiredStringColumn(row, "memory_id"));
     const unindexed = [...new Set(terms)].map(unindexedTermMatcher);
+    const active = this.#matchingIds(agentId, expression, unindexed, false, limit + 1);
     const ids =
-      indexed.length > limit
-        ? indexed
-        : [
-            ...new Set([
-              ...indexed,
-              ...databaseRows(
-                this.database.connection
-                  .prepare(
-                    `SELECT memory_id, text FROM projection_agent_memories
-       WHERE agent_id = ? AND (${unindexed.map(() => "text LIKE ?").join(" OR ")})
-       ORDER BY updated_at DESC, memory_id`,
-                  )
-                  .all(agentId, ...unindexed.map(({ term }) => `%${term}%`)),
-              )
-                .filter((row) => unindexed.some(({ pattern }) => pattern.test(requiredStringColumn(row, "text"))))
-                .map((row) => requiredStringColumn(row, "memory_id")),
-            ]),
-          ].slice(0, limit + 1);
+      active.length > limit
+        ? active
+        : [...active, ...this.#matchingIds(agentId, expression, unindexed, true, limit + 1 - active.length)];
     const result: AgentMemorySearchResult = { memories: [], hasMore: ids.length > limit };
+    const read = cachedStatement(this.database.connection, `${RETRIEVED_MEMORY_SQL} AND m.memory_id = ?`);
     for (const id of ids.slice(0, limit)) {
-      const memory = this.#retrieved(agentId, id);
+      const row = databaseRow(read.get(agentId, id));
+      const memory = {
+        ...retrievedMemory(agentId, row),
+        ...(typeof row?.archived_at === "string" ? { archived: true as const } : {}),
+      };
       if (
         Buffer.byteLength(JSON.stringify({ memories: [...result.memories, memory], hasMore: false }), "utf8") >
         AGENT_MEMORY_CONTEXT_BUDGET_BYTES
@@ -320,24 +538,57 @@ export class AgentMemoryStore extends MemoryStore {
     return result;
   }
 
-  listPage(agentId: string, after: string | null = null): AgentMemoryListPage {
-    const ids = databaseRows(
+  #matchingIds(
+    agentId: string,
+    expression: string,
+    unindexed: readonly { term: string; pattern: RegExp }[],
+    archived: boolean,
+    limit: number,
+  ): string[] {
+    const state = archived ? "m.archived_at IS NOT NULL" : "m.archived_at IS NULL";
+    const indexed = databaseRows(
       this.database.connection
         .prepare(
-          `SELECT memory_id FROM projection_agent_memories WHERE agent_id = ? AND (? IS NULL OR memory_id > ?)
-       ORDER BY memory_id LIMIT 26`,
+          `SELECT m.memory_id FROM agent_memory_search JOIN projection_agent_memories m ON m.rowid = agent_memory_search.rowid
+       WHERE agent_memory_search MATCH ? AND m.agent_id = ? AND ${state}
+       ORDER BY bm25(agent_memory_search), m.updated_at DESC, m.memory_id LIMIT ?`,
         )
-        .all(agentId, after, after),
+        .all(expression, agentId, limit),
     ).map((row) => requiredStringColumn(row, "memory_id"));
-    const result: AgentMemoryListPage = { memories: [], hasMore: ids.length > 25, nextCursor: null };
-    for (const id of ids.slice(0, 25)) {
-      const memory = this.#retrieved(agentId, id);
-      if (
-        Buffer.byteLength(
-          JSON.stringify({ memories: [...result.memories, memory], hasMore: true, nextCursor: id }),
-          "utf8",
-        ) > AGENT_MEMORY_CONTEXT_BUDGET_BYTES
-      ) {
+    if (indexed.length >= limit) return indexed;
+    return [
+      ...new Set([
+        ...indexed,
+        ...databaseRows(
+          this.database.connection
+            .prepare(
+              `SELECT m.memory_id, m.text FROM projection_agent_memories m
+       WHERE m.agent_id = ? AND ${state} AND (${unindexed.map(() => "m.text LIKE ?").join(" OR ")})
+       ORDER BY m.updated_at DESC, m.memory_id`,
+            )
+            .all(agentId, ...unindexed.map(({ term }) => `%${term}%`)),
+        )
+          .filter((row) => unindexed.some(({ pattern }) => pattern.test(requiredStringColumn(row, "text"))))
+          .map((row) => requiredStringColumn(row, "memory_id")),
+      ]),
+    ].slice(0, limit);
+  }
+
+  listPage(agentId: string, after: string | null = null): AgentMemoryListPage {
+    const rows = databaseRows(
+      cachedStatement(
+        this.database.connection,
+        `${RETRIEVED_MEMORY_SQL} AND m.archived_at IS NULL AND (? IS NULL OR m.memory_id > ?)
+       ORDER BY m.memory_id LIMIT 26`,
+      ).all(agentId, after, after),
+    );
+    const result: AgentMemoryListPage = { memories: [], hasMore: rows.length > 25, nextCursor: null };
+    let itemsBytes = 0;
+    for (const row of rows.slice(0, 25)) {
+      const memory = retrievedMemory(agentId, row);
+      itemsBytes += Buffer.byteLength(JSON.stringify(memory)) + Number(result.memories.length > 0);
+      const envelopeBytes = Buffer.byteLength(JSON.stringify({ memories: [], hasMore: true, nextCursor: memory.id }));
+      if (itemsBytes + envelopeBytes > AGENT_MEMORY_CONTEXT_BUDGET_BYTES) {
         result.hasMore = true;
         break;
       }
@@ -348,12 +599,15 @@ export class AgentMemoryStore extends MemoryStore {
   }
 
   protected override save(agentId: string, input: SaveMemoryInput): MemoryEntry {
+    this.restoreMissingSelections(agentId);
     return this.withMemoryTransaction(() => {
-      const duplicate = input.memoryId
-        ? this.list(agentId).find((memory) => memory.id !== input.memoryId && memory.text === input.text.trim())
-        : undefined;
+      const existing = input.memoryId
+        ? this.findByNormalizedText(agentId, normalizeMemoryText(input.text.trim()))
+        : null;
+      const duplicate = existing && existing.id !== input.memoryId ? existing : null;
       const mergeSelection =
         input.memoryId && duplicate ? this.#mergedSelection(agentId, input.memoryId, duplicate.id) : null;
+      this.#prepareRoom(agentId, input);
       if (!duplicate && input.memoryId && this.getSelection(agentId, input.memoryId)?.inclusion === "essential") {
         const selections = new Set(
           this.listSelections(agentId)
@@ -386,6 +640,20 @@ export class AgentMemoryStore extends MemoryStore {
     });
   }
 
+  #prepareRoom(agentId: string, input: SaveMemoryInput): void {
+    const twin = this.findByNormalizedText(agentId, normalizeMemoryText(input.text.trim()));
+    if (twin && twin.id !== input.memoryId && this.isArchived(agentId, twin.id)) {
+      if (input.memoryId && !this.isArchived(agentId, input.memoryId)) this.#setActive(agentId, twin.id, false);
+      else if (this.restore(agentId, twin.id) === "full") throw new Error(this.tables.limitMessage(this.limit()));
+      return;
+    }
+    if (input.memoryId && this.isArchived(agentId, input.memoryId)) {
+      if (this.restore(agentId, input.memoryId) === "full") throw new Error(this.tables.limitMessage(this.limit()));
+      return;
+    }
+    if (!input.memoryId && !twin && !input.uncapped) this.#makeRoom(agentId, new Set());
+  }
+
   #mergedSelection(agentId: string, sourceId: string, targetId: string): AgentMemorySelection {
     const source = this.getSelection(agentId, sourceId);
     const target = this.getSelection(agentId, targetId);
@@ -410,28 +678,4 @@ export class AgentMemoryStore extends MemoryStore {
       });
     }
   }
-
-  #retrieved(agentId: string, memoryId: string): RetrievedAgentMemory {
-    const memory = this.get(agentId, memoryId);
-    const selection = this.getSelection(agentId, memoryId);
-    if (!memory || !selection)
-      throw new AgentMemorySelectionError({ code: "missing", message: sourceText("error.backend.memoryGone") });
-    return {
-      ...memory,
-      inclusion: selection.inclusion,
-      userControlled: selection.userControlled,
-      revision: selection.revision,
-    };
-  }
-}
-
-function decodeSelection(row: DynamicRecord): AgentMemorySelection {
-  const inclusion = requiredStringColumn(row, "inclusion");
-  if (inclusion !== "essential" && inclusion !== "searchable") throw new Error("Invalid memory inclusion.");
-  return {
-    memoryId: requiredStringColumn(row, "memory_id"),
-    inclusion,
-    userControlled: requiredNumberColumn(row, "user_controlled") === 1,
-    revision: requiredNumberColumn(row, "revision"),
-  };
 }

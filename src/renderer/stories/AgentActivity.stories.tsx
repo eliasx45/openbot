@@ -1,7 +1,10 @@
+import { Button } from "@openbot/ui";
 import { AgentActivityIndicator } from "@openbot/ui/features/conversation/AgentActivity";
 import { createSignal, onSettled } from "solid-js";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
-import { STORY_AGENTS } from "./fixtures";
+import { PlatformProvider } from "../src/platform";
+import { WindowAmbientMotion } from "../src/window-ambient-motion";
+import { STORY_AGENTS, STORY_APP_INFO } from "./fixtures";
 
 const indicatorMeta = {
   title: "Conversation/AgentActivityIndicator",
@@ -78,7 +81,7 @@ export const PlainAfterFirstOutput: IndicatorStory = {
     agent: STORY_AGENTS[0],
     label: "Thinking it through…",
     plain: true,
-    outputShown: true,
+    steps: [{ id: "rs_1", kind: "thinking", text: "Checking the project files" }],
   },
 };
 
@@ -88,9 +91,33 @@ export const PlainThinkingAfterStep: IndicatorStory = {
     label: "Thinking it through…",
     since: Date.now() - 12_000,
     plain: true,
-    outputShown: true,
     activity: "reviewing",
     thinkingAfterStep: true,
+  },
+};
+
+export const PlainStepsInWindow: IndicatorStory = {
+  args: {
+    agent: STORY_AGENTS[0],
+    label: "Thinking it through…",
+    plain: true,
+  },
+  render: (args) => {
+    const [step, setStep] = createSignal({ number: 1, since: Date.now() });
+    return (
+      <PlatformProvider appInfo={STORY_APP_INFO}>
+        <WindowAmbientMotion>
+          <AgentActivityIndicator {...args} detail={`Step ${step().number}`} since={step().since} />
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setStep((current) => ({ number: current.number + 1, since: Date.now() }))}
+          >
+            Next step
+          </Button>
+        </WindowAmbientMotion>
+      </PlatformProvider>
+    );
   },
 };
 

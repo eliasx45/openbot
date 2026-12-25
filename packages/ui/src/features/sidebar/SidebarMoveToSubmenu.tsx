@@ -1,18 +1,12 @@
-import { Check, ChevronRight, ContextMenu, Folder, FolderInput, FolderPlus } from "@openbot/ui";
+import { Check, ChevronRight, ContextMenu, Folder, FolderInput } from "@openbot/ui";
 import { For, Show } from "solid-js";
 import { useText } from "../../text";
+import { SidebarSectionAction } from "./SidebarSectionEditor";
 import { useSidebarScope } from "./sidebar-scope";
 
 export function SidebarMoveToSubmenu(menuProps: { chatId: string }) {
-  const {
-    assignChatSection,
-    customSectionById,
-    layoutMutable,
-    props,
-    sectionLabel,
-    startCreateSection,
-    visibleSectionIds,
-  } = useSidebarScope();
+  const { assignChatSection, customSectionById, layoutMutable, props, sectionLabel, visibleSectionIds } =
+    useSidebarScope();
   const folderIds = () => visibleSectionIds().filter((sectionId) => customSectionById().has(sectionId));
   const { t } = useText();
   const currentSectionId = () =>
@@ -55,10 +49,7 @@ export function SidebarMoveToSubmenu(menuProps: { chatId: string }) {
               <span>{t("sidebar.section.unassigned")}</span>
             </ContextMenu.Item>
             <ContextMenu.Separator />
-            <ContextMenu.Item onSelectAfterClose={() => startCreateSection(menuProps.chatId)}>
-              <FolderPlus class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("sidebar.new.section")}</span>
-            </ContextMenu.Item>
+            <SidebarSectionAction kind="create" chatId={menuProps.chatId} />
           </ContextMenu.SubContent>
         </ContextMenu.Portal>
       </ContextMenu.Sub>

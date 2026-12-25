@@ -7,17 +7,23 @@ export interface DirectoryOwnership {
   symbolicLink: boolean;
 }
 
+function registryUnavailable(reason: string, options?: ErrorOptions): Error {
+  return new Error(
+    `${reason}, so dev instances will not be published there. Remove it and start \`bun run dev\` again.`,
+    options,
+  );
+}
+
+function rejectForeignOwner(directory: string): never {
+  throw registryUnavailable(`${directory} is not owned by this user`);
+}
+
 export function assertOwnerOnlyDirectory(
   directory: string,
   stats: DirectoryOwnership,
   owner = process.getuid?.(),
 ): void {
-  if (stats.symbolicLink || (owner !== undefined && stats.uid !== owner)) {
-    throw new Error(
-      `${directory} is not owned by this user, so dev instances will not be published there. ` +
-        "Remove it and start `bun run dev` again.",
-    );
-  }
+  if (stats.symbolicLink || (owner !== undefined && stats.uid !== owner)) rejectForeignOwner(directory);
   if ((stats.mode & 0o077) !== 0) {
     throw new Error(
       `${directory} is accessible to other accounts (mode ${(stats.mode & 0o777).toString(8)}). ` +
@@ -32,47 +38,48 @@ const WINDOWS_TRUSTED_WRITER_SIDS = [WINDOWS_ADMINISTRATORS_SID, "S-1-5-18", "S-
 
 const WINDOWS_WRITE_RIGHTS = "0x500D0156";
 
-function assertWindowsOwnerOnlyDirectory(directory: string): void {
-  let lines: string[];
+function powershell(script: string, env: NodeJS.ProcessEnv = process.env) {
+  return execFileSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = 'Stop'; ${script}`],
+    {
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5000,
+    },
+  ).trim();
+}
+
+function readWindowsPermissions(directory: string) {
   try {
-    lines = execFileSync(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "$sid = [System.Security.Principal.SecurityIdentifier]; " +
-          "$acl = Get-Acl -LiteralPath $env:OPENBOT_REGISTRY_DIRECTORY; " +
-          "$acl.GetOwner($sid).Value; " +
-          "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; " +
-          "$acl.GetAccessRules($true, $true, $sid) | Where-Object { " +
-          "$_.AccessControlType -eq 'Allow' -and " +
-          `([int]$_.FileSystemRights -band ${WINDOWS_WRITE_RIGHTS}) } | ForEach-Object { $_.IdentityReference.Value }`,
-      ],
-      {
-        encoding: "utf8",
-        env: { ...process.env, OPENBOT_REGISTRY_DIRECTORY: directory },
-        timeout: 5_000,
-        stdio: ["ignore", "pipe", "ignore"],
-      },
-    )
-      .trim()
-      .split(/\s+/);
-  } catch (error) {
-    throw new Error(
-      `Could not read the permissions of ${directory}, so dev instances will not be published there. ` +
-        "Remove it and start `bun run dev` again.",
-      { cause: error },
+    const permissions = powershell(
+      `
+      $principal = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+      $security = Get-Acl -LiteralPath $env:OPENBOT_REGISTRY_DIRECTORY
+      $identityType = [System.Security.Principal.SecurityIdentifier]
+      $security.GetOwner($identityType).Value
+      $principal.User.Value
+      foreach ($ace in $security.GetAccessRules($true, $true, $identityType)) {
+        if ($ace.AccessControlType -ne 'Allow') { continue }
+        if (([int]$ace.FileSystemRights -band ${WINDOWS_WRITE_RIGHTS}) -ne 0) { $ace.IdentityReference.Value }
+      }
+    `,
+      { ...process.env, OPENBOT_REGISTRY_DIRECTORY: directory },
     );
+    const [owner, user, ...writers] = permissions.split(/\s+/u);
+    return { owner, user, writers };
+  } catch (cause) {
+    throw registryUnavailable(`Could not read the permissions of ${directory}`, { cause });
   }
-  const [owner, currentUser, ...writers] = lines;
-  if (!owner || !currentUser || (owner !== currentUser && owner !== WINDOWS_ADMINISTRATORS_SID)) {
-    throw new Error(
-      `${directory} is not owned by this user, so dev instances will not be published there. ` +
-        "Remove it and start `bun run dev` again.",
-    );
-  }
-  const otherWriters = writers.filter((sid) => sid !== currentUser && !WINDOWS_TRUSTED_WRITER_SIDS.includes(sid));
+}
+
+function assertWindowsOwnerOnlyDirectory(directory: string): void {
+  const { owner, user, writers } = readWindowsPermissions(directory);
+  if (!user || !owner) rejectForeignOwner(directory);
+  if (owner !== WINDOWS_ADMINISTRATORS_SID && owner !== user) rejectForeignOwner(directory);
+  const allowed = new Set([user, ...WINDOWS_TRUSTED_WRITER_SIDS]);
+  const otherWriters = writers.filter((sid) => !allowed.has(sid));
   if (otherWriters.length > 0) {
     throw new Error(
       `${directory} is writable by other accounts (${otherWriters.join(", ")}). ` +
@@ -84,21 +91,9 @@ function assertWindowsOwnerOnlyDirectory(directory: string): void {
 
 export function assertRegistryDirectoryOwnership(directory: string): void {
   const stats = lstatSync(directory);
-  if (process.platform === "win32") {
-    if (stats.isSymbolicLink()) {
-      throw new Error(
-        `${directory} is not owned by this user, so dev instances will not be published there. ` +
-          "Remove it and start `bun run dev` again.",
-      );
-    }
-    assertWindowsOwnerOnlyDirectory(directory);
-    return;
-  }
-  assertOwnerOnlyDirectory(directory, {
-    uid: stats.uid,
-    mode: stats.mode,
-    symbolicLink: stats.isSymbolicLink(),
-  });
+  const ownership = { uid: stats.uid, mode: stats.mode, symbolicLink: stats.isSymbolicLink() };
+  if (process.platform === "win32" && !ownership.symbolicLink) assertWindowsOwnerOnlyDirectory(directory);
+  else assertOwnerOnlyDirectory(directory, ownership);
 }
 
 export function ensureOwnerOnlyDirectory(directory: string): void {
@@ -188,33 +183,45 @@ export function verifyRecordedProcess(
   return isRecordedProcess(entry, startedAt) ? "live" : "gone";
 }
 
-function hasWindowsChildProcess(pid: number): boolean {
+function hasWindowsChildProcess(pid: number) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
-    const reported = execFileSync(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        `$parent = Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}"; ` +
-          `$children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = ${pid}"); ` +
-          "if ($parent) { $children = @($children | Where-Object { $_.CreationDate -lt $parent.CreationDate }) }; " +
-          "$children.Count",
-      ],
-      { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] },
-    ).trim();
-    return Number(reported) > 0;
+    const result = powershell(`
+      $parent = Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId = ${pid}'
+      foreach ($child in (Get-CimInstance -ClassName Win32_Process -Filter 'ParentProcessId = ${pid}')) {
+        if (!$parent -or $child.CreationDate -lt $parent.CreationDate) {
+          'alive'
+          break
+        }
+      }
+    `);
+    return result === "alive";
   } catch {
     return false;
   }
 }
 
 export function isProcessGroupAlive(pid: number, platform: NodeJS.Platform = process.platform): boolean {
-  if (platform === "win32") return hasWindowsChildProcess(pid);
+  if (platform === "win32") {
+    return hasWindowsChildProcess(pid);
+  }
   try {
     process.kill(-pid, 0);
     return true;
   } catch (error) {
     return error instanceof Error && "code" in error && error.code === "EPERM";
   }
+}
+
+function processExists(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
+}
+
+export function outlivedProcessGroup(pid: number, platform: NodeJS.Platform = process.platform): boolean {
+  return (platform === "win32" || !processExists(pid)) && isProcessGroupAlive(pid, platform);
 }

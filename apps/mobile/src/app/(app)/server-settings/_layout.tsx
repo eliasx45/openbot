@@ -19,6 +19,28 @@ export default function ServerSettingsLayout() {
       <Stack.Screen name="owner-transfer" options={{ title: t("mobile.server.route.ownerTransfer") }} />
       <Stack.Screen name="roles" options={{ title: t("mobile.server.route.roles") }} />
       <Stack.Screen name="role" options={{ title: t("mobile.server.route.role") }} />
+      <Stack.Screen name="role-agents" options={{ title: t("mobile.server.roles.addAgents") }} />
+      <Stack.Screen name="role-name" options={{ title: t("mobile.server.roles.create") }} />
+      <Stack.Screen name="openbot-mcp" options={{ title: t("mobile.server.incomingMcp.title") }} />
+      <Stack.Screen name="openbot-mcp-link" options={{ title: t("mobile.server.incomingMcp.linkServer") }} />
+      <Stack.Screen
+        name="openbot-mcp-link-confirm"
+        options={{ title: t("mobile.server.incomingMcp.linkConfirmTitle") }}
+      />
+      <Stack.Screen name="openbot-mcp-new" options={{ title: t("mobile.server.incomingMcp.newConnection") }} />
+      <Stack.Screen name="openbot-mcp-agents" options={{ title: t("mobile.server.incomingMcp.agents") }} />
+      <Stack.Screen name="openbot-mcp-permissions" options={{ title: t("mobile.server.incomingMcp.permissions") }} />
+      <Stack.Screen
+        name="openbot-mcp-created"
+        options={{
+          title: t("mobile.server.incomingMcp.createdTitle"),
+          headerBackVisible: false,
+          gestureEnabled: false,
+        }}
+      />
+      <Stack.Screen name="openbot-mcp-connection" options={{ title: t("mobile.server.incomingMcp.title") }} />
+      <Stack.Screen name="openbot-mcp-connect" options={{ title: t("mobile.server.incomingMcp.connectServer") }} />
+      <Stack.Screen name="openbot-mcp-activity" options={{ title: t("mobile.server.incomingMcp.activityTitle") }} />
       <Stack.Screen name="audit" options={{ title: t("mobile.server.route.audit") }} />
       <Stack.Screen name="timezone" options={{ title: t("mobile.server.route.timezone") }} />
       <Stack.Screen name="signal-home" options={{ title: t("mobile.server.route.signalHome") }} />
@@ -53,6 +75,7 @@ export default function ServerSettingsLayout() {
       <Stack.Screen name="custom-provider" options={{ title: t("mobile.server.route.provider") }} />
       <Stack.Screen name="provider-environment" options={{ title: t("mobile.server.environment.title") }} />
       <Stack.Screen name="mcp-server" options={{ title: t("mobile.server.route.mcpServer") }} />
+      <Stack.Screen name="mcp-sign-in-app" options={{ title: t("mobile.server.mcp.signInApp.title") }} />
       <Stack.Screen name="mcp-server-agents" options={{ title: t("mobile.server.mcp.access.agents") }} />
       <Stack.Screen name="logo" options={{ title: t("mobile.server.settings.logo") }} />
       <Stack.Screen name="crop-logo" options={{ title: t("mobile.server.route.cropLogo") }} />
@@ -73,6 +96,7 @@ export default function ServerSettingsLayout() {
       <Stack.Screen name="browser-profile-agents" options={{ title: t("mobile.server.browserProfiles.agentsTitle") }} />
       <Stack.Screen name="browser-profile-proxy" options={{ title: t("mobile.server.browserProxies.menu") }} />
       <Stack.Screen name="browser-proxy" options={{ title: t("mobile.server.browserProxies.title") }} />
+      <Stack.Screen name="experimental" options={{ title: t("mobile.server.route.experimental") }} />
     </Stack>
   );
 }

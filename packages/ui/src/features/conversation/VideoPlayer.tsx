@@ -17,6 +17,7 @@ import { createVideoReviewSession } from "./video-review/video-review-session";
 import { startVideoScrub, type VideoScrub } from "./video-scrub";
 
 const SEEK_STEP_SECONDS = 1 / 30;
+const PLAYBACK_SPEEDS: readonly number[] = [1, 1.5, 2, 0.5];
 
 export interface VideoPlayerProps {
   src: string | undefined;
@@ -48,10 +49,11 @@ interface VideoPlayerState {
   dragged: number | null;
   fullScreen: boolean;
   buffering: boolean;
+  speed: number;
 }
 
 export function VideoPlayer(props: VideoPlayerProps) {
-  const { t } = useText();
+  const { t, format } = useText();
   const [player, setPlayer] = createStore<VideoPlayerState>({
     playing: false,
     time: 0,
@@ -59,6 +61,7 @@ export function VideoPlayer(props: VideoPlayerProps) {
     dragged: null,
     fullScreen: false,
     buffering: false,
+    speed: 1,
   });
   let video: HTMLVideoElement | undefined;
   const [videoElement, setVideoElement] = createSignal<HTMLVideoElement>();
@@ -92,6 +95,20 @@ export function VideoPlayer(props: VideoPlayerProps) {
     else video.pause();
   };
 
+  const applySpeed = (element: HTMLVideoElement, speed: number) => {
+    element.defaultPlaybackRate = speed;
+    element.playbackRate = speed;
+  };
+  const cycleSpeed = () => {
+    const index = PLAYBACK_SPEEDS.indexOf(player.speed);
+    const next = PLAYBACK_SPEEDS[(index + 1) % PLAYBACK_SPEEDS.length] ?? 1;
+    setPlayer((state) => {
+      state.speed = next;
+    });
+    if (video) applySpeed(video, next);
+  };
+  const speedValue = () => format.number(player.speed);
+
   const toggleFullScreen = () => {
     if (!frame) return;
     if (frame.matches(":popover-open")) frame.hidePopover();
@@ -124,7 +141,7 @@ export function VideoPlayer(props: VideoPlayerProps) {
       data-review={reviewing() ? "" : undefined}
       tabindex={player.fullScreen ? -1 : undefined}
       aria-busy={waiting() || props.loading ? "true" : undefined}
-      popover={props.fullControls ? "manual" : undefined}
+      popover="manual"
       onToggle={(event) => {
         const open = event.newState === "open";
         if (open) window.addEventListener("keydown", onEscape);
@@ -140,6 +157,7 @@ export function VideoPlayer(props: VideoPlayerProps) {
             ref={(element) => {
               video = element;
               setVideoElement(element);
+              applySpeed(element, player.speed);
               props.ref?.(element);
             }}
             crossorigin={props.review && CORS_VIDEO_URL.test(url()) ? "anonymous" : mediaCrossOrigin(url())}
@@ -166,6 +184,7 @@ export function VideoPlayer(props: VideoPlayerProps) {
               });
             }}
             onLoadedMetadata={(event) => {
+              applySpeed(event.currentTarget, player.speed);
               const { duration } = event.currentTarget;
               setPlayer((state) => {
                 if (Number.isFinite(duration)) state.duration = duration;
@@ -268,6 +287,21 @@ export function VideoPlayer(props: VideoPlayerProps) {
         <Show when={props.speed === "bar" || (props.speed === "stage" && player.fullScreen)}>
           <PlaybackSpeedControl video={videoElement()} />
         </Show>
+        <Show when={!props.speed}>
+          {" "}
+          <Button
+            variant="ghost"
+            size="xs"
+            type="button"
+            class="media-generation-speed"
+            aria-label={t("chat.voice.speedLabel", { speed: speedValue() })}
+            title={t("chat.voice.speed")}
+            disabled={!props.src}
+            onClick={cycleSpeed}
+          >
+            {t("chat.voice.speedValue", { speed: speedValue() })}
+          </Button>
+        </Show>{" "}
         <Show when={props.fullControls}>
           {/* Fork (docs/fork/FEATURES.md #192 "Video volume slider"): mute plus a volume slider, kept for every video. */}
           <VideoVolumeControl video={videoElement()} disabled={!props.src} />

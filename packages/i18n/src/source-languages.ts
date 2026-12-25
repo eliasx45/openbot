@@ -1,0 +1,134 @@
+import type { UiAction, UiConfirmBlock, UiConfirmField } from "@openbot/contracts/ui-blocks";
+import type { TranslatedLocale } from "./locale";
+import { createTranslate, type Translate } from "./message";
+import { source as en } from "./messages/en/source";
+import { sourceTranslation } from "./source-catalogs";
+import { createSourceLocalizer } from "./source-matcher";
+import { isPoolSignInText, type SourceMessages, sourceText, sourceTextValues } from "./source-text";
+
+export type { TranslatedLocale } from "./locale";
+
+const localize = createSourceLocalizer(sourceTranslation);
+
+export function localizeSourceText(text: string, locale: TranslatedLocale): string {
+  return withLocalResetTime(localize(text, locale), text, locale);
+}
+
+const UTC_MINUTE = /\b(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC\b/gu;
+const RESET_TIME: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZoneName: "short",
+};
+
+function withLocalResetTime(localized: string, text: string, locale: TranslatedLocale): string {
+  if (!localized.includes(" UTC") || !isPoolSignInText(text)) return localized;
+  return localized.replace(UTC_MINUTE, (_match, day: string, minute: string) =>
+    new Date(`${day}T${minute}:00Z`).toLocaleString(locale, RESET_TIME),
+  );
+}
+
+export function* fixedErrorTexts(locale: TranslatedLocale) {
+  const messages = sourceTranslation(locale);
+  if (!messages) return;
+  for (const [key, text] of Object.entries(messages)) {
+    if (key.startsWith("error.") && typeof text === "string" && !text.includes("{")) yield text;
+  }
+}
+
+const sourceTranslators = new Map<TranslatedLocale, Translate<SourceMessages>>();
+
+export function sourceTranslateFor(locale: TranslatedLocale): Translate<SourceMessages> {
+  const cached = sourceTranslators.get(locale);
+  if (cached) return cached;
+  const translation = sourceTranslation(locale);
+  if (!translation) return sourceTranslateFor("en");
+  const translate = createTranslate({ source: en, translation, locale, sourceLocale: "en" });
+  sourceTranslators.set(locale, translate);
+  return translate;
+}
+
+export function sourceTranslateOnce(locale: TranslatedLocale): Translate<SourceMessages> {
+  return (
+    sourceTranslators.get(locale) ??
+    createTranslate({ source: en, translation: sourceTranslation(locale), locale, sourceLocale: "en" })
+  );
+}
+
+const GMAIL_SEND_TITLE_KEY = "status.agent.gmailSend.title";
+
+const GMAIL_SEND_FIELD_KEYS = [
+  "status.agent.gmailSend.from",
+  "status.agent.gmailSend.to",
+  "status.agent.gmailSend.cc",
+  "status.agent.gmailSend.bcc",
+  "status.agent.gmailSend.subject",
+  "status.agent.gmailSend.attachments",
+] as const satisfies readonly (keyof SourceMessages)[];
+
+type GmailSendLabelKey =
+  | (typeof GMAIL_SEND_FIELD_KEYS)[number]
+  | "status.agent.gmailSend.send"
+  | "status.agent.gmailSend.cancel";
+
+const GMAIL_SEND_ACTION_KEYS: ReadonlyMap<string, GmailSendLabelKey> = new Map([
+  ["send", "status.agent.gmailSend.send"],
+  ["cancel", "status.agent.gmailSend.cancel"],
+]);
+
+function gmailSendFieldKey(field: UiConfirmField): GmailSendLabelKey | undefined {
+  if ("select" in field) return undefined;
+  return GMAIL_SEND_FIELD_KEYS.find((key) => sourceText(key) === field.label);
+}
+
+function gmailSendActionKey(action: UiAction): GmailSendLabelKey | undefined {
+  const key = GMAIL_SEND_ACTION_KEYS.get(action.id);
+  return key && sourceText(key) === action.label ? key : undefined;
+}
+
+function isGmailSendCard(spec: UiConfirmBlock): boolean {
+  return (
+    spec.title === sourceText(GMAIL_SEND_TITLE_KEY) &&
+    spec.actions.length === GMAIL_SEND_ACTION_KEYS.size &&
+    spec.actions.every((action) => gmailSendActionKey(action) !== undefined) &&
+    (spec.fields ?? []).every((field) => gmailSendFieldKey(field) !== undefined)
+  );
+}
+
+const ARCHIVE_THREADS_TITLE_KEY = "status.agent.archiveThreads.title";
+
+const ARCHIVE_THREADS_ACTION_KEYS = {
+  archive: "status.agent.archiveThreads.archive",
+  cancel: "status.provider.confirmCancel",
+} as const satisfies Record<string, keyof SourceMessages>;
+
+export function localizeHostCard(spec: UiConfirmBlock, locale: TranslatedLocale): UiConfirmBlock {
+  if (locale === "en" || !sourceTextValues(spec.title, ARCHIVE_THREADS_TITLE_KEY))
+    return localizeGmailSendCard(spec, locale);
+  const translate = sourceTranslateFor(locale);
+  return {
+    ...spec,
+    title: localizeSourceText(spec.title, locale),
+    actions: spec.actions.map((action) => {
+      const key =
+        action.id === "archive" || action.id === "cancel" ? ARCHIVE_THREADS_ACTION_KEYS[action.id] : undefined;
+      return key && sourceText(key) === action.label ? { ...action, label: translate(key) } : action;
+    }),
+  };
+}
+
+function localizeGmailSendCard(spec: UiConfirmBlock, locale: TranslatedLocale): UiConfirmBlock {
+  if (locale === "en" || !isGmailSendCard(spec)) return spec;
+  const translate = sourceTranslateFor(locale);
+  const label = (text: string, key: GmailSendLabelKey | undefined) => (key ? translate(key) : text);
+  return {
+    ...spec,
+    title: translate(GMAIL_SEND_TITLE_KEY),
+    ...(spec.fields
+      ? { fields: spec.fields.map((field) => ({ ...field, label: label(field.label, gmailSendFieldKey(field)) })) }
+      : {}),
+    actions: spec.actions.map((action) => ({ ...action, label: label(action.label, gmailSendActionKey(action)) })),
+  };
+}

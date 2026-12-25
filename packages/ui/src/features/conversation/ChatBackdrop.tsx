@@ -1,4 +1,5 @@
 import { createEffect } from "solid-js";
+import { useAmbientMotion } from "../../ambient-motion";
 import { documentColorScheme } from "../../document-color-scheme";
 import { REDUCED_MOTION_QUERY } from "../../utils";
 import { useBackdropMotion } from "./backdrop-motion";
@@ -11,7 +12,9 @@ const STILL_TIME = 42;
 export function ChatBackdrop(props: { scene: ChatBackdropScene; onReady?: () => void }) {
   let host: HTMLDivElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
-  const motion = useBackdropMotion();
+  const backdrop = useBackdropMotion();
+  const ambient = useAmbientMotion();
+  const motion = () => backdrop() && ambient();
   let moving = true;
   let motionChanged = () => {};
   createEffect(motion, (on) => {
@@ -109,6 +112,7 @@ export function ChatBackdrop(props: { scene: ChatBackdropScene; onReady?: () => 
       reducedMotion.addEventListener("change", reducedMotionChanged);
       motionChanged = schedule;
       resize();
+
       schedule();
       props.onReady?.();
       return () => {

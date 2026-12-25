@@ -17,6 +17,11 @@ export const messages = defineMessages("mobile.link", {
   "mobile.link.plugin.description": "View this plugin on the OpenBot website.",
   "mobile.link.plugin.openFailed": "Could not open the plugin page.",
   "mobile.link.plugin.view": "View plugin",
+  "mobile.link.email.title": "Open this email on a computer",
+  "mobile.link.email.description":
+    "The Email page is in OpenBot on your computer. You can also open the email in a browser.",
+  "mobile.link.email.browser": "Open in browser",
+  "mobile.link.email.openFailed": "Could not open the email in the browser.",
   "mobile.link.unavailable.title": "Link unavailable",
   "mobile.link.unavailable.description": "This link is invalid, is no longer available, or is not supported on mobile.",
   "mobile.link.unavailable.home": "Go to home",
@@ -45,4 +50,24 @@ export const messages = defineMessages("mobile.link", {
   "mobile.link.template.error.loadFailed": "Could not read the shared agent. Try again.",
   "mobile.link.template.error.unsupported":
     "This server cannot add shared agents. Update OpenBot on the computer that runs the server.",
+  "mobile.link.mcpInstall.signInTitle": "Sign in to add this MCP server",
+  "mobile.link.mcpInstall.signInDescription":
+    "Scan the QR code in OpenBot on your computer. Then you can review the MCP server before you add it.",
+  "mobile.link.mcpInstall.description": "An external link asks to add the MCP server {name} at {url}.",
+  "mobile.link.mcpInstall.notSaved":
+    "OpenBot saves nothing until you check the details and tap Add on the next page. Continue only if you trust this link.",
+  "mobile.link.mcpInstall.server.title": "Add to server",
+  "mobile.link.mcpInstall.server.footer": "Only servers where you can manage MCP servers are listed.",
+  "mobile.link.mcpInstall.server.none":
+    "You cannot add MCP servers on your servers. Ask an owner or admin, or update OpenBot on the server.",
+  "mobile.link.mcpInstall.refused.title": "Cannot add this MCP server",
+  "mobile.link.mcpInstall.refused.config": "This link is damaged or has a format that OpenBot cannot read.",
+  "mobile.link.mcpInstall.refused.name": "This link does not have a valid server name.",
+  "mobile.link.mcpInstall.refused.stdio":
+    "This link asks to run a command. Links can only add remote (HTTP) MCP servers. To add a command, add the server by hand in the server settings.",
+  "mobile.link.mcpInstall.refused.transport":
+    "This link uses the SSE transport. Links can only add MCP servers that use Streamable HTTP.",
+  "mobile.link.mcpInstall.refused.credentials":
+    "This link contains headers or environment values, for example keys. OpenBot does not take them from a link. Add the server by hand.",
+  "mobile.link.mcpInstall.refused.url": "This link does not have a valid http or https server address.",
 });

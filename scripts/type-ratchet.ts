@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { runDebtRatchet } from "./debt-ratchet";
-import { typeCheckerScript } from "./type-checker";
+import { localTypeCheckerOptions, typeCheckerScript } from "./type-checker";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const PROJECTS = [
@@ -32,7 +32,18 @@ function countErrors(option: string): Map<string, number> {
   for (const project of PROJECTS) {
     const result = spawnSync(
       process.execPath,
-      [typeCheckerScript(), "--noEmit", "--pretty", "false", "--incremental", "false", "-p", project, `--${option}`],
+      [
+        typeCheckerScript(),
+        "--noEmit",
+        "--pretty",
+        "false",
+        "--incremental",
+        "false",
+        ...localTypeCheckerOptions(),
+        "-p",
+        project,
+        `--${option}`,
+      ],
       { cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
     );
     const lines = result.stdout.split("\n").filter((line) => ERROR_LINE.test(line));

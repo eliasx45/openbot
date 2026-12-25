@@ -1,62 +1,76 @@
-export interface ProbeArm {
-  at: number;
+import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { BUSY_HOST_WAIT_MS } from "./remote-path-watch";
+
+interface PathCounters {
+  bytesSent: number;
+  bytesReceived: number;
   rttMs: number | null;
-  bytesSent: number;
-  bytesReceived: number;
-  rpcBuffered: number;
-  probeBytes: number;
-  fresh: boolean;
-  limitMs: number;
 }
 
-export interface ProbeSample {
-  at: number;
-  bytesSent: number;
-  bytesReceived: number;
+type ProbeResult = { delay: number } | { failure: "no-answer" | "send-stalled" };
+
+export function pathCounters(pair: DynamicRecord | undefined): PathCounters | null {
+  if (pair === undefined) return null;
+  const seconds = Number(pair.currentRoundTripTime);
+  const bytesSent = Number(pair.bytesSent);
+  const bytesReceived = Number(pair.bytesReceived);
+  return {
+    bytesSent: Number.isNaN(bytesSent) ? 0 : bytesSent,
+    bytesReceived: Number.isNaN(bytesReceived) ? 0 : bytesReceived,
+    rttMs: Number.isFinite(seconds) ? seconds * 1000 : null,
+  };
 }
 
-export type PathVerdict =
-  | { kind: "pending"; recheckAt: number }
-  | { kind: "dead"; reason: "send-stalled" | "no-answer" };
-
-export const PATH_CHECK_INTERVAL_MS = 1_000;
-const STALL_CHECKS = 2;
-const ANSWER_RTT_FACTOR = 3;
-const ANSWER_MARGIN_MS = 500;
-const MIN_ANSWER_MS = 1_500;
-const MAX_ANSWER_MS = 4_000;
-const FRESH_PEER_ANSWER_MS = 10_000;
-const PROBE_DEADLINE_MS = 12_000;
-const BUSY_HOST_DEADLINE_MS = 60_000;
-
-function probeLeft(arm: ProbeArm, now: ProbeSample): boolean {
-  return now.bytesSent - arm.bytesSent >= arm.rpcBuffered + arm.probeBytes;
+function replyBudget(latency: number | null) {
+  if (latency === null) return 4_000;
+  const estimate = 500 + latency * 3;
+  return estimate < 1500 ? 1500 : Math.min(estimate, 4000);
 }
 
-export function judgePath(arm: ProbeArm, earlier: readonly ProbeSample[], now: ProbeSample): PathVerdict {
-  const deadline = arm.at + Math.min(PROBE_DEADLINE_MS, arm.limitMs);
-  const left = [...earlier, now].find((sample) => probeLeft(arm, sample));
-  if (left) {
-    const hostSends = now.bytesReceived > arm.bytesReceived;
-    const answerBy = hostSends
-      ? arm.at + Math.min(BUSY_HOST_DEADLINE_MS, arm.limitMs)
-      : Math.min(deadline, left.at + answerWindowMs(arm));
-    if (now.at >= answerBy) return { kind: "dead", reason: "no-answer" };
-    return { kind: "pending", recheckAt: Math.min(answerBy, now.at + PATH_CHECK_INTERVAL_MS) };
+export const PROBE_TICK_MS = 1000;
+
+export function createPathProbe(
+  initial: PathCounters | null,
+  options: { started: number; buffered: number; timeout: number; fresh: boolean },
+) {
+  const { started, timeout, fresh } = options;
+  const recentReplyMs = Math.min(timeout, replyBudget(initial?.rttMs ?? null));
+  const allowance = fresh ? 10_000 : recentReplyMs;
+  if (!initial) return { firstDelay: Math.min(timeout, allowance), recentReplyMs, observe: null, measure: undefined };
+
+  const queued = initial.bytesSent + options.buffered;
+  let length = 0;
+  const hardStop = started + Math.min(timeout, 12_000);
+  const busyStop = started + Math.min(timeout, BUSY_HOST_WAIT_MS);
+  let beforeLast: number | undefined;
+  const initialReceived = initial.bytesReceived;
+  let last = initial.bytesSent;
+  let replyBy: number | undefined;
+
+  function measure(frames: readonly (string | ArrayBuffer)[]) {
+    length = frames.reduce(
+      (sum, frame) => sum + (typeof frame === "string" ? new TextEncoder().encode(frame).length : frame.byteLength),
+      0,
+    );
   }
-  const reads = [arm, ...earlier, now];
-  const stallStart = reads[reads.length - 1 - STALL_CHECKS];
-  if (now.at >= deadline || (stallStart && now.bytesSent - stallStart.bytesSent < arm.probeBytes))
-    return { kind: "dead", reason: "send-stalled" };
-  return { kind: "pending", recheckAt: Math.min(deadline, now.at + PATH_CHECK_INTERVAL_MS) };
-}
 
-export function unmeasuredProbeMs(fresh: boolean) {
-  return fresh ? FRESH_PEER_ANSWER_MS : MAX_ANSWER_MS;
-}
+  function observe(reading: PathCounters, time: number): ProbeResult {
+    const { bytesSent, bytesReceived } = reading;
+    if (replyBy === undefined && length > 0 && bytesSent >= queued + length)
+      replyBy = Math.min(hardStop, time + allowance);
+    let remaining: number;
+    if (replyBy !== undefined) {
+      remaining = (bytesReceived > initialReceived ? busyStop : replyBy) - time;
+      if (remaining <= 0) return { failure: "no-answer" };
+    } else {
+      const stalled = beforeLast !== undefined && bytesSent < beforeLast + length;
+      beforeLast = last;
+      last = bytesSent;
+      remaining = hardStop - time;
+      if (stalled || remaining <= 0) return { failure: "send-stalled" };
+    }
+    return { delay: Math.min(PROBE_TICK_MS, remaining) };
+  }
 
-function answerWindowMs(arm: ProbeArm): number {
-  if (arm.fresh) return FRESH_PEER_ANSWER_MS;
-  if (arm.rttMs === null) return MAX_ANSWER_MS;
-  return Math.min(MAX_ANSWER_MS, Math.max(MIN_ANSWER_MS, ANSWER_RTT_FACTOR * arm.rttMs + ANSWER_MARGIN_MS));
+  return { firstDelay: Math.min(timeout, PROBE_TICK_MS), recentReplyMs, observe, measure };
 }

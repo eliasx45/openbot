@@ -1,3 +1,4 @@
+import { DASHBOARD_CARDS_VIEW } from "@openbot/contracts/dashboard-page-document";
 import { DASHBOARD_PAGE_LIMITS, type DashboardPageSummary } from "@openbot/contracts/ipc";
 import { buttonVariants, Check, DropdownMenu, LayoutDashboard, Plus, RefreshCw } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
@@ -7,12 +8,12 @@ import { TabShape } from "../conversation/TabShape";
 import { ThreadTabs } from "../conversation/threads/ThreadTabs";
 import type { ThreadItem } from "../conversation/threads/thread-types";
 import { DashboardPageGlyph } from "./DashboardPageIcon";
-import { DASHBOARD_CARDS_VIEW } from "./dashboard-pages";
 
 export interface DashboardPageTabs {
   ids: readonly string[];
   onClose: (view: string) => void;
   onCloseOthers: (view: string) => void;
+  onCloseLeft: (view: string) => void;
   onCloseRight: (view: string) => void;
   onMove: (view: string, index: number) => void;
 }
@@ -21,16 +22,15 @@ export function DashboardTabs(props: {
   pages: readonly DashboardPageSummary[];
   mainPageId: string | null;
   activeView: string;
-  showCards: boolean;
+  cardsTitle: string | undefined;
   control: DashboardPageTabs | undefined;
   onSelect: (view: string) => void;
 }) {
   const { t } = useText();
   const tab = (view: string): ThreadItem | null => {
     if (view === DASHBOARD_CARDS_VIEW) {
-      return props.showCards
-        ? { id: view, kind: "side", title: t("dashboard.tabs.cards"), updatedAt: "", status: { kind: "idle" } }
-        : null;
+      const title = props.cardsTitle;
+      return title ? { id: view, kind: "side", title, updatedAt: "", status: { kind: "idle" } } : null;
     }
     const page = props.pages.find((entry) => entry.id === view);
     return page
@@ -55,6 +55,7 @@ export function DashboardTabs(props: {
         onNew={() => undefined}
         onClose={(view) => props.control?.onClose(view)}
         onCloseOthers={(view) => props.control?.onCloseOthers(view)}
+        onCloseToTheLeft={(view) => props.control?.onCloseLeft(view)}
         onCloseToTheRight={(view) => props.control?.onCloseRight(view)}
         onMove={(view, index) => props.control?.onMove(view, index)}
         onRestore={props.onSelect}
@@ -70,7 +71,7 @@ export function DashboardTabs(props: {
         pages={props.pages}
         mainPageId={props.mainPageId}
         openViews={tabs().map((item) => item.id)}
-        showCards={props.showCards}
+        showCards={props.cardsTitle !== undefined}
         onSelect={props.onSelect}
       />
       <TabShape
@@ -91,8 +92,9 @@ function DashboardPagesMenu(props: {
 }) {
   const { t } = useText();
   const ordered = () => {
-    const main = props.pages.find((page) => page.id === props.mainPageId);
-    return main ? [main, ...props.pages.filter((page) => page !== main)] : props.pages;
+    const pages = props.pages;
+    const main = pages.find((page) => page.id === props.mainPageId);
+    return main ? [main, ...pages.filter((page) => page !== main)] : pages;
   };
   const open = (view: string) => props.openViews.includes(view);
   return (

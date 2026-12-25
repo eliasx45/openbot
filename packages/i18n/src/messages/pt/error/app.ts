@@ -13,4 +13,6 @@ export const messages = {
   "error.app.finishLocalTest": "Termine o teste local antes de trocar de tela.",
   "error.app.windowBlockedBySecuritySoftware":
     "Um software de segurança neste computador provavelmente parou a janela do OpenBot. No seu software de segurança, por exemplo o Kaspersky, adicione o OpenBot.exe como aplicativo confiável. Depois, abra o OpenBot de novo.",
+  "error.app.fileWindowUnavailable":
+    "O OpenBot não consegue abrir uma janela de arquivos, porque esta área de trabalho Linux não consegue carregar as imagens dela. Instale ou repare o bubblewrap e instale um portal de desktop com seletor de arquivos, por exemplo o xdg-desktop-portal-gtk. Depois, reinicie o OpenBot.",
 } as const satisfies PartialTranslation<typeof source>;

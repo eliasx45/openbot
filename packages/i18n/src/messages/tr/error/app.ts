@@ -13,4 +13,6 @@ export const messages = {
   "error.app.finishLocalTest": "Ekran değiştirmeden önce yerel testi tamamlayın.",
   "error.app.windowBlockedBySecuritySoftware":
     "Bu bilgisayardaki güvenlik yazılımı muhtemelen OpenBot penceresini durdurdu. Güvenlik yazılımınızda, örneğin Kaspersky'de, OpenBot.exe dosyasını güvenilir uygulama olarak ekleyin. Ardından OpenBot'u yeniden başlatın.",
+  "error.app.fileWindowUnavailable":
+    "Bu Linux masaüstü dosya penceresinin resimlerini yükleyemediği için OpenBot dosya penceresi açamıyor. bubblewrap paketini yükleyin veya onarın ve dosya seçicisi olan bir masaüstü portalı yükleyin, örneğin xdg-desktop-portal-gtk. Ardından OpenBot'u yeniden başlatın.",
 } as const satisfies PartialTranslation<typeof source>;

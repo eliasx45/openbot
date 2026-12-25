@@ -16,6 +16,7 @@ export const messages = {
   "error.auth.hostCredentialUnavailable":
     "Die Zugangsdaten des entfernten Hosts sind nicht verfügbar. Registriere den Host erneut.",
   "error.auth.codeNotVerified": "Der Anmeldecode konnte nicht überprüft werden.",
+  "error.auth.earlierCodeExpired": "Dieser Code ist abgelaufen. Verwende den Code aus deiner neuesten E-Mail.",
   "error.auth.serviceError": "Der Kontodienst hat einen Fehler zurückgegeben.",
   "error.auth.serviceUnreachable":
     "OpenBot konnte den Kontodienst nicht erreichen. Prüfe deine Verbindung und versuche es erneut.",
@@ -27,6 +28,8 @@ export const messages = {
   "error.auth.codeNotSent": "OpenBot konnte den Anmeldecode nicht senden.",
   "error.auth.emailUndeliverable":
     "E-Mails an diese Adresse kommen nicht an. Prüfe die Adresse oder verwende eine andere E-Mail-Adresse.",
+  "error.auth.hostedServerSessionProtected":
+    "Die Sitzung dieses Servers kann nicht getrennt werden. Um den Server zu löschen, öffne Abrechnung.",
   "error.auth.deliveryTimeout":
     "OpenBot konnte die Zustellung nicht rechtzeitig bestätigen. Der Code kann noch eintreffen. Prüfe die Zustellung, bevor du ihn erneut sendest.",
   "error.auth.deliveryInterrupted":

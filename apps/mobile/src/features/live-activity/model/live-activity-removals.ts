@@ -31,6 +31,7 @@ export interface LiveActivityHostView {
 export interface LiveActivityRemovalsOptions {
   storage: LiveActivityRegistrationStorage;
   remove(serverId: string): Promise<void>;
+  hostRegistrationLifetimeMs?: number;
   now?: () => number;
 }
 
@@ -65,6 +66,7 @@ function liveActivityRetryDelay(attempts: number): number {
 export class LiveActivityRemovals {
   readonly #storage: LiveActivityRegistrationStorage;
   readonly #remove: (serverId: string) => Promise<void>;
+  readonly #hostRegistrationLifetimeMs: number;
   readonly #now: () => number;
   readonly #hosts = new Map<string, LiveActivityHostRecord>();
   readonly #sending = new Map<string, Promise<void>>();
@@ -75,6 +77,7 @@ export class LiveActivityRemovals {
   constructor(options: LiveActivityRemovalsOptions) {
     this.#storage = options.storage;
     this.#remove = options.remove;
+    this.#hostRegistrationLifetimeMs = options.hostRegistrationLifetimeMs ?? HOST_REGISTRATION_LIFETIME_MS;
     this.#now = options.now ?? Date.now;
     for (const host of options.storage.load().hosts) this.#hosts.set(host.serverId, host);
   }
@@ -136,7 +139,7 @@ export class LiveActivityRemovals {
     if (this.#disposed) return;
     const now = this.#now();
     const expired = [...this.#hosts.values()].filter(
-      (host) => host.removing && now >= host.registeredAt + HOST_REGISTRATION_LIFETIME_MS,
+      (host) => host.removing && now >= host.registeredAt + this.#hostRegistrationLifetimeMs,
     );
     for (const host of expired) this.#hosts.delete(host.serverId);
     if (expired.length > 0) this.#save();

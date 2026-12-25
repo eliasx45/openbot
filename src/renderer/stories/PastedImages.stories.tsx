@@ -64,6 +64,9 @@ const failedArchive: ComposerUploadFile = {
   error: "The connection to OpenBot team closed.",
 };
 
+const stalledArchive: ComposerUploadFile = { ...uploadingArchive, sent: 0, stalled: true };
+const stalledPhoto: ComposerUploadFile = { ...startingPhoto, sent: 0, stalled: true };
+
 const named = (text: string, file: DraftAttachment) => `${text} ${serializeAttachmentReference(file.name, file.id)}`;
 
 function Composer(props: {
@@ -166,6 +169,10 @@ export const ComposerWhileImageAdds: Story = {
 
 export const ComposerWhileFilesUpload: Story = {
   render: () => <Composer attachments={[brief]} uploads={[uploadingArchive, startingPhoto]} text="" width="760px" />,
+};
+
+export const ComposerUploadStalled: Story = {
+  render: () => <Composer attachments={[brief]} uploads={[stalledArchive, stalledPhoto]} text="" width="760px" />,
 };
 
 export const ComposerUploadFailed: Story = {

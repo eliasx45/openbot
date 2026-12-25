@@ -5,22 +5,31 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { McpServerConfig, McpSignInState } from "@openbot/contracts/ipc";
+import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import {
   TEAM_APP_VERSION_HEADER,
   TEAM_CAPABILITIES_HEADER,
+  TEAM_PROTOCOL_V1_WEBSOCKET,
   TEAM_PROTOCOL_VERSION_HEADER,
 } from "@openbot/contracts/team-protocol";
-import { teamCapabilitiesForProtocol } from "@openbot/contracts/team-protocol/current";
+import { CHAT_COLORS_CAPABILITY } from "@openbot/contracts/team-protocol/chat-colors-v1";
+import {
+  decodeTeamProtocolSupportExpanded,
+  teamCapabilitiesForProtocol,
+} from "@openbot/contracts/team-protocol/current";
+import { LIBRARY_FOLDERS_EVENTS_CAPABILITY } from "@openbot/contracts/team-protocol/library-folders-events-v1";
 import {
   MCP_FROZEN_SERVERS_LIST_LIMIT,
   MCP_MANY_SERVERS_CAPABILITY,
   MCP_MANY_SERVERS_LIST_LIMIT,
 } from "@openbot/contracts/team-protocol/mcp-many-servers-v1";
+import { MCP_SERVERS_EVENTS_CAPABILITY } from "@openbot/contracts/team-protocol/mcp-servers-events-v1";
 import { MCP_SIGN_IN_ROUTES } from "@openbot/contracts/team-protocol/mcp-sign-in-v1";
 import { MCP_ROUTES, mcpResponse } from "@openbot/contracts/team-protocol/mcp-v1";
 import { teamSideRouteCodec } from "@openbot/contracts/team-protocol/side-routes";
 import { TEAM_PROTOCOL_V9 } from "@openbot/contracts/team-protocol/v9";
+import { TEAM_PROTOCOL_V10 } from "@openbot/contracts/team-protocol/v10";
 import { sourceText } from "@openbot/i18n/source";
 import { plugin } from "bun";
 import { Effect } from "effect";
@@ -37,6 +46,7 @@ const OUT = resolve(import.meta.dirname, "../.openbot-build/mcp-many-servers-e2e
 const HOST_VERSION = "0.0.0-e2e";
 const OWNER = { username: "owner-user", password: "owner-password-123" };
 const STEP_DEADLINE_MS = 60_000;
+const EVENT_DEADLINE_MS = 10_000;
 
 plugin({
   name: "mcp-many-servers-electron-boundary",
@@ -80,6 +90,7 @@ const report: { passed: boolean; unverified: string[]; steps: Step[] } = {
   passed: false,
   unverified: [
     "The WebRTC transports. They pass the same codec option as the HTTP transport, which this check drives.",
+    "The agent tool and the Marketplace refresh. The event steps call AgentService.setMcpServerEnabled, which goes to the same McpGateway.setEnabled as openbot.set_mcp_server_enabled, and stop at the event and the list that a client reads after it.",
     "A real released client build. This check sends the current capability list without `mcp-many-servers-v1`.",
   ],
   steps: [],
@@ -134,6 +145,7 @@ const teamBrowser: TeamApiBrowser = {
   navigate: unused,
   reload: unused,
   stop: unused,
+  clearSiteData: unused,
   answerPermission: unused,
   takeUserControl: unused,
   startTeach: unused,
@@ -151,6 +163,7 @@ const teamBrowser: TeamApiBrowser = {
   dispatchViewInput: unused,
   copyViewSelection: unused,
   answerViewDialog: unused,
+  answerViewFileChooser: unused,
   importSignIn: unused,
   answerHttpSignIn: unused,
   changeElementNotes: unused,
@@ -262,6 +275,65 @@ async function login(credentials: { username: string; password: string }): Promi
   return String(body.sessionToken);
 }
 
+interface EventClient {
+  close(): void;
+  count(type: string): number;
+  waitForMore(type: string, than: number): Promise<void>;
+}
+
+async function openEvents(token: string, capabilities: readonly string[]): Promise<EventClient> {
+  const socket = new WebSocket(`ws://127.0.0.1:${current().port}${TEAM_API_ROUTES.events}`, [
+    TEAM_PROTOCOL_V1_WEBSOCKET,
+    `openbot-token.${token}`,
+  ]);
+  const counts = new Map<string, number>();
+  const waiters = new Set<() => void>();
+  socket.addEventListener("message", (message) => {
+    const value = JSON.parse(String(message.data));
+    if (isDynamicRecord(value) && typeof value.type === "string")
+      counts.set(value.type, (counts.get(value.type) ?? 0) + 1);
+    for (const wake of waiters) wake();
+  });
+  const count = (type: string) => counts.get(type) ?? 0;
+  const waitForMore = (type: string, than: number) =>
+    new Promise<void>((ready, reject) => {
+      const finish = () => {
+        clearTimeout(timer);
+        waiters.delete(wake);
+      };
+      const wake = () => {
+        if (count(type) <= than) return;
+        finish();
+        ready();
+      };
+      const timer = setTimeout(() => {
+        finish();
+        reject(new Error(`No ${type} event within ${EVENT_DEADLINE_MS} ms.`));
+      }, EVENT_DEADLINE_MS);
+      waiters.add(wake);
+      wake();
+    });
+  await new Promise<void>((opened, reject) => {
+    socket.addEventListener("open", () => opened(), { once: true });
+    socket.addEventListener("error", () => reject(new Error("The event socket did not open.")), { once: true });
+  });
+  socket.send(
+    JSON.stringify({
+      type: "agent-event-scope",
+      includeConversations: false,
+      capabilities: [CHAT_COLORS_CAPABILITY, LIBRARY_FOLDERS_EVENTS_CAPABILITY, ...capabilities],
+    }),
+  );
+  await waitForMore("chat-colors-changed", 0);
+  return { close: () => socket.close(), count, waitForMore };
+}
+
+async function deliverPending(clients: readonly EventClient[]): Promise<void> {
+  const before = clients.map((client) => client.count("library-folders-changed"));
+  current().agents.notifyLibraryFoldersChanged();
+  await Promise.all(clients.map((client, index) => client.waitForMore("library-folders-changed", before[index] ?? 0)));
+}
+
 function httpServer(index: number): McpServerConfig {
   return {
     id: "",
@@ -313,6 +385,51 @@ try {
   host = await startHost();
   const token = await login(OWNER);
   const released = { token, capabilities: RELEASED };
+
+  await step(
+    "each change of the list sends one mcp-servers-changed event, only to a client that asks for it",
+    async () => {
+      const compatibility = await fetch(`http://127.0.0.1:${current().port}${TEAM_API_ROUTES.compatibility}`, {
+        headers: { [TEAM_PROTOCOL_VERSION_HEADER]: String(TEAM_PROTOCOL_V10) },
+      });
+      const support = decodeTeamProtocolSupportExpanded(await compatibility.json());
+      assert.equal(support.capabilities.includes(MCP_SERVERS_EVENTS_CAPABILITY), true, "The host does not offer it.");
+      const listening = await openEvents(token, [MCP_SERVERS_EVENTS_CAPABILITY]);
+      const older = await openEvents(token, []);
+      const clients = [listening, older];
+      const enabled = async () => {
+        const rows = currentList(MCP_ROUTES.list, await call("GET", MCP_ROUTES.list, { token }));
+        return rows.map((server) => server.enabled);
+      };
+      const events: Record<string, number> = {};
+      const change = async (name: string, run: () => Promise<unknown>, expected: boolean[]) => {
+        const before = listening.count("mcp-servers-changed");
+        await run();
+        await deliverPending(clients);
+        events[name] = listening.count("mcp-servers-changed") - before;
+        assert.equal(events[name], 1, `${name}: the host sent ${events[name]} events.`);
+        assert.deepEqual(await enabled(), expected, `${name}: the list is not current.`);
+      };
+      const post = async (path: string, body: unknown) => currentList(path, await call("POST", path, { token, body }));
+      const onHost = (mcpServerId: string, on: boolean) =>
+        runCauseEffect(current().agents.setMcpServerEnabled({ mcpServerId, enabled: on }));
+      try {
+        await change("add", () => post(MCP_ROUTES.save, { config: httpServer(0) }), [false]);
+        const added = current().agents.listMcpServers()[0];
+        assert.ok(added, "The added server is not in the list.");
+        const mcpServerId = added.id;
+        await change("turn on, Team API", () => post(MCP_ROUTES.toggle, { mcpServerId, enabled: true }), [true]);
+        await change("turn off, host", () => onHost(mcpServerId, false), [false]);
+        await change("turn on, host", () => onHost(mcpServerId, true), [true]);
+        await change("turn off, Team API", () => post(MCP_ROUTES.toggle, { mcpServerId, enabled: false }), [false]);
+        await change("remove", () => post(MCP_ROUTES.remove, { mcpServerId }), []);
+        assert.equal(older.count("mcp-servers-changed"), 0, "A client without the capability got the event.");
+        return events;
+      } finally {
+        for (const client of clients) client.close();
+      }
+    },
+  );
 
   await step("a released client adds 32 servers and reads them with the frozen codec", async () => {
     for (let index = 1; index <= MCP_FROZEN_SERVERS_LIST_LIMIT; index += 1) {

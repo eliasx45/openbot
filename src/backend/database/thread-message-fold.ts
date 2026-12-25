@@ -1,7 +1,6 @@
 import type { ConversationMessage, ConversationSnapshot } from "@openbot/contracts/ipc";
-import { mergeImageGenerationInfo } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
-import { keptUnsavedImage } from "./conversation-writer";
+import { mergeImportedMessage, mergeLiveMessage } from "./conversation-writer";
 import { objectValue } from "./database-rows";
 import { currentConversationMessage } from "./legacy-conversation-message";
 
@@ -86,7 +85,7 @@ export class ThreadMessageFold {
       const index = latest.messages.findIndex((current) => current.id === message.id);
       const previousMessage = latest.messages[index];
       if (previousMessage && event.importedMessage) {
-        latest.messages[index] = mergeReplayedMessage(previousMessage, message);
+        latest.messages[index] = mergeImportedMessage(previousMessage, message);
       } else if (index < 0) latest.messages.push(structuredClone(message));
       if (isString(activeTurnId) || activeTurnId === null) latest.activeTurnId = activeTurnId;
       this.#latestSequence = sequence;
@@ -98,7 +97,7 @@ export class ThreadMessageFold {
         .filter((message) => !removed.has(message.id))
         .map((message) => {
           const changed = changedById.get(message.id);
-          return changed ? mergeReplayedLiveMessage(message, changed) : message;
+          return changed ? mergeLiveMessage(message, changed) : message;
         });
       const shown = new Set(latest.messages.map((message) => message.id));
       for (const message of event.changedMessages) {
@@ -145,52 +144,4 @@ export function conversationSnapshotValue(value: DynamicRecord | null): Conversa
     revision: value.revision,
     messages,
   };
-}
-
-function mergeReplayedMessage(existing: ConversationMessage, imported: ConversationMessage): ConversationMessage {
-  const attachments = mergeReplayValues(existing.attachments, imported.attachments, (value) => value.id);
-  const reactions = mergeReplayValues(existing.reactions, imported.reactions, (value) => JSON.stringify(value));
-  const turnId = existing.turnId ?? imported.turnId;
-  const imageGeneration = mergeImageGenerationInfo(existing.imageGeneration, imported.imageGeneration);
-  return {
-    ...existing,
-    ...imported,
-    id: existing.id,
-    author: existing.author,
-    createdAt: existing.createdAt,
-    ...(turnId === undefined ? {} : { turnId }),
-    ...(attachments === undefined ? {} : { attachments }),
-    ...(reactions === undefined ? {} : { reactions }),
-    ...(imported.delivery === undefined && existing.delivery ? { delivery: existing.delivery } : {}),
-    ...(imported.exchange === undefined && existing.exchange ? { exchange: existing.exchange } : {}),
-    ...(imported.senderMember === undefined && existing.senderMember ? { senderMember: existing.senderMember } : {}),
-    ...(imageGeneration ? { imageGeneration } : {}),
-    ...keptUnsavedImage(existing, imported, imageGeneration),
-  };
-}
-
-export function mergeReplayedLiveMessage(
-  existing: ConversationMessage,
-  updated: ConversationMessage,
-): ConversationMessage {
-  const turnId = updated.turnId ?? existing.turnId;
-  return {
-    ...existing,
-    ...updated,
-    id: existing.id,
-    author: existing.author,
-    createdAt: updated.delivery ? updated.createdAt : existing.createdAt,
-    ...(turnId === undefined ? {} : { turnId }),
-  };
-}
-
-function mergeReplayValues<T>(
-  existing: T[] | undefined,
-  imported: T[] | undefined,
-  key: (value: T) => string,
-): T[] | undefined {
-  if (existing === undefined && imported === undefined) return undefined;
-  const values = new Map((existing ?? []).map((value) => [key(value), value]));
-  for (const value of imported ?? []) values.set(key(value), value);
-  return [...values.values()];
 }

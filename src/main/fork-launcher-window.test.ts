@@ -165,7 +165,9 @@ function fakeWindow(id: number) {
       id,
       isDestroyed: () => false,
       isLoadingMainFrame: () => false,
+      getURL: () => "openbot-app://app/helper.html?surface=launcher",
       mainFrame: {
+        detached: false,
         isDestroyed: () => false,
         send: (channel: string, payload: unknown) => sent.push({ channel, payload }),
       },

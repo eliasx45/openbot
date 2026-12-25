@@ -59,10 +59,12 @@ export interface RemoteTeamHost {
   logoKey: string | null;
   appearance?: ServerAppearance | null;
   devicePublicKey: string;
+  unverifiedPublicKey?: string;
   membershipId: string;
   role: "owner" | "admin" | "member";
   memberLimit?: number;
   licenseRaisesMemberLimit?: boolean;
+  planRaisesMemberLimit?: boolean;
   hosted?: boolean;
   hidden?: true;
   restartAvailable?: boolean;
@@ -120,10 +122,41 @@ export class RemoteDirectoryError extends Schema.TaggedError<RemoteDirectoryErro
   message: Schema.String,
   code: Schema.NullOr(Schema.String),
   reference: Schema.NullOr(Schema.String),
+  retryAfterSeconds: Schema.optional(Schema.Number),
 }) {
-  constructor(status: number, message: string, code: string | null = null, reference: string | null = null) {
-    super({ status, message, code, reference: reference ?? referenceFrom("http", status, code) });
+  constructor(
+    status: number,
+    message: string,
+    code: string | null = null,
+    reference: string | null = null,
+    retryAfterSeconds?: number,
+  ) {
+    super({
+      status,
+      message,
+      code,
+      reference: reference ?? referenceFrom("http", status, code),
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+    });
   }
+}
+
+export function inviteEmailRateLimitedText(retryAfterSeconds: number | undefined): string {
+  return retryAfterSeconds === undefined
+    ? sourceText("error.kind.rateLimit")
+    : sourceText("error.team.inviteEmailRateLimited", { count: Math.max(1, Math.ceil(retryAfterSeconds / 60)) });
+}
+
+function inviteEmailFailure(error: DirectoryFailure): DirectoryFailure {
+  return error instanceof RemoteDirectoryError && error.code === "email_delivery_rate_limited"
+    ? new RemoteDirectoryError(
+        error.status,
+        inviteEmailRateLimitedText(error.retryAfterSeconds),
+        error.code,
+        error.reference,
+        error.retryAfterSeconds,
+      )
+    : error;
 }
 class RemoteDirectoryOperationError extends Schema.TaggedError<RemoteDirectoryOperationError>()(
   "RemoteDirectoryOperationError",
@@ -232,6 +265,7 @@ export class RemoteTeamDirectoryClient {
               return [];
             const memberLimit = candidate.memberLimit;
             const licenseRaisesMemberLimit = candidate.licenseRaisesMemberLimit;
+            const planRaisesMemberLimit = candidate.planRaisesMemberLimit;
             const hosted = candidate.hosted;
             const restartAvailable = candidate.restartAvailable;
             const storageGb = candidate.storageGb;
@@ -250,6 +284,10 @@ export class RemoteTeamDirectoryClient {
             const handovers = optionalHostKeyHandovers(candidate.keyHandovers);
             handoversByHost.set(hostId, handovers);
             const devicePublicKey = yield* this.#trustedHostKey(hostId, candidate.devicePublicKey, handovers);
+            const unverifiedPublicKey =
+              devicePublicKey.replace(/\s/gu, "") === candidate.devicePublicKey.replace(/\s/gu, "")
+                ? null
+                : candidate.devicePublicKey;
             const keyChangedAt = handovers.length
               ? yield* hostKeyChangedAt({
                   hostId,
@@ -265,10 +303,12 @@ export class RemoteTeamDirectoryClient {
                 logoKey: candidate.logoKey,
                 ...optionalServerAppearanceField(candidate.appearance),
                 devicePublicKey,
+                ...(unverifiedPublicKey === null ? {} : { unverifiedPublicKey }),
                 membershipId: candidate.membershipId,
                 role: candidate.role,
                 ...(memberLimit === undefined ? {} : { memberLimit }),
                 ...(isBoolean(licenseRaisesMemberLimit) ? { licenseRaisesMemberLimit } : {}),
+                ...(isBoolean(planRaisesMemberLimit) ? { planRaisesMemberLimit } : {}),
                 ...(isBoolean(hosted) ? { hosted } : {}),
                 ...(candidate.hidden === true ? { hidden: true as const } : {}),
                 ...(isBoolean(restartAvailable) ? { restartAvailable } : {}),
@@ -374,7 +414,7 @@ export class RemoteTeamDirectoryClient {
         Effect.catch((error) =>
           this.revokeInvite(invite.inviteId).pipe(
             Effect.catch(() => Effect.void),
-            Effect.andThen(Effect.fail(error)),
+            Effect.andThen(Effect.fail(inviteEmailFailure(error))),
           ),
         ),
       );
@@ -760,7 +800,12 @@ export class RemoteTeamDirectoryClient {
           const value = yield* directoryIO<unknown>(() => response.json()).pipe(
             Effect.catch(() => Effect.succeed(null)),
           );
-          if (!response.ok) return yield* directoryError(response.status, value);
+          if (!response.ok)
+            return yield* directoryError(
+              response.status,
+              value,
+              parseRetryAfterSeconds(response.headers.get("Retry-After")),
+            );
           return value;
         }),
       ({ controller, timer }) =>
@@ -796,7 +841,20 @@ function decodeInvitePreview(value: unknown, expectedHostId: string): RemoteInvi
   };
 }
 
-function directoryError(status: number, value: unknown): RemoteDirectoryError {
+export function parseRetryAfterSeconds(value: string | null): number | undefined {
+  if (value === null) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/u.test(trimmed)) {
+    const seconds = Number.parseInt(trimmed, 10);
+    return seconds > 0 ? seconds : undefined;
+  }
+  const retryAt = Date.parse(trimmed);
+  if (!Number.isFinite(retryAt)) return undefined;
+  const seconds = Math.ceil((retryAt - Date.now()) / 1_000);
+  return seconds > 0 ? seconds : undefined;
+}
+
+function directoryError(status: number, value: unknown, retryAfter?: number): RemoteDirectoryError {
   const body = isDynamicRecord(value) ? value.error : undefined;
   if (isString(body)) return new RemoteDirectoryError(status, body);
   if (!isDynamicRecord(body)) return new RemoteDirectoryError(status, sourceText("error.remote.serviceRequestFailed"));
@@ -807,7 +865,7 @@ function directoryError(status: number, value: unknown): RemoteDirectoryError {
     : isString(body.message)
       ? body.message
       : sourceText("error.remote.serviceRequestFailed");
-  return new RemoteDirectoryError(status, message, code, safeReference(body.reference));
+  return new RemoteDirectoryError(status, message, code, safeReference(body.reference), retryAfter);
 }
 
 function decodeMember(value: unknown): RemoteTeamMember {

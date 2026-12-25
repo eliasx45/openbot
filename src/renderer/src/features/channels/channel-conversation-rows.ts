@@ -12,6 +12,7 @@ import {
   type ConversationQuestionPrompt,
   channelRoutineRequest,
   channelRoutingConversationEvent,
+  isChannelHandoff,
   type QueueDeliveryStatus,
 } from "@openbot/contracts/ipc";
 import type { AgentMessage, AgentProfile } from "@openbot/ui/data";
@@ -40,7 +41,13 @@ function channelConversationMessage(entry: ChannelMessage): AgentMessage {
     };
   if (member)
     return { ...row, id: entry.id, author: "you", senderMember: { id: entry.author.id, name: entry.author.name } };
-  return { ...row, id: entry.id, author: "agent", senderAgentId: entry.author.id };
+  return {
+    ...row,
+    id: entry.id,
+    author: "agent",
+    senderAgentId: entry.author.id,
+    ...(isChannelHandoff(entry) ? { channelHandoff: true as const } : {}),
+  };
 }
 
 const HANDOFF_DELIVERY_STATUS: Record<ChannelTask["state"], QueueDeliveryStatus> = {
@@ -257,7 +264,15 @@ export function channelWorkers(
   });
 }
 
-export function stoppedChannelTasks(page: ChannelPage): (ChannelTask & { runAgentIds: string[] })[] {
+export function withRootHandoffs(page: ChannelPage, tasks: readonly ChannelTask[]): ChannelTask[] {
+  const roots = new Map(page.tasks.map((task) => [task.id, task]));
+  return tasks.map((task) => ({
+    ...task,
+    assignmentCount: roots.get(task.rootTaskId)?.assignmentCount ?? task.assignmentCount,
+  }));
+}
+
+export function stoppedChannelTasks(page: ChannelPage): ChannelTask[] {
   if (page.channel.archived) return [];
   const roots = new Map<string, ChannelTask>();
   for (const task of page.tasks) {
@@ -265,16 +280,7 @@ export function stoppedChannelTasks(page: ChannelPage): (ChannelTask & { runAgen
     const known = roots.get(task.rootTaskId);
     if (!known || task.id === task.rootTaskId) roots.set(task.rootTaskId, task);
   }
-  return [...roots.values()].map((root) => ({
-    ...root,
-    runAgentIds: [
-      ...new Set(
-        page.tasks.flatMap((task) =>
-          task.rootTaskId === root.rootTaskId && task.ownerAgentId ? [task.ownerAgentId] : [],
-        ),
-      ),
-    ],
-  }));
+  return withRootHandoffs(page, [...roots.values()]);
 }
 
 export function channelWaitMessageId(page: ChannelPage, wait: ChannelTaskWait): string | null {

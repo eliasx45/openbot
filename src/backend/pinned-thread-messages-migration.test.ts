@@ -7,9 +7,10 @@ import type { AgentSummary, ConversationMessage } from "@openbot/contracts/ipc";
 import { afterEach, describe, expect, it } from "vitest";
 import { CRM_TABLES_AFTER_MIGRATION } from "./crm/crm-schema";
 import { runCauseEffect } from "./effect-boundary";
+import { schemaVersionsThatChange } from "./migration-harness";
 import { THREAD_EVENT_COMPACTION_TABLES_AFTER_MIGRATION } from "./migrations/0065-thread-event-compaction";
 import { OpenBotDatabase } from "./openbot-database";
-import { migrateOpenBotDatabase } from "./openbot-database-schema";
+import { LATEST_SCHEMA_VERSION, migrateOpenBotDatabase } from "./openbot-database-schema";
 
 const databases: DatabaseSync[] = [];
 const roots: string[] = [];
@@ -80,9 +81,16 @@ const PIN_TABLES = {
   sync_message_changes: [],
 
   projection_mailbox_idempotency: [],
+
+  workflow_trigger_queue: [],
   ...CRM_TABLES_AFTER_MIGRATION,
   ...THREAD_EVENT_COMPACTION_TABLES_AFTER_MIGRATION,
   thread_file_history: [],
+  proactive_follow_ups: [],
+  proactive_assistance: [],
+  agent_routine_models: [],
+  agent_thread_models: [],
+  proactive_assistance_accounts: [],
 };
 
 function pinTables(db: DatabaseSync) {
@@ -90,28 +98,33 @@ function pinTables(db: DatabaseSync) {
 }
 
 function expectHealthy(db: DatabaseSync): void {
-  expect(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({ version: 79 });
+  expect(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
+    version: LATEST_SCHEMA_VERSION,
+  });
   expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
   expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   expect(db.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
 }
 
 describe("pinned thread messages migration", () => {
-  it.each(Array.from({ length: 53 }, (_, index) => index + 8))(
-    "preserves every row from released schema %i",
-    (version) => {
-      const db = databaseAt(version);
-      seed(db);
-      if (version < 60) migrateUpTo(db, 60);
-      seedDeletedRecord(db);
-      const before = contents(db);
-      expect(before.projection_thread_messages).toHaveLength(2);
-      expect(before.projection_deleted_thread_messages).toHaveLength(1);
-      migrateOpenBotDatabase(db);
-      expect(contents(db)).toEqual({ ...before, ...PIN_TABLES });
-      expectHealthy(db);
-    },
-  );
+  it.each(
+    schemaVersionsThatChange({
+      tables: ["projection_deleted_thread_messages", "projection_thread_messages", "projection_threads"],
+      from: 8,
+      through: 60,
+    }),
+  )("preserves every row from released schema %i", (version) => {
+    const db = databaseAt(version);
+    seed(db);
+    if (version < 60) migrateUpTo(db, 60);
+    seedDeletedRecord(db);
+    const before = contents(db);
+    expect(before.projection_thread_messages).toHaveLength(2);
+    expect(before.projection_deleted_thread_messages).toHaveLength(1);
+    migrateOpenBotDatabase(db);
+    expect(contents(db)).toEqual({ ...before, ...PIN_TABLES });
+    expectHealthy(db);
+  });
 
   it("rolls back the table and the marker after a late failure, then retries", () => {
     const db = databaseAt(60);
@@ -136,9 +149,10 @@ describe("pinned thread messages migration", () => {
     seed(db);
     seedDeletedRecord(db);
     const before = contents(db);
-    db.exec("INSERT INTO schema_migrations VALUES(80,'now')");
+    db.prepare("INSERT INTO schema_migrations VALUES (?, 'now')").run(LATEST_SCHEMA_VERSION + 1);
     expect(() => migrateOpenBotDatabase(db)).toThrow("newer than this application supports");
-    db.exec("DELETE FROM schema_migrations WHERE version= 80; DELETE FROM schema_migrations WHERE version=20");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(LATEST_SCHEMA_VERSION + 1);
+    db.exec("DELETE FROM schema_migrations WHERE version = 20");
     expect(() => migrateOpenBotDatabase(db)).toThrow("missing version 20");
     expect(contents(db)).toEqual(before);
     expect(pinTables(db)).toEqual([]);
@@ -153,7 +167,7 @@ describe("pinned thread messages migration", () => {
        VALUES ('thread-chief', 'message-1', '2026-01-02', 'person')`,
     ).run();
     const after = contents(db);
-    db.exec("INSERT INTO schema_migrations VALUES(80,'now')");
+    db.prepare("INSERT INTO schema_migrations VALUES (?, 'now')").run(LATEST_SCHEMA_VERSION + 1);
     expect(() => migrateOpenBotDatabase(db)).toThrow("newer than this application supports");
     expect(contents(db)).toEqual(after);
   });

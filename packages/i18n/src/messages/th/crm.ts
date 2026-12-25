@@ -260,6 +260,10 @@ export const messages = {
   "crm.review.noMatch": "ไม่มีข้อเสนอที่ตรงกัน",
   "crm.review.reject": "ปฏิเสธ",
   "crm.review.approve": "อนุมัติ",
+  "crm.review.approveAll": "อนุมัติทั้งหมด",
+  "crm.review.approveAllTitle": { other: "อนุมัติ {count} ข้อเสนอไหม" },
+  "crm.review.approveAllBody":
+    "CRM จะดำเนินการทีละรายการ โดยเริ่มจากรายการเก่าที่สุด และจะหยุดเมื่อพบข้อเสนอที่ดำเนินการไม่ได้ ส่วนข้อเสนอที่เหลือจะยังอยู่ในรายการ",
   "crm.review.suggests": "{agent} เสนอ: {change}",
   "crm.access.button": { other: "เอเจนต์ {count} ตัว" },
   "crm.access.title": "เอเจนต์ที่อ่าน CRM และเสนอการเปลี่ยนแปลงได้",

@@ -17,6 +17,14 @@ export interface RoutineConversationEvent {
 
 export const ROUTINE_RUN_EVENT_ITEM_TYPE_PREFIX = "routine-run-event:";
 
+export function routineCardMessageId(runId: string): string {
+  return `routine-card:${runId}`;
+}
+
+export function routineReportMessageId(runId: string): string {
+  return `routine-report:${runId}`;
+}
+
 export type RoutineRunConversationEventStatus = Exclude<RoutineRunStatus, "queued">;
 
 export interface RoutineRunConversationEvent {
@@ -362,6 +370,18 @@ export function isTurnFailureNotice(message: ConversationMessage): boolean {
     message.status === "completed" &&
     message.itemType === TURN_FAILURE_NOTICE_ITEM_TYPE
   );
+}
+
+export function latestTurnFailureNotice<
+  Message extends { createdAt?: string; turnStartedAt?: string | undefined; itemType?: string | undefined },
+>(messages: readonly Message[]): Message | undefined {
+  const last = messages.at(-1);
+  if (last?.itemType !== TURN_FAILURE_NOTICE_ITEM_TYPE) return undefined;
+  const noticeAt = Date.parse(last.createdAt ?? "");
+  const laterActivity = messages.some(
+    (message) => Date.parse(message.createdAt ?? "") > noticeAt || Date.parse(message.turnStartedAt ?? "") > noticeAt,
+  );
+  return laterActivity ? undefined : last;
 }
 
 export const SIGN_IN_FAILURE_ITEM_TYPE_PREFIX = "sign-in-failure:";

@@ -13,13 +13,12 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
-  Pencil,
   SlidersHorizontal,
   Trash2,
 } from "@openbot/ui";
 import { createMemo, For, Show, untrack } from "solid-js";
 import { useText } from "../../text";
-import { SidebarSectionEditor } from "./SidebarSectionEditor";
+import { SidebarSectionAction, SidebarSectionEditor } from "./SidebarSectionEditor";
 import { useSidebarScope } from "./sidebar-scope";
 
 /**
@@ -85,7 +84,6 @@ export function SidebarSectionHeader(headerProps: { sectionId: string; name: str
     sectionUnreadCount,
     sidebarClickIsSuppressed,
     startCreateSection,
-    startRenameSection,
     startSectionDragging,
     stopSidebarDragging,
     toggleSection,
@@ -158,14 +156,6 @@ export function SidebarSectionHeader(headerProps: { sectionId: string; name: str
             }
             onDragEnd={stopSidebarDragging}
           >
-            <Show when={custom()}>
-              <Show
-                when={collapsed() || empty()}
-                fallback={<FolderOpen class="sidebar-folder-icon size-4" aria-hidden="true" />}
-              >
-                <Folder class="sidebar-folder-icon size-4" aria-hidden="true" />
-              </Show>
-            </Show>
             <span
               class="sidebar-section-name"
               title={custom() ? sectionLabel(headerProps.sectionId) : headerProps.name}
@@ -188,10 +178,22 @@ export function SidebarSectionHeader(headerProps: { sectionId: string; name: str
                 </Badge>
                 <span class="sr-only">{t("sidebar.folder.unread", { count: unread() })}</span>
               </Show>
-              <ChevronDown
-                class={`sidebar-section-chevron size-4${collapsed() ? " sidebar-section-chevron-collapsed" : ""}`}
-                aria-hidden="true"
-              />
+              <Show
+                when={custom()}
+                fallback={
+                  <ChevronDown
+                    class={`sidebar-section-chevron size-4${collapsed() ? " sidebar-section-chevron-collapsed" : ""}`}
+                    aria-hidden="true"
+                  />
+                }
+              >
+                <Show
+                  when={collapsed() || empty()}
+                  fallback={<FolderOpen class="sidebar-folder-icon size-4" aria-hidden="true" />}
+                >
+                  <Folder class="sidebar-folder-icon size-4" aria-hidden="true" />
+                </Show>
+              </Show>
             </span>
           </ContextMenu.Trigger>
           <Show when={layoutMutable()}>
@@ -199,10 +201,7 @@ export function SidebarSectionHeader(headerProps: { sectionId: string; name: str
               <ContextMenu.Content class="agent-context-menu" aria-label={t("sidebar.section.actions")}>
                 <SectionMarkReadItem sectionId={headerProps.sectionId} />
                 <Show when={custom()}>
-                  <ContextMenu.Item onSelectAfterClose={() => startRenameSection(headerProps.sectionId)}>
-                    <Pencil class="agent-context-icon size-4" aria-hidden="true" />
-                    <span>{t("common.rename")}</span>
-                  </ContextMenu.Item>
+                  <SidebarSectionAction kind="rename" sectionId={headerProps.sectionId} />
                   <Show when={props.onOpenSectionSettings}>
                     {(open) => (
                       <ContextMenu.Item onSelectAfterClose={() => open()(headerProps.sectionId)}>

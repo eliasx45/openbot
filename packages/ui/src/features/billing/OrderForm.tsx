@@ -32,7 +32,8 @@ import { type Accessor, createEffect, createMemo, createSignal, createUniqueId, 
 import { RollingPrice } from "../../rolling-price";
 import { useText } from "../../text";
 import { cx } from "../../utils";
-import { formatMinorMoney } from "./money";
+import { CustomServerDialog, type CustomServerOptions } from "./CustomServerDialog";
+import { formatMinorMoney, yearlyDiscountPercent } from "./money";
 import "./order-form.css";
 
 export type OrderFormOrder = PricingOrder;
@@ -42,6 +43,7 @@ type ServerChoice = BillingPlanId | "none";
 
 export interface OrderFormProps {
   plans: readonly HostedServerCatalogPlan[];
+  customServer?: CustomServerOptions | undefined;
   currency?: BillingCurrency | undefined;
   currencyLocked?: boolean | undefined;
   ownedServer?: boolean | undefined;
@@ -81,15 +83,6 @@ export function planMonthlyPrice(
   const prices = plan.prices[currency];
   if (!prices) return 0;
   return interval === "month" ? prices.month : Math.round(prices.year / 12);
-}
-
-export function yearlyDiscountPercent(plans: readonly HostedServerCatalogPlan[], currency: BillingCurrency): number {
-  const discounts = plans.map((plan) => {
-    const prices = plan.prices[currency];
-    const twelveMonths = (prices?.month ?? 0) * 12;
-    return prices && twelveMonths > 0 ? Math.floor(((twelveMonths - prices.year) * 100) / twelveMonths) : 0;
-  });
-  return discounts.length === 0 ? 0 : Math.max(0, Math.min(...discounts));
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -505,11 +498,12 @@ export function OrderForm(props: OrderFormProps) {
     setServerId(choice);
     const plan = plans().find((item) => item.id === choice);
     if (!plan) return;
-    if (!teamFits()) {
+    const planTeamMax = Math.min(LICENSE_MAX_USERS, plan.memberLimit);
+    if (planTeamMax < minTeam()) {
       if (license() === "team") setLicense(starterFits() ? "starter" : "none");
       return;
     }
-    setMembers(clamp(members(), minTeam(), teamMax()));
+    setMembers(clamp(members(), minTeam(), planTeamMax));
   };
   const pickLicense = (choice: LicenseChoice) => setLicense(choice);
   const hasServers = () => plans().length > 0;
@@ -586,6 +580,9 @@ export function OrderForm(props: OrderFormProps) {
               <span class="order-form-yearly" data-active={isYearly() ? "" : undefined}>
                 {t("billing.order.yearlySaving", { percent: yearlyPercent() })}
               </span>
+              <Show when={props.customServer}>
+                {(options) => <CustomServerDialog action={props.action} currency={currency()} options={options()} />}
+              </Show>
             </div>
             <p class="order-form-half-summary">{t("billing.order.server.summary")}</p>
             <RadioGroup.Root

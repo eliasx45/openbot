@@ -4,6 +4,7 @@ import {
   classifyConnectFailure,
   classifyRemoteConnectionError,
   classifyTransportError,
+  DAMAGED_LOCAL_DATABASE_REFERENCE,
   hostUnreachable,
   type RemoteConnectionOutcome,
   type RemoteServerConnectionStatus,
@@ -34,6 +35,7 @@ export class RemoteServerConnections {
   readonly #onChanged: () => void;
   readonly #onReconnectSuspended: (serverId: string) => void;
   readonly #statuses = new Map<string, MutableStatus>();
+  readonly #connectFailureIssues = new WeakSet<ServerConnectionIssue>();
 
   constructor(options: RemoteServerConnectionsOptions) {
     this.#appVersion = options.appVersion;
@@ -166,12 +168,16 @@ export class RemoteServerConnections {
     return suspended;
   }
 
-  reportUnreachable(serverId: string, reference?: string): void {
-    this.#apply(serverId, hostUnreachable(reference), null);
+  reportUnreachable(serverId: string, reference?: string, message?: string): void {
+    this.#apply(serverId, hostUnreachable(reference, message), null);
   }
 
-  reportConnectFailure(serverId: string, failure: unknown): void {
-    this.#apply(serverId, classifyConnectFailure(failure), null);
+  reportConnectFailure(serverId: string, failure: unknown): boolean {
+    const current = this.issueFor(serverId);
+    if (current && !this.#connectFailureIssues.has(current)) return false;
+    const outcome = classifyConnectFailure(failure);
+    if (outcome.issue) this.#connectFailureIssues.add(outcome.issue);
+    return this.#apply(serverId, outcome, null).changed;
   }
 
   forget(serverId: string): void {
@@ -195,7 +201,7 @@ export class RemoteServerConnections {
       changed ||= !sameCompatibility(status.compatibility, compatibility);
       status.compatibility = compatibility;
     }
-    if (outcome.issue) {
+    if (outcome.issue && !keepsDamagedDatabaseIssue(status.issue, outcome.issue)) {
       changed ||= !sameIssue(status.issue, outcome.issue);
       status.issue = outcome.issue;
     }
@@ -225,6 +231,10 @@ export class RemoteServerConnections {
     this.#statuses.set(serverId, status);
     return status;
   }
+}
+
+function keepsDamagedDatabaseIssue(current: ServerConnectionIssue | null, next: ServerConnectionIssue): boolean {
+  return current?.reference === DAMAGED_LOCAL_DATABASE_REFERENCE && next.code === "network_unavailable";
 }
 
 function sameIssue(left: ServerConnectionIssue | null, right: ServerConnectionIssue): boolean {

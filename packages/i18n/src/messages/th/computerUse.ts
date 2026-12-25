@@ -4,10 +4,16 @@ import type { messages as source } from "../en/computerUse";
 export const messages = {
   "computerUse.permission.screenRecording.title": "การบันทึกหน้าจอ",
   "computerUse.permission.screenRecording.description": "ให้ OpenBot เห็นหน้าต่างแอป",
+  "computerUse.permission.screenRecording.stillMissing":
+    "หากสวิตช์เปิดอยู่แล้ว ให้นำ OpenBot ออกจาก “การบันทึกหน้าจอและเสียงระบบ” ด้วยปุ่ม − แล้วเพิ่มกลับเข้าไปใหม่ จากนั้นรีสตาร์ต OpenBot",
   "computerUse.permission.screenRecording.pane": "การบันทึกหน้าจอและเสียงระบบ",
   "computerUse.permission.accessibility.title": "การช่วยการเข้าถึง",
   "computerUse.permission.accessibility.description": "ให้ OpenBot คลิกและพิมพ์ได้",
+  "computerUse.permission.accessibility.stillMissing":
+    "หากสวิตช์เปิดอยู่แล้ว ให้นำ OpenBot ออกจาก “การช่วยการเข้าถึง” ด้วยปุ่ม − แล้วเพิ่มกลับเข้าไปใหม่",
   "computerUse.permission.accessibility.pane": "การช่วยการเข้าถึง",
+  "computerUse.permission.accessibility.newName":
+    "ใน macOS 27 หน้า “การช่วยการเข้าถึง” มีชื่อว่า “การแทนที่การปกป้องของระบบและแอป”",
   "computerUse.error.check": "OpenBot ไม่สามารถตรวจสอบการควบคุมคอมพิวเตอร์ได้",
   "computerUse.error.openSettings": "OpenBot ไม่สามารถเปิดการตั้งค่าระบบได้",
   "computerUse.error.startDriver": "OpenBot ไม่สามารถเริ่มไดรเวอร์ควบคุมคอมพิวเตอร์ได้",
@@ -16,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "การควบคุมคอมพิวเตอร์ยังไม่พร้อมใช้งาน",
   "computerUse.permissions.title": "สิทธิ์ของระบบ",
   "computerUse.permissions.description": "macOS เป็นผู้จัดการสิทธิ์",
+  "computerUse.browserProfileAccess.title": "ใช้โปรไฟล์เบราว์เซอร์ที่ลงชื่อเข้าใช้แล้ว",
+  "computerUse.browserProfileAccess.description":
+    "เอเจนต์ทุกตัวที่มีสิทธิ์ใช้คอมพิวเตอร์เครื่องนี้สามารถใช้การแก้ไขข้อบกพร่องระยะไกลเพื่อเข้าถึงบัญชีใน Chrome และเบราว์เซอร์อื่นที่รองรับได้ เมื่อเปลี่ยนการตั้งค่านี้ ระบบจะเริ่มฟีเจอร์การใช้คอมพิวเตอร์ใหม่",
   "computerUse.ready.title": "การควบคุมคอมพิวเตอร์พร้อมแล้ว",
   "computerUse.ready.description": "OpenBot มองเห็นและใช้งานแอปบนคอมพิวเตอร์เครื่องนี้ได้ ระบบนี้ไม่ขอสิทธิ์เพิ่มเติม",
   "computerUse.limited.title": "การควบคุมคอมพิวเตอร์บนเดสก์ท็อปนี้มีข้อจำกัด",

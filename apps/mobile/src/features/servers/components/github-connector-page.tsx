@@ -1,12 +1,20 @@
-import type { HostGitHubConnectorStatus } from "@openbot/contracts/ipc";
+import {
+  GITHUB_CONNECTOR_MCP_SERVER_ID,
+  type GitHubConnectorAccount,
+  githubConnectorAccountsState,
+  type HostGitHubConnectorStatus,
+  MAX_GITHUB_CONNECTOR_ACCOUNTS,
+} from "@openbot/contracts/ipc";
 import type { UseQueryResult } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { Typography } from "heroui-native";
 import { ConnectorError, ConnectorHeader, ConnectorLoading } from "@/features/servers/components/connector-header";
+import { useMcpAgentsSummary } from "@/features/servers/components/mcp-access-section";
 import { TrailingValue } from "@/features/servers/components/trailing-value";
 import { platformPage } from "@/features/servers/model/connectors";
+import { useMcpAccess } from "@/features/servers/model/use-mcp-access";
 import { useConnectorAction, useGitHubRepositories } from "@/features/servers/model/use-server-connectors";
 import { SettingsContent, SettingsRow, SettingsSection } from "@/features/settings/components/settings-content";
 import { useMobileWorkspaceActions } from "@/features/workspace/context/mobile-workspace-context";
@@ -20,6 +28,28 @@ const STATUS_KEYS = {
   connected: "mobile.server.connectors.statusConnected",
   expired: "mobile.server.connectors.statusExpired",
 } as const;
+
+function GitHubAgentsSection({ serverId }: { serverId: string }) {
+  const { t } = useText();
+  const { snapshot, entry } = useMcpAccess(serverId, GITHUB_CONNECTOR_MCP_SERVER_ID);
+  const summary = useMcpAgentsSummary(serverId, entry);
+  if (!snapshot.data?.servers?.[GITHUB_CONNECTOR_MCP_SERVER_ID]) return null;
+  return (
+    <SettingsSection footer={t("mobile.server.connectors.github.agentsFooter")}>
+      <SettingsRow
+        value={summary}
+        onPress={() =>
+          router.push({
+            pathname: "/server-settings/mcp-server-agents",
+            params: { serverId, mcpServerId: GITHUB_CONNECTOR_MCP_SERVER_ID },
+          })
+        }
+      >
+        <Typography.Paragraph>{t("mobile.server.mcp.access.agents")}</Typography.Paragraph>
+      </SettingsRow>
+    </SettingsSection>
+  );
+}
 
 async function openGitHub(address: string | null): Promise<void> {
   const page = platformPage("github", address);
@@ -35,10 +65,11 @@ export function GitHubConnectorPage({
   query: UseQueryResult<HostGitHubConnectorStatus>;
 }) {
   const { t, format, errorMessage } = useText();
-  const { githubConnector } = useMobileWorkspaceActions();
+  const { githubConnector, disconnectGitHubAccount } = useMobileWorkspaceActions();
   const action = useConnectorAction(query.refetch);
   const status = query.data;
-  const repositories = useGitHubRepositories(server.id, status?.state === "connected");
+  const accountsState = status ? githubConnectorAccountsState(status) : null;
+  const repositories = useGitHubRepositories(server.id, accountsState === "connected");
   const host = server.name;
   if (!status) return <ConnectorLoading query={query} />;
   const send = (route: GitHubConnectorRoute) => githubConnector(route, server.id);
@@ -52,10 +83,37 @@ export function GitHubConnectorPage({
       await openGitHub(status.verificationUri);
     });
   const login = status.login ?? "";
+  const accounts = status.accounts ?? [];
+  const listsAccounts =
+    status.accounts !== null && accounts.length > 0 && (accountsState === "connected" || accountsState === "expired");
+  const canAddAccount = listsAccounts && accounts.length < MAX_GITHUB_CONNECTOR_ACCOUNTS;
+  const removeAccount = (account: GitHubConnectorAccount) =>
+    void action.perform(async () => {
+      const next = await disconnectGitHubAccount(account.login, server.id);
+      if (next.revokeUrl) await openGitHub(next.revokeUrl);
+    });
+  const chooseAccount = (account: GitHubConnectorAccount) =>
+    showConfirmSheet(
+      account.state === "expired"
+        ? t("mobile.server.connectors.github.expiredAccountTitle", { login: account.login })
+        : t("mobile.server.connectors.github.removeAccountTitle", { login: account.login }),
+      t("mobile.server.connectors.github.removeAccountBody", { login: account.login, host }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        ...(account.state === "expired" ? [{ text: t("mobile.server.connectors.reconnect"), onPress: connect }] : []),
+        {
+          text: t("mobile.server.connectors.github.removeAccount"),
+          style: "destructive",
+          onPress: () => removeAccount(account),
+        },
+      ],
+    );
   const disconnect = () =>
     showConfirmSheet(
       t("mobile.server.connectors.github.disconnectTitle"),
-      t("mobile.server.connectors.github.disconnectBody", { login, host }),
+      accounts.length > 1
+        ? t("mobile.server.connectors.github.disconnectAllBody", { host })
+        : t("mobile.server.connectors.github.disconnectBody", { login, host }),
       [
         { text: t("common.cancel"), style: "cancel" },
         {
@@ -98,7 +156,11 @@ export function GitHubConnectorPage({
       {status.state === "pending" ? (
         <SettingsSection
           title={t("mobile.server.connectors.github.codeTitle")}
-          footer={t("mobile.server.connectors.github.codeFooter")}
+          footer={
+            accounts.length > 0
+              ? t("mobile.server.connectors.github.addAccountFooter")
+              : t("mobile.server.connectors.github.codeFooter")
+          }
         >
           <SettingsRow disclosure={false}>
             <Typography.Heading type="h3" selectable accessibilityLabel={status.userCode ?? undefined}>
@@ -122,13 +184,45 @@ export function GitHubConnectorPage({
           </SettingsRow>
         </SettingsSection>
       ) : null}
+      {listsAccounts ? (
+        <SettingsSection
+          title={t("mobile.server.connectors.github.accountsTitle")}
+          footer={accounts.length > 1 ? t("mobile.server.connectors.github.accountsFooter") : undefined}
+        >
+          {accounts.map((account) => (
+            <SettingsRow
+              key={account.login}
+              disclosure={false}
+              disabled={action.busy}
+              supportingText={account.state === "expired" ? t(STATUS_KEYS.expired) : undefined}
+              onPress={accounts.length > 1 ? () => chooseAccount(account) : undefined}
+            >
+              <Typography.Paragraph>{`@${account.login}`}</Typography.Paragraph>
+            </SettingsRow>
+          ))}
+          {canAddAccount ? (
+            <SettingsRow disclosure={false} disabled={action.busy || !status.available} onPress={connect}>
+              <Typography.Paragraph className="text-accent">
+                {t("mobile.server.connectors.github.addAccount")}
+              </Typography.Paragraph>
+            </SettingsRow>
+          ) : null}
+        </SettingsSection>
+      ) : null}
+      {accountsState === "connected" || accountsState === "expired" ? (
+        <GitHubAgentsSection serverId={server.id} />
+      ) : null}
       {status.state === "connected" ? (
         <>
-          <SettingsSection title={t("mobile.server.connectors.github.accountTitle")}>
-            <SettingsRow disclosure={false}>
-              <Typography.Paragraph>{t("mobile.server.connectors.github.connectedAs", { login })}</Typography.Paragraph>
-            </SettingsRow>
-          </SettingsSection>
+          {listsAccounts ? null : (
+            <SettingsSection title={t("mobile.server.connectors.github.accountTitle")}>
+              <SettingsRow disclosure={false}>
+                <Typography.Paragraph>
+                  {t("mobile.server.connectors.github.connectedAs", { login })}
+                </Typography.Paragraph>
+              </SettingsRow>
+            </SettingsSection>
+          )}
           <SettingsSection footer={t("mobile.server.connectors.github.repositoriesFooter")}>
             <SettingsRow
               trailing={

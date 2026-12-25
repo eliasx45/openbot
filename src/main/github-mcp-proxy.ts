@@ -8,13 +8,11 @@ import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.j
 import {
   CallToolRequestSchema,
   type CallToolResult,
-  ErrorCode,
   GetPromptRequestSchema,
   ListPromptsRequestSchema,
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema,
-  McpError,
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
@@ -74,7 +72,7 @@ export interface GitHubMcpProxyOptions {
   fetch?: GitHubFetch;
   secret: () => string;
   userToken: () => Effect.Effect<string | null, GitHubOperationError>;
-  botToken: (owner: string, name: string) => string | null;
+  repositoryToken: (owner: string, name: string) => string | null;
   canRead: (owner: string, name: string, signal: AbortSignal) => Effect.Effect<boolean | null>;
   refused: (token: string) => Effect.Effect<void>;
 }
@@ -346,7 +344,7 @@ export class GitHubMcpProxy {
       );
       mcp.setRequestHandler(ReadResourceRequestSchema, ({ params }, extra) => {
         const [, owner, name] = /^repo:\/\/([^/]+)\/([^/]+)\//u.exec(params.uri) ?? [];
-        const token = (owner && name && this.#options.botToken(owner, name)) || userToken;
+        const token = (owner && name && this.#options.repositoryToken(owner, name)) || userToken;
         return forward(token, (client) => client.readResource(params, requestOptions(extra.signal)));
       });
     }
@@ -354,7 +352,7 @@ export class GitHubMcpProxy {
   });
 
   #toolToken(userToken: string, owner: string | null, name: string | null): string {
-    return (owner && name && this.#options.botToken(owner, name)) || userToken;
+    return (owner && name && this.#options.repositoryToken(owner, name)) || userToken;
   }
 
   #pageAllowed(userToken: string, { user, source, owner, name }: GitHubResultAccess): boolean {
@@ -498,16 +496,16 @@ function connectUpstream(
   client: Client,
   transport: StreamableHTTPClientTransport,
 ): Effect.Effect<void, GitHubOperationError> {
-  return githubCall(() => client.connect(transport, { timeout: UPSTREAM_CONNECT_TIMEOUT_MS })).pipe(
-    Effect.mapError((failure) =>
-      failure.cause instanceof McpError && failure.cause.code === ErrorCode.RequestTimeout
-        ? new GitHubOperationError({
-            cause: new GitHubToolServerNoAnswer("GitHub's MCP server did not answer in time.", {
-              cause: failure.cause,
-            }),
-          })
-        : failure,
-    ),
+  return githubCall(() => client.connect(transport)).pipe(
+    Effect.timeoutOrElse({
+      duration: UPSTREAM_CONNECT_TIMEOUT_MS,
+      orElse: () =>
+        Effect.fail(
+          new GitHubOperationError({
+            cause: new GitHubToolServerNoAnswer("GitHub's MCP server did not answer in time."),
+          }),
+        ),
+    }),
   );
 }
 

@@ -80,17 +80,52 @@ export function deliveryWaitsForProvider(delivery: QueueDelivery): boolean {
   return !(delivery.sender.kind === "agent" && delivery.replyToMessageId !== null && delivery.expectsReply === false);
 }
 
+export function queuedMessageRunsInNewThread(delivery: QueueDelivery): boolean {
+  return delivery.sender.kind === "user";
+}
+
 export function routineRunsTurn(
   deliveries: readonly QueueDelivery[] | undefined,
   turnId: string | null | undefined,
 ): boolean {
-  if (!turnId) return false;
-  return (deliveries ?? []).some(
-    (delivery) =>
-      delivery.sender.kind === "routine" &&
-      (delivery.status === "starting" || delivery.status === "running") &&
-      delivery.turnId === turnId,
+  return queueWaitCause(deliveries, turnId) === "routine";
+}
+
+export function isRunningAgentRequest({ sender, recipientAgentId, status, expectsReply }: QueueDelivery): boolean {
+  return (
+    sender.kind === "agent" &&
+    sender.agentId !== recipientAgentId &&
+    expectsReply !== false &&
+    (status === "starting" || status === "running")
   );
+}
+
+export const QUEUE_WAIT_CAUSES = ["agent", "routine"] as const;
+export type QueueWaitCause = (typeof QUEUE_WAIT_CAUSES)[number];
+
+export interface QueueWait {
+  cause: QueueWaitCause;
+  marksUserMessages: boolean;
+}
+
+export function queueWaitCause(
+  deliveries: readonly QueueDelivery[] | undefined,
+  activeTurnId: string | null | undefined,
+): QueueWaitCause | null {
+  if (!activeTurnId) return null;
+  return runningWaitCause((deliveries ?? []).filter((delivery) => delivery.turnId === activeTurnId));
+}
+
+export function runningWaitCause(deliveries: readonly QueueDelivery[]): QueueWaitCause | null {
+  const routineRuns = deliveries.some(
+    ({ sender, status }) => sender.kind === "routine" && (status === "starting" || status === "running"),
+  );
+  if (routineRuns) return "routine";
+  return deliveries.some(isRunningAgentRequest) ? "agent" : null;
+}
+
+export function isQueueWait(value: unknown): value is QueueWait {
+  return isDynamicRecord(value) && isOneOf(QUEUE_WAIT_CAUSES, value.cause) && isBoolean(value.marksUserMessages);
 }
 
 export function isQueueDelivery(value: unknown): value is QueueDelivery {
@@ -131,7 +166,6 @@ function isQueueSender(value: unknown): value is QueueDelivery["sender"] {
 }
 
 export const QUEUE_HOLD_REASONS = ["channel-task", "provider-restart", "sign-in"] as const;
-export type QueueHoldReason = (typeof QUEUE_HOLD_REASONS)[number];
 
 export type QueueHold =
   | {
@@ -157,11 +191,36 @@ export function queueHoldWorker(hold: QueueHold | null | undefined): string | nu
   return hold?.reason === "channel-task" ? hold.agentId : null;
 }
 
+export const QUEUE_CHANNEL_REQUEST_STATES = ["asked", "working"] as const;
+
+export interface QueueChannelRequest {
+  id: string;
+  channelId: string;
+  channelName: string;
+  taskId: string | null;
+  agentIds: string[];
+  state: (typeof QUEUE_CHANNEL_REQUEST_STATES)[number];
+}
+
 export interface QueueSnapshot {
   agentId: string;
   deliveries: QueueDelivery[];
   hold?: QueueHold | null;
   welcome?: true;
+  channelRequests?: QueueChannelRequest[];
+}
+
+export function isQueueChannelRequest(value: unknown): value is QueueChannelRequest {
+  return (
+    isDynamicRecord(value) &&
+    isIdentifier(value.id) &&
+    isIdentifier(value.channelId) &&
+    isBoundedString(value.channelName, INPUT_LIMITS.agentTitle) &&
+    (value.taskId === null || isIdentifier(value.taskId)) &&
+    Array.isArray(value.agentIds) &&
+    value.agentIds.every(isIdentifier) &&
+    isOneOf(QUEUE_CHANNEL_REQUEST_STATES, value.state)
+  );
 }
 
 export function isQueueSnapshot(value: unknown): value is QueueSnapshot {
@@ -171,7 +230,9 @@ export function isQueueSnapshot(value: unknown): value is QueueSnapshot {
     Array.isArray(value.deliveries) &&
     value.deliveries.every(isQueueDelivery) &&
     (value.hold === undefined || value.hold === null || isQueueHold(value.hold)) &&
-    (value.welcome === undefined || value.welcome === true)
+    (value.welcome === undefined || value.welcome === true) &&
+    (value.channelRequests === undefined ||
+      (Array.isArray(value.channelRequests) && value.channelRequests.every(isQueueChannelRequest)))
   );
 }
 
