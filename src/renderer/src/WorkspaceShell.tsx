@@ -72,6 +72,7 @@ import { WorkspacePageRail } from "./features/window/WorkspacePageRail";
 import { useWindowPage, windowPageKind } from "./features/window/window-page-context";
 import { useWorkspaceShortcuts } from "./features/window/workspace-shortcuts";
 import { createGlobalShortcutToasts } from "./global-shortcut-toast";
+import { LauncherBridge } from "./launcher/launcher-bridge";
 import { useLayout } from "./layout";
 import { usePlatform } from "./platform";
 import { type LoadingCover, noticeLoadingScene } from "./startup-animation-preference";
@@ -555,6 +556,9 @@ export function WorkspaceShell(props: {
 
   return (
     <ConnectorsProvider>
+      <Show when={!secondaryWindow}>
+        <LauncherBridge />
+      </Show>
       <WindowBackdrop
         remoteContent={serversLoaded() && servers().every((server) => remoteChatContent.enabled(server.id))}
       />
