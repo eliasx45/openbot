@@ -10,6 +10,7 @@ import type { VoicePhase } from "@openbot/ui/features/conversation/VoicePill";
 import { currentText } from "@openbot/ui/text";
 import { Option, Schema } from "effect";
 import { createStore, onCleanup } from "solid-js";
+import { reportReplyAudio } from "../../speech/voice-focus";
 import { voiceCaptureError } from "../voice-status";
 import { createTalkControl } from "../voice-talk-mode";
 import {
@@ -745,6 +746,10 @@ export function createGeminiLiveConversation(
     meterTimer = setInterval(() => {
       const analyser = step === "speaking" ? replyMeter : microphoneMeter;
       const level = analyser && !(step !== "speaking" && muted) ? loudness(analyser, samples) : 0;
+      if (replyMeter && context?.state === "running") {
+        if (analyser !== replyMeter) replyMeter.getFloatTimeDomainData(samples);
+        reportReplyAudio(samples);
+      }
       setState((draft) => {
         draft.levels = [...draft.levels.slice(1), level];
       });

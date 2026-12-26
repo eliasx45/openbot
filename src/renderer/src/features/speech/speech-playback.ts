@@ -2,6 +2,7 @@ import type { SpeechAudio, SpeechInput, SpeechLanguage, SpeechSpeed, SpeechVoice
 import { createStore } from "solid-js";
 import { speechPort } from "./speech-port";
 import { partBudget, SelectionSpeechParts, SpeechParts } from "./speech-text";
+import { reportReplyAudio } from "./voice-focus";
 
 export const SPEECH_LEVEL_COUNT = 40;
 const SPEECH_LEVEL_INTERVAL_MS = 80;
@@ -78,6 +79,14 @@ let analyser: AnalyserNode | undefined;
 let reading: Reading | undefined;
 let upcoming: UpcomingReading | undefined;
 let heldAgent: SpeechAgent | undefined;
+let callAgent: SpeechAgent | undefined;
+
+export function followCallReplies(agent: SpeechAgent): () => void {
+  callAgent = agent;
+  return () => {
+    if (callAgent === agent) callAgent = undefined;
+  };
+}
 let replyRate = 1;
 const [state, setState] = createStore<{
   reading: SpeechReading | null;
@@ -638,6 +647,7 @@ function startMeter(own: Reading, output: AnalyserNode): () => void {
     const element = own.element;
     const elapsed = element ? own.before + element.currentTime : undefined;
     output.getFloatTimeDomainData(samples);
+    if (element && !element.paused && !element.muted && sameAgent(own.agent, callAgent)) reportReplyAudio(samples);
     let sum = 0;
     for (const sample of samples) sum += sample * sample;
     const level = Math.min(1, Math.sqrt(sum / samples.length) / SPEECH_FULL_RMS);

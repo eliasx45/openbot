@@ -2600,3 +2600,10 @@ Skipped features, to pick up later: [LATER.md](LATER.md).
   - `packages/ui/src/features/conversation/createSmoothHeightResize.ts`: remove `subtree: true` `MutationObserver` + forced `getBoundingClientRect()` reflows from `observeContentHeight`, using `ResizeObserver` entry height with deduplication.
   - `packages/ui/src/styles/ambient-pause.css`: include `.team-board-live[data-activity="working"]`, `.live-work-pulse`, and `.agent-avatar[data-breathe]` in the unfocused ambient-motion pause list.
 - **Check:** `bunx biome check`, `bun run typecheck:node`, `bun run typecheck:renderer`, `bunx vitest run src/main/fork-macos-gpu-recovery.test.ts src/renderer/src/fork-hidden-video-pause.dom.test.ts`, and `OPENBOT_TEST_INVISIBLE=1` launch flag check verifying `--disable-features=FedCm,SkiaGraphite` and `--disable-gpu-process-crash-limit` with 0 leftover processes.
+
+### Quran playback during voice calls (26 Dec 2026)
+
+On macOS, transcribed calls and Codex and Gemini Live sample agent output every 80 ms.
+Above −48 dBFS, OpenBot sends a local distributed notification at most once per 150 ms.
+It carries no audio or chat data. Quran freezes its playback clock until 1.2 seconds
+after the last pulse. Manual pause remains in effect. No microphone or call-state trigger.

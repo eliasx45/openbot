@@ -54,6 +54,7 @@ import { dynamicIslandNotchSizeForDisplay } from "./dynamic-island-window";
 import { filePreviewPages } from "./file-preview-pages";
 import { forwardChatScrollLog } from "./fork-chat-scroll-log";
 import { readSavedAppWindowSize, type SavedApps, writeSavedAppWindowSize } from "./fork-saved-apps";
+import { forwardVoiceFocus } from "./fork-voice-focus";
 import { type InterfaceSizeService, type InterfaceSizeStep, interfaceSizeShortcut } from "./interface-size-service";
 import { withLocalHostSummary } from "./ipc/team-handlers";
 import { noFilePickerIsOpen } from "./linux-file-picker-portal";
@@ -463,6 +464,7 @@ export function createMainWindowController({
       isQuitting,
     });
     // Fork (docs/fork/FEATURES.md #109): the chat's notes on why it scrolled go into the main log.
+    forwardVoiceFocus(window.webContents);
     forwardChatScrollLog(window.webContents);
     window.webContents.on("render-process-gone", (_event, details) => {
       onRendererGone();
@@ -599,6 +601,7 @@ export function createMainWindowController({
     followWindowGlass(window, MAIN_WINDOW_DARK_BACKGROUND);
     window.once("ready-to-show", () => window.show());
     window.on("closed", options.onClosed);
+    forwardVoiceFocus(window.webContents);
     forwardChatScrollLog(window.webContents); // Fork: chat scroll log
     keepDockWhileWindowShows(window);
     window.webContents.on("render-process-gone", () => {

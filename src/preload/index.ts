@@ -2435,4 +2435,14 @@ const openbotApi: OpenBotDesktopApi = {
   }),
 };
 
+if (process.platform === "darwin") {
+  let nextPulse = 0;
+  contextBridge.exposeInMainWorld("openbotVoicePulse", () => {
+    const now = performance.now();
+    if (now < nextPulse) return;
+    nextPulse = now + 150;
+    ipcRenderer.send("fork:agent-voice");
+  });
+}
+
 contextBridge.exposeInMainWorld("openbot", openbotApi);

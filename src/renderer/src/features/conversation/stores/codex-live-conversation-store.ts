@@ -5,6 +5,7 @@ import { toast } from "@openbot/ui";
 import type { VoicePhase } from "@openbot/ui/features/conversation/VoicePill";
 import { currentText } from "@openbot/ui/text";
 import { createStore, onCleanup } from "solid-js";
+import { reportReplyAudio } from "../../speech/voice-focus";
 import { isCodexMissing } from "../live-voice-fallback";
 import { savedVoiceLanguages } from "../voice-languages";
 import { voiceCaptureError } from "../voice-status";
@@ -188,6 +189,10 @@ export function createCodexLiveConversation(
     meterTimer = setInterval(() => {
       const analyser = step === "speaking" && !holding ? replyMeter : microphoneMeter;
       const level = analyser && !(step !== "speaking" && muted) ? loudness(analyser, samples) : 0;
+      if (replyMeter && !reply.paused && !reply.muted && reply.volume > 0) {
+        if (analyser !== replyMeter) replyMeter.getFloatTimeDomainData(samples);
+        reportReplyAudio(samples);
+      }
       setState((draft) => {
         draft.levels = [...draft.levels.slice(1), level];
       });

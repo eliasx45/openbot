@@ -15,7 +15,13 @@ import { currentText } from "@openbot/ui/text";
 import { isDigitallySilent, recordingToWav } from "@openbot/ui/voice-recording";
 import { createEffect, createStore, onCleanup } from "solid-js";
 import { desktopAnalytics } from "../../../analytics";
-import { holdSpeech, releaseSpeech, type SpeechAgent, speechReading } from "../../speech/speech-playback";
+import {
+  followCallReplies,
+  holdSpeech,
+  releaseSpeech,
+  type SpeechAgent,
+  speechReading,
+} from "../../speech/speech-playback";
 import { speechPort } from "../../speech/speech-port";
 import {
   dropDictatedReply,
@@ -245,6 +251,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
       });
   }
 
+  const stopFocus = followCallReplies(target);
   const stopReplyStart = onDictatedReplyStart((agent) => {
     if (!isTarget(agent)) return;
     if (held) {
@@ -1051,6 +1058,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps) {
     });
     endedGeneration = generation;
     generation += 1;
+    stopFocus();
     stopReplyStart();
     stopReplyEnd();
     removeDownloadListeners();
