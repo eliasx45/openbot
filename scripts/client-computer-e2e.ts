@@ -564,6 +564,8 @@ async function main() {
     check(
       "with no shared computer, list_machines from the computer that runs the agent gives both the own-computer text and the steps to share another computer",
       !sentHereList.success &&
+        text(sentHereList).includes("does not test SSH or a standalone CUA driver") &&
+        text(sentHereList).includes("Do not try another way to reach that computer") &&
         text(sentHereList).includes("you already run on that computer") &&
         text(sentHereList).includes("Your computer, and make sure that Share this computer with agents is on"),
       { sentHereList },

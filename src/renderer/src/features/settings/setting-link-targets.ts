@@ -58,6 +58,8 @@ export function appSettingLinkTarget(
   settingId: AppSettingLinkId,
   platform: AppInfo["platform"] | undefined,
 ): AppSettingLinkTarget {
+  if (settingId === "computer-use.permissions" && (platform === "win32" || platform === "linux"))
+    return { tab: "computer-use", row: "computerUse.browserProfileAccess.title" };
   if (settingId !== "island.show") return TARGETS[settingId];
   return {
     tab: "dynamic-island",
@@ -72,6 +74,7 @@ export function appSettingRowOpener(
   return (settingId) => {
     const current = surface();
     const target = appSettingLinkTarget(settingId, current.platform);
+    if (target.row === "computerUse.browserProfileAccess.title" && current.chatWindow) return undefined;
     const row = navItem(target.tab).rows.find((candidate) => candidate.titleKey === target.row);
     const rowShown = row === undefined || settingsRowShown(row, current.platform);
     return settingsTabShown(target.tab, current) && rowShown ? () => openRow(target.tab, target.row) : undefined;

@@ -618,7 +618,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       agentId: null,
     },
   ];
-  let browserProfileAccess = true;
+  let browserProfileAccess = false;
   const computerUseState = (): ComputerUseState => {
     const permissions = (["screen-recording", "accessibility"] as const).map((id) => ({
       id,
@@ -673,7 +673,6 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
   const channelWebhooks = new Map<string, ChannelWebhookSettings>();
   let serverAudit: ServerAuditEntry[] = clone(STORY_SERVER_AUDIT_ENTRIES);
   const agentMemoryLimitListeners = new Set<(preference: AgentMemoryLimitPreference) => void>();
-  let chromeProfileEnabled = false;
   let rememberSessions = DEFAULT_REMOTE_SESSION_REUSE_PREFERENCE.keepBetweenRuns;
   let externalLinks: ExternalLinkPreference = clone(DEFAULT_EXTERNAL_LINK_PREFERENCE);
   let remoteNetworkRoute: RemoteNetworkRouteState = { route: DEFAULT_REMOTE_NETWORK_ROUTE, tailscaleConnected: true };
@@ -2069,12 +2068,10 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       startPermissionAppDrag: async () => undefined,
       revealPermissionApp: async () => undefined,
       onHighlightPlacement: () => () => undefined,
-      // Fork #88. The preview's driver was started with the switch off, so turning it on asks for
-      // the restart that a real driver needs.
-      getChromeProfile: async () => ({ enabled: chromeProfileEnabled, restartNeeded: chromeProfileEnabled }),
+      getChromeProfile: async () => ({ enabled: browserProfileAccess, restartNeeded: false }),
       setChromeProfile: async ({ enabled }) => {
-        chromeProfileEnabled = enabled;
-        return { enabled, restartNeeded: enabled };
+        browserProfileAccess = enabled;
+        return { enabled, restartNeeded: false };
       },
       onStateChanged: () => () => undefined,
     },

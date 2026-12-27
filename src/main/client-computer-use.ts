@@ -33,6 +33,8 @@ const EFFECT_FREE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 const OUTCOME_UNKNOWN = "The action may have worked. Take a screenshot before you try it again.";
 const STOPPED_BY_PERSON = "The person stopped Computer Use for this agent.";
+const PROFILE_ACCESS_OFF =
+  "Signed-in browser access is off on the shared computer. Only its user can change this in OpenBot Settings > Computer Use > Use signed-in browser profiles. Approving a command does not change this setting.";
 
 const REMOTE_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   ...HIDDEN_TOOLS,
@@ -71,6 +73,7 @@ export interface ComputerUseImage {
 
 export interface RemoteComputerUseDriver {
   listAddress(): string | null;
+  existingProfileGranted(): boolean;
   addressFor(tapId: string): string | null;
   turnStarted(tapId: string, threadId: string): void;
   turnEnded(tapId: string, threadId: string): void;
@@ -233,9 +236,12 @@ export class RemoteComputerUse {
         );
         if (tool === null) {
           const lines = tools.map(toolLine).filter((line) => line !== null);
+          const profileAccess = this.#driver.existingProfileGranted()
+            ? "Signed-in browser access is on for this computer's driver. The browser can still require consent."
+            : PROFILE_ACCESS_OFF;
           return Effect.succeed({
             text: cappedText(
-              `Computer Use tools (call computer_tools with tool for the full input schema of one):\n${lines.join("\n")}`,
+              `Computer Use tools (call computer_tools with tool for the full input schema of one):\n${profileAccess}\n${lines.join("\n")}`,
             ),
             image: null,
           });
@@ -248,10 +254,17 @@ export class RemoteComputerUse {
     );
   }
 
-  refusal(agent: RemoteComputerUseAgent, tool: string): ClientComputerFailed | null {
+  refusal(agent: RemoteComputerUseAgent, tool: string, args: DynamicRecord): ClientComputerFailed | null {
     if (REMOTE_HIDDEN_TOOLS.has(tool)) return failed(`The tool "${tool}" is not available. Call computer_tools.`);
     if (this.#driver.addressFor(remoteComputerUseId(agent.serverId, agent.agentId)) === null)
       return failed("Computer Use is not ready on this computer.");
+    if (
+      tool === "browser_prepare" &&
+      isDynamicRecord(args.strategy) &&
+      args.strategy.kind === "existing_profile" &&
+      !this.#driver.existingProfileGranted()
+    )
+      return failed(PROFILE_ACCESS_OFF);
     return null;
   }
 
@@ -262,7 +275,7 @@ export class RemoteComputerUse {
     approvalDeadline: number,
   ): Effect.Effect<ClientComputerResult, ClientComputerFailed> {
     const tapId = remoteComputerUseId(agent.serverId, agent.agentId);
-    const refused = this.refusal(agent, tool);
+    const refused = this.refusal(agent, tool, args);
     if (refused !== null) return Effect.fail(refused);
     const session = this.#begin(tapId, agent);
     const run = Effect.suspend(() => {

@@ -37,7 +37,10 @@ function MockedSetup(props: {
   });
   return (
     <main class="foundation-story foundation-interaction-stage">
-      <ComputerUseSetup variant={props.variant ?? "compact"} />
+      <ComputerUseSetup
+        variant={props.variant ?? "compact"}
+        canChangeBrowserProfileAccess={props.variant === "settings"}
+      />
     </main>
   );
 }
@@ -124,13 +127,12 @@ export const Failure: Story = {
   render: () => <MockedSetup error={new Error("OpenBot could not check Computer Use.")} />,
 };
 
-/** Settings > Computer Use with the "Let agents use my Chrome profile" switch (fork #88). */
 export const SettingsChromeProfile: Story = {
   render: () => (
     <MockedSetup
       variant="settings"
       state={{
-        browserProfileAccess: true,
+        browserProfileAccess: false,
         status: "ready",
         permissions: permissions(["screen-recording", "accessibility"]),
         message: null,

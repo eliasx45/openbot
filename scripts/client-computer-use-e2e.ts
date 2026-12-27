@@ -84,9 +84,12 @@ async function main() {
     hostBundleId: "run.openbot.client-computer-use-e2e",
     platform: process.platform,
     drawsCursor: false,
+    existingChromeProfile: () => false,
   });
+  let simulatedGrant = false;
   const bridge = new RemoteComputerUse({
     listAddress: () => (runtime.mcpServerConfig() ? runtime.tapAddress() : null),
+    existingProfileGranted: () => simulatedGrant || runtime.existingChromeProfileGranted(),
     addressFor: (tapId) => runtime.mcpServerConfig(tapId)?.args.at(-1) ?? null,
     turnStarted: (tapId, threadId) => runtime.agentTurnStarted(tapId, threadId),
     turnEnded: (tapId, threadId) => runtime.agentTurnEnded(tapId, threadId),
@@ -366,6 +369,60 @@ async function main() {
       ended && !offCall.success && text(offCall).includes("cannot reach a computer of the person"),
       { offCall: summary(offCall), active: bridge.active() },
     );
+
+    settings.sharing = true;
+    settings.access = "ask";
+    client.reconcile();
+    await until(() => shared()?.computerUse === true);
+    const beforeProfile = asked.length;
+    const listedOff = await tool({ action: "computer_tools" });
+    const existingProfile = {
+      action: "computer_use",
+      tool: "browser_prepare",
+      arguments: { strategy: { kind: "existing_profile" }, pid: 0, window_id: 0 },
+    };
+    const profileOff = await tool(existingProfile);
+    check(
+      "the shared desktop reports a missing profile grant before a consent dialog or a driver session",
+      text(listedOff).includes("Signed-in browser access is off") &&
+        !profileOff.success &&
+        text(profileOff).includes("Use signed-in browser profiles") &&
+        asked.length === beforeProfile &&
+        !bridge.active(),
+      { profileOff: summary(profileOff), asked: asked.length, active: bridge.active() },
+    );
+    simulatedGrant = true;
+    const profileOn = await tool({ action: "computer_tools" });
+    const declined = await tool(existingProfile);
+    simulatedGrant = false;
+    const revoked = await tool(existingProfile);
+    check(
+      "a profile grant still needs command approval and revocation stops the next prompt",
+      profileOn.success &&
+        text(profileOn).includes("Signed-in browser access is on") &&
+        !declined.success &&
+        text(declined).includes("The person denied") &&
+        !revoked.success &&
+        text(revoked).includes("Signed-in browser access is off") &&
+        asked.length === beforeProfile + 1 &&
+        !bridge.active(),
+      { declined: summary(declined), revoked: summary(revoked), asked: asked.length },
+    );
+    settings.access = "full";
+    client.reconcile();
+    await until(() => shared()?.access === "full");
+    const fullWithoutGrant = await tool(existingProfile);
+    check(
+      "full desktop access cannot confer a browser profile grant",
+      !fullWithoutGrant.success &&
+        text(fullWithoutGrant).includes("Signed-in browser access is off") &&
+        asked.length === beforeProfile + 1 &&
+        !bridge.active(),
+      { fullWithoutGrant: summary(fullWithoutGrant), active: bridge.active() },
+    );
+    settings.sharing = false;
+    client.reconcile();
+    await until(() => shared() === null);
 
     const driverSessions = new CuaDriverDaemonClient(() => runtime.socketPath(), "openbot-e2e-session-count");
     const driverSessionCount = async () => {

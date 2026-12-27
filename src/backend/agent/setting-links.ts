@@ -252,11 +252,12 @@ const SETTING_LINKS: Record<SettingLinkId, SettingLinkEntry> = {
     words: "dock agents list",
   },
   "computer-use.permissions": {
-    title: "System permissions",
+    title: "Computer Use permissions",
     place: `${APP} > Computer Use`,
     about:
-      "Shows if Computer Use is ready on this computer, and what is missing when it is not, with a button to fix it. Show it when Computer Use is not ready.",
-    words: "computer use ready not ready permissions screen recording accessibility grant macos privacy driver",
+      "Shows if Computer Use is ready. The ‘Use signed-in browser profiles’ switch applies only to the computer where the browser runs. Open it in the main desktop window on that computer. The switch does not share that computer.",
+    words:
+      "ready screen recording accessibility grant macos privacy driver signed-in existing profile browser consent required chrome cua",
   },
   "updates.track": {
     title: "Early access",

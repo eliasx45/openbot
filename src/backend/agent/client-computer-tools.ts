@@ -256,8 +256,14 @@ export const runUserComputerTool = Effect.fn("runUserComputerTool")(function* (
   const [memberId] = requesters;
   const computers = memberId === undefined ? [] : computer.computers(memberId);
   const namesComputer = isRecord(args) && optionalText(args.machine) !== null;
-  if (sentHere && computers.length === 0 && !namesComputer) return failure(SENT_HERE);
-  if (memberId === undefined || computers.length === 0) return failure(NOT_REACHABLE);
+  if (memberId === undefined || computers.length === 0) {
+    const reason = sentHere && !namesComputer ? SENT_HERE : NOT_REACHABLE;
+    if (isRecord(args) && args.action === "list_machines")
+      return failure(
+        `This list only checks OpenBot desktop sharing. It does not test SSH or a standalone CUA driver. ${reason}`,
+      );
+    return failure(reason);
+  }
   if (isRecord(args) && args.action === "list_machines")
     return { success: true, contentItems: [{ type: "inputText", text: machinesText(computers) }] };
   const command = userComputerCommand(args);

@@ -590,7 +590,7 @@ export class ClientComputerClient {
       if (command.kind === "computer_use") {
         const computerUse = yield* self.#computerUseFor(serverId);
         const agent = self.#computerUseAgent(serverId, event);
-        const refused = computerUse.refusal(agent, command.tool);
+        const refused = computerUse.refusal(agent, command.tool, command.arguments);
         if (refused !== null) return yield* refused;
         yield* self.#approve(serverId, event, deadline);
         if (self.#servers.access(serverId) === null) return yield* failed("not-shared", "");

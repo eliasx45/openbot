@@ -1536,7 +1536,10 @@ data channel is necessary. The model is the same as for the member's Chrome (abo
 - **Computer Use** (`client-computer-use-v1`). A desktop that has Computer Use running (the
   `cua-driver` daemon, both macOS grants) and a host with the capability sends `computerUse: true` in
   the presence. Then the tool has two more actions: `computer_tools` gives the names of the driver
-  tools, or the input schema of one tool, with no approval; `computer_use` sends `{ tool, arguments }`
+  tools and the current browser profile permission of the shared computer, or the input schema of one
+  tool, with no approval. For an existing browser profile, the shared computer checks the grant of
+  its own running driver before command approval and again before dispatch. The host setting and
+  full computer access cannot grant it. `computer_use` sends `{ tool, arguments }`
   (a name of at most 64 characters, arguments of at most 200,000 characters as JSON) and needs the
   same approval as the other actions. The host refuses both with "not shared" for a computer without
   the flag, because an older desktop cannot decode them. The desktop (`src/main/client-computer-use.ts`)

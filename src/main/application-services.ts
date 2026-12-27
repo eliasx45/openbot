@@ -2879,6 +2879,7 @@ export async function createApplicationServices({
   teardown.push(TEARDOWN_ORDER.cuaDriver, "the Computer Use driver", () => runCauseEffect(cuaDriver.stop()));
   const remoteComputerUse = new RemoteComputerUse({
     listAddress: () => (cuaDriver.mcpServerForProviders() ? cuaDriver.tapAddress() : null),
+    existingProfileGranted: () => cuaDriver.existingChromeProfileGranted(),
     addressFor: (tapId) => cuaDriver.computerUseAddress(tapId),
     turnStarted: (tapId, threadId) => cuaDriver.agentTurnStarted(tapId, threadId),
     turnEnded: (tapId, threadId) => cuaDriver.agentTurnEnded(tapId, threadId),
